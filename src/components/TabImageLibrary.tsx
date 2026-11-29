@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from 'react';
 import {
   Download,
   FileJson,
@@ -86,6 +86,345 @@ interface TabImageLibraryProps {
   showToast: (msg: string) => void;
 }
 
+interface ImageLibraryCardProps {
+  img: SgkImageItem;
+  visibleIdx: number;
+  isSelected: boolean;
+  canReorder: boolean;
+  totalFiltered: number;
+  badge: { label: string; color: string };
+  isGuest: boolean;
+  onToggleSelect: (id: string, checked: boolean) => void;
+  onReorder: (visibleIdx: number, direction: 'prev' | 'next') => void;
+  onDelete: (id: string) => void;
+  onEdit: (img: SgkImageItem) => void;
+  onUpdateMeta: (id: string, updates: Partial<SgkImageItem>) => void;
+  onOpenImageToImage: (img: SgkImageItem) => void;
+  onOpenSmartClean?: (img: SgkImageItem) => void;
+  onDownloadPng: (img: SgkImageItem) => void;
+  onAnalyzeVision?: (img: SgkImageItem) => void;
+  onOpenStudio: (img: SgkImageItem) => void;
+  onOpenSelectCell: (img: SgkImageItem) => void;
+  onRequireAuth?: (feature: string) => void;
+}
+
+const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
+  img,
+  visibleIdx,
+  isSelected,
+  canReorder,
+  totalFiltered,
+  badge,
+  isGuest,
+  onToggleSelect,
+  onReorder,
+  onDelete,
+  onEdit,
+  onUpdateMeta,
+  onOpenImageToImage,
+  onOpenSmartClean,
+  onDownloadPng,
+  onAnalyzeVision,
+  onOpenStudio,
+  onOpenSelectCell,
+  onRequireAuth,
+}) => {
+  const prov = useMemo(() => resolveImageUsageProvenance(img), [
+    img.id,
+    img.title,
+    img.grade,
+    img.page,
+    img.lessonId,
+    img.lessonTitle,
+    img.topicId,
+    img.folder,
+    img.category,
+  ]);
+
+  return (
+    <div
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 460px' }}
+      className={`bg-white rounded-2xl border p-4 shadow-xs flex flex-col justify-between md:hover:shadow-md relative ${
+        isSelected ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
+      }`}
+    >
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={(e) => onToggleSelect(img.id, e.target.checked)}
+              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+            />
+            <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded tabular-nums">
+              #{visibleIdx + 1}
+            </span>
+            <span className="text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded tabular-nums">
+              Khối Lớp {img.grade}
+            </span>
+            {img.page ? (
+              <span className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded tabular-nums">
+                Tr.{img.page}
+              </span>
+            ) : null}
+          </label>
+
+          <div className="flex items-center gap-1">
+            {canReorder && totalFiltered > 1 && (
+              <div className="flex items-center bg-slate-100 rounded border border-slate-200 p-0.5">
+                <button
+                  type="button"
+                  disabled={visibleIdx === 0}
+                  onClick={() => onReorder(visibleIdx, 'prev')}
+                  className="p-0.5 rounded hover:bg-white disabled:opacity-30 text-slate-600"
+                  title="Đưa ảnh lên trước (ưu tiên chèn trước)"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={visibleIdx === totalFiltered - 1}
+                  onClick={() => onReorder(visibleIdx, 'next')}
+                  className="p-0.5 rounded hover:bg-white disabled:opacity-30 text-slate-600"
+                  title="Đưa ảnh xuống sau"
+                >
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+            <span className={`text-[9.5px] font-bold px-2 py-0.5 rounded border ${badge.color}`}>
+              {badge.label}
+            </span>
+          </div>
+        </div>
+
+        <div className="relative group group/imgtip">
+          <div className="rounded-xl overflow-hidden bg-slate-50 border border-slate-100 h-44 flex items-center justify-center p-2">
+            {img.imgUrl ? (
+              <img
+                src={img.imgUrl}
+                alt={img.title}
+                loading="lazy"
+                decoding="async"
+                className="max-h-full max-w-full object-contain rounded"
+              />
+            ) : (
+              <span className="text-[11px] text-slate-400">Chưa có ảnh</span>
+            )}
+            <button
+              type="button"
+              onClick={() => onDelete(img.id)}
+              className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-lg md:opacity-0 md:group-hover:opacity-100 transition shadow-xs z-10"
+              title="Xóa ảnh khỏi thư viện"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="hidden md:block">
+            <ImageProvenanceTooltip image={img} position="bottom" />
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-start justify-between gap-1">
+            <h4 className="font-bold text-slate-900 text-xs leading-snug line-clamp-2">
+              {img.title}
+            </h4>
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Chỉnh sửa thông tin hình ảnh');
+                  return;
+                }
+                onEdit(img);
+              }}
+              className="p-1 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded transition shrink-0"
+              title="Sửa chữa thủ công thông tin hình ảnh này"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-amber-600" />
+            </button>
+          </div>
+          <p className="text-[10px] font-semibold text-emerald-700 mt-1 tabular-nums truncate">
+            {prov.weekLabel} · Chèn Mục {prov.slotCode}
+          </p>
+          {img.lessonTitle && (
+            <p className="text-[10px] font-semibold text-blue-700 mt-0.5 line-clamp-1">
+              {img.lessonTitle}
+            </p>
+          )}
+          <p className="text-slate-500 text-[10.5px] leading-relaxed mt-1 line-clamp-2">
+            {img.caption}
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-2 pt-2.5 mt-2.5 border-t border-slate-100 text-xs">
+        <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+          <div>
+            <label className="text-[9.5px] text-slate-400 font-semibold block mb-0.5">Khối lớp:</label>
+            <select
+              value={img.grade}
+              onChange={(e) => onUpdateMeta(img.id, { grade: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded p-1 text-slate-800 font-semibold focus:outline-none"
+            >
+              <option value="1">Khối 1</option>
+              <option value="2">Khối 2</option>
+              <option value="3">Khối 3</option>
+              <option value="4">Khối 4</option>
+              <option value="5">Khối 5</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[9.5px] text-slate-400 font-semibold block mb-0.5">Thư mục con:</label>
+            <select
+              value={img.folder || 'kyThuat'}
+              onChange={(e) => {
+                const f = e.target.value as SubFolderType;
+                let c: ImageCategory = 'dong_tac';
+                if (f === 'luyenTap') c = 'tap_luyen';
+                else if (f === 'vanDung') c = 'van_dung';
+                else if (f === 'troChoiKhoiDong') c = 'tro_choi_khoi_dong';
+                else if (f === 'troChoi') c = 'tro_choi';
+                else if (f === 'khoiDong') c = 'khoi_dong';
+                onUpdateMeta(img.id, { folder: f, category: c });
+              }}
+              className="w-full bg-slate-50 border border-slate-200 rounded p-1 text-slate-800 font-semibold focus:outline-none"
+            >
+              <option value="kyThuat">Động tác kỹ thuật</option>
+              <option value="luyenTap">Luyện tập</option>
+              <option value="vanDung">Vận dụng</option>
+              <option value="troChoiKhoiDong">Trò chơi khởi động</option>
+              <option value="troChoi">Trò chơi vận động</option>
+              <option value="khoiDong">Khởi động chung</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 pt-1">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Chỉnh sửa thông tin hình ảnh');
+                  return;
+                }
+                onEdit(img);
+              }}
+              className="w-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs"
+              title="Sửa chữa thủ công tên ảnh, bài học, khối lớp, thư mục, số trang hoặc thay thế tệp ảnh mới"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+              <span>✏️ Sửa Thông Tin</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Tái tạo hình ảnh bằng A.I');
+                  return;
+                }
+                onOpenImageToImage(img);
+              }}
+              className="w-full bg-gradient-to-r from-fuchsia-600 via-indigo-600 to-blue-600 hover:from-fuchsia-700 hover:to-blue-700 text-white text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs"
+              title="Tái tạo hình ảnh mới chuẩn SGK 2D bằng Dola A.I, ChatGPT hoặc phục chế làm nét"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>🦄 Tái Tạo Ảnh A.I</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {onOpenSmartClean && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGuest && onRequireAuth) {
+                    onRequireAuth('Cắt xử lý & làm sạch ảnh thông minh');
+                    return;
+                  }
+                  onOpenSmartClean(img);
+                }}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
+                title="Cắt xén kéo chuột hoặc tẩy chi tiết thừa"
+              >
+                <Scissors className="w-3 h-3 text-blue-600" /> Cắt Xử Lý
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onDownloadPng(img)}
+              className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
+              title="Tải ảnh PNG trực tiếp về máy tính"
+            >
+              <Download className="w-3 h-3 text-emerald-600" /> Tải Về
+            </button>
+
+            {onAnalyzeVision && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGuest && onRequireAuth) {
+                    onRequireAuth('Phân tích động tác bằng Gemini Vision AI');
+                    return;
+                  }
+                  onAnalyzeVision(img);
+                }}
+                className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
+                title="AI phân tích thị giác đọc động tác"
+              >
+                <Wand2 className="w-3 h-3 text-indigo-600" /> AI Đọc
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Tạo sơ đồ trò chơi trong Studio');
+                  return;
+                }
+                onOpenStudio(img);
+              }}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-2 rounded-xl transition flex items-center justify-center gap-1 shadow-2xs"
+              title="Phân tích ảnh này để dựng sơ đồ trò chơi đội hình tương tác và lưu vào Kho"
+            >
+              <Compass className="w-3.5 h-3.5 text-amber-200" />
+              <span>Tạo Sơ Đồ Trò Chơi</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Gắn ảnh vào Kế hoạch bài dạy');
+                  return;
+                }
+                onOpenSelectCell(img);
+              }}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2 px-2 rounded-xl transition flex items-center justify-center gap-1 shadow-2xs"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Gắn Vào Giáo Án</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   images,
   setImages,
@@ -164,37 +503,30 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     showToast('↩️ Đã khôi phục tên gốc cho bài học này!');
   };
 
-  // Tree expanded state
-  const [expandedGrades, setExpandedGrades] = useState<Record<string, boolean>>({
-    '1': true,
-    '2': true,
-    '3': true,
-    '4': true,
-    '5': true
-  });
-  const [expandedLessons, setExpandedLessons] = useState<Record<string, boolean>>({
-    'k1_cd2_b1': true,
-    'k2_cd2_b1': true,
-    'k3_cd1_b4': true,
-    'k4_cd2_b1': true,
-    'k5_cd2_b1': true
-  });
+  // Tree expanded state (collapsed by default on mobile to keep DOM & scrolling ultra-fast)
+  const [isMobileTreeOpen, setIsMobileTreeOpen] = useState<boolean>(false);
+  const [expandedGrades, setExpandedGrades] = useState<Record<string, boolean>>((): Record<string, boolean> =>
+    typeof window !== 'undefined' && window.innerWidth < 1024 ? {} : { '1': true }
+  );
+  const [expandedLessons, setExpandedLessons] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
+  const getPageChunkSize = () =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 16 : 28;
+  const [visibleCount, setVisibleCount] = useState<number>(getPageChunkSize);
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState<boolean>(false);
   const [reclassifyModalImage, setReclassifyModalImage] = useState<SgkImageItem | null>(null);
   const [editingImageItem, setEditingImageItem] = useState<SgkImageItem | null>(null);
 
-  const handleSaveEditedImage = (updatedItem: SgkImageItem) => {
-    setImages((prev) => {
-      const updated = prev.map((img) => (img.id === updatedItem.id ? updatedItem : img));
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+  const handleSaveEditedImage = useCallback((updatedItem: SgkImageItem) => {
+    setImages((prev) => prev.map((img) => (img.id === updatedItem.id ? updatedItem : img)));
     setEditingImageItem(null);
-  };
+  }, [setImages]);
 
-  const selectedCount = images.filter((img) => img.selected).length;
+  const selectedCount = selectedIds.size;
 
   const toggleGradeExpand = (grade: string) => {
     setExpandedGrades((prev) => ({ ...prev, [grade]: !prev[grade] }));
@@ -204,55 +536,58 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     setExpandedLessons((prev) => ({ ...prev, [lessonId]: !prev[lessonId] }));
   };
 
-  // Toggle selection
-  const handleToggleSelectAll = (checked: boolean) => {
-    setImages((prev) => prev.map((img) => ({ ...img, selected: checked })));
-  };
+  // Toggle selection (purely local state — instant <1ms on mobile, zero DB churn)
+  const handleToggleSelectAll = useCallback((checked: boolean) => {
+    if (checked) {
+      setSelectedIds(new Set(images.map((img) => img.id)));
+    } else {
+      setSelectedIds(new Set());
+    }
+  }, [images]);
 
-  const handleToggleSelectOne = (id: string, checked: boolean) => {
-    setImages((prev) =>
-      prev.map((img) => (img.id === id ? { ...img, selected: checked } : img))
-    );
-  };
+  const handleToggleSelectOne = useCallback((id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   // Bulk Delete
   const handleBatchDelete = () => {
-    const itemsToDelete = images.filter((img) => img.selected);
-    const countToDelete = itemsToDelete.length;
-    if (countToDelete === 0) {
-      alert('Vui lòng chọn ít nhất một hình ảnh để xóa!');
+    if (selectedIds.size === 0) {
+      showToast('Vui lòng chọn ít nhất một hình ảnh để xóa!');
       return;
     }
+    const countToDelete = selectedIds.size;
+    selectedIds.forEach((id) => deleteImageDB(id).catch(() => {}));
 
-    // Direct deletion from IndexedDB to guarantee persistence
-    itemsToDelete.forEach((img) => deleteImageDB(img.id).catch(() => {}));
-
-    setImages((prev) => {
-      const updated = prev.filter((img) => !img.selected);
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+    setImages((prev) => prev.filter((img) => !selectedIds.has(img.id)));
+    setSelectedIds(new Set());
     setIsConfirmDeleteOpen(false);
     showToast(`🗑️ Đã xóa vĩnh viễn ${countToDelete} hình ảnh khỏi thư viện và IndexedDB!`);
   };
 
   // Single Delete
-  const handleDeleteSingleImage = (id: string) => {
+  const handleDeleteSingleImage = useCallback((id: string) => {
     if (isGuest && onRequireAuth) {
       onRequireAuth('Xóa hình ảnh khỏi Thư viện');
       return;
     }
     deleteImageDB(id).catch(() => {});
-    setImages((prev) => {
-      const updated = prev.filter((img) => img.id !== id);
-      saveImagesDB(updated).catch(() => {});
-      return updated;
+    setImages((prev) => prev.filter((img) => img.id !== id));
+    setSelectedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
     });
     showToast('Đã xóa vĩnh viễn hình ảnh khỏi thư viện!');
-  };
+  }, [isGuest, onRequireAuth, setImages, showToast]);
 
   // Reclassify single image
-  const handleUpdateImageMetadata = (
+  const handleUpdateImageMetadata = useCallback((
     id: string,
     updates: Partial<SgkImageItem>
   ) => {
@@ -260,16 +595,12 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       onRequireAuth('Phân loại lại khối lớp / thư mục hình ảnh');
       return;
     }
-    setImages((prev) => {
-      const updated = prev.map((img) => (img.id === id ? { ...img, ...updates } : img));
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+    setImages((prev) => prev.map((img) => (img.id === id ? { ...img, ...updates } : img)));
     showToast('Đã cập nhật phân loại khối lớp & thư mục cho hình ảnh!');
-  };
+  }, [isGuest, onRequireAuth, setImages, showToast]);
 
   // Direct PNG download of single image (keeping Vietnamese title intact)
-  const handleDownloadSinglePng = (img: SgkImageItem) => {
+  const handleDownloadSinglePng = useCallback((img: SgkImageItem) => {
     if (isGuest && onRequireAuth) {
       onRequireAuth('Tải hình ảnh SGK về máy');
       return;
@@ -285,7 +616,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     a.click();
     document.body.removeChild(a);
     showToast(`💾 Đã tải "${img.title}" về máy tính!`);
-  };
+  }, [isGuest, onRequireAuth, showToast]);
 
   // Batch move to another grade
   const handleBatchMoveGrade = (targetGrade: string) => {
@@ -294,11 +625,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       return;
     }
     if (selectedCount === 0) return showToast('Vui lòng chọn ảnh trước khi chuyển khối!');
-    setImages((prev) => {
-      const updated = prev.map((img) => (img.selected ? { ...img, grade: targetGrade } : img));
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+    setImages((prev) => prev.map((img) => (selectedIds.has(img.id) ? { ...img, grade: targetGrade } : img)));
     showToast(`Đã chuyển ${selectedCount} ảnh sang Khối ${targetGrade}!`);
   };
 
@@ -316,15 +643,13 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     else if (targetFolder === 'troChoi') newCat = 'tro_choi';
     else if (targetFolder === 'khoiDong') newCat = 'khoi_dong';
 
-    setImages((prev) => {
-      const updated = prev.map((img) =>
-        img.selected
+    setImages((prev) =>
+      prev.map((img) =>
+        selectedIds.has(img.id)
           ? { ...img, folder: targetFolder, category: newCat }
           : img
-      );
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+      )
+    );
     showToast(`Đã chuyển ${selectedCount} ảnh sang thư mục mới!`);
   };
 
@@ -334,7 +659,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       onRequireAuth('Xử lý ảnh hàng loạt trên Canvas');
       return;
     }
-    const selected = images.filter((i) => i.selected);
+    const selected = images.filter((i) => selectedIds.has(i.id));
     if (selected.length === 0) {
       showToast('Vui lòng chọn ít nhất 1 hình ảnh để xử lý!');
       return;
@@ -347,7 +672,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       const updatedImages = [...images];
       for (let i = 0; i < updatedImages.length; i++) {
         const item = updatedImages[i];
-        if (!item.selected) continue;
+        if (!selectedIds.has(item.id)) continue;
 
         try {
           if (action === 'crop') {
@@ -891,57 +1216,101 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     return false;
   };
 
-  // Helper counts
-  const countByGrade = (g: string) => images.filter((img) => img.grade === g).length;
-  const countByLesson = (lessonId: string) => {
-    const folder = effectiveTree.find((f) => f.id === lessonId);
-    if (!folder) return 0;
-    return images.filter((img) => checkImageMatchesFolder(img, folder)).length;
-  };
+  // Precompute all tree counts in ONE single pass (avoids ~80 full scans per render)
+  const treeCounts = useMemo(() => {
+    const byGrade: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+    const byLesson: Record<string, number> = {};
+    const bySubFolder: Record<string, Record<string, number>> = {};
 
-  const countBySubFolder = (lessonId: string, subFolder: string) => {
-    const folder = effectiveTree.find((f) => f.id === lessonId);
-    if (!folder) return 0;
-    return images.filter((img) => checkImageMatchesFolder(img, folder) && checkImageMatchesSubFolder(img, subFolder)).length;
-  };
+    const lessonsByGrade = new Map<string, SgkLessonFolder[]>();
+    effectiveTree.forEach((folder) => {
+      const gKey = String(folder.grade);
+      const list = lessonsByGrade.get(gKey) || [];
+      list.push(folder);
+      lessonsByGrade.set(gKey, list);
+      byLesson[folder.id] = 0;
+      bySubFolder[folder.id] = {
+        khoiDong: 0,
+        troChoiKhoiDong: 0,
+        kyThuat: 0,
+        luyenTap: 0,
+        troChoi: 0,
+        vanDung: 0,
+      };
+    });
 
-  // Filtered & Deterministically Sorted Image List (defaults to SGK Tree -> 6 Subfolders -> sortOrder -> Page -> Title)
-  const filteredImages = useMemo(() => {
-    const matched = images.filter((img) => {
-      // 1. Search filter
-      const matchSearch =
-        !searchTerm ||
-        img.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        img.caption.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (img.topicTitle && img.topicTitle.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (img.lessonTitle && img.lessonTitle.toLowerCase().includes(searchTerm.toLowerCase()));
+    const resolveSubFolderKey = (img: SgkImageItem): SubFolderType => {
+      if (img.folder && bySubFolder && (img.folder === 'khoiDong' || img.folder === 'troChoiKhoiDong' || img.folder === 'kyThuat' || img.folder === 'luyenTap' || img.folder === 'troChoi' || img.folder === 'vanDung')) {
+        return img.folder;
+      }
+      if (img.category === 'tap_luyen') return 'luyenTap';
+      if (img.category === 'van_dung') return 'vanDung';
+      if (img.category === 'tro_choi_khoi_dong') return 'troChoiKhoiDong';
+      if (img.category === 'tro_choi') return 'troChoi';
+      if (img.category === 'khoi_dong') return 'khoiDong';
+      return 'kyThuat';
+    };
 
-      // 2. Grade filter
-      const matchGrade = filterGrade === 'all' || img.grade === filterGrade;
-
-      // 3. Lesson / Tree filter
-      let matchLesson = true;
-      if (selectedLessonId !== 'all') {
-        const folder = effectiveTree.find((f) => f.id === selectedLessonId);
-        if (folder) {
-          matchLesson = checkImageMatchesFolder(img, folder);
+    images.forEach((img) => {
+      const gKey = String(img.grade || '');
+      if (byGrade[gKey] !== undefined) byGrade[gKey] += 1;
+      const gradeFolders = lessonsByGrade.get(gKey);
+      if (!gradeFolders) return;
+      const subKey = resolveSubFolderKey(img);
+      for (let i = 0; i < gradeFolders.length; i++) {
+        const folder = gradeFolders[i];
+        if (doesImageBelongToSgkLesson(img, folder)) {
+          byLesson[folder.id] += 1;
+          bySubFolder[folder.id][subKey] += 1;
         }
       }
+    });
 
-      // 4. Sub-folder filter
-      let matchSubFolder = true;
-      if (selectedSubFolder !== 'all') {
-        matchSubFolder = checkImageMatchesSubFolder(img, selectedSubFolder);
-      }
+    return { byGrade, byLesson, bySubFolder };
+  }, [images, effectiveTree]);
+
+  const countByGrade = (g: string) => treeCounts.byGrade[g] || 0;
+  const countByLesson = (lessonId: string) => treeCounts.byLesson[lessonId] || 0;
+  const countBySubFolder = (lessonId: string, subFolder: string) =>
+    treeCounts.bySubFolder[lessonId]?.[subFolder] || 0;
+
+  // Filtered & Deterministically Sorted Image List (uses deferredSearchTerm so typing is instant)
+  const filteredImages = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase();
+    const activeLessonFolder =
+      selectedLessonId !== 'all' ? effectiveTree.find((f) => f.id === selectedLessonId) : undefined;
+
+    const matched = images.filter((img) => {
+      const matchSearch =
+        !q ||
+        img.title.toLowerCase().includes(q) ||
+        img.caption.toLowerCase().includes(q) ||
+        (img.topicTitle && img.topicTitle.toLowerCase().includes(q)) ||
+        (img.lessonTitle && img.lessonTitle.toLowerCase().includes(q));
+
+      const matchGrade = filterGrade === 'all' || img.grade === filterGrade;
+      const matchLesson = !activeLessonFolder || checkImageMatchesFolder(img, activeLessonFolder);
+      const matchSubFolder =
+        selectedSubFolder === 'all' || checkImageMatchesSubFolder(img, selectedSubFolder);
 
       return matchSearch && matchGrade && matchLesson && matchSubFolder;
     });
 
     return sortLibraryImages(matched, sortMode, effectiveTree);
-  }, [images, searchTerm, filterGrade, selectedLessonId, selectedSubFolder, sortMode, effectiveTree]);
+  }, [images, deferredSearchTerm, filterGrade, selectedLessonId, selectedSubFolder, sortMode, effectiveTree]);
+
+  // Reset progressive chunk count whenever active filter changes
+  useEffect(() => {
+    setVisibleCount(getPageChunkSize());
+  }, [deferredSearchTerm, filterGrade, selectedLessonId, selectedSubFolder, sortMode]);
+
+  const displayedImages = useMemo(
+    () => filteredImages.slice(0, visibleCount),
+    [filteredImages, visibleCount]
+  );
 
   // Move an image earlier/later inside the currently browsed folder and persist sortOrder for auto-matcher
-  const handleReorderFilteredImage = (visibleIdx: number, direction: 'prev' | 'next') => {
+  const handleReorderFilteredImage = useCallback((visibleIdx: number, direction: 'prev' | 'next') => {
     if (isGuest && onRequireAuth) {
       onRequireAuth('Sắp xếp thứ tự hình ảnh trong thư mục');
       return;
@@ -958,16 +1327,12 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       orderMap.set(item.id, (idx + 1) * 10);
     });
 
-    setImages((prev) => {
-      const updated = prev.map((img) =>
-        orderMap.has(img.id) ? { ...img, sortOrder: orderMap.get(img.id) } : img
-      );
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+    setImages((prev) =>
+      prev.map((img) => (orderMap.has(img.id) ? { ...img, sortOrder: orderMap.get(img.id) } : img))
+    );
     if (sortMode !== 'sgk') setSortMode('sgk');
     showToast('↕️ Đã cập nhật thứ tự ảnh trong cây thư mục (tự động ưu tiên khi chèn giáo án)!');
-  };
+  }, [isGuest, onRequireAuth, filteredImages, setImages, sortMode, showToast]);
 
   const handleResetFolderSortOrder = () => {
     if (isGuest && onRequireAuth) {
@@ -975,16 +1340,14 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       return;
     }
     const visibleIds = new Set(filteredImages.map((it) => it.id));
-    setImages((prev) => {
-      const updated = prev.map((img) => {
+    setImages((prev) =>
+      prev.map((img) => {
         if (!visibleIds.has(img.id) || img.sortOrder === undefined) return img;
         const copy = { ...img };
         delete copy.sortOrder;
         return copy;
-      });
-      saveImagesDB(updated).catch(() => {});
-      return updated;
-    });
+      })
+    );
     setSortMode('sgk');
     showToast('✅ Đã sắp xếp lại hình ảnh theo đúng thứ tự bài học & trang SGK!');
   };
@@ -1579,9 +1942,31 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       </div>
 
       {/* Main Content Area: Left Hierarchical Folder Tree + Right Images Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
+        {/* Mobile Collapsible Tree Trigger (keeps initial mobile paint & scroll super fast) */}
+        <div className="lg:hidden">
+          <button
+            type="button"
+            onClick={() => setIsMobileTreeOpen((v) => !v)}
+            className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-center justify-between text-xs font-bold text-slate-800 cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <FolderTree className="w-4 h-4 text-blue-600 shrink-0" />
+              <span>Cây Thư Mục Bài Học SGK</span>
+            </span>
+            <span className="text-[11px] font-bold text-blue-600 flex items-center gap-1">
+              {isMobileTreeOpen ? 'Thu gọn' : 'Mở chọn bài'}
+              {isMobileTreeOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+            </span>
+          </button>
+        </div>
+
         {/* Left: Tree Directory Sidebar */}
-        <div className="lg:col-span-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col max-h-[800px]">
+        <div
+          className={`${
+            isMobileTreeOpen ? 'flex' : 'hidden lg:flex'
+          } lg:col-span-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex-col max-h-[540px] lg:max-h-[800px]`}
+        >
           <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
             <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
               <FolderTree className="w-4 h-4 text-blue-600" />
@@ -2118,293 +2503,52 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {filteredImages.map((img, visibleIdx) => {
-                const badge = folderBadge(img.folder, img.category);
-                const prov = resolveImageUsageProvenance(img);
-                return (
-                  <div
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {displayedImages.map((img, visibleIdx) => (
+                  <ImageLibraryCard
                     key={img.id}
-                    className={`bg-white rounded-2xl border p-4 shadow-xs flex flex-col justify-between hover:shadow-md transition relative ${
-                      img.selected ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
-                    }`}
+                    img={img}
+                    visibleIdx={visibleIdx}
+                    isSelected={selectedIds.has(img.id)}
+                    canReorder={sortMode === 'sgk'}
+                    totalFiltered={filteredImages.length}
+                    badge={folderBadge(img.folder, img.category)}
+                    isGuest={isGuest}
+                    onToggleSelect={handleToggleSelectOne}
+                    onReorder={handleReorderFilteredImage}
+                    onDelete={handleDeleteSingleImage}
+                    onEdit={setEditingImageItem}
+                    onUpdateMeta={handleUpdateImageMetadata}
+                    onOpenImageToImage={setImageToImageModalItem}
+                    onOpenSmartClean={onOpenSmartClean}
+                    onDownloadPng={handleDownloadSinglePng}
+                    onAnalyzeVision={onAnalyzeVision}
+                    onOpenStudio={setStudioRefImage}
+                    onOpenSelectCell={onOpenSelectCellModal}
+                    onRequireAuth={onRequireAuth}
+                  />
+                ))}
+              </div>
+
+              {visibleCount < filteredImages.length && (
+                <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-center gap-2.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => prev + 24)}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs cursor-pointer"
                   >
-                    <div className="space-y-3">
-                      {/* Card Header */}
-                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                        <label className="flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={!!img.selected}
-                            onChange={(e) => handleToggleSelectOne(img.id, e.target.checked)}
-                            className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                          />
-                          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded tabular-nums">
-                            #{visibleIdx + 1}
-                          </span>
-                          <span className="text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded tabular-nums">
-                            Khối Lớp {img.grade}
-                          </span>
-                          {img.page ? (
-                            <span className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded tabular-nums">
-                              Tr.{img.page}
-                            </span>
-                          ) : null}
-                        </label>
-
-                        <div className="flex items-center gap-1">
-                          {sortMode === 'sgk' && filteredImages.length > 1 && (
-                            <div className="flex items-center bg-slate-100 rounded border border-slate-200 p-0.5">
-                              <button
-                                type="button"
-                                disabled={visibleIdx === 0}
-                                onClick={() => handleReorderFilteredImage(visibleIdx, 'prev')}
-                                className="p-0.5 rounded hover:bg-white disabled:opacity-30 text-slate-600"
-                                title="Đưa ảnh lên trước (ưu tiên chèn trước)"
-                              >
-                                <ArrowLeft className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={visibleIdx === filteredImages.length - 1}
-                                onClick={() => handleReorderFilteredImage(visibleIdx, 'next')}
-                                className="p-0.5 rounded hover:bg-white disabled:opacity-30 text-slate-600"
-                                title="Đưa ảnh xuống sau"
-                              >
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            </div>
-                          )}
-                          <span
-                            className={`text-[9.5px] font-bold px-2 py-0.5 rounded border ${badge.color}`}
-                          >
-                            {badge.label}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Image Preview Box + Hover Usage Provenance Tooltip */}
-                      <div className="relative group group/imgtip">
-                        <div className="rounded-xl overflow-hidden bg-slate-50 border border-slate-100 h-44 flex items-center justify-center p-2">
-                          {img.imgUrl ? (
-                            <img
-                              src={img.imgUrl}
-                              alt={img.title}
-                              className="max-h-full max-w-full object-contain rounded"
-                            />
-                          ) : (
-                            <span className="text-[11px] text-slate-400">Chưa có ảnh</span>
-                          )}
-                          <button
-                            onClick={() => handleDeleteSingleImage(img.id)}
-                            className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition shadow-xs z-10"
-                            title="Xóa ảnh khỏi thư viện"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <ImageProvenanceTooltip image={img} position="bottom" />
-                      </div>
-
-                      {/* Image Info & Hierarchy Tags */}
-                      <div>
-                        <div className="flex items-start justify-between gap-1">
-                          <h4 className="font-bold text-slate-900 text-xs leading-snug line-clamp-2">
-                            {img.title}
-                          </h4>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isGuest && onRequireAuth) {
-                                onRequireAuth('Chỉnh sửa thông tin hình ảnh');
-                                return;
-                              }
-                              setEditingImageItem(img);
-                            }}
-                            className="p-1 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded transition shrink-0"
-                            title="Sửa chữa thủ công thông tin hình ảnh này"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-                          </button>
-                        </div>
-                        <p className="text-[10px] font-semibold text-emerald-700 mt-1 tabular-nums truncate">
-                          {prov.weekLabel} · Chèn Mục {prov.slotCode}
-                        </p>
-                        {img.lessonTitle && (
-                          <p className="text-[10px] font-semibold text-blue-700 mt-0.5 line-clamp-1">
-                            {img.lessonTitle}
-                          </p>
-                        )}
-                        <p className="text-slate-500 text-[10.5px] leading-relaxed mt-1 line-clamp-2">
-                          {img.caption}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Quick Move / Reclassify Menu */}
-                    <div className="space-y-2 pt-2.5 mt-2.5 border-t border-slate-100 text-xs">
-                      <div className="grid grid-cols-2 gap-2 text-[10.5px]">
-                        <div>
-                          <label className="text-[9.5px] text-slate-400 font-semibold block mb-0.5">Khối lớp:</label>
-                          <select
-                            value={img.grade}
-                            onChange={(e) => handleUpdateImageMetadata(img.id, { grade: e.target.value })}
-                            className="w-full bg-slate-50 border border-slate-200 rounded p-1 text-slate-800 font-semibold focus:outline-none"
-                          >
-                            <option value="1">Khối 1</option>
-                            <option value="2">Khối 2</option>
-                            <option value="3">Khối 3</option>
-                            <option value="4">Khối 4</option>
-                            <option value="5">Khối 5</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="text-[9.5px] text-slate-400 font-semibold block mb-0.5">Thư mục con:</label>
-                          <select
-                            value={img.folder || 'kyThuat'}
-                            onChange={(e) => {
-                              const f = e.target.value as SubFolderType;
-                              let c: ImageCategory = 'dong_tac';
-                              if (f === 'luyenTap') c = 'tap_luyen';
-                              else if (f === 'vanDung') c = 'van_dung';
-                              else if (f === 'troChoiKhoiDong') c = 'tro_choi_khoi_dong';
-                              else if (f === 'troChoi') c = 'tro_choi';
-                              else if (f === 'khoiDong') c = 'khoi_dong';
-                              handleUpdateImageMetadata(img.id, { folder: f, category: c });
-                            }}
-                            className="w-full bg-slate-50 border border-slate-200 rounded p-1 text-slate-800 font-semibold focus:outline-none"
-                          >
-                            <option value="kyThuat">Động tác kỹ thuật</option>
-                            <option value="luyenTap">Luyện tập</option>
-                            <option value="vanDung">Vận dụng</option>
-                            <option value="troChoiKhoiDong">Trò chơi khởi động</option>
-                            <option value="troChoi">Trò chơi vận động</option>
-                            <option value="khoiDong">Khởi động chung</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="space-y-1.5 pt-1">
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isGuest && onRequireAuth) {
-                                onRequireAuth('Chỉnh sửa thông tin hình ảnh');
-                                return;
-                              }
-                              setEditingImageItem(img);
-                            }}
-                            className="w-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs"
-                            title="Sửa chữa thủ công tên ảnh, bài học, khối lớp, thư mục, số trang hoặc thay thế tệp ảnh mới"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                            <span>✏️ Sửa Thông Tin</span>
-                            {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isGuest && onRequireAuth) {
-                                onRequireAuth('Tái tạo hình ảnh bằng A.I');
-                                return;
-                              }
-                              setImageToImageModalItem(img);
-                            }}
-                            className="w-full bg-gradient-to-r from-fuchsia-600 via-indigo-600 to-blue-600 hover:from-fuchsia-700 hover:to-blue-700 text-white text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs"
-                            title="Tái tạo hình ảnh mới chuẩn SGK 2D bằng Dola A.I, ChatGPT hoặc phục chế làm nét"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                            <span>🦄 Tái Tạo Ảnh A.I</span>
-                            {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {onOpenSmartClean && (
-                            <button
-                              onClick={() => {
-                                if (isGuest && onRequireAuth) {
-                                  onRequireAuth('Cắt xử lý & làm sạch ảnh thông minh');
-                                  return;
-                                }
-                                onOpenSmartClean(img);
-                              }}
-                              className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
-                              title="Cắt xén kéo chuột hoặc tẩy chi tiết thừa"
-                            >
-                              <Scissors className="w-3 h-3 text-blue-600" /> Cắt Xử Lý
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadSinglePng(img)}
-                            className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
-                            title="Tải ảnh PNG trực tiếp về máy tính"
-                          >
-                            <Download className="w-3 h-3 text-emerald-600" /> Tải Về
-                          </button>
-
-                          {onAnalyzeVision && (
-                            <button
-                              onClick={() => {
-                                if (isGuest && onRequireAuth) {
-                                  onRequireAuth('Phân tích động tác bằng Gemini Vision AI');
-                                  return;
-                                }
-                                onAnalyzeVision(img);
-                              }}
-                              className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
-                              title="AI phân tích thị giác đọc động tác"
-                            >
-                              <Wand2 className="w-3 h-3 text-indigo-600" /> AI Đọc
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isGuest && onRequireAuth) {
-                                onRequireAuth('Tạo sơ đồ trò chơi trong Studio');
-                                return;
-                              }
-                              setStudioRefImage(img);
-                            }}
-                            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-2 rounded-xl transition flex items-center justify-center gap-1 shadow-2xs"
-                            title="Phân tích ảnh này để dựng sơ đồ trò chơi đội hình tương tác và lưu vào Kho"
-                          >
-                            <Compass className="w-3.5 h-3.5 text-amber-200" />
-                            <span>Tạo Sơ Đồ Trò Chơi</span>
-                            {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isGuest && onRequireAuth) {
-                                onRequireAuth('Gắn ảnh vào Kế hoạch bài dạy');
-                                return;
-                              }
-                              onOpenSelectCellModal(img);
-                            }}
-                            className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2 px-2 rounded-xl transition flex items-center justify-center gap-1 shadow-2xs"
-                          >
-                            <PlusCircle className="w-3.5 h-3.5" />
-                            <span>Gắn Vào Giáo Án</span>
-                            {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    Xem thêm {Math.min(24, filteredImages.length - visibleCount)} ảnh (đang hiện {displayedImages.length}/{filteredImages.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount(filteredImages.length)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Hiện tất cả ({filteredImages.length})
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2453,18 +2597,10 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
         onClose={() => setImageToImageModalItem(null)}
         sourceImage={imageToImageModalItem}
         onSaveGeneratedImage={(newImg) => {
-          setImages((prev) => {
-            const updated = [newImg, ...prev];
-            saveImagesDB(updated).catch(() => {});
-            return updated;
-          });
+          setImages((prev) => [newImg, ...prev]);
         }}
         onReplaceImage={(oldId, updatedImg) => {
-          setImages((prev) => {
-            const updated = prev.map((img) => (img.id === oldId ? updatedImg : img));
-            saveImagesDB(updated).catch(() => {});
-            return updated;
-          });
+          setImages((prev) => prev.map((img) => (img.id === oldId ? updatedImg : img)));
         }}
         showToast={showToast}
       />

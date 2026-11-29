@@ -197,6 +197,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                   src={currentSlide.bannerImage}
                   alt={`Minh họa sân trường GDTC tiểu học ${currentSlide.name}`}
                   referrerPolicy="no-referrer"
+                  decoding="async"
                   onError={() =>
                     setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
                   }
@@ -235,10 +236,10 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                         : 'Đã tắt hiệu ứng rơi theo mùa.'
                     );
                   }}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 backdrop-blur-md border cursor-pointer ${
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 md:backdrop-blur-md border cursor-pointer ${
                     effectsEnabled
                       ? 'bg-white/20 text-white border-white/30 hover:bg-white/30'
-                      : 'bg-black/30 text-white/80 border-white/15 hover:bg-black/45'
+                      : 'bg-black/40 text-white/80 border-white/15 hover:bg-black/55'
                   }`}
                   title="Bật hoặc tắt hiệu ứng hoa đào / nắng / lá thu / tuyết rơi"
                 >
@@ -251,7 +252,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAutoPlaying((v) => !v)}
-                  className="min-h-[34px] min-w-[34px] px-2.5 py-1 rounded-xl bg-black/30 hover:bg-black/50 text-white border border-white/20 backdrop-blur-md flex items-center justify-center gap-1 text-xs font-bold cursor-pointer"
+                  className="min-h-[34px] min-w-[34px] px-2.5 py-1 rounded-xl bg-black/40 hover:bg-black/55 text-white border border-white/20 md:backdrop-blur-md flex items-center justify-center gap-1 text-xs font-bold cursor-pointer"
                   title={isAutoPlaying ? 'Tạm dừng tự động trượt slide' : 'Tiếp tục tự động trượt slide'}
                   aria-label={isAutoPlaying ? 'Tạm dừng slide' : 'Chạy slide'}
                 >
@@ -261,7 +262,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={toggleBannerCollapsed}
-                  className="min-h-[34px] px-2.5 py-1 rounded-xl bg-black/30 hover:bg-black/50 text-white border border-white/20 backdrop-blur-md text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl bg-black/40 hover:bg-black/55 text-white border border-white/20 md:backdrop-blur-md text-xs font-bold flex items-center gap-1 cursor-pointer"
                   title="Thu gọn banner để mở rộng không gian soạn bảng giáo án"
                 >
                   <ChevronUp className="w-4 h-4" />
@@ -314,7 +315,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={handleQuickPlaySeasonMusic}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 backdrop-blur-md font-bold text-sm flex items-center gap-2 cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/20 hover:bg-white/25 text-white border border-white/30 md:backdrop-blur-md font-bold text-sm flex items-center gap-2 cursor-pointer"
                   title={`Phát ngay giai điệu thư giãn của ${currentSlide.name}`}
                 >
                   <Volume2 className="w-4 h-4 text-amber-300" />
@@ -325,7 +326,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenRelaxLounge('video')}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 backdrop-blur-md font-bold text-sm flex items-center gap-2 cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/20 hover:bg-white/25 text-white border border-white/30 md:backdrop-blur-md font-bold text-sm flex items-center gap-2 cursor-pointer"
                 >
                   <Film className="w-4 h-4 text-sky-300" />
                   <span>Xem Video</span>
@@ -337,7 +338,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             <div className="relative z-10 flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-white/15">
               <div className="flex items-center gap-2 shrink-0">
                 {/* 4 Season Slide Dots */}
-                <div className="flex items-center gap-1.5 bg-black/35 backdrop-blur-md p-1 rounded-xl border border-white/15">
+                <div className="flex items-center gap-1.5 bg-black/45 md:backdrop-blur-md p-1 rounded-xl border border-white/15">
                   {SEASON_THEMES.map((item, idx) => {
                     const active = idx === slideIdx;
                     const applied = item.id === season;

@@ -313,7 +313,7 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
       {/* 3. MOBILE SLIDE-IN RIGHT DRAWER (Portal above Header & BottomBar) */}
       {isOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex justify-end no-print"
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/45 flex justify-end no-print"
           onClick={onClose}
         >
           <aside

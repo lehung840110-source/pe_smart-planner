@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Header } from './components/Header';
 import { LeftSidebarNav } from './components/LeftSidebarNav';
 import { TabScan } from './components/TabScan';
@@ -28,7 +28,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
 import { RelaxationLoungeModal, FloatingMiniAudioBar } from './components/RelaxationLoungeModal';
-import { motion } from 'motion/react';
 import {
   FormationDiagram,
   CUSTOM_FORMATIONS_CHANGED_EVENT,
@@ -868,47 +867,61 @@ export default function App() {
     loadIndexedDB();
   }, []);
 
-  // 2. Persist to IndexedDB on state changes (Asynchronous & Gigabyte capable)
+  // 2. Persist to IndexedDB on state changes (Debounced to keep mobile UI & typing silky-smooth)
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       saveImagesDB(images).catch((e) => console.warn('Error syncing images to DB', e));
-    }
+    }, 450);
+    return () => window.clearTimeout(t);
   }, [images]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       saveScenariosDB(scenarios).catch((e) => console.warn('Error syncing scenarios to DB', e));
-    }
+    }, 450);
+    return () => window.clearTimeout(t);
   }, [scenarios]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('school_settings', schoolSettings);
-    }
+    }, 350);
+    return () => window.clearTimeout(t);
   }, [schoolSettings]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('master_plan', currentMasterPlan);
-    }
+    }, 500);
+    return () => window.clearTimeout(t);
   }, [currentMasterPlan]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('gdtc_all_master_plans', allMasterPlans);
-    }
+    }, 500);
+    return () => window.clearTimeout(t);
   }, [allMasterPlans]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       savePlanVersionStoreDB(planVersionStore).catch((e) => console.warn('Error syncing version store', e));
-    }
+    }, 500);
+    return () => window.clearTimeout(t);
   }, [planVersionStore]);
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('user_custom_templates', userCustomTemplates);
-    }
+    }, 350);
+    return () => window.clearTimeout(t);
   }, [userCustomTemplates]);
 
   useEffect(() => {
@@ -1676,11 +1689,11 @@ export default function App() {
     }
     const shortKey = `k${normalized.grade}_t${normalized.lessonNum}`;
     const weekKey = `${shortKey}_w${normalized.week}`;
-    setAllMasterPlans((prev) => {
-      const next = { ...prev, [shortKey]: normalized, [weekKey]: normalized };
-      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
-      return next;
-    });
+    setAllMasterPlans((prev) => ({
+      ...prev,
+      [shortKey]: normalized,
+      [weekKey]: normalized
+    }));
     if (
       Number(normalized.week) === Number(week) &&
       Number(normalized.grade) === Number(grade) &&
@@ -1720,11 +1733,7 @@ export default function App() {
       setPlanVersionStore(updatedStore);
       savePlanVersionStoreDB(updatedStore).catch(() => {});
     }
-    setAllMasterPlans((prev) => {
-      const next = { ...prev, ...dictUpdates };
-      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
-      return next;
-    });
+    setAllMasterPlans((prev) => ({ ...prev, ...dictUpdates }));
     if (sourceTab === 'tab-generator' && plansToSave[0]) {
       const firstNorm = normalizeMasterPlan(plansToSave[0]);
       setAppStateDB('master_plan', firstNorm).catch(() => {});
@@ -1754,11 +1763,7 @@ export default function App() {
     const snap = normalizeMasterPlan(res.savedVersion.snapshot);
     const shortKey = `k${snap.grade}_t${snap.lessonNum}`;
     const weekKey = `${shortKey}_w${snap.week}`;
-    setAllMasterPlans((prev) => {
-      const next = { ...prev, [shortKey]: snap, [weekKey]: snap };
-      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
-      return next;
-    });
+    setAllMasterPlans((prev) => ({ ...prev, [shortKey]: snap, [weekKey]: snap }));
 
     if (
       Number(snap.week) === Number(week) &&
@@ -1798,11 +1803,7 @@ export default function App() {
     planVersionStoreRef.current = nextStore;
     setPlanVersionStore(nextStore);
     savePlanVersionStoreDB(nextStore).catch(() => {});
-    setAllMasterPlans((prev) => {
-      const next = { ...prev, ...dictUpdates };
-      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
-      return next;
-    });
+    setAllMasterPlans((prev) => ({ ...prev, ...dictUpdates }));
 
     // If current Tab 5 lesson is among these plans, keep it synced silently without wiping Tab 6
     const matchingTab5 = plans.find(
@@ -1898,9 +1899,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('current_lesson_rows', lessonRows);
-    }
+    }, 650);
+    return () => window.clearTimeout(t);
   }, [lessonRows]);
 
   // Context switching in Tab 5: load last edited version when switching (week, grade, lessonNum)
@@ -2328,13 +2331,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (isDbLoadedRef.current) {
+    if (!isDbLoadedRef.current) return;
+    const t = window.setTimeout(() => {
       setAppStateDB('active_week', week);
       setAppStateDB('active_grade', grade);
       setAppStateDB('active_lesson_num', lessonNum);
       setAppStateDB('active_topic', topic);
       setAppStateDB('active_title', title);
-    }
+    }, 350);
+    return () => window.clearTimeout(t);
   }, [week, grade, lessonNum, topic, title]);
 
   const handleTabChange = (nextTab: string) => {
@@ -2444,12 +2449,17 @@ export default function App() {
     );
   };
 
-  const showToast = (msg: string) => {
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMessage((current) => (current === msg ? null : current));
+      toastTimerRef.current = null;
     }, 3400);
-  };
+  }, []);
 
   const handleResetData = async () => {
     if (isAccessLocked) {
@@ -3240,13 +3250,7 @@ export default function App() {
           showToast={showToast}
         />
 
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0.4, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="flex-1 flex flex-col"
-        >
+        <div key={activeTab} className="flex-1 flex flex-col">
         {activeTab === 'tab-scan' && (
           isAccessLocked ? (
             <LockedFeatureGate
@@ -3644,7 +3648,7 @@ export default function App() {
             showToast={showToast}
           />
         )}
-        </motion.div>
+        </div>
         </main>
       </div>
 

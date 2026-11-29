@@ -745,7 +745,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mobile Bottom Sheet Drawer: 4-Season Theme Picker + All 9 Tabs + All Quick Tools */}
       {isMobileMenuOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end no-print"
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-end no-print"
           onClick={() => setIsMobileMenuOpen(false)}
         >
           <div

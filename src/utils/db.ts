@@ -9,9 +9,14 @@ export const STORES = {
   APP_STATE: 'app_state',
 };
 
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) return cachedDbPromise;
+
+  cachedDbPromise = new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
+      cachedDbPromise = null;
       return reject(new Error('IndexedDB is not supported in this browser'));
     }
 
@@ -34,14 +39,28 @@ function openDatabase(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = (event: Event) => {
-      resolve((event.target as IDBOpenDBRequest).result);
+      const db = (event.target as IDBOpenDBRequest).result;
+      db.onversionchange = () => {
+        db.close();
+        cachedDbPromise = null;
+      };
+      db.onclose = () => {
+        cachedDbPromise = null;
+      };
+      resolve(db);
     };
 
     request.onerror = (event: Event) => {
+      cachedDbPromise = null;
       reject((event.target as IDBOpenDBRequest).error);
     };
   });
+
+  return cachedDbPromise;
 }
+
+const lastPersistedImagesMap = new Map<string, SgkImageItem>();
+const lastPersistedAppStateRefs = new Map<string, unknown>();
 
 const MAX_LS_MIRROR_CHARS = 350_000;
 
@@ -145,7 +164,10 @@ export async function getAllImagesDB(): Promise<SgkImageItem[]> {
 
   // Merge unique by ID
   const map = new Map<string, SgkImageItem>();
-  idbImages.forEach((img) => map.set(img.id, img));
+  idbImages.forEach((img) => {
+    map.set(img.id, img);
+    lastPersistedImagesMap.set(img.id, img);
+  });
   customMirror.forEach((img) => {
     if (!map.has(img.id)) {
       map.set(img.id, img);
@@ -182,6 +204,7 @@ export async function saveImageDB(image: SgkImageItem): Promise<void> {
     req.onerror = () => reject(req.error);
     tx.onabort = () => reject(new Error('Transaction aborted'));
   });
+  lastPersistedImagesMap.set(image.id, image);
 
   if (isUserCustomImage(image) && (image.imgUrl?.length || 0) <= 80_000) {
     try {
@@ -196,39 +219,71 @@ export async function saveImageDB(image: SgkImageItem): Promise<void> {
 }
 
 export async function saveImagesDB(images: SgkImageItem[]): Promise<void> {
+  const incomingById = new Map<string, SgkImageItem>();
+  images.forEach((img) => incomingById.set(String(img.id), img));
+
+  const changedImages: SgkImageItem[] = [];
+  let hasCustomChanges = false;
+
+  images.forEach((img) => {
+    const prevRef = lastPersistedImagesMap.get(img.id);
+    if (prevRef !== img) {
+      changedImages.push(img);
+      if (isUserCustomImage(img)) hasCustomChanges = true;
+    }
+  });
+
+  const removedIds: string[] = [];
+  lastPersistedImagesMap.forEach((prevImg, id) => {
+    if (!incomingById.has(id)) {
+      removedIds.push(id);
+      if (isUserCustomImage(prevImg)) hasCustomChanges = true;
+    }
+  });
+
+  // Fast path: nothing changed since last DB sync
+  if (lastPersistedImagesMap.size > 0 && changedImages.length === 0 && removedIds.length === 0) {
+    return;
+  }
+
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORES.IMAGES, 'readwrite');
     const store = tx.objectStore(STORES.IMAGES);
 
-    // Retrieve all existing keys to safely remove deleted ones without clearing entire DB
-    const getKeysReq = store.getAllKeys();
-    getKeysReq.onsuccess = () => {
-      const existingKeys = new Set((getKeysReq.result || []).map(String));
-      const incomingKeys = new Set(images.map((img) => String(img.id)));
-
-      // Delete only keys that were removed
-      existingKeys.forEach((key) => {
-        if (!incomingKeys.has(key)) {
-          store.delete(key);
-        }
-      });
-
-      // Put all current images
-      images.forEach((img) => {
-        store.put(img);
-      });
-    };
+    if (lastPersistedImagesMap.size === 0) {
+      const getKeysReq = store.getAllKeys();
+      getKeysReq.onsuccess = () => {
+        const existingKeys = new Set((getKeysReq.result || []).map(String));
+        existingKeys.forEach((key) => {
+          if (!incomingById.has(key)) {
+            store.delete(key);
+          }
+        });
+        images.forEach((img) => {
+          store.put(img);
+        });
+      };
+    } else {
+      removedIds.forEach((key) => store.delete(key));
+      changedImages.forEach((img) => store.put(img));
+    }
 
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(new Error('Transaction aborted'));
   });
 
-  mirrorLightweightCustomImages(images);
+  lastPersistedImagesMap.clear();
+  images.forEach((img) => lastPersistedImagesMap.set(img.id, img));
+
+  if (hasCustomChanges || lastPersistedImagesMap.size === images.length && changedImages.length === images.length) {
+    mirrorLightweightCustomImages(images);
+  }
 }
 
 export async function deleteImageDB(id: string): Promise<void> {
+  lastPersistedImagesMap.delete(id);
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORES.IMAGES, 'readwrite');
@@ -250,6 +305,7 @@ export async function deleteImageDB(id: string): Promise<void> {
 }
 
 export async function clearImagesDB(): Promise<void> {
+  lastPersistedImagesMap.clear();
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORES.IMAGES, 'readwrite');
@@ -325,15 +381,19 @@ export async function getAppStateDB<T>(key: string, defaultValue: T): Promise<T>
 }
 
 export async function setAppStateDB<T>(key: string, value: T): Promise<void> {
+  if (lastPersistedAppStateRefs.has(key) && lastPersistedAppStateRefs.get(key) === value) {
+    return;
+  }
   try {
     const db = await openDatabase();
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORES.APP_STATE, 'readwrite');
       const store = tx.objectStore(STORES.APP_STATE);
       const req = store.put({ key, value });
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
+    lastPersistedAppStateRefs.set(key, value);
   } catch (e) {
     console.warn('Error saving state to IndexedDB', e);
   }

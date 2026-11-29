@@ -290,11 +290,21 @@ html[data-ui-scale="large"] {
 
   button,
   [role="button"],
+  a,
   select,
   input,
   textarea {
-    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-    transition-duration: 160ms;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"],
+  select,
+  input,
+  textarea {
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: 120ms;
     transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -318,6 +328,24 @@ html[data-ui-scale="large"] {
   border-color: var(--season-border);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+}
+
+@media (max-width: 1024px) {
+  html,
+  body {
+    background-attachment: scroll;
+  }
+
+  .season-header-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: var(--season-surface);
+  }
+
+  .season-particle-fall,
+  .season-particle-mote {
+    will-change: auto;
+  }
 }
 
 .season-nav-strip {

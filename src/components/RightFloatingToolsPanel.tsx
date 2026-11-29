@@ -823,7 +823,7 @@ export const RightFloatingToolsPanel: React.FC<RightFloatingToolsPanelProps> = (
       {/* 3. MOBILE SLIDE-IN RIGHT DRAWER */}
       {isOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-end no-print"
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex justify-end no-print"
           onClick={onClose}
         >
           <aside

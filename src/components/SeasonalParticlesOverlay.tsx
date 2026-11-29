@@ -14,13 +14,15 @@ interface ParticleSpec {
 export const SeasonalParticlesOverlay: React.FC = () => {
   const { season, effectsEnabled } = useSeasonTheme();
 
+  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+
   const particles = useMemo<ParticleSpec[]>(() => {
-    const count = 14;
+    const count = isCompactViewport ? 4 : 12;
     return Array.from({ length: count }, (_, idx) => {
       const seed = (idx * 37 + 13) % 100;
       return {
         id: idx,
-        leftPercent: 4 + ((idx * 7.1 + (seed % 5)) % 92),
+        leftPercent: 4 + ((idx * (isCompactViewport ? 22 : 7.8) + (seed % 5)) % 92),
         topPercent: 12 + ((idx * 17) % 72),
         size: 11 + (idx % 4) * 3.5,
         durationSec: 12 + (idx % 5) * 3.2,
@@ -28,7 +30,7 @@ export const SeasonalParticlesOverlay: React.FC = () => {
         driftPx: (idx % 2 === 0 ? 1 : -1) * (18 + (idx % 4) * 10),
       };
     });
-  }, []);
+  }, [isCompactViewport]);
 
   if (!effectsEnabled) return null;
 
