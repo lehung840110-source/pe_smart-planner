@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Wand2,
@@ -29,11 +29,16 @@ import {
   AlertCircle,
   Lock,
   Pin,
-  FolderArchive
+  FolderArchive,
+  ListOrdered,
+  Wrench,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { GradeLevel, LessonRow, ScenarioItem, SgkImageItem, DiagramAttachment, UserCustomTemplate, SubFolderType } from '../types/gdtc';
 import { MasterPlanItem, nextWeeksSyllabusPresets, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
 import { PlanVersionHistoryModal } from './PlanVersionHistoryModal';
+import { Tab5FloatingNavigator } from './Tab5FloatingNavigator';
 import { TextCaseButtons } from './TextCaseToolbar';
 import { WeekLibraryActionKind } from '../utils/weeklyLibraryManager';
 import {
@@ -295,6 +300,83 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   );
 
   const [justSavedFeedback, setJustSavedFeedback] = useState<boolean>(false);
+
+  const [isNavPanelOpen, setIsNavPanelOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('gdtc_tab5_nav_open');
+      if (saved !== null) return saved === 'true';
+      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : false;
+    } catch {
+      return false;
+    }
+  });
+
+  const setNavPanelOpen = (next: boolean) => {
+    setIsNavPanelOpen(next);
+    try {
+      localStorage.setItem('gdtc_tab5_nav_open', String(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleNavPanel = () => setNavPanelOpen(!isNavPanelOpen);
+
+  const [navPanelTab, setNavPanelTab] = useState<'nav' | 'tools'>('nav');
+  const [isOverviewExpanded, setIsOverviewExpanded] = useState<boolean>(false);
+  const [isLessonMetaOpen, setIsLessonMetaOpen] = useState<boolean>(true);
+  const [isCurriculumExtraOpen, setIsCurriculumExtraOpen] = useState<boolean>(false);
+
+  const openFloatingMenuTab = (tab: 'nav' | 'tools') => {
+    setNavPanelTab(tab);
+    setNavPanelOpen(true);
+  };
+
+  const [highlightedRowIdx, setHighlightedRowIdx] = useState<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const topAnchorRef = useRef<HTMLDivElement | null>(null);
+  const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleJumpToActivity = (idx: number) => {
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>(`[data-tab5-activity-idx="${idx}"]`)
+    );
+    const visibleTarget = candidates.find((el) => el.getClientRects().length > 0) || candidates[0];
+    if (visibleTarget) {
+      visibleTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setHighlightedRowIdx(idx);
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedRowIdx((prev) => (prev === idx ? null : prev));
+      }, 1800);
+    }
+  };
+
+  const handleJumpToTop = () => {
+    topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleJumpToBottom = () => {
+    bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  };
+
+  const handleToggleEditMode = () => {
+    if (isGuest && onRequireAuth) {
+      onRequireAuth('Chỉnh sửa trực tiếp nội dung 4 cột');
+      return;
+    }
+    setIsEditMode(!isEditMode);
+  };
 
   const handleQuickSaveTab5 = () => {
     if (isGuest && onRequireAuth) {
@@ -1119,8 +1201,148 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Master Template Source Banner */}
+    <div ref={topAnchorRef} className="space-y-4 sm:space-y-6 scroll-mt-24">
+      <Tab5FloatingNavigator
+        isOpen={isNavPanelOpen}
+        activeTab={navPanelTab}
+        onChangeTab={setNavPanelTab}
+        onToggleOpen={toggleNavPanel}
+        onClose={() => setNavPanelOpen(false)}
+        week={week}
+        grade={grade}
+        lessonNum={lessonNum}
+        lessonRows={lessonRows}
+        isEditMode={effectiveEditMode}
+        isGuest={isGuest}
+        justSavedFeedback={justSavedFeedback}
+        isAiGenerating={isAiGenerating}
+        sgkPage={sgkInfo.page}
+        versionsCount={versionsForCurrent.length}
+        auditScore={auditReport.score}
+        auditIs100Percent={auditReport.is100PercentCompliant}
+        onToggleEditMode={handleToggleEditMode}
+        onQuickSave={handleQuickSaveTab5}
+        onSwitchToExport={onSwitchToExport}
+        onAddRow={handleAddRow}
+        onJumpToActivity={handleJumpToActivity}
+        onJumpToTop={handleJumpToTop}
+        onJumpToBottom={handleJumpToBottom}
+        onAutoGenerateFromMaster={handleAutoGenerateFromMaster}
+        onSplitAndBalanceRows={handleSplitAndBalanceRows}
+        onAutoScanLibraryAndAttach={handleAutoScanLibraryAndAttach}
+        onAiRefine={handleAiRefine}
+        onAuditAndFixPedagogicalRules={handleAuditAndFixPedagogicalRules}
+        onAutoNormalize100Percent={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Tự động chuẩn hóa khớp 100% SGK & PPCT');
+            return;
+          }
+          const match = generateNextWeekPlan(
+            grade,
+            week,
+            lessonNum,
+            topic,
+            auditReport.expectedTitle || title,
+            currentMasterPlan,
+            images
+          );
+          setTitle(auditReport.expectedTitle || title);
+          setLessonRows(match.newRows);
+          setLastAutoMatch(match);
+          showToast('🛡️ ĐÃ TỰ ĐỘNG CHUẨN HÓA KHỚP 100% SGK VÀ PHÂN PHỐI CHƯƠNG TRÌNH!');
+        }}
+        onInsertOfficialIntegration={handleInsertOfficialIntegrationToLesson}
+        onNavigateToScan={
+          onNavigateToScan
+            ? () => onNavigateToScan(grade as GradeLevel, sgkInfo.page)
+            : undefined
+        }
+        onOpenSgvModal={() => setIsSgvModalOpen(true)}
+        onOpenBindingManager={() => setIsBindingManagerOpen(true)}
+        onOpenWeeklyLibrary={onOpenWeeklyLibrary}
+        onOpenImport={onOpenImport}
+        onSwitchToMasterTemplate={onSwitchToMasterTemplate}
+        onSaveNewVersion={
+          onSaveOfficialVersion
+            ? () => {
+                if (isGuest && onRequireAuth) {
+                  onRequireAuth('Lưu phiên bản chính thức lên tài khoản');
+                  return;
+                }
+                onSaveOfficialVersion(
+                  currentPlanSnapshot,
+                  undefined,
+                  false,
+                  {
+                    ...currentPlanSnapshot,
+                    rows: createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum)
+                  },
+                  true
+                );
+              }
+            : undefined
+        }
+        onOpenVersionModal={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Xem Lịch sử chỉnh sửa & Khôi phục phiên bản');
+            return;
+          }
+          setIsVersionModalOpen(true);
+        }}
+      />
+
+      {/* Compact Top Summary & Quick Tools Strip (Replaces Tall Button Walls) */}
+      <div className="bg-white px-3.5 py-2.5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4 text-amber-200" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                Sinh Giáo Án · Tuần {week} · Khối {grade} · Tiết {lessonNum}
+              </h2>
+              <span
+                className={`text-[11px] font-bold tabular-nums ${
+                  auditReport.is100PercentCompliant ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {auditReport.is100PercentCompliant ? '· ✓ 100% SGK' : `· Cần rà soát (${auditReport.score}%)`}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 truncate max-w-xl">
+              {preferredVersion
+                ? `Phiên bản #${preferredVersion.versionNumber} · ${formatRelativeTimeVi(preferredVersion.updatedAt)}`
+                : 'Tự động lưu nháp & đồng bộ sang Tab 6'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openFloatingMenuTab('tools')}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+          >
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>Công cụ Sinh GA</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsOverviewExpanded((v) => !v)}
+            aria-expanded={isOverviewExpanded}
+            className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            title="Ẩn/Hiện chi tiết kiểm tra 5 tiêu chí SGK & Lịch sử phiên bản"
+          >
+            <span>{isOverviewExpanded ? 'Thu gọn' : 'Chi tiết'}</span>
+            {isOverviewExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Master Template Source Banner */}
+      {isOverviewExpanded && (
       <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-3 sm:gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -1171,6 +1393,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Custom User Templates Quick Bar */}
       {userCustomTemplates.length > 0 && (
@@ -1228,11 +1451,24 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       )}
 
       {/* Week & Lesson Setup Card */}
-      <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-        <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
-          Thông Tin Tiết Dạy Mới (Tuần Tiếp Theo)
-        </h3>
+      <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide flex items-center gap-2 min-w-0">
+            <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="truncate">Thông Tin Tiết Dạy (T.{week} · K.{grade} · Tiết {lessonNum})</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => setIsLessonMetaOpen((v) => !v)}
+            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <span>{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
+            {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {isLessonMetaOpen && (
+          <>
 
         {/* Inputs */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1332,70 +1568,48 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
               className="flex-1 bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-blue-900 focus:border-blue-500 focus:outline-none"
             />
 
-            <div className="flex items-center gap-2 flex-wrap">
-              {onNavigateToScan && (
-                <button
-                  onClick={() => onNavigateToScan(grade as GradeLevel, sgkInfo.page)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
-                  title={`Mở trang ${sgkInfo.page} của SGK Lớp ${grade} để bóc tách hoặc đối chiếu`}
-                >
-                  <BookOpen className="w-4 h-4 text-white" />
-                  <span>📖 Mở SGK Điện Tử (Trang {sgkInfo.page})</span>
-                  {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-                </button>
-              )}
-
+            <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={handleAutoGenerateFromMaster}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
+                className="flex-1 sm:flex-initial min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition shrink-0 whitespace-nowrap cursor-pointer"
                 title="Tự động bóc tách tên động tác, tìm ảnh SGK và sơ đồ đội hình"
               >
-                <Wand2 className="w-4 h-4 text-amber-300" />
-                ⚡ Sinh Giáo Án Chuẩn
-              </button>
-
-              <button
-                onClick={handleSplitAndBalanceRows}
-                className="bg-indigo-700 hover:bg-indigo-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
-                title="Tách phần 3.1 (đồng loạt), 3.2 (tổ nhóm), 3.3 (cặp đôi) thành từng ô riêng, cân bằng Cột GV 100-120 từ giải quyết triệt để khoảng trắng"
-              >
-                <Layers className="w-4 h-4 text-amber-300" />
-                <span>⚡ Tách 3.1, 3.2, 3.3 &amp; Cân Bằng Các Ô</span>
-                {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-              </button>
-
-              <button
-                onClick={handleAutoScanLibraryAndAttach}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
-                title="Quét ảnh từ thư viện của bạn và tự động gắn vào các hoạt động"
-              >
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>⚡ Quét Thư Viện Gắn Ảnh</span>
-                {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+                <Wand2 className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Sinh Giáo Án Chuẩn</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setIsSgvModalOpen(true)}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
-                title="Tra cứu & trích xuất nguyên văn kỹ thuật động tác, trò chơi từ Sách Giáo Viên (hoặc tải PDF SGV mới)"
+                onClick={() => openFloatingMenuTab('tools')}
+                className="min-h-[40px] bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0 whitespace-nowrap cursor-pointer"
+                title="Mở menu Công cụ SGK, SGV, Tách ô, Quét ảnh & Gemini AI"
               >
-                <BookOpen className="w-3.5 h-3.5 text-emerald-100" />
-                <span>Sách Giáo Viên (SGV)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsBindingManagerOpen(true)}
-                className="bg-violet-600 hover:bg-violet-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
-                title="Quản lý & ghim khóa chính xác ảnh động tác, vận dụng và sơ đồ đội hình để tự động khớp 100% không cần sửa lại"
-              >
-                <Pin className="w-3.5 h-3.5 text-amber-300" />
-                <span>Quản Lý Khớp Ảnh &amp; Sơ Đồ</span>
+                <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>Công cụ &amp; SGK</span>
               </button>
             </div>
           </div>
 
+          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCurriculumExtraOpen((v) => !v)}
+              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 cursor-pointer"
+            >
+              <span>{isCurriculumExtraOpen ? 'Ẩn gợi ý SGK, Tích hợp & PPCT' : 'Xem gợi ý SGK, Tích hợp & PPCT 35 tuần'}</span>
+              {isCurriculumExtraOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {sgkInfo.lesson && (
+              <span className="text-[11px] text-slate-500 tabular-nums truncate">
+                SGK Tr.{sgkInfo.page}–{sgkInfo.lesson.endPage}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {isCurriculumExtraOpen && (
+          <>
           {/* Pedagogical Rule Guidance & Textbook Page Info */}
           <div className="flex items-center gap-2 mt-2 flex-wrap">
             {(() => {
@@ -1519,7 +1733,6 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
               <span className="font-semibold text-slate-600">Đối chiếu chương trình:</span> {officialIntegration.lessonRef} (tối đa 2 nội dung tích hợp chính; vệ sinh &amp; an toàn sân tập tích hợp gọn trong Mở đầu &amp; cuối Vận dụng).
             </p>
           </div>
-        </div>
 
         {/* Quick Syllabus Presets for current grade & week from official 35-week PPCT */}
         {relevantPresets.length > 0 && (
@@ -1548,9 +1761,15 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
             </div>
           </div>
         )}
+          </>
+        )}
+        </>
+        )}
       </div>
 
-      {/* 100% SGK & PPCT Compliance Audit Bar (Tick Xanh Chuẩn Bộ GD&ĐT) */}
+      {/* Collapsible 100% SGK & PPCT Compliance Audit Bar + Version History */}
+      {isOverviewExpanded && (
+      <>
       <div className={`p-4 rounded-2xl border-2 transition-all shadow-xs ${
         auditReport.is100PercentCompliant
           ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950'
@@ -1772,6 +1991,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
           </button>
         </div>
       </div>
+      </>
+      )}
 
       {/* 4-Column Table Direct Editor */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -1792,86 +2013,44 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Chỉnh sửa trực tiếp nội dung 4 cột');
-                  return;
-                }
-                setIsEditMode(!isEditMode);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+              onClick={handleToggleEditMode}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                 effectiveEditMode
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
               }`}
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>{effectiveEditMode ? 'Đang ở Chế Độ Sửa' : 'Bật Chế Độ Sửa'}</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAuditAndFixPedagogicalRules}
-              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs"
-              title="Tự động kiểm tra và loại bỏ các ảnh chèn sai vị trí, khớp đúng tranh kỹ thuật động tác mới theo chuẩn SGK"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Rà Soát Chuẩn Sư Phạm</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAiRefine}
-              disabled={isAiGenerating}
-              className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-              <span>{isAiGenerating ? 'AI đang xử lý...' : 'Gemini AI Tinh Chỉnh'}</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm Dòng</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleQuickSaveTab5}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs ${
-                justSavedFeedback
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-              }`}
-              title="Lưu ngay mọi thay đổi của tiết giáo án này và đồng bộ làm bản cuối sang Tab 6"
-            >
-              {justSavedFeedback ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Đã Lưu &amp; Đồng Bộ Tab 6</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Lưu Thay Đổi</span>
-                </>
-              )}
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+              <Edit3 className="w-3.5 h-3.5 shrink-0" />
+              <span>{effectiveEditMode ? 'Đang Bật Sửa' : 'Bật Sửa'}</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-600 shrink-0" />}
             </button>
 
             <button
               type="button"
               onClick={onSwitchToExport}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition flex items-center gap-1.5"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5" /> Xem Trước &amp; In
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>Xem &amp; In</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleNavPanel}
+              aria-expanded={isNavPanelOpen}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                isNavPanelOpen
+                  ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+              }`}
+              title={
+                isNavPanelOpen
+                  ? 'Ẩn menu Truy cập nhanh & Công cụ bên phải'
+                  : 'Hiện menu Truy cập nhanh Hoạt động & Công cụ (không cần cuộn)'
+              }
+            >
+              <ListOrdered className="w-3.5 h-3.5 shrink-0" />
+              <span>{isNavPanelOpen ? 'Ẩn Menu' : 'Mục lục & Công cụ'}</span>
             </button>
           </div>
         </div>
@@ -1904,7 +2083,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
             ).filter((im) => Boolean(im?.url && im.url.trim()));
 
             return (
-              <article key={`m_row_${idx}`} className="p-3.5 bg-white space-y-3">
+              <article
+                key={`m_row_${idx}`}
+                data-tab5-activity-idx={idx}
+                className={`p-3.5 bg-white space-y-3 scroll-mt-[76px] transition-all duration-300 ${
+                  highlightedRowIdx === idx ? 'ring-2 ring-indigo-500 ring-inset bg-indigo-50/40' : ''
+                }`}
+              >
                 {/* Card Header: STT + LVĐ + Mobile Row Actions */}
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                   <div className="flex items-center gap-2 min-w-0">
@@ -2399,7 +2584,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
                   : [];
 
                 return (
-                  <tr key={idx} className="hover:bg-slate-50/70 transition">
+                  <tr
+                    key={idx}
+                    data-tab5-activity-idx={idx}
+                    className={`scroll-mt-[88px] transition-colors duration-300 ${
+                      highlightedRowIdx === idx ? 'bg-indigo-50/70 ring-2 ring-indigo-500 ring-inset' : 'hover:bg-slate-50/70'
+                    }`}
+                  >
                     {/* STT */}
                     <td className="p-2.5 text-center font-bold text-slate-400 align-top">
                       {idx + 1}
@@ -3215,7 +3406,10 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </div>
 
         {/* Bottom bar */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between items-center gap-3 text-xs">
+        <div
+          ref={bottomAnchorRef}
+          className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between items-center gap-3 text-xs scroll-mt-24"
+        >
           <span className="text-slate-500">
             Mọi chỉnh sửa tại Tab 5 sẽ tự động lưu nháp &amp; đồng bộ làm bản cuối khi chuyển sang Tab 6 (Xem Trước &amp; In).
           </span>

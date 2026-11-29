@@ -4594,6 +4594,7 @@ async function startServer() {
         res.type('application/javascript; charset=utf-8').send(`
 const sheetsMap = new Map();
 export function updateStyle(id, content) {
+  if (typeof document === 'undefined') return;
   let style = sheetsMap.get(id);
   if (!style) {
     style = document.createElement('style');
@@ -4607,6 +4608,7 @@ export function updateStyle(id, content) {
   }
 }
 export function removeStyle(id) {
+  if (typeof document === 'undefined') return;
   const style = sheetsMap.get(id);
   if (style) {
     document.head.removeChild(style);
@@ -4632,7 +4634,8 @@ export function injectQuery(url, queryToInject) {
   const sep = url.includes('?') ? '&' : '?';
   return url + sep + queryToInject;
 }
-export class ErrorOverlay extends HTMLElement {}
+const BaseErrorOverlay = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
+export class ErrorOverlay extends BaseErrorOverlay {}
 `);
       });
     }

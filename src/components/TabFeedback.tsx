@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { DonationSupportCard } from './DonationSupportCard';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 
 export type FeedbackCategory = 'review' | 'feature' | 'bug' | 'resource';
 
@@ -269,6 +270,10 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
   const [filterCategory, setFilterCategory] = useState<'all' | FeedbackCategory>('all');
   const [votedIds, setVotedIds] = useState<string[]>(() => loadVotedIds());
   const [submitNotice, setSubmitNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isFeedbackToolsOpen, setIsFeedbackToolsOpen, toggleFeedbackTools] = useFloatingToolsOpenState(
+    'gdtc_tab_feedback_tools_open',
+    false
+  );
 
   // Form State
   const [authorName, setAuthorName] = useState<string>(authUser?.fullName || defaultTeacherName || '');
@@ -504,8 +509,114 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
+      {/* Collapsible Floating Tools Drawer (Tab Feedback) */}
+      <FloatingToolsDrawer
+        isOpen={isFeedbackToolsOpen}
+        onToggleOpen={toggleFeedbackTools}
+        onClose={() => setIsFeedbackToolsOpen(false)}
+        storageKeyPrefix="gdtc_tab_feedback_tools"
+        title="Công cụ & Điều hướng (Tab 8)"
+        subtitle={`${stats.overall.toFixed(1)}/5 · ${stats.totalReviews} đánh giá`}
+        badgeText="Góp ý"
+        edgeLabel="Góp ý"
+        icon={MessageSquareHeart}
+      >
+        {({ closeOnMobile }) => (
+          <>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                Chế độ hiển thị
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('all');
+                  closeOnMobile();
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold border transition ${
+                  activeView === 'all'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Hiển thị tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('editorial');
+                  closeOnMobile();
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold border transition ${
+                  activeView === 'editorial'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Chỉ xem Nhận xét chi tiết
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('community');
+                  closeOnMobile();
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold border transition ${
+                  activeView === 'community'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Gửi &amp; Xem góp ý ({stats.userSubmittedCount})
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView((prev) => (prev === 'editorial' ? 'all' : prev));
+                  setTimeout(() => {
+                    document.getElementById('feedback-submit-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 60);
+                  closeOnMobile();
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 shadow-2xs transition whitespace-nowrap"
+              >
+                <Send className="w-4 h-4 shrink-0" />
+                <span>Viết Đánh Giá Ngay</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('community');
+                  setTimeout(() => {
+                    document.getElementById('feedback-community-feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 60);
+                  closeOnMobile();
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold flex items-center justify-center gap-2 transition"
+              >
+                <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>Xem Ý Kiến Cộng Đồng ({filteredFeedback.length})</span>
+              </button>
+
+              <a
+                href={`mailto:${AUTHOR_EMAIL}?subject=${encodeURIComponent('[Đóng góp ý kiến] PE SmartPlan')}`}
+                onClick={closeOnMobile}
+                className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Email tác giả</span>
+              </a>
+            </div>
+          </>
+        )}
+      </FloatingToolsDrawer>
+
       {/* 1. Hero Header & Live Overall Rating Summary */}
-      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-emerald-950 text-white rounded-2xl p-6 sm:p-8 shadow-sm border border-blue-900/60">
+      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-emerald-950 text-white rounded-2xl p-5 sm:p-8 shadow-sm border border-blue-900/60">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-3xl">
             <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1 rounded-full text-[11px] font-semibold text-emerald-200">
@@ -557,13 +668,18 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
                 </button>
               </div>
 
-              <a
-                href={`mailto:${AUTHOR_EMAIL}?subject=${encodeURIComponent('[Đóng góp ý kiến] PE SmartPlan')}`}
-                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+              <button
+                type="button"
+                onClick={toggleFeedbackTools}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition whitespace-nowrap ${
+                  isFeedbackToolsOpen
+                    ? 'bg-white text-slate-900 border-white shadow-sm'
+                    : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-400/50 shadow-sm'
+                }`}
               >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Gửi email: {AUTHOR_EMAIL}</span>
-              </a>
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span>{isFeedbackToolsOpen ? 'Ẩn Menu' : 'Menu Nhanh'}</span>
+              </button>
             </div>
           </div>
 
@@ -1008,7 +1124,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
           </div>
 
           {/* Right: Community Reviews & Suggestions Feed */}
-          <div className="lg:col-span-7 space-y-3.5">
+          <div id="feedback-community-feed" className="lg:col-span-7 space-y-3.5">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-blue-600" />

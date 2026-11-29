@@ -23,7 +23,10 @@ import {
   Upload,
   Users,
   Wand2,
-  X
+  X,
+  Wrench,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import {
   BlueprintColumnMode,
@@ -65,6 +68,7 @@ import {
   getOriginalDocumentDB,
   StoredOriginalDocument
 } from '../utils/originalDocumentStore';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 
 interface TabTemplateLabProps {
   blueprints: CustomLayoutBlueprint[];
@@ -196,6 +200,11 @@ export const TabTemplateLab: React.FC<TabTemplateLabProps> = ({
   // Faithful verbatim original document (100% untouched PDF / Word / HTML) & viewer mode
   const [originalDocument, setOriginalDocument] = useState<StoredOriginalDocument | null>(null);
   const [sandboxViewMode, setSandboxViewMode] = useState<'original' | 'structured'>('original');
+  const [isHeroDescOpen, setIsHeroDescOpen] = useState<boolean>(false);
+  const [isToolsDrawerOpen, setIsToolsDrawerOpen, toggleToolsDrawer] = useFloatingToolsOpenState(
+    'gdtc_tab7_tools_open',
+    false
+  );
 
   // Load persisted imported workspaces from IndexedDB on mount
   useEffect(() => {
@@ -859,7 +868,17 @@ export const TabTemplateLab: React.FC<TabTemplateLabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Hidden inputs for uploading movement images & standalone weekly plan */}
+      {/* Hidden inputs permanently mounted so drawer & toolbar buttons always work */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".docx,.doc,.pdf,.html,.htm,.txt"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleAnalyzeFile(f);
+        }}
+      />
       <input
         ref={movementImageInputRef}
         type="file"
@@ -878,59 +897,311 @@ export const TabTemplateLab: React.FC<TabTemplateLabProps> = ({
           if (f) handleImportExternalWeeklyPlan(f);
         }}
       />
+
+      {/* Collapsible Floating Tools Drawer (Tab 7) */}
+      <FloatingToolsDrawer
+        isOpen={isToolsDrawerOpen}
+        onToggleOpen={toggleToolsDrawer}
+        onClose={() => setIsToolsDrawerOpen(false)}
+        storageKeyPrefix="gdtc_tab7_tools"
+        title="Công cụ Mẫu Giáo Án (Tab 7)"
+        subtitle={
+          selectedBlueprint
+            ? `${selectedBlueprint.name} · ${COLUMN_MODE_SPECS[selectedBlueprint.columnMode].shortLabel}`
+            : `${blueprints.length} mẫu đã lưu`
+        }
+        badgeText={selectedBlueprint ? COLUMN_MODE_SPECS[selectedBlueprint.columnMode].shortLabel : 'Mẫu'}
+        edgeLabel="Mẫu riêng"
+        icon={FlaskConical}
+      >
+        {({ closeOnMobile }) => (
+          <>
+            {selectedBlueprint ? (
+              <div className="space-y-2">
+                {currentBlueprintIsActive ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigateToExport();
+                        closeOnMobile();
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-xs transition whitespace-nowrap"
+                    >
+                      <Printer className="w-4 h-4 shrink-0" />
+                      <span>Mở Tab 6 Xem &amp; Xuất ngay</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onActivateBlueprint(null);
+                        closeOnMobile();
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 font-semibold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Quay về mẫu chuẩn 4 cột</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onActivateBlueprint(selectedBlueprint.id, applyDetectedMetaOnActivate);
+                      closeOnMobile();
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Áp dụng mẫu này cho toàn bộ giáo án</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleTestWordExport();
+                    closeOnMobile();
+                  }}
+                  disabled={isExportingTest}
+                  className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-xs transition disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isExportingTest ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>Xuất thử Word (.docx)</span>
+                </button>
+              </div>
+            ) : (
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5 space-y-1.5">
+                <p className="text-[11px] font-bold text-blue-900">Thử nhanh mẫu có sẵn</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCreatePreset('2col_gv_hs');
+                    closeOnMobile();
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-white hover:bg-blue-100 text-blue-800 font-bold border border-blue-200 text-left transition"
+                >
+                  Thử mẫu 2 cột (CV 2345)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCreatePreset('3col_nd_lvd_tc');
+                    closeOnMobile();
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 font-bold border border-indigo-200 text-left transition"
+                >
+                  Thử mẫu 3 cột (Có LVĐ)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCreatePreset('5col_stt');
+                    closeOnMobile();
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 text-left transition"
+                >
+                  Thử mẫu 5 cột (Có STT)
+                </button>
+              </div>
+            )}
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                Nạp file &amp; Kế hoạch tuần
+              </p>
+              <button
+                type="button"
+                disabled={isAnalyzing}
+                onClick={() => {
+                  fileInputRef.current?.click();
+                  closeOnMobile();
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-white hover:bg-blue-50 text-blue-800 border border-blue-200 font-bold flex items-center gap-2 transition disabled:opacity-50"
+              >
+                <FileUp className="w-3.5 h-3.5 shrink-0" />
+                <span>Nạp file mẫu mới (.docx / .pdf)</span>
+              </button>
+
+              {activeWorkspace && (
+                <button
+                  type="button"
+                  disabled={isImportingWeeklyPlan}
+                  onClick={() => {
+                    weeklyPlanFileInputRef.current?.click();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold flex items-center gap-2 transition disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span>Nạp Kế hoạch tuần riêng</span>
+                </button>
+              )}
+
+              {distinctWeeksCount > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handlePickRandomWeek();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold flex items-center gap-2 transition"
+                >
+                  <Shuffle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đổi tuần ngẫu nhiên</span>
+                </button>
+              )}
+
+              {activeImportedEntry && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormationModalRowIdx(0);
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold flex items-center gap-2 transition"
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>Mở Kho Sơ Đồ Thư Viện</span>
+                </button>
+              )}
+
+              {((activeImportedEntry && activeImportedEntry.rows.length > 0) ||
+                (uploadedParsedForSelected && uploadedParsedForSelected.rows.length > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleImportParsedContentDirectly();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-2 transition"
+                >
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Nạp bài này vào trình soạn</span>
+                </button>
+              )}
+            </div>
+
+            {originalDocument && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                  Chế độ xem khung thử
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSandboxViewMode('original');
+                      closeOnMobile();
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
+                      sandboxViewMode === 'original'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    Bản gốc 100%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSandboxViewMode('structured');
+                      closeOnMobile();
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
+                      sandboxViewMode === 'structured'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    Khung &amp; Sơ đồ
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </FloatingToolsDrawer>
+
       {/* Top Hero / Active Template Status Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
               <FlaskConical className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
                   Phòng Thử Nghiệm &amp; Phân Tích Mẫu Giáo Án Riêng
                 </h2>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  Tự động phân tích &amp; tự động lưu
+                  Tự động phân tích &amp; tự lưu
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-3xl">
-                Tải file giáo án Word (<b>.docx</b>) hoặc <b>PDF</b> mẫu của trường/cá nhân thầy cô lên đây. Ứng dụng sẽ tự động nhận diện số cột (2, 3, 4 hoặc 5 cột), tiêu ngữ, tên các mục I–IV, khung ký duyệt, tự lưu lại và chạy thử ngay trên giáo án thật. Nếu thấy ưng ý, bấm <b>1 nút để áp dụng trực tiếp</b> cho toàn bộ giáo án &amp; file Word tải về!
-              </p>
+              {isHeroDescOpen && (
+                <p className="text-xs sm:text-sm text-slate-600 mt-1.5 max-w-3xl">
+                  Tải file giáo án Word (<b>.docx</b>) hoặc <b>PDF</b> mẫu của trường/cá nhân thầy cô lên đây. Ứng dụng sẽ tự động nhận diện số cột (2, 3, 4 hoặc 5 cột), tiêu ngữ, tên các mục I–IV, khung ký duyệt, tự lưu lại và chạy thử ngay trên giáo án thật. Nếu thấy ưng ý, bấm <b>1 nút để áp dụng trực tiếp</b> cho toàn bộ giáo án &amp; file Word tải về!
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Active Global Template Indicator */}
+          {/* Active Global Template Indicator + Menu Toggle */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {activeBlueprint ? (
-              <div className="flex flex-wrap items-center gap-2 bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <div className="text-xs">
-                  <div className="font-bold text-emerald-900">
-                    Đang áp dụng: {activeBlueprint.name}
-                  </div>
-                  <div className="text-[11px] text-emerald-700">
-                    {COLUMN_MODE_SPECS[activeBlueprint.columnMode].shortLabel} · Tự động dùng ở Tab 6 &amp; xuất Word
-                  </div>
+                  <span className="font-bold text-emerald-900">{activeBlueprint.name}</span>
+                  <span className="text-[11px] text-emerald-700 ml-1.5">
+                    ({COLUMN_MODE_SPECS[activeBlueprint.columnMode].shortLabel})
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => onActivateBlueprint(null)}
-                  className="ml-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-semibold flex items-center gap-1 transition"
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-[11px] font-semibold flex items-center gap-1 transition"
                   title="Tắt mẫu riêng, quay về mẫu chuẩn 4 cột GDPT 2018 mặc định"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3 h-3" />
                   <span>Về mẫu chuẩn</span>
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700">
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700">
                 <Layers className="w-4 h-4 text-blue-600 shrink-0" />
                 <span>
-                  Đang dùng: <b className="text-slate-900">Mẫu chuẩn 4 cột GDPT 2018 (Mặc định)</b>
+                  Đang dùng: <b className="text-slate-900">Mẫu chuẩn 4 cột</b>
                 </span>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsHeroDescOpen((v) => !v)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1 transition whitespace-nowrap"
+            >
+              <span>{isHeroDescOpen ? 'Thu gọn hướng dẫn' : 'Hướng dẫn'}</span>
+              {isHeroDescOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleToolsDrawer}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${
+                isToolsDrawerOpen
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -980,16 +1251,6 @@ export const TabTemplateLab: React.FC<TabTemplateLabProps> = ({
             <div className="p-4">
               {inputMode === 'upload' && (
                 <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".docx,.doc,.pdf,.html,.htm,.txt"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleAnalyzeFile(f);
-                    }}
-                  />
                   <div
                     onDragOver={(e) => {
                       e.preventDefault();

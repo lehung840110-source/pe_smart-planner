@@ -6,11 +6,15 @@ import {
   Trash2,
   Edit2,
   ArrowRightCircle,
-  Layers,
-  Sparkles,
-  Lock
+  Lock,
+  Wrench,
+  SlidersHorizontal,
+  RotateCcw,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { ScenarioItem } from '../types/gdtc';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 
 interface TabScenarioLibraryProps {
   scenarios: ScenarioItem[];
@@ -22,6 +26,15 @@ interface TabScenarioLibraryProps {
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
 }
+
+const SCENARIO_CATEGORIES = [
+  { value: 'all', label: 'Tất cả loại hoạt động' },
+  { value: 'Mở đầu', label: '1. Khởi động & Nhận lớp' },
+  { value: 'Động tác mới', label: '2. Dạy Động tác mới' },
+  { value: 'Luyện tập', label: '3. Tổ chức Luyện tập' },
+  { value: 'Trò chơi', label: '4. Trò chơi vận động' },
+  { value: 'Tích hợp', label: '5. Tích hợp KNS & An toàn' }
+];
 
 export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
   scenarios,
@@ -36,6 +49,25 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [filterGrade, setFilterGrade] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [showFiltersMobile, setShowFiltersMobile] = useState<boolean>(false);
+  const [isToolsDrawerOpen, setIsToolsDrawerOpen, toggleToolsDrawer] = useFloatingToolsOpenState(
+    'gdtc_tab4_tools_open',
+    false
+  );
+
+  const handleOpenAdd = () => {
+    if (isGuest && onRequireAuth) {
+      onRequireAuth('Thêm kịch bản mới vào Thư viện');
+      return;
+    }
+    onOpenAddModal();
+  };
+
+  const handleResetFilters = () => {
+    setFilterCategory('all');
+    setFilterGrade('all');
+    setSearchTerm('');
+  };
 
   const handleDelete = (id: string) => {
     if (isGuest && onRequireAuth) {
@@ -56,6 +88,8 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
     return matchCat && matchGrade && matchSearch;
   });
 
+  const hasActiveFilter = filterCategory !== 'all' || filterGrade !== 'all' || searchTerm.trim() !== '';
+
   const getCategoryColor = (cat: string) => {
     switch (cat) {
       case 'Động tác mới':
@@ -74,55 +108,188 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner Toolbar */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
+    <div className="space-y-5">
+      {/* Collapsible Floating Tools Drawer (Tab 4) */}
+      <FloatingToolsDrawer
+        isOpen={isToolsDrawerOpen}
+        onToggleOpen={toggleToolsDrawer}
+        onClose={() => setIsToolsDrawerOpen(false)}
+        storageKeyPrefix="gdtc_tab4_tools"
+        title="Công cụ Kịch bản (Tab 4)"
+        subtitle={`Hiển thị ${filteredScenarios.length} / ${scenarios.length} kịch bản`}
+        badgeText={`${filteredScenarios.length}/${scenarios.length}`}
+        edgeLabel="Kịch bản"
+        icon={BookOpen}
+      >
+        {({ closeOnMobile }) => (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                handleOpenAdd();
+                closeOnMobile();
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 shadow-xs transition whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4 shrink-0" />
+              <span>Thêm Kịch Bản Mới</span>
+              {isGuest && <Lock className="w-3.5 h-3.5 text-amber-200 shrink-0" />}
+            </button>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
+              <p className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
+                Lọc nhanh theo Khối lớp
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { value: 'all', label: 'Tất cả' },
+                  { value: '1', label: 'Khối 1' },
+                  { value: '2', label: 'Khối 2' },
+                  { value: '3', label: 'Khối 3' },
+                  { value: '4', label: 'Khối 4' },
+                  { value: '5', label: 'Khối 5' }
+                ].map((g) => (
+                  <button
+                    key={g.value}
+                    type="button"
+                    onClick={() => {
+                      setFilterGrade(g.value);
+                      closeOnMobile();
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition whitespace-nowrap ${
+                      filterGrade === g.value
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-700">Lọc theo Loại Hoạt Động</p>
+              <div className="space-y-1">
+                {SCENARIO_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.value}
+                    type="button"
+                    onClick={() => {
+                      setFilterCategory(cat.value);
+                      closeOnMobile();
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                      filterCategory === cat.value
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleResetFilters();
+                  closeOnMobile();
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Đặt lại toàn bộ bộ lọc</span>
+              </button>
+            )}
+          </>
+        )}
+      </FloatingToolsDrawer>
+
+      {/* Top Banner Toolbar (Compact, Decluttered) */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="text-blue-600 w-5 h-5" />
-              Thư Viện Kịch Bản Sư Phạm GDTC Chuẩn ({scenarios.length} kịch bản)
+              <BookOpen className="text-blue-600 w-5 h-5 shrink-0" />
+              <span>Thư Viện Kịch Bản Sư Phạm ({filteredScenarios.length}/{scenarios.length})</span>
             </h2>
-            <p className="text-slate-500 text-xs mt-0.5">
-              Lưu trữ kịch bản hoạt động của giáo viên và học sinh. Dễ dàng chèn linh hoạt vào giáo án tuần mới.
+            <p className="text-slate-500 text-xs mt-0.5 hidden sm:block">
+              Lưu trữ kịch bản hoạt động GV &amp; HS. Dễ dàng chèn linh hoạt vào giáo án tuần mới.
             </p>
           </div>
 
-          <button
-            onClick={() => {
-              if (isGuest && onRequireAuth) {
-                onRequireAuth('Thêm kịch bản mới vào Thư viện');
-                return;
-              }
-              onOpenAddModal();
-            }}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-2xs transition"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Thêm Kịch Bản Mới</span>
-            {isGuest && <Lock className="w-3.5 h-3.5 text-amber-200" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4 shrink-0" />
+              <span>Thêm Kịch Bản</span>
+              {isGuest && <Lock className="w-3.5 h-3.5 text-amber-200 shrink-0" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFiltersMobile((v) => !v)}
+              className="md:hidden bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
+              <span>Bộ lọc</span>
+              {showFiltersMobile ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleToolsDrawer}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap ${
+                isToolsDrawerOpen
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Filter Controls */}
+        {/* Search always handy + collapsible filter selects on mobile */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div>
+          <div className="md:col-span-2 md:order-3">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tìm Kiếm Từ Khóa</label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Nhập tên động tác, trò chơi, khẩu lệnh giáo viên..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 p-2 text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className={`${showFiltersMobile ? 'block' : 'hidden'} md:block md:order-1`}>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Loại Hoạt Động</label>
             <select
               value={filterCategory}
               onChange={(e) => setFilterCategory(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 font-medium text-slate-800 focus:outline-none focus:border-blue-500"
             >
-              <option value="all">Tất cả loại hoạt động</option>
-              <option value="Mở đầu">1. Khởi động & Nhận lớp</option>
-              <option value="Động tác mới">2. Dạy Động tác mới</option>
-              <option value="Luyện tập">3. Tổ chức Luyện tập</option>
-              <option value="Trò chơi">4. Trò chơi vận động</option>
-              <option value="Tích hợp">5. Tích hợp KNS & An toàn</option>
+              {SCENARIO_CATEGORIES.map((cat) => (
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
+                </option>
+              ))}
             </select>
           </div>
 
-          <div>
+          <div className={`${showFiltersMobile ? 'block' : 'hidden'} md:block md:order-2`}>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Khối Lớp</label>
             <select
               value={filterGrade}
@@ -136,20 +303,6 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
               <option value="4">Khối 4</option>
               <option value="5">Khối 5</option>
             </select>
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tìm Kiếm Từ Khóa</label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Nhập tên động tác, trò chơi, khẩu lệnh giáo viên..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 p-2 text-xs focus:outline-none focus:border-blue-500"
-              />
-            </div>
           </div>
         </div>
       </div>

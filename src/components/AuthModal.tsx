@@ -32,7 +32,10 @@ import {
   Image as ImageIcon,
   Link2,
   History,
-  BookOpen
+  BookOpen,
+  ThumbsUp,
+  Heart,
+  Share2
 } from 'lucide-react';
 import {
   useAuth,
@@ -115,13 +118,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     markNotificationSent
   } = useAuth();
 
-  // Passwordless login form
+  // Passwordless login form (never prefill admin personal info or school unit)
   const [email, setEmail] = useState('');
-  const [fullName, setFullName] = useState(defaultTeacherName);
-  const [schoolName, setSchoolName] = useState(defaultSchoolName);
+  const [fullName, setFullName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [copiedPageUrl, setCopiedPageUrl] = useState(false);
+  const [hasLikedApp, setHasLikedApp] = useState(false);
+  const [hasHeartedApp, setHasHeartedApp] = useState(false);
+  const [hasSharedApp, setHasSharedApp] = useState(false);
+  const [appreciationThankYou, setAppreciationThankYou] = useState<string | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const inAppBrowserName = getInAppBrowserName();
 
@@ -207,10 +214,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg(null);
       setSuccessMsg(null);
       setShowFeaturePlans(false);
-      if (!email && rememberedAccounts.length > 0) {
-        setEmail(rememberedAccounts[0].email);
-        if (!fullName) setFullName(rememberedAccounts[0].fullName);
-        if (!schoolName) setSchoolName(rememberedAccounts[0].schoolName);
+      setAppreciationThankYou(null);
+      if (!user) {
+        setEmail('');
+        setFullName('');
+        setSchoolName('');
       }
       if (user) {
         refreshUser();
@@ -273,8 +281,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       const res = await passwordlessSignIn({
         email: gRes.email,
-        fullName: gRes.displayName || fullName.trim() || defaultTeacherName,
-        schoolName: schoolName.trim() || defaultSchoolName || 'TRƯỜNG TIỂU HỌC & THCS',
+        fullName: gRes.displayName || fullName.trim() || gRes.email.split('@')[0],
+        schoolName: schoolName.trim() || 'Đơn vị / Trường học',
         provider: 'google',
         rememberMe
       });
@@ -330,8 +338,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await passwordlessSignIn({
         email: cleanEmail,
-        fullName: fullName.trim() || defaultTeacherName || cleanEmail.split('@')[0],
-        schoolName: schoolName.trim() || defaultSchoolName || 'TRƯỜNG TIỂU HỌC & THCS',
+        fullName: fullName.trim() || cleanEmail.split('@')[0],
+        schoolName: schoolName.trim() || 'Đơn vị / Trường học',
         provider: 'email_passwordless',
         rememberMe
       });
@@ -2126,6 +2134,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     KHÔNG CẦN MẬT KHẨU
                   </span>
                 </div>
+                <p className="text-[11.5px] font-bold text-blue-900 leading-relaxed">
+                  Xin mời Quý thầy cô vui lòng nhập thông tin tài khoản để đăng nhập ứng dụng.
+                </p>
                 <p className="text-[11px] sm:text-[11.5px] text-slate-700 leading-relaxed">
                   Đăng nhập nhanh bằng <strong>Google</strong> hoặc <strong>Email cá nhân</strong> để xem &amp; soạn bài trực tuyến miễn phí. <em>(Tính năng tải file Word / PDF / ZIP mở khóa sau khi thanh toán &amp; nhập Mã Kích Hoạt.)</em>
                 </p>
@@ -2309,7 +2320,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         autoComplete="organization"
                         value={schoolName}
                         onChange={(e) => setSchoolName(e.target.value)}
-                        placeholder="VD: Trường TH Nghĩa Hiệp"
+                        placeholder="VD: Trường Tiểu học / THCS..."
                         className="w-full pl-9 pr-3 py-2 text-base sm:text-xs border border-slate-300 rounded-xl focus:border-blue-500 focus:outline-none"
                       />
                     </div>
@@ -2393,6 +2404,100 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <span>Đăng nhập bằng mật khẩu cũ</span>
                     </button>
                   </form>
+                )}
+              </div>
+
+              {/* Community Appreciation Footer: Like, Heart, Share + 120-Day Trial Thank-You */}
+              <div className="rounded-2xl bg-gradient-to-br from-rose-50/70 via-white to-blue-50/70 border border-rose-200/80 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-extrabold text-slate-800">
+                    Ủng hộ tinh thần &amp; nhận ưu đãi tạo giáo án 120 ngày miễn phí:
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !hasLikedApp;
+                      setHasLikedApp(next);
+                      const msg =
+                        'Cảm ơn Quý thầy cô đã thích, thả tim, chia sẻ ứng dụng này! Nhận ngay ưu đãi sử dụng miễn phí tạo giáo án 120 ngày.';
+                      setAppreciationThankYou(msg);
+                      showToast(`👍 ${msg}`);
+                    }}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                      hasLikedApp
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white hover:bg-blue-50 text-blue-700 border-blue-200'
+                    }`}
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5 shrink-0" />
+                    <span>{hasLikedApp ? 'Đã Thích' : 'Thích'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !hasHeartedApp;
+                      setHasHeartedApp(next);
+                      const msg =
+                        'Cảm ơn Quý thầy cô đã thích, thả tim, chia sẻ ứng dụng này! Nhận ngay ưu đãi sử dụng miễn phí tạo giáo án 120 ngày.';
+                      setAppreciationThankYou(msg);
+                      showToast(`❤️ ${msg}`);
+                    }}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                      hasHeartedApp
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                        : 'bg-white hover:bg-rose-50 text-rose-600 border-rose-200'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 shrink-0 ${hasHeartedApp ? 'fill-current' : ''}`} />
+                    <span>{hasHeartedApp ? 'Đã Thả Tim' : 'Thả tim'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setHasSharedApp(true);
+                      const shareUrl = typeof window !== 'undefined' ? window.location.origin : '';
+                      const shareData = {
+                        title: 'PE SmartPlan 2.0 — Tạo Giáo Án GDTC Tiểu Học',
+                        text: 'Mời Quý thầy cô dùng thử miễn phí 120 ngày ứng dụng tạo giáo án GDTC chuẩn GDPT 2018!',
+                        url: shareUrl
+                      };
+                      try {
+                        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                          await navigator.share(shareData);
+                        } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          await navigator.clipboard.writeText(`${shareData.text} ${shareUrl}`);
+                        }
+                      } catch {
+                        // Ignore share sheet cancellation while still rewarding intent
+                      }
+                      const msg =
+                        'Cảm ơn Quý thầy cô đã thích, thả tim, chia sẻ ứng dụng này! Nhận ngay ưu đãi sử dụng miễn phí tạo giáo án 120 ngày.';
+                      setAppreciationThankYou(msg);
+                      showToast(`🎁 ${msg}`);
+                    }}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                      hasSharedApp
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{hasSharedApp ? 'Đã Chia Sẻ' : 'Chia sẻ'}</span>
+                  </button>
+                </div>
+
+                {appreciationThankYou && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-start gap-2 animate-fade-in">
+                    <Gift className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <p className="text-[11.5px] font-bold leading-relaxed">
+                      {appreciationThankYou}
+                    </p>
+                  </div>
                 )}
               </div>
             </div>

@@ -17,8 +17,10 @@ import {
   Info,
   ShieldCheck,
   MoveUp,
-  MoveDown
+  MoveDown,
+  Wrench
 } from 'lucide-react';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import { MasterPlanItem, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
 import { LessonRow, SgkImageItem, UserCustomTemplate } from '../types/gdtc';
 import { customTemplateToMasterPlan } from '../utils/documentParser';
@@ -254,10 +256,106 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
     showToast('Đã gỡ ảnh khỏi dòng này.');
   };
 
+  const [isToolsOpen, setToolsOpen, toggleTools] = useFloatingToolsOpenState('gdtc_tab3_tools_open', false);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
+      <FloatingToolsDrawer
+        isOpen={isToolsOpen}
+        onToggleOpen={toggleTools}
+        onClose={() => setToolsOpen(false)}
+        storageKeyPrefix="gdtc_tab3_tools"
+        title="Công Cụ Giáo Án Mẫu"
+        subtitle={`Khối ${currentMasterPlan.grade} · Tiết ${currentMasterPlan.lessonNum}`}
+        badgeText="Mẫu"
+        icon={Wrench}
+      >
+        {({ closeOnMobile }) => (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (isEditMode) {
+                  handleSaveMasterTemplate();
+                } else {
+                  setIsEditMode(true);
+                  showToast('Đã bật chế độ Sửa Trực Tiếp. Bạn có thể gõ chỉnh sửa mọi ô trong bảng!');
+                }
+              }}
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer ${
+                isEditMode
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+              }`}
+            >
+              {isEditMode ? (
+                <>
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span>Lưu Thay Đổi Vào Mẫu</span>
+                </>
+              ) : (
+                <>
+                  <Edit3 className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>Sửa Trực Tiếp Vào Mẫu</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                closeOnMobile();
+                onApplyMasterToGenerator(currentMasterPlan);
+                showToast('Đã chuyển sang Tab Sinh Giáo Án với mẫu chuẩn này!');
+              }}
+              className="w-full min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+            >
+              <Wand2 className="w-4 h-4 shrink-0" />
+              <span>Sinh Giáo Án Tuần Tiếp</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="min-h-[36px] bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Thêm dòng</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeOnMobile();
+                  handleResetToOriginal();
+                }}
+                className="min-h-[36px] text-slate-700 border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Khôi phục gốc</span>
+              </button>
+            </div>
+
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeOnMobile();
+                  onOpenImport();
+                }}
+                className="w-full min-h-[38px] bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>Nạp &amp; Phân Tích Mẫu Mới</span>
+              </button>
+            )}
+          </div>
+        )}
+      </FloatingToolsDrawer>
+
       {/* Top Banner & Control Center */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
         <div>
           <div className="flex items-center gap-2">
             <span className="bg-blue-100 text-blue-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide flex items-center gap-1">
@@ -298,8 +396,9 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
             <option value="k5_t16">Khối 5 · Tiết 16: Vươn thở, Tay, Chân với gậy (Tiết 2)</option>
           </select>
 
-          {/* Toggle Edit Mode */}
+          {/* Toggle Edit Mode + Floating Tools Button */}
           <button
+            type="button"
             onClick={() => {
               if (isEditMode) {
                 handleSaveMasterTemplate();
@@ -308,7 +407,7 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
                 showToast('Đã bật chế độ Sửa Trực Tiếp. Bạn có thể gõ chỉnh sửa mọi ô trong bảng!');
               }
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs ${
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs whitespace-nowrap cursor-pointer ${
               isEditMode
                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                 : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
@@ -316,44 +415,30 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
           >
             {isEditMode ? (
               <>
-                <Save className="w-3.5 h-3.5" /> Lưu Thay Đổi Vào Mẫu
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span>Lưu Mẫu</span>
               </>
             ) : (
               <>
-                <Edit3 className="w-3.5 h-3.5 text-amber-700" /> Sửa Trực Tiếp Vào Mẫu
+                <Edit3 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>Sửa Mẫu</span>
               </>
             )}
           </button>
 
-          {/* Reset to Original Button */}
           <button
-            onClick={handleResetToOriginal}
-            className="p-2 text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-medium transition"
-            title="Khôi phục nguyên bản giáo án PDF Nghĩa Hiệp"
+            type="button"
+            onClick={toggleTools}
+            aria-expanded={isToolsOpen}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+              isToolsOpen
+                ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+            }`}
           >
-            <RotateCcw className="w-4 h-4" />
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Mẫu'}</span>
           </button>
-
-          {/* Send to Generator */}
-          <button
-            onClick={() => {
-              onApplyMasterToGenerator(currentMasterPlan);
-              showToast('Đã chuyển sang Tab Sinh Giáo Án với mẫu chuẩn này!');
-            }}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition"
-          >
-            <Wand2 className="w-3.5 h-3.5" /> Sinh Giáo Án Tuần Tiếp
-          </button>
-
-          {onOpenImport && (
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Nạp & Phân Tích Mẫu Mới
-            </button>
-          )}
         </div>
       </div>
 

@@ -1,12 +1,13 @@
 export type SoundTrackId =
+  | 'dong_piano'
+  | 'thu_rain'
   | 'xuan_flute'
   | 'ha_waves'
-  | 'thu_rain'
-  | 'dong_piano'
-  | 'pe_rhythm';
+  | 'pe_rhythm'
+  | 'custom_file';
 
 export interface SoundTrackMeta {
-  id: SoundTrackId;
+  id: Exclude<SoundTrackId, 'custom_file'>;
   title: string;
   subtitle: string;
   seasonTag: 'xuan' | 'ha' | 'thu' | 'dong' | 'all';
@@ -15,60 +16,125 @@ export interface SoundTrackMeta {
 
 export const SOUND_TRACKS: SoundTrackMeta[] = [
   {
+    id: 'dong_piano',
+    title: 'Lập Đông (Piano Không Lời)',
+    subtitle: 'Giai điệu piano ballad nhẹ nhàng, sâu lắng theo phong cách acoustic Việt Nam',
+    seasonTag: 'dong',
+    moodLabel: 'Hot · Nhạc Việt Chill',
+  },
+  {
+    id: 'thu_rain',
+    title: 'Chiều Thu Hà Nội (Guitar & Piano)',
+    subtitle: 'Tiếng guitar mộc hòa dương cầm dịu êm, giúp thả lỏng đầu óc khi soạn giáo án',
+    seasonTag: 'thu',
+    moodLabel: 'Êm dịu · Mùa Thu',
+  },
+  {
     id: 'xuan_flute',
-    title: 'Giai Điệu Xuân Ngũ Cung',
-    subtitle: 'Âm hưởng ngũ cung êm dịu, nhẹ nhàng giúp tinh thần thư thái khi soạn bài',
+    title: 'Giai Điệu Xuân (Đàn Tranh & Piano)',
+    subtitle: 'Âm hưởng ngũ cung trong trẻo, khoan thai như buổi sáng sân trường',
     seasonTag: 'xuan',
     moodLabel: 'Thư thái · Mùa Xuân',
   },
   {
     id: 'ha_waves',
-    title: 'Sóng Biển & Gió Hạ',
-    subtitle: 'Tiếng sóng vỗ nhịp nhàng hòa gió mát, giải tỏa căng thẳng sau giờ lên lớp',
+    title: 'Nắng Hạ Dịu Mát (Lo-Fi Rhodes)',
+    subtitle: 'Hợp âm Rhodes lo-fi mềm mại, mát lành (không tiếng rè, không tạp âm)',
     seasonTag: 'ha',
-    moodLabel: 'Tươi mát · Mùa Hạ',
-  },
-  {
-    id: 'thu_rain',
-    title: 'Mưa Thu & Đệm Ấm Lo-Fi',
-    subtitle: 'Hạt mưa rơi êm trên mái hiên kèm hợp âm trầm ấm, lý tưởng soạn giáo án buổi tối',
-    seasonTag: 'thu',
-    moodLabel: 'Tập trung · Mùa Thu',
-  },
-  {
-    id: 'dong_piano',
-    title: 'Piano Sương Đông',
-    subtitle: 'Từng nốt dương cầm trong trẻo, chậm rãi mang lại cảm giác bình yên sâu lắng',
-    seasonTag: 'dong',
-    moodLabel: 'Bình yên · Mùa Đông',
+    moodLabel: 'Dịu mát · Mùa Hạ',
   },
   {
     id: 'pe_rhythm',
-    title: 'Nhịp Đếm Khởi Động 110 BPM',
-    subtitle: 'Nhịp phách 1-2-3-4-5-6-7-8 chuẩn đều hỗ trợ thầy cô tập nhịp bài thể dục',
+    title: 'Nhịp Kalimba Thư Giãn (Không Lời)',
+    subtitle: 'Tiếng chuông gỗ kalimba êm tai, nhẹ nhàng giúp tập trung làm việc',
     seasonTag: 'all',
-    moodLabel: 'Năng lượng · GDTC',
+    moodLabel: 'Tập trung · Nhẹ nhàng',
   },
 ];
+
+// Gentle step event in a looped musical bar
+interface NoteStep {
+  bass?: number;
+  chord?: number[];
+  melody?: number;
+  melodyDelayMs?: number;
+  voice?: 'piano' | 'rhodes' | 'pluck' | 'kalimba';
+}
 
 class AmbientSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private activeNodes: AudioNode[] = [];
+  private dryBus: GainNode | null = null;
+  private wetBus: ConvolverNode | null = null;
+  private wetGain: GainNode | null = null;
   private activeTimers: number[] = [];
+  private activeTimeouts: number[] = [];
   private currentTrack: SoundTrackId | null = null;
-  private volume = 0.45;
+  private volume = 0.4;
+
+  // Optional local MP3/Audio playback
+  private customAudioEl: HTMLAudioElement | null = null;
+  private customObjectUrl: string | null = null;
+  private customTitle: string | null = null;
+
+  private createSoftImpulseResponse(ctx: AudioContext, durationSec = 2.4, decay = 2.8): AudioBuffer {
+    const sampleRate = ctx.sampleRate;
+    const length = Math.floor(sampleRate * durationSec);
+    const impulse = ctx.createBuffer(2, length, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const env = Math.pow(1 - t, decay);
+        const white = Math.random() * 2 - 1;
+        // One-pole lowpass inside IR so reverb tail is warm dark velvet, never metallic/hissy
+        lp = lp * 0.78 + white * 0.22;
+        data[i] = lp * env * 0.6;
+      }
+    }
+    return impulse;
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
+
     if (!this.ctx) {
       this.ctx = new AudioCtx();
+
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+      compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+      compressor.ratio.setValueAtTime(3, this.ctx.currentTime);
+
+      const warmthFilter = this.ctx.createBiquadFilter();
+      warmthFilter.type = 'lowpass';
+      warmthFilter.frequency.setValueAtTime(2400, this.ctx.currentTime);
+      warmthFilter.Q.setValueAtTime(0.5, this.ctx.currentTime);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+
+      this.dryBus = this.ctx.createGain();
+      this.dryBus.gain.setValueAtTime(0.72, this.ctx.currentTime);
+
+      this.wetBus = this.ctx.createConvolver();
+      this.wetBus.buffer = this.createSoftImpulseResponse(this.ctx, 2.3, 2.7);
+      this.wetGain = this.ctx.createGain();
+      this.wetGain.gain.setValueAtTime(0.42, this.ctx.currentTime);
+
+      this.dryBus.connect(warmthFilter);
+      this.wetBus.connect(this.wetGain);
+      this.wetGain.connect(warmthFilter);
+
+      warmthFilter.connect(compressor);
+      compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
     }
+
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -81,6 +147,9 @@ class AmbientSoundEngine {
       this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.masterGain.gain.linearRampToValueAtTime(this.volume, this.ctx.currentTime + 0.08);
     }
+    if (this.customAudioEl) {
+      this.customAudioEl.volume = this.volume;
+    }
   }
 
   public getVolume(): number {
@@ -91,298 +160,269 @@ class AmbientSoundEngine {
     return this.currentTrack;
   }
 
+  public getCustomTrackTitle(): string | null {
+    return this.customTitle;
+  }
+
   public stop() {
     this.activeTimers.forEach((id) => window.clearInterval(id));
     this.activeTimers = [];
+    this.activeTimeouts.forEach((id) => window.clearTimeout(id));
+    this.activeTimeouts = [];
 
-    if (this.ctx && this.masterGain) {
-      const now = this.ctx.currentTime;
-      this.activeNodes.forEach((node) => {
-        try {
-          if ('stop' in node && typeof (node as AudioScheduledSourceNode).stop === 'function') {
-            (node as AudioScheduledSourceNode).stop(now + 0.05);
-          }
-          node.disconnect();
-        } catch {
-          // Ignore already-stopped nodes
-        }
-      });
+    if (this.customAudioEl) {
+      try {
+        this.customAudioEl.pause();
+        this.customAudioEl.currentTime = 0;
+      } catch {
+        // Ignore
+      }
     }
-    this.activeNodes = [];
     this.currentTrack = null;
+  }
+
+  public playCustomFile(file: File) {
+    this.stop();
+    if (typeof window === 'undefined') return;
+    if (this.customObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.customObjectUrl);
+      } catch {
+        // Ignore
+      }
+    }
+    const url = URL.createObjectURL(file);
+    this.customObjectUrl = url;
+    this.customTitle = file.name.replace(/\.[^.]+$/, '');
+
+    const audio = new Audio(url);
+    audio.loop = true;
+    audio.volume = this.volume;
+    this.customAudioEl = audio;
+    this.currentTrack = 'custom_file';
+    audio.play().catch(() => {});
+  }
+
+  /** Soft acoustic felt-piano / electric piano / plucked voice routed into stereo room reverb */
+  private triggerSoftVoice(
+    freq: number,
+    durationSec: number,
+    peakGain: number,
+    voice: 'piano' | 'rhodes' | 'pluck' | 'kalimba' = 'piano',
+    delaySec = 0
+  ) {
+    if (!this.ctx || !this.dryBus || !this.wetBus) return;
+    const ctx = this.ctx;
+    const startAt = ctx.currentTime + delaySec;
+
+    const fundamental = ctx.createOscillator();
+    const overtone = ctx.createOscillator();
+    const overtoneGain = ctx.createGain();
+    const noteFilter = ctx.createBiquadFilter();
+    const envGain = ctx.createGain();
+
+    if (voice === 'piano') {
+      fundamental.type = 'sine';
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(freq * 2, startAt);
+      overtone.detune.setValueAtTime(2.5, startAt);
+      overtoneGain.gain.setValueAtTime(0.11, startAt);
+      noteFilter.frequency.setValueAtTime(Math.min(1800, freq * 3.2), startAt);
+      noteFilter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.4), startAt + durationSec * 0.7);
+    } else if (voice === 'rhodes') {
+      fundamental.type = 'sine';
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(freq * 2, startAt);
+      overtone.detune.setValueAtTime(-3, startAt);
+      overtoneGain.gain.setValueAtTime(0.08, startAt);
+      noteFilter.frequency.setValueAtTime(1100, startAt);
+    } else if (voice === 'pluck') {
+      fundamental.type = 'triangle';
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(freq * 2, startAt);
+      overtoneGain.gain.setValueAtTime(0.09, startAt);
+      noteFilter.frequency.setValueAtTime(Math.min(2000, freq * 3.5), startAt);
+      noteFilter.frequency.exponentialRampToValueAtTime(Math.max(350, freq * 1.2), startAt + durationSec * 0.55);
+    } else {
+      // kalimba
+      fundamental.type = 'sine';
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(freq * 3, startAt);
+      overtoneGain.gain.setValueAtTime(0.05, startAt);
+      noteFilter.frequency.setValueAtTime(1400, startAt);
+    }
+
+    fundamental.frequency.setValueAtTime(freq, startAt);
+    noteFilter.type = 'lowpass';
+    noteFilter.Q.setValueAtTime(0.6, startAt);
+
+    const attack = voice === 'rhodes' ? 0.045 : voice === 'pluck' ? 0.015 : 0.024;
+    envGain.gain.setValueAtTime(0.0001, startAt);
+    envGain.gain.linearRampToValueAtTime(peakGain, startAt + attack);
+    envGain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peakGain * 0.25), startAt + durationSec * 0.45);
+    envGain.gain.exponentialRampToValueAtTime(0.0001, startAt + durationSec);
+
+    fundamental.connect(noteFilter);
+    overtone.connect(overtoneGain);
+    overtoneGain.connect(noteFilter);
+    noteFilter.connect(envGain);
+
+    envGain.connect(this.dryBus);
+    envGain.connect(this.wetBus);
+
+    fundamental.start(startAt);
+    overtone.start(startAt);
+    fundamental.stop(startAt + durationSec + 0.08);
+    overtone.stop(startAt + durationSec + 0.08);
   }
 
   public playGentleChime(high = false) {
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
+    if (!ctx) return;
     const freqs = high ? [523.25, 659.25, 783.99] : [392.0, 523.25];
     freqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.09);
-      gain.gain.setValueAtTime(0.0001, now + idx * 0.09);
-      gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.09 + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 1.15);
-      osc.connect(gain);
-      gain.connect(this.masterGain!);
-      osc.start(now + idx * 0.09);
-      osc.stop(now + idx * 0.09 + 1.2);
+      this.triggerSoftVoice(freq, 1.4, 0.11, 'piano', idx * 0.11);
     });
   }
 
-  private createNoiseBuffer(ctx: AudioContext, seconds = 4): AudioBuffer {
-    const sampleRate = ctx.sampleRate;
-    const length = sampleRate * seconds;
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    // Pink-ish noise filter for warm natural sound
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < length; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
-      b6 = white * 0.115926;
-    }
-    return buffer;
-  }
-
-  private scheduleWarmNote(
-    ctx: AudioContext,
-    dest: AudioNode,
-    freq: number,
-    durationSec: number,
-    peakGain: number,
-    type: OscillatorType = 'sine',
-    attackSec = 0.06
+  private schedulePatternLoop(
+    trackId: Exclude<SoundTrackId, 'custom_file'>,
+    steps: NoteStep[],
+    stepMs: number
   ) {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const harmonic = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
+    let idx = 0;
+    const playStep = () => {
+      if (!this.ctx || this.currentTrack !== trackId) return;
+      const step = steps[idx % steps.length];
+      const voice = step.voice || 'piano';
 
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    harmonic.type = 'sine';
-    harmonic.frequency.setValueAtTime(freq * 2, now);
+      if (step.bass) {
+        this.triggerSoftVoice(step.bass, 2.9, 0.14, voice, 0);
+      }
+      if (step.chord && step.chord.length > 0) {
+        step.chord.forEach((f, cIdx) => {
+          this.triggerSoftVoice(f, 2.3, 0.065, voice, cIdx * 0.065);
+        });
+      }
+      if (step.melody) {
+        const tId = window.setTimeout(() => {
+          if (this.ctx && this.currentTrack === trackId) {
+            this.triggerSoftVoice(step.melody!, 2.1, 0.125, voice, 0);
+          }
+        }, step.melodyDelayMs || 0);
+        this.activeTimeouts.push(tId);
+      }
+      idx += 1;
+    };
 
-    const harmonicGain = ctx.createGain();
-    harmonicGain.gain.setValueAtTime(0.18, now);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1600, now);
-
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + attackSec);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-    osc.connect(filter);
-    harmonic.connect(harmonicGain);
-    harmonicGain.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-
-    osc.start(now);
-    harmonic.start(now);
-    osc.stop(now + durationSec + 0.05);
-    harmonic.stop(now + durationSec + 0.05);
+    playStep();
+    this.activeTimers.push(window.setInterval(playStep, stepMs));
   }
 
   public play(track: SoundTrackId) {
+    if (track === 'custom_file') {
+      if (this.customAudioEl) {
+        this.stop();
+        this.currentTrack = 'custom_file';
+        this.customAudioEl.play().catch(() => {});
+      }
+      return;
+    }
+
     this.stop();
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
-
+    if (!ctx) return;
     this.currentTrack = track;
-    const trackGain = ctx.createGain();
-    trackGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    trackGain.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.45);
-    trackGain.connect(this.masterGain);
-    this.activeNodes.push(trackGain);
 
-    if (track === 'xuan_flute') {
-      // Soft pentatonic spring drone + gentle Vietnamese pentatonic melody notes
-      const padFreqs = [174.61, 261.63, 329.63]; // F3, C4, E4
-      padFreqs.forEach((f) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, ctx.currentTime);
-        g.gain.setValueAtTime(0.045, ctx.currentTime);
-        osc.connect(g);
-        g.connect(trackGain);
-        osc.start();
-        this.activeNodes.push(osc, g);
-      });
-
-      const pentatonic = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 523.25, 440.0];
-      let step = 0;
-      const playNext = () => {
-        if (!this.ctx || this.currentTrack !== 'xuan_flute') return;
-        const note = pentatonic[step % pentatonic.length];
-        this.scheduleWarmNote(this.ctx, trackGain, note, 2.3, 0.14, 'triangle', 0.14);
-        if (step % 4 === 0) {
-          this.scheduleWarmNote(this.ctx, trackGain, note / 2, 3.2, 0.09, 'sine', 0.2);
-        }
-        step += 1;
-      };
-      playNext();
-      this.activeTimers.push(window.setInterval(playNext, 1350));
-      return;
-    }
-
-    if (track === 'ha_waves') {
-      // Filtered ocean waves with slow tide LFO + soft sunlit harmonic shimmer
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.createNoiseBuffer(ctx, 5);
-      noise.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(420, ctx.currentTime);
-      filter.Q.setValueAtTime(0.9, ctx.currentTime);
-
-      const waveGain = ctx.createGain();
-      waveGain.gain.setValueAtTime(0.32, ctx.currentTime);
-
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(0.13, ctx.currentTime);
-      const lfoFilterDepth = ctx.createGain();
-      lfoFilterDepth.gain.setValueAtTime(260, ctx.currentTime);
-      const lfoGainDepth = ctx.createGain();
-      lfoGainDepth.gain.setValueAtTime(0.14, ctx.currentTime);
-
-      lfo.connect(lfoFilterDepth);
-      lfoFilterDepth.connect(filter.frequency);
-      lfo.connect(lfoGainDepth);
-      lfoGainDepth.connect(waveGain.gain);
-
-      noise.connect(filter);
-      filter.connect(waveGain);
-      waveGain.connect(trackGain);
-
-      noise.start();
-      lfo.start();
-      this.activeNodes.push(noise, filter, waveGain, lfo, lfoFilterDepth, lfoGainDepth);
-
-      // Gentle occasional breeze chime
-      const summerNotes = [392.0, 493.88, 587.33, 783.99];
-      let idx = 0;
-      const playBreeze = () => {
-        if (!this.ctx || this.currentTrack !== 'ha_waves') return;
-        this.scheduleWarmNote(this.ctx, trackGain, summerNotes[idx % summerNotes.length], 2.8, 0.06, 'sine', 0.25);
-        idx += 1;
-      };
-      this.activeTimers.push(window.setInterval(playBreeze, 3600));
-      return;
-    }
-
-    if (track === 'thu_rain') {
-      // Cozy autumn rain + warm lo-fi chord bed
-      const rain = ctx.createBufferSource();
-      rain.buffer = this.createNoiseBuffer(ctx, 5);
-      rain.loop = true;
-
-      const bandpass = ctx.createBiquadFilter();
-      bandpass.type = 'bandpass';
-      bandpass.frequency.setValueAtTime(950, ctx.currentTime);
-      bandpass.Q.setValueAtTime(0.55, ctx.currentTime);
-
-      const rainGain = ctx.createGain();
-      rainGain.gain.setValueAtTime(0.28, ctx.currentTime);
-
-      rain.connect(bandpass);
-      bandpass.connect(rainGain);
-      rainGain.connect(trackGain);
-      rain.start();
-      this.activeNodes.push(rain, bandpass, rainGain);
-
-      const chords = [
-        [220.0, 261.63, 329.63, 392.0], // Am7
-        [174.61, 220.0, 261.63, 329.63], // Fmaj7
-        [196.0, 246.94, 293.66, 392.0], // G6
-        [164.81, 196.0, 246.94, 293.66], // Em7
-      ];
-      let cIdx = 0;
-      const playChord = () => {
-        if (!this.ctx || this.currentTrack !== 'thu_rain') return;
-        const chord = chords[cIdx % chords.length];
-        chord.forEach((f) => {
-          this.scheduleWarmNote(this.ctx!, trackGain, f, 4.4, 0.055, 'triangle', 0.55);
-        });
-        cIdx += 1;
-      };
-      playChord();
-      this.activeTimers.push(window.setInterval(playChord, 4200));
-      return;
-    }
-
+    // 1. Lập Đông (Piano Không Lời) — Sentimental Am -> F -> C -> G Vietnamese winter ballad piano feel
     if (track === 'dong_piano') {
-      // Serene crystalline winter piano notes
-      const sequence = [
-        [261.63, 329.63, 392.0],
-        [493.88],
-        [440.0],
-        [392.0],
-        [220.0, 261.63, 329.63],
-        [392.0],
-        [349.23],
-        [329.63],
+      const steps: NoteStep[] = [
+        // Bar 1: Am9
+        { bass: 110.0, chord: [220.0, 261.63, 329.63, 493.88], melody: 659.25, voice: 'piano' },
+        { melody: 587.33, voice: 'piano' },
+        { chord: [261.63, 329.63], melody: 523.25, voice: 'piano' },
+        { melody: 493.88, voice: 'piano' },
+        // Bar 2: Fmaj7
+        { bass: 87.31, chord: [174.61, 220.0, 261.63, 329.63], melody: 440.0, voice: 'piano' },
+        { melody: 523.25, voice: 'piano' },
+        { chord: [220.0, 261.63], melody: 659.25, voice: 'piano' },
+        { melody: 587.33, voice: 'piano' },
+        // Bar 3: Cmaj7
+        { bass: 130.81, chord: [261.63, 329.63, 392.0, 493.88], melody: 523.25, voice: 'piano' },
+        { melody: 493.88, voice: 'piano' },
+        { chord: [261.63, 329.63], melody: 392.0, voice: 'piano' },
+        { melody: 440.0, voice: 'piano' },
+        // Bar 4: G6 -> Em7 turnaround
+        { bass: 98.0, chord: [196.0, 246.94, 293.66, 329.63], melody: 493.88, voice: 'piano' },
+        { melody: 440.0, voice: 'piano' },
+        { chord: [196.0, 246.94], melody: 392.0, voice: 'piano' },
+        { chord: [246.94, 293.66], melody: 329.63, voice: 'piano' },
       ];
-      let step = 0;
-      const playWinter = () => {
-        if (!this.ctx || this.currentTrack !== 'dong_piano') return;
-        const group = sequence[step % sequence.length];
-        group.forEach((f, i) => {
-          window.setTimeout(() => {
-            if (this.ctx && this.currentTrack === 'dong_piano') {
-              this.scheduleWarmNote(this.ctx, trackGain, f, 3.1, 0.11, 'sine', 0.04);
-            }
-          }, i * 110);
-        });
-        step += 1;
-      };
-      playWinter();
-      this.activeTimers.push(window.setInterval(playWinter, 1850));
+      this.schedulePatternLoop('dong_piano', steps, 620);
       return;
     }
 
+    // 2. Chiều Thu Hà Nội (Guitar & Piano) — Warm acoustic Em7 -> Am7 -> D9 -> Gmaj7 arpeggio
+    if (track === 'thu_rain') {
+      const steps: NoteStep[] = [
+        { bass: 164.81, chord: [246.94, 293.66, 329.63], melody: 493.88, voice: 'pluck' },
+        { chord: [293.66, 392.0], melody: 587.33, voice: 'piano' },
+        { bass: 110.0, chord: [220.0, 261.63, 329.63], melody: 523.25, voice: 'pluck' },
+        { chord: [261.63, 392.0], melody: 440.0, voice: 'piano' },
+        { bass: 146.83, chord: [220.0, 261.63, 329.63], melody: 493.88, voice: 'pluck' },
+        { chord: [261.63, 329.63], melody: 440.0, voice: 'piano' },
+        { bass: 98.0, chord: [196.0, 246.94, 369.99], melody: 392.0, voice: 'pluck' },
+        { chord: [246.94, 293.66], melody: 493.88, voice: 'piano' },
+      ];
+      this.schedulePatternLoop('thu_rain', steps, 720);
+      return;
+    }
+
+    // 3. Giai Điệu Xuân (Đàn Tranh & Piano) — Flowing Vietnamese F major pentatonic
+    if (track === 'xuan_flute') {
+      const steps: NoteStep[] = [
+        { bass: 174.61, chord: [261.63, 349.23], melody: 523.25, voice: 'pluck' },
+        { melody: 587.33, voice: 'pluck' },
+        { chord: [261.63, 392.0], melody: 698.46, voice: 'pluck' },
+        { melody: 587.33, voice: 'piano' },
+        { bass: 130.81, chord: [196.0, 261.63], melody: 523.25, voice: 'pluck' },
+        { melody: 440.0, voice: 'pluck' },
+        { bass: 146.83, chord: [220.0, 293.66], melody: 392.0, voice: 'piano' },
+        { melody: 440.0, voice: 'pluck' },
+      ];
+      this.schedulePatternLoop('xuan_flute', steps, 680);
+      return;
+    }
+
+    // 4. Nắng Hạ Dịu Mát (Lo-Fi Rhodes) — Airy Rhodes chill Fmaj7 -> Em7 -> Dm7 -> Cmaj9
+    if (track === 'ha_waves') {
+      const steps: NoteStep[] = [
+        { bass: 174.61, chord: [261.63, 329.63, 440.0], melody: 523.25, voice: 'rhodes' },
+        { melody: 659.25, voice: 'rhodes' },
+        { bass: 164.81, chord: [246.94, 293.66, 392.0], melody: 587.33, voice: 'rhodes' },
+        { melody: 493.88, voice: 'rhodes' },
+        { bass: 146.83, chord: [220.0, 261.63, 349.23], melody: 440.0, voice: 'rhodes' },
+        { melody: 523.25, voice: 'rhodes' },
+        { bass: 130.81, chord: [196.0, 246.94, 293.66, 329.63], melody: 392.0, voice: 'rhodes' },
+        { chord: [246.94, 329.63], voice: 'rhodes' },
+      ];
+      this.schedulePatternLoop('ha_waves', steps, 780);
+      return;
+    }
+
+    // 5. Nhịp Kalimba Thư Giãn (Không Lời) — Warm wooden kalimba study pulse
     if (track === 'pe_rhythm') {
-      // Crisp 110 BPM 8-beat PE warm-up rhythm cadence (545ms per beat)
-      let beat = 0;
-      const playBeat = () => {
-        if (!this.ctx || this.currentTrack !== 'pe_rhythm') return;
-        const now = this.ctx.currentTime;
-        const pos = beat % 8;
-        const isDownbeat = pos === 0;
-        const isMidAccent = pos === 4;
-
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = isDownbeat ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(isDownbeat ? 660 : isMidAccent ? 520 : 390, now);
-        osc.frequency.exponentialRampToValueAtTime(isDownbeat ? 220 : 180, now + 0.09);
-
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(isDownbeat ? 0.28 : isMidAccent ? 0.2 : 0.13, now + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-
-        osc.connect(gain);
-        gain.connect(trackGain);
-        osc.start(now);
-        osc.stop(now + 0.14);
-        beat += 1;
-      };
-      playBeat();
-      this.activeTimers.push(window.setInterval(playBeat, 545));
+      const steps: NoteStep[] = [
+        { bass: 130.81, melody: 523.25, voice: 'kalimba' },
+        { melody: 392.0, voice: 'kalimba' },
+        { chord: [261.63, 329.63], melody: 659.25, voice: 'kalimba' },
+        { melody: 523.25, voice: 'kalimba' },
+        { bass: 174.61, melody: 587.33, voice: 'kalimba' },
+        { melody: 440.0, voice: 'kalimba' },
+        { chord: [220.0, 261.63], melody: 523.25, voice: 'kalimba' },
+        { melody: 392.0, voice: 'kalimba' },
+      ];
+      this.schedulePatternLoop('pe_rhythm', steps, 560);
     }
   }
 }

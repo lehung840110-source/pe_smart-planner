@@ -39,13 +39,16 @@ import {
   Check,
   Globe,
   FolderArchive,
-  Compass
+  Compass,
+  Wrench,
+  Settings
 } from 'lucide-react';
 import { IntroSlideDeck, IntroSlideLiveStats } from './IntroSlideDeck';
 import { DonationSupportCard } from './DonationSupportCard';
 import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 
 interface TabIntroProps {
   onNavigateTab: (tabId: string) => void;
@@ -83,6 +86,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   const [copiedShareBlock, setCopiedShareBlock] = useState(false);
   const [activeGuideStep, setActiveGuideStep] = useState<number>(0);
   const [showFeaturePlans, setShowFeaturePlans] = useState<boolean>(false);
+  const [isIntroDrawerOpen, setIsIntroDrawerOpen, toggleIntroDrawer] = useFloatingToolsOpenState(
+    'gdtc_tab_intro_tools_open',
+    false
+  );
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const handleJumpAndPlayIntroVideo = () => {
@@ -90,6 +97,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     setTimeout(() => {
       introVideoRef.current?.play().catch(() => {});
     }, 350);
+  };
+
+  const scrollToIntroSection = (sectionId: string) => {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const solvedProblems = [
@@ -255,8 +266,181 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
+      {/* Collapsible Floating Navigation & Tools Drawer (Tab Intro) */}
+      <FloatingToolsDrawer
+        isOpen={isIntroDrawerOpen}
+        onToggleOpen={toggleIntroDrawer}
+        onClose={() => setIsIntroDrawerOpen(false)}
+        storageKeyPrefix="gdtc_tab_intro_tools"
+        title="Truy cập nhanh & Công cụ"
+        subtitle="Đi tới công cụ hoặc mục giới thiệu"
+        badgeText="Nhanh"
+        edgeLabel="Truy cập"
+        icon={Compass}
+      >
+        {({ closeOnMobile }) => (
+          <>
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider px-1">
+                Chức năng chính
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateTab('tab-generator');
+                  closeOnMobile();
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-2 shadow-2xs transition whitespace-nowrap"
+              >
+                <Wand2 className="w-4 h-4 shrink-0" />
+                <span>Bắt Đầu Soạn Giáo Án (Tab 5)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateTab('tab-export');
+                  closeOnMobile();
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-2 shadow-2xs transition whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4 shrink-0" />
+                <span>Xem Trước &amp; Xuất Word (Tab 6)</span>
+              </button>
+              {onOpenWeeklyLibrary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenWeeklyLibrary();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold flex items-center gap-2 transition"
+                >
+                  <FolderArchive className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    Thư Viện Giáo Án {savedWeeksCount > 0 ? `(${savedWeeksCount} tuần)` : ''}
+                  </span>
+                </button>
+              )}
+              {onOpenImport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenImport();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold flex items-center gap-2 transition"
+                >
+                  <FileUp className="w-4 h-4 shrink-0" />
+                  <span>Nạp Mẫu Giáo Án Riêng</span>
+                </button>
+              )}
+              {onOpenFormationStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenFormationStudio();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+                >
+                  <Palette className="w-4 h-4 text-purple-600 shrink-0" />
+                  <span>Studio Sơ Đồ Đội Hình</span>
+                </button>
+              )}
+              {onOpenOerPlatformSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenOerPlatformSearch();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+                >
+                  <Compass className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span>Tìm Hệ Thống Up Giáo Án</span>
+                </button>
+              )}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenSettings();
+                    closeOnMobile();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+                >
+                  <Settings className="w-4 h-4 text-slate-600 shrink-0" />
+                  <span>Cài đặt Trường &amp; Giáo viên</span>
+                </button>
+              )}
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                Cuộn nhanh trên trang
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  handleJumpAndPlayIntroVideo();
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-sky-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+              >
+                <PlayCircle className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>Xem Video Giới Thiệu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  scrollToIntroSection('intro-slide-deck');
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+              >
+                <Presentation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Slide Trình Chiếu (10 Trang)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  scrollToIntroSection('intro-guide-steps');
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+              >
+                <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>Hướng Dẫn 5 Bước Chuẩn</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  scrollToIntroSection('intro-curriculum-hub');
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 font-semibold flex items-center gap-2 transition"
+              >
+                <Globe className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>Kho Học Liệu K1–K5</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateTab('tab-feedback');
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold flex items-center gap-2 transition"
+              >
+                <MessageSquareHeart className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Đánh Giá &amp; Góp Ý (Tab 8)</span>
+              </button>
+            </div>
+          </>
+        )}
+      </FloatingToolsDrawer>
+
       {/* 1. Hero & Author Spotlight */}
-      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl p-6 sm:p-8 shadow-sm border border-blue-900/60">
+      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl p-5 sm:p-8 shadow-sm border border-blue-900/60">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-3xl">
             <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1 rounded-full text-[11px] font-semibold text-sky-200">
@@ -288,80 +472,34 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => onNavigateTab('tab-generator')}
-                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap"
               >
-                <Wand2 className="w-4 h-4" />
+                <Wand2 className="w-4 h-4 shrink-0" />
                 <span>Bắt Đầu Soạn Giáo Án (Tab 5)</span>
               </button>
-              {onOpenWeeklyLibrary && (
-                <button
-                  type="button"
-                  onClick={onOpenWeeklyLibrary}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-                >
-                  <FolderArchive className="w-4 h-4 text-sky-200" />
-                  <span>
-                    Thư Viện Giáo Án {savedWeeksCount > 0 ? `(${savedWeeksCount} tuần đã lưu)` : '(Tải trực tiếp)'}
-                  </span>
-                </button>
-              )}
-              {onOpenOerPlatformSearch && (
-                <button
-                  type="button"
-                  onClick={onOpenOerPlatformSearch}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
-                >
-                  <Compass className="w-4 h-4 text-sky-300" />
-                  <span>Tìm Hệ Thống Up Giáo Án Miễn Phí</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => onNavigateTab('tab-export')}
-                className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
+                className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
               >
-                <Printer className="w-4 h-4 text-sky-300" />
-                <span>Xem Trước &amp; Xuất Word (Tab 6)</span>
-              </button>
-              {onOpenImport && (
-                <button
-                  type="button"
-                  onClick={onOpenImport}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
-                >
-                  <FileUp className="w-4 h-4 text-amber-300" />
-                  <span>Nạp Mẫu Giáo Án Riêng</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleJumpAndPlayIntroVideo}
-                className="bg-sky-500 hover:bg-sky-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-              >
-                <PlayCircle className="w-4 h-4" />
-                <span>Xem Video Giới Thiệu</span>
+                <Printer className="w-4 h-4 text-sky-300 shrink-0" />
+                <span>Xem &amp; Xuất Word (Tab 6)</span>
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  document.getElementById('intro-slide-deck')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-                className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
+                onClick={toggleIntroDrawer}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition whitespace-nowrap ${
+                  isIntroDrawerOpen
+                    ? 'bg-white text-slate-900 border-white shadow-sm'
+                    : 'bg-sky-500/90 hover:bg-sky-500 text-white border-sky-400/50 shadow-sm'
+                }`}
               >
-                <Presentation className="w-4 h-4 text-emerald-300" />
-                <span>Xem Slide Trình Chiếu (10 Trang)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('tab-feedback')}
-                className="bg-amber-500/90 hover:bg-amber-500 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-              >
-                <MessageSquareHeart className="w-4 h-4 text-white" />
-                <span>Đánh Giá &amp; Góp Ý (Tab 8)</span>
+                <Wrench className="w-4 h-4 shrink-0" />
+                <span>{isIntroDrawerOpen ? 'Ẩn Menu Công cụ' : 'Menu Công cụ & Điều hướng'}</span>
               </button>
             </div>
           </div>
@@ -828,7 +966,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
       </section>
 
       {/* 4. Step-by-Step User Guide */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <section id="intro-guide-steps" className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
@@ -951,6 +1089,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
       {/* 4A. Curriculum Hub & Direct Semester / Integrated Yearly Lesson Plan Download (SEO & School Portal Discovery) */}
       <section
+        id="intro-curriculum-hub"
         aria-label="Danh mục giáo án GDTC Tiểu học Kết nối tri thức lớp 1 đến lớp 5"
         className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-5"
       >

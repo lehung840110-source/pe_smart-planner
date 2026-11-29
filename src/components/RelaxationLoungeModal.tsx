@@ -21,6 +21,7 @@ import {
   Snowflake,
   Activity,
   Quote,
+  Upload
 } from 'lucide-react';
 import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
 import {
@@ -112,8 +113,10 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
     effectsEnabled,
     toggleEffects,
     activeSoundTrack,
+    customTrackTitle,
     soundVolume,
     playSoundTrack,
+    playCustomSoundFile,
     stopSoundTrack,
     setSoundVolume,
   } = useSeasonTheme();
@@ -141,6 +144,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
   const [stretchDone, setStretchDone] = useState<boolean>(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const customAudioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -436,7 +440,20 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 </div>
               </div>
 
-              {/* 5 Interactive Soundscape Cards */}
+              {/* 5 Interactive Soundscape Cards + Local MP3 Custom Picker */}
+              <input
+                ref={customAudioInputRef}
+                type="file"
+                accept="audio/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    playCustomSoundFile(f);
+                    showToast?.(`🎵 Đang phát nhạc từ máy: ${f.name.replace(/\.[^.]+$/, '')}`);
+                  }
+                }}
+              />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {SOUND_TRACKS.map((track) => {
                   const isPlaying = activeSoundTrack === track.id;
@@ -505,10 +522,55 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                     </button>
                   );
                 })}
+
+                {/* Custom Local MP3 / Chill Song Upload Card */}
+                <button
+                  type="button"
+                  onClick={() => customAudioInputRef.current?.click()}
+                  className={`p-4 rounded-2xl border-2 border-dashed text-left flex items-center gap-4 cursor-pointer transition-all ${
+                    activeSoundTrack === 'custom_file'
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-md'
+                      : 'bg-white text-slate-900 border-blue-300 hover:bg-blue-50/70'
+                  }`}
+                >
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+                      activeSoundTrack === 'custom_file'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-blue-100 text-blue-700'
+                    }`}
+                  >
+                    <Upload className="w-6 h-6" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs font-semibold ${activeSoundTrack === 'custom_file' ? 'text-white/85' : 'text-emerald-700'}`}>
+                      Tùy chọn cá nhân · MP3 / WAV / M4A
+                    </p>
+                    <h3 className={`text-base font-extrabold leading-snug truncate ${activeSoundTrack === 'custom_file' ? 'text-white' : 'text-slate-900'}`}>
+                      {activeSoundTrack === 'custom_file' && customTrackTitle
+                        ? customTrackTitle
+                        : 'Mở Bài Nhạc Riêng Từ Máy'}
+                    </h3>
+                    <p className={`text-xs leading-relaxed mt-0.5 ${activeSoundTrack === 'custom_file' ? 'text-white/85' : 'text-slate-600'}`}>
+                      Chọn bài nhạc không lời yêu thích trên máy (Lập Đông, Chill Lo-Fi...) để nghe lặp lại êm ái
+                    </p>
+                  </div>
+
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      activeSoundTrack === 'custom_file'
+                        ? 'bg-white text-emerald-700'
+                        : 'bg-blue-50 text-blue-700'
+                    }`}
+                  >
+                    <Music2 className="w-5 h-5" />
+                  </div>
+                </button>
               </div>
 
               <p className="text-xs text-slate-600 bg-white/80 border border-[var(--season-border)] rounded-xl px-4 py-3">
-                Âm thanh được tổng hợp trực tiếp ngay trên trình duyệt, hoạt động mượt cả khi ngoại tuyến (Offline) và tiếp tục phát êm ái khi thầy cô đóng cửa sổ này để quay lại soạn giáo án ở tất cả các tab.
+                Giai điệu piano, guitar &amp; kalimba được hòa âm qua tiếng vang phòng ấm (không tạp âm, không tiếng rè) hoặc thầy cô có thể mở trực tiếp file nhạc MP3 riêng trên thiết bị.
               </p>
             </div>
           )}
@@ -827,10 +889,14 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
 export const FloatingMiniAudioBar: React.FC<{
   onOpenLounge: () => void;
 }> = ({ onOpenLounge }) => {
-  const { activeSoundTrack, stopSoundTrack } = useSeasonTheme();
+  const { activeSoundTrack, customTrackTitle, stopSoundTrack } = useSeasonTheme();
 
   if (!activeSoundTrack) return null;
   const meta = SOUND_TRACKS.find((t) => t.id === activeSoundTrack);
+  const displayTitle =
+    activeSoundTrack === 'custom_file' && customTrackTitle
+      ? customTrackTitle
+      : meta?.title || 'Nhạc nền thư giãn';
 
   return (
     <div className="fixed bottom-[76px] md:bottom-5 left-3 md:left-5 z-40 no-print">
@@ -852,7 +918,7 @@ export const FloatingMiniAudioBar: React.FC<{
           className="text-left min-w-0 cursor-pointer hover:opacity-90"
         >
           <p className="text-xs font-extrabold leading-tight max-w-[170px] truncate">
-            {meta?.title || 'Nhạc nền thư giãn'}
+            {displayTitle}
           </p>
           <p className="text-[10.5px] text-white/75 leading-tight">Bấm để mở Góc Thư Giãn</p>
         </button>

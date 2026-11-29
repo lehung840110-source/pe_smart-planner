@@ -19,6 +19,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { SOUND_TRACKS } from '../utils/ambientSoundEngine';
 
 interface SeasonalHeroBannerProps {
   currentWeek: number;
@@ -101,8 +102,9 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
 
   const handleQuickPlaySeasonMusic = () => {
     playSoundTrack(currentSlide.recommendedTrack);
+    const meta = SOUND_TRACKS.find((t) => t.id === currentSlide.recommendedTrack);
     if (showToast) {
-      showToast(`Đang phát âm thanh thư giãn chủ đề ${currentSlide.name} — Bấm Góc Thư Giãn để tùy chỉnh.`);
+      showToast(`🎵 Đang phát: ${meta?.title || currentSlide.name}`);
     }
   };
 
@@ -121,9 +123,6 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
           <div className="min-w-0">
             <p className="text-sm font-bold text-slate-900 truncate">
               {seasonMeta.name} · Tuần {currentWeek}
-            </p>
-            <p className="text-xs text-slate-600 truncate hidden sm:block">
-              “{seasonMeta.quote}”
             </p>
           </div>
         </div>
@@ -174,8 +173,8 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       className="mb-5 relative rounded-3xl overflow-hidden border border-[var(--season-border-strong)] shadow-md no-print bg-slate-900"
     >
-      {/* Main 16:9 / Responsive Showcase Stage */}
-      <div className="relative min-h-[250px] sm:min-h-[270px] lg:min-h-[290px] flex items-stretch overflow-hidden">
+      {/* Main Compact Showcase Stage */}
+      <div className="relative min-h-[190px] sm:min-h-[210px] flex items-stretch overflow-hidden">
         <AnimatePresence initial={false} mode="wait" custom={direction}>
           <motion.div
             key={currentSlide.id}
@@ -184,7 +183,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0.25, x: direction > 0 ? -36 : 36 }}
             transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-            className="relative w-full flex flex-col justify-between p-5 sm:p-7 lg:px-9 lg:py-7"
+            className="relative w-full flex flex-col justify-between p-4 sm:p-6 lg:px-8"
           >
             {/* Full-bleed bespoke generated artwork with zero-broken-image fallback */}
             <div
@@ -271,14 +270,11 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               </div>
             </div>
 
-            {/* Center Content: Bold Editorial Headline + Description + Action Bar */}
-            <div className="relative z-10 max-w-2xl my-4 space-y-2.5">
-              <h2 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold text-white tracking-tight leading-tight [text-wrap:balance]">
+            {/* Center Content: Concise Headline + Action Bar (Verbose description removed) */}
+            <div className="relative z-10 max-w-2xl my-3 space-y-2.5">
+              <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight [text-wrap:balance]">
                 {currentSlide.heroTitle}
               </h2>
-              <p className="text-sm sm:text-[15px] text-white/90 leading-relaxed max-w-xl">
-                {currentSlide.heroDescription}
-              </p>
 
               {/* High-clarity Primary & Entertainment Actions */}
               <div className="pt-2 flex flex-wrap items-center gap-2.5">
@@ -337,12 +333,8 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               </div>
             </div>
 
-            {/* Bottom Row: Quote + Slide Selector Pills + Prev/Next */}
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/15">
-              <p className="text-xs sm:text-sm text-white/85 italic truncate max-w-lg">
-                “{currentSlide.quote}”
-              </p>
-
+            {/* Bottom Row: Slide Selector Pills + Prev/Next */}
+            <div className="relative z-10 flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-white/15">
               <div className="flex items-center gap-2 shrink-0">
                 {/* 4 Season Slide Dots */}
                 <div className="flex items-center gap-1.5 bg-black/35 backdrop-blur-md p-1 rounded-xl border border-white/15">

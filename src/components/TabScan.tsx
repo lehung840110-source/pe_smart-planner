@@ -38,8 +38,10 @@ import {
   Target,
   Pin,
   Tag,
-  Move
+  Move,
+  Wrench
 } from 'lucide-react';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { GradeLevel, SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
@@ -1506,11 +1508,147 @@ export const TabScan: React.FC<TabScanProps> = ({
     setIsLoading(false);
   };
 
+  const [isToolsOpen, setToolsOpen, toggleTools] = useFloatingToolsOpenState('gdtc_tab1_tools_open', false);
+
   return (
     <div className="space-y-4">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files[0]) {
+            handleFileUpload(e.target.files[0]);
+          }
+        }}
+      />
+
+      <FloatingToolsDrawer
+        isOpen={isToolsOpen}
+        onToggleOpen={toggleTools}
+        onClose={() => setToolsOpen(false)}
+        storageKeyPrefix="gdtc_tab1_tools"
+        title="Công Cụ Quét SGK"
+        subtitle={`Khối ${selectedGrade} · Trang ${currentPage}/${totalPages}`}
+        badgeText="SGK"
+        icon={Wrench}
+      >
+        {({ closeOnMobile }) => (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
+                Nạp sách &amp; Ảnh hàng loạt
+              </p>
+
+              {onOpenBatchUpload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    onOpenBatchUpload();
+                  }}
+                  className="w-full min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-2xs cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 text-blue-200 shrink-0" />
+                  <span className="truncate">Tải Hàng Loạt Ảnh (ZIP / Nhiều Ảnh)</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeOnMobile();
+                  fileInputRef.current?.click();
+                }}
+                className="w-full min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+              >
+                <Upload className="w-4 h-4 text-slate-600 shrink-0" />
+                <span>Chọn file PDF ngoài</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeOnMobile();
+                  handleAutoLoadDefaultSgkFigures();
+                }}
+                className="w-full min-h-[38px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Nạp SGK Mặc Định (K1–K5)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeOnMobile();
+                  setIsBindingManagerOpen(true);
+                }}
+                className="w-full min-h-[38px] bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-2xs cursor-pointer"
+              >
+                <Pin className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Quản Lý Khớp Ảnh &amp; Sơ Đồ</span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
+                Chế độ cắt &amp; Zoom trang
+              </p>
+
+              <label
+                className={`flex items-center gap-2 text-xs px-3 py-2 rounded-xl border select-none transition cursor-pointer ${
+                  autoSaveOnCrop
+                    ? 'bg-amber-50 border-amber-300 text-amber-900 font-bold'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoSaveOnCrop}
+                  onChange={(e) => setAutoSaveOnCrop(e.target.checked)}
+                  className="w-4 h-4 rounded text-blue-600 cursor-pointer shrink-0"
+                />
+                <span>{autoSaveOnCrop ? '⚡ Tự lưu ngay khi nhả chuột' : '🛡️ Hỏi xác nhận trước khi lưu'}</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoomScale(0.85);
+                    if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 0.85);
+                    else renderFallbackPage(currentPage);
+                  }}
+                  className={`min-h-[36px] text-xs font-bold px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                    Math.round(zoomScale * 100) === 85
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                  }`}
+                >
+                  ⭐ Chuẩn 85%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoomScale(1.0);
+                    if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 1.0);
+                    else renderFallbackPage(currentPage);
+                  }}
+                  className="min-h-[36px] text-xs font-bold px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition cursor-pointer"
+                >
+                  Zoom 100%
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </FloatingToolsDrawer>
+
       {/* Top Controls & Navigation Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Grade Selector */}
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
             {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => (
@@ -1539,79 +1677,27 @@ export const TabScan: React.FC<TabScanProps> = ({
             />
           </div>
 
-          {/* Quick Upload or Auto Load */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {onOpenBatchUpload && (
-              <button
-                onClick={onOpenBatchUpload}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-                title="Tải lên hàng loạt nhiều file ảnh hoặc giải nén từ file ZIP, không cần quét lại từ đầu"
-              >
-                <Upload className="w-3.5 h-3.5 text-blue-200" />
-                <span>Tải Hàng Loạt Ảnh (ZIP / Nhiều Ảnh)</span>
-              </button>
-            )}
-
-            <label className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5">
-              <Upload className="w-3.5 h-3.5 text-slate-600" />
-              <span>Chọn file PDF ngoài</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleFileUpload(e.target.files[0]);
-                  }
-                }}
-              />
-            </label>
-
-            <button
-              onClick={handleAutoLoadDefaultSgkFigures}
-              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
-              title="Tự động đồng bộ các ảnh kỹ thuật trọng tâm của SGK 1, 2, 3, 4, 5 vào Thư viện ảnh"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Nạp SGK Mặc Định</span>
-            </button>
-
+          {/* Quick Tool Toggle Button */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setIsBindingManagerOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-              title="Quản lý khóa khớp cố định Ảnh SGK – Động tác – Sơ đồ đội hình cho 5 khối"
-            >
-              <Pin className="w-3.5 h-3.5 text-amber-300" />
-              <span>Quản Lý Khớp Ảnh &amp; Sơ Đồ</span>
-            </button>
-
-            {/* Toggle: Chỉ quét/lưu khi xác nhận (tránh làm đầy thư viện) */}
-            <label
-              className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-xl border select-none transition cursor-pointer ${
-                autoSaveOnCrop
-                  ? 'bg-amber-50 border-amber-300 text-amber-900 font-bold'
-                  : 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+              onClick={toggleTools}
+              aria-expanded={isToolsOpen}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                isToolsOpen
+                  ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
               }`}
-              title="Mặc định TẮT (Chế độ An Toàn): Quét xong sẽ hỏi xác nhận, chỉ lưu khi bạn đồng ý để tránh rác thư viện."
             >
-              <input
-                type="checkbox"
-                checked={autoSaveOnCrop}
-                onChange={(e) => setAutoSaveOnCrop(e.target.checked)}
-                className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer"
-              />
-              <span className="text-[11px]">
-                {autoSaveOnCrop ? '⚡ Tự lưu ngay khi nhả chuột' : '🛡️ An toàn: Hỏi trước khi lưu'}
-              </span>
-            </label>
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ SGK'}</span>
+            </button>
           </div>
         </div>
 
-        {/* Page Navigators & Zoom Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-2">
+        {/* Page Navigators & Compact Zoom Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => handlePageChange(currentPage - 1)}
               disabled={currentPage <= 1}
@@ -1621,7 +1707,7 @@ export const TabScan: React.FC<TabScanProps> = ({
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-1 text-slate-700 font-semibold">
+            <div className="flex items-center gap-1 text-slate-700 font-semibold tabular-nums">
               <span>Trang</span>
               <input
                 type="number"
@@ -1629,7 +1715,7 @@ export const TabScan: React.FC<TabScanProps> = ({
                 max={totalPages}
                 value={currentPage}
                 onChange={(e) => handlePageChange(parseInt(e.target.value, 10) || 1)}
-                className="w-14 text-center border border-slate-300 rounded-md py-0.5 px-1 font-bold text-blue-700"
+                className="w-12 text-center border border-slate-300 rounded-md py-0.5 px-1 font-bold text-blue-700"
               />
               <span>/ {totalPages}</span>
             </div>
@@ -1642,14 +1728,9 @@ export const TabScan: React.FC<TabScanProps> = ({
             >
               <ChevronRight className="w-4 h-4" />
             </button>
-
-            <span className="text-[11px] text-slate-400 italic ml-2 hidden sm:inline">
-              (Bỏ qua trang bìa 1-8, ưu tiên đúng bài học)
-            </span>
           </div>
 
-          {/* Zoom controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => handleZoom(-0.15)}
               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition text-slate-600"
@@ -1657,7 +1738,7 @@ export const TabScan: React.FC<TabScanProps> = ({
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="font-semibold text-slate-700 min-w-[45px] text-center text-xs">
+            <span className="font-semibold text-slate-700 min-w-[42px] text-center text-xs tabular-nums">
               {Math.round(zoomScale * 100)}%
             </span>
             <button
@@ -1673,24 +1754,14 @@ export const TabScan: React.FC<TabScanProps> = ({
                 if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 0.85);
                 else renderFallbackPage(currentPage);
               }}
-              className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition ${
+              className={`text-[11px] font-bold px-2 py-1 rounded-lg border transition whitespace-nowrap ${
                 Math.round(zoomScale * 100) === 85
                   ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                   : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
               }`}
-              title="Cố định canvas xem trang sách ở 85% theo yêu cầu chuẩn"
+              title="Cố định canvas xem trang sách ở 85%"
             >
-              ⭐ Cố định 85%
-            </button>
-            <button
-              onClick={() => {
-                setZoomScale(0.85);
-                if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 0.85);
-                else renderFallbackPage(currentPage);
-              }}
-              className="text-[11px] font-semibold text-blue-600 hover:underline px-1.5"
-            >
-              Vừa trang (85%)
+              85%
             </button>
           </div>
         </div>

@@ -116,8 +116,10 @@ interface SeasonThemeContextValue {
   setBannerCollapsed: (next: boolean) => void;
   toggleBannerCollapsed: () => boolean;
   activeSoundTrack: SoundTrackId | null;
+  customTrackTitle: string | null;
   soundVolume: number;
   playSoundTrack: (track: SoundTrackId) => void;
+  playCustomSoundFile: (file: File) => void;
   stopSoundTrack: () => void;
   setSoundVolume: (vol: number) => void;
 }
@@ -174,6 +176,7 @@ export const SeasonThemeProvider: React.FC<{ children: React.ReactNode }> = ({ c
     readInitialBool(BANNER_COLLAPSED_KEY, false)
   );
   const [activeSoundTrack, setActiveSoundTrack] = useState<SoundTrackId | null>(null);
+  const [customTrackTitle, setCustomTrackTitle] = useState<string | null>(null);
   const [soundVolume, setSoundVolumeState] = useState<number>(() => ambientSoundEngine.getVolume());
 
   const seasonMeta = SEASON_THEMES.find((t) => t.id === season) || SEASON_THEMES[0];
@@ -264,6 +267,12 @@ export const SeasonThemeProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setActiveSoundTrack(track);
   }, []);
 
+  const playCustomSoundFile = useCallback((file: File) => {
+    ambientSoundEngine.playCustomFile(file);
+    setCustomTrackTitle(ambientSoundEngine.getCustomTrackTitle());
+    setActiveSoundTrack('custom_file');
+  }, []);
+
   const stopSoundTrack = useCallback(() => {
     ambientSoundEngine.stop();
     setActiveSoundTrack(null);
@@ -291,8 +300,10 @@ export const SeasonThemeProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setBannerCollapsed,
         toggleBannerCollapsed,
         activeSoundTrack,
+        customTrackTitle,
         soundVolume,
         playSoundTrack,
+        playCustomSoundFile,
         stopSoundTrack,
         setSoundVolume,
       }}

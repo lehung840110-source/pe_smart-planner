@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Download,
   FileJson,
@@ -34,8 +34,10 @@ import {
   RotateCcw,
   Cloud,
   RefreshCw,
-  Pin
+  Pin,
+  Wrench
 } from 'lucide-react';
+import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import { SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
 import { downloadZipOfImages, downloadJsonFile } from '../utils/exportUtils';
 import { removeBackgroundCanvas, autoCropCanvas, enhanceContrastCanvas } from '../utils/imageProcessing';
@@ -1026,28 +1028,266 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     return parts.length > 0 ? parts.join(' > ') : 'Tất cả hình ảnh SGK';
   }, [filterGrade, selectedLessonId, selectedSubFolder, effectiveTree]);
 
+  const [isToolsOpen, setToolsOpen, toggleTools] = useFloatingToolsOpenState('gdtc_tab2_tools_open', false);
+  const singleImageInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
+      <input
+        ref={singleImageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Thêm ảnh mới vào Thư viện');
+            return;
+          }
+          if (e.target.files && e.target.files[0]) {
+            handleUploadSingleImage(e.target.files[0]);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={jsonInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            handleImportJsonLibrary(file);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      <FloatingToolsDrawer
+        isOpen={isToolsOpen}
+        onToggleOpen={toggleTools}
+        onClose={() => setToolsOpen(false)}
+        storageKeyPrefix="gdtc_tab2_tools"
+        title="Công Cụ Kho Ảnh SGK"
+        subtitle={`${images.length} ảnh · ${filterGrade === 'all' ? 'Cả 5 khối' : `Khối ${filterGrade}`}`}
+        badgeText="Ảnh"
+        icon={Wrench}
+      >
+        {({ closeOnMobile }) => (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
+                Nạp ảnh &amp; Khớp bài học
+              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGuest && onRequireAuth) {
+                    onRequireAuth('Tải lên hàng loạt ảnh SGK / ZIP');
+                    return;
+                  }
+                  closeOnMobile();
+                  setIsBatchUploadOpen(true);
+                }}
+                className="w-full min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center justify-between gap-2 shadow-2xs cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Upload className="w-4 h-4 text-sky-200 shrink-0" />
+                  <span className="truncate">Tải Hàng Loạt (ZIP / Nhiều Ảnh)</span>
+                </span>
+                {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
+              </button>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isGuest && onRequireAuth) {
+                      onRequireAuth('Thêm ảnh mới vào Thư viện');
+                      return;
+                    }
+                    closeOnMobile();
+                    singleImageInputRef.current?.click();
+                  }}
+                  className="min-h-[36px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span className="flex-1 text-left">Thêm 1 Ảnh</span>
+                  {isGuest && <Lock className="w-3 h-3 text-amber-600 shrink-0" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    setIsBindingManagerOpen(true);
+                  }}
+                  className="min-h-[36px] bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="flex-1 text-left">Khớp Ảnh &amp; SĐ</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    handleDeduplicateAndClean();
+                  }}
+                  className="min-h-[36px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eraser className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="flex-1 text-left">Dọn trùng lặp</span>
+                  {isGuest && <Lock className="w-3 h-3 text-amber-600 shrink-0" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    handleAutoClassifyAllImages();
+                  }}
+                  disabled={isProcessing}
+                  className="min-h-[36px] bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="flex-1 text-left">Phân loại TM</span>
+                  {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
+                Xuất / Nhập &amp; Đồng bộ Drive
+              </p>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    handleExportZip('all');
+                  }}
+                  disabled={isProcessing}
+                  className="min-h-[36px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="flex-1 text-left">Tải ZIP Tất cả</span>
+                  {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
+                </button>
+
+                {filterGrade !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeOnMobile();
+                      handleExportZip(filterGrade);
+                    }}
+                    disabled={isProcessing}
+                    className="min-h-[36px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 disabled:opacity-60 px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span className="flex-1 text-left">ZIP Khối {filterGrade}</span>
+                  </button>
+                ) : onOpenCloudSync ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeOnMobile();
+                      onOpenCloudSync();
+                    }}
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                      cloudSyncConnected
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    {cloudSyncing ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="flex-1 text-left">
+                      {cloudSyncConnected ? 'Drive ✓' : 'Đồng bộ Drive'}
+                    </span>
+                  </button>
+                ) : null}
+
+                {filterGrade !== 'all' && onOpenCloudSync && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeOnMobile();
+                      onOpenCloudSync();
+                    }}
+                    className={`col-span-2 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      cloudSyncConnected
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    {cloudSyncing ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{cloudSyncConnected ? 'Đã đồng bộ Google Drive ✓' : 'Đồng bộ Google Drive'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    handleExportJson();
+                  }}
+                  className="min-h-[36px] bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer tabular-nums"
+                >
+                  <FileJson className="w-3.5 h-3.5 shrink-0" />
+                  <span className="flex-1 text-left">Xuất JSON ({images.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOnMobile();
+                    jsonInputRef.current?.click();
+                  }}
+                  className="min-h-[36px] bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span className="flex-1 text-left">Nhập JSON</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </FloatingToolsDrawer>
+
       {/* Top Banner Toolbar */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
+      <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Layers className="text-blue-600 w-5 h-5" />
-                Thư Viện Hình Ảnh SGK Theo Cây Thư Mục ({images.length} ảnh)
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                <Layers className="text-blue-600 w-5 h-5 shrink-0" />
+                <span>Thư Viện Ảnh SGK ({images.length} ảnh)</span>
               </h2>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <Database className="w-3 h-3 text-emerald-600" /> Lưu trữ IndexedDB
+              <span className="text-[11px] font-semibold text-emerald-700">
+                · IndexedDB
               </span>
             </div>
-            <p className="text-slate-500 text-xs mt-0.5">
-              Phân loại nghiêm ngặt: <strong>Khối lớp &gt; Chủ đề &gt; Bài học &gt; Động tác &gt; Luyện tập &gt; Vận dụng</strong>. Cắt SGK lớp nào sẽ lưu đúng vào khối lớp đó.
+            <p className="text-slate-500 text-xs mt-0.5 line-clamp-1">
+              Khối lớp &gt; Chủ đề &gt; Bài học &gt; Động tác &gt; Luyện tập &gt; Vận dụng
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={() => {
                 if (isGuest && onRequireAuth) {
                   onRequireAuth('Tải lên hàng loạt ảnh SGK / ZIP');
@@ -1055,143 +1295,26 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                 }
                 setIsBatchUploadOpen(true);
               }}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm active:scale-98"
-              title="Tải lên cùng lúc nhiều ảnh, chọn thư mục hoặc giải nén từ file ZIP mà không cần quét lại từ đầu"
+              className="min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs whitespace-nowrap cursor-pointer"
             >
-              <Upload className="w-4 h-4 text-sky-200" />
-              <span>Tải Hàng Loạt Ảnh (ZIP / Nhiều Ảnh)</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            <label
-              onClick={(e) => {
-                if (isGuest && onRequireAuth) {
-                  e.preventDefault();
-                  onRequireAuth('Thêm ảnh mới vào Thư viện');
-                }
-              }}
-              className="bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shadow-2xs"
-            >
-              <Upload className="w-3.5 h-3.5" /> Thêm 1 Ảnh
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  if (isGuest && onRequireAuth) {
-                    onRequireAuth('Thêm ảnh mới vào Thư viện');
-                    return;
-                  }
-                  if (e.target.files && e.target.files[0]) {
-                    handleUploadSingleImage(e.target.files[0]);
-                  }
-                }}
-              />
-            </label>
-
-            <button
-              onClick={handleDeduplicateAndClean}
-              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-              title="Loại bỏ các ảnh trùng lặp để thư viện luôn gọn gàng và không bị làm đầy ngoài ý muốn"
-            >
-              <Eraser className="w-3.5 h-3.5 text-amber-600" /> Dọn Trùng Lặp
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              onClick={handleAutoClassifyAllImages}
-              disabled={isProcessing}
-              className="bg-purple-600 hover:bg-purple-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-              title="Tự động phân loại thư mục Động tác mới vs Luyện tập cho tất cả ảnh trong thư viện"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" /> ⚡ Tự Động Phân Loại Thư Mục
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+              <Upload className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+              <span>Tải Ảnh / ZIP</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
             </button>
 
             <button
               type="button"
-              onClick={() => setIsBindingManagerOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-              title="Quản lý & ghim khóa chính xác ảnh động tác, ảnh vận dụng và sơ đồ đội hình cho từng bài học để không phải sửa lại khi xuất Word"
+              onClick={toggleTools}
+              aria-expanded={isToolsOpen}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                isToolsOpen
+                  ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+              }`}
             >
-              <Pin className="w-3.5 h-3.5 text-amber-300" /> Quản Lý Khớp Ảnh &amp; Sơ Đồ
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Kho Ảnh'}</span>
             </button>
-
-            <button
-              onClick={() => handleExportZip('all')}
-              disabled={isProcessing}
-              className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs"
-              title="Tải ZIP toàn bộ ảnh SGK 5 khối + sơ đồ đội hình (giữ nguyên tên, bài học, thư mục & ghim bài để upload lại dùng ngay)"
-            >
-              <Download className="w-4 h-4" /> Tải ZIP Ảnh &amp; Sơ Đồ
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            {filterGrade !== 'all' && (
-              <button
-                onClick={() => handleExportZip(filterGrade)}
-                disabled={isProcessing}
-                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 disabled:opacity-60 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
-                title={`Tải riêng file ZIP ảnh & sơ đồ Khối ${filterGrade} (giữ nguyên tên & thông tin)`}
-              >
-                <Download className="w-3.5 h-3.5" /> ZIP Khối {filterGrade}
-              </button>
-            )}
-
-            {onOpenCloudSync && (
-              <button
-                type="button"
-                onClick={onOpenCloudSync}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs ${
-                  cloudSyncConnected
-                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                    : 'bg-sky-600 hover:bg-sky-700 text-white'
-                }`}
-                title="Đồng bộ tự động toàn bộ thư viện ảnh & giáo án giữa AI Studio và Vercel qua Google Drive"
-              >
-                {cloudSyncing ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Cloud className="w-4 h-4" />
-                )}
-                <span>
-                  {cloudSyncing
-                    ? 'Đang đồng bộ...'
-                    : cloudSyncConnected
-                    ? 'Đồng bộ Drive ✓'
-                    : 'Đồng bộ Drive'}
-                </span>
-              </button>
-            )}
-
-            <button
-              onClick={handleExportJson}
-              className="bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs"
-              title="Xuất toàn bộ thư viện ảnh ra file JSON để chuyển sang Vercel hoặc máy khác"
-            >
-              <FileJson className="w-4 h-4" /> Xuất JSON ({images.length})
-            </button>
-
-            <label
-              className="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shadow-2xs"
-              title="Nạp file JSON kho ảnh hoặc file Sao lưu toàn bộ để đồng bộ đầy đủ ảnh sang Vercel"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Nhập JSON Ảnh</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    handleImportJsonLibrary(file);
-                  }
-                  e.target.value = '';
-                }}
-              />
-            </label>
           </div>
         </div>
 

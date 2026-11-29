@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
+import { LeftSidebarNav } from './components/LeftSidebarNav';
 import { TabScan } from './components/TabScan';
 import { TabImageLibrary } from './components/TabImageLibrary';
 import { TabExtractSample } from './components/TabExtractSample';
@@ -178,6 +179,28 @@ export default function App() {
       authUser.daysRemaining <= EXPIRY_WARNING_DAYS
   );
   const [activeTab, setActiveTab] = useState<string>('tab-generator');
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('gdtc_left_sidebar_open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  const toggleLeftSidebar = () => {
+    setIsLeftSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('gdtc_left_sidebar_open', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const [semesterBundleTrigger, setSemesterBundleTrigger] = useState<{
     grade: GradeLevel;
     scope: SemesterExportScope;
@@ -3029,6 +3052,9 @@ export default function App() {
         onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
         onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
         savedWeeksCount={savedLibraryWeeksCount}
+        isLeftSidebarOpen={isLeftSidebarOpen}
+        onToggleLeftSidebar={toggleLeftSidebar}
+        onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         showToast={showToast}
       />
 
@@ -3184,10 +3210,30 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Body View */}
-      <main className="relative z-20 flex-grow max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
-        {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
-        <SeasonalHeroBanner
+      {/* Main Body View with Collapsible Left Vertical Navigation */}
+      <div className="flex-1 flex w-full relative">
+        <LeftSidebarNav
+          activeTab={activeTab}
+          onSelectTab={handleTabChange}
+          isDesktopOpen={isLeftSidebarOpen}
+          onToggleDesktop={toggleLeftSidebar}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          onOpenMobile={() => setIsMobileSidebarOpen(true)}
+          imageCount={images.length}
+          isGuest={isAccessLocked}
+          authUser={authUser}
+          onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
+          onOpenAuthMode={(mode) => openAuthModal(isSubscriptionExpired ? 'billing' : mode, null)}
+          activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
+          onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+          onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+          savedWeeksCount={savedLibraryWeeksCount}
+        />
+
+        <main className="relative z-20 flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
+          {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
+          <SeasonalHeroBanner
           currentWeek={week}
           onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
           onQuickActionGenerator={() => handleTabChange('tab-generator')}
@@ -3599,7 +3645,8 @@ export default function App() {
           />
         )}
         </motion.div>
-      </main>
+        </main>
+      </div>
 
       {/* Modals */}
       <SettingsModal

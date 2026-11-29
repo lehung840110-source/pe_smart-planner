@@ -36,9 +36,13 @@ import {
   Lock,
   Gamepad2,
   FlaskConical,
-  FolderArchive
+  FolderArchive,
+  ChevronDown,
+  ChevronUp,
+  Wrench
 } from 'lucide-react';
 import { SemesterBundleExportModal, SemesterExportScope } from './SemesterBundleExportModal';
+import { RightFloatingToolsPanel } from './RightFloatingToolsPanel';
 import { SgvGuideModal } from './SgvGuideModal';
 import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
 import { useAuth } from '../contexts/AuthContext';
@@ -286,6 +290,48 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   // Mouse-draggable column widths (auto-persisted & synced with Tab 5, A4 Print & Word export)
   const scheduleCols = useResizableTableColumns('weeklySchedule');
   const lessonCols = useResizableTableColumns('lessonPlan');
+
+  // Right floating + draggable tools panel (1-click show/hide like Left Sidebar) & collapsible view/grade strip
+  const [isRightToolsOpen, setIsRightToolsOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('gdtc_tab6_right_tools_open');
+      if (saved !== null) return saved === 'true';
+      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const setRightToolsOpen = (next: boolean) => {
+    setIsRightToolsOpen(next);
+    try {
+      localStorage.setItem('gdtc_tab6_right_tools_open', String(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleRightTools = () => setRightToolsOpen(!isRightToolsOpen);
+
+  const [isTopStripCollapsed, setIsTopStripCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('gdtc_tab6_top_strip_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleTopStrip = () => {
+    setIsTopStripCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('gdtc_tab6_top_strip_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Calculate dynamic dates for current week
   const weekInfo = getWeekDateInfo(selectedWeek);
@@ -2424,381 +2470,208 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           return true;
         });
 
+  const handleSyncSgvAllGrades = () => {
+    let syncedSgvCount = 0;
+    let syncedFitnessOnlyCount = 0;
+    const syncedGradeSet = new Set<number>();
+    const updated = plansByGrade.map((p) => {
+      const sgvUnit = findOfficialSgvLesson(p.grade, p.title, p.topic);
+      if (sgvUnit) {
+        syncedSgvCount += 1;
+        syncedGradeSet.add(p.grade);
+        return {
+          ...p,
+          rows: applySgvOfficialLessonToRows(
+            sgvUnit,
+            p.grade,
+            p.title || sgvUnit.title,
+            images,
+            p.week || selectedWeek,
+            p.lessonNum
+          )
+        };
+      }
+      syncedFitnessOnlyCount += 1;
+      return {
+        ...p,
+        rows: ensureWeeklyFitnessRowInRows(
+          p.rows,
+          p.grade,
+          p.title,
+          p.topic,
+          p.week || selectedWeek,
+          p.lessonNum
+        )
+      };
+    });
+
+    recordHistory(updated);
+    const gradesList = Array.from(syncedGradeSet)
+      .sort((a, b) => a - b)
+      .map((g) => `K${g}`)
+      .join(', ');
+    const extraFitnessNote =
+      syncedFitnessOnlyCount > 0
+        ? ` + bổ sung Phát triển thể lực (3.5) chia theo tiết cho ${syncedFitnessOnlyCount} giáo án còn lại`
+        : '';
+    showToast(
+      syncedSgvCount > 0
+        ? `✓ Đã đồng bộ SGV chia theo tiết PPCT cho ${syncedSgvCount} giáo án (${gradesList})${extraFitnessNote} Tuần ${selectedWeek}!`
+        : `✓ Đã bổ sung & chia theo tiết PPCT mục Phát triển thể lực (3.5) cho ${syncedFitnessOnlyCount} giáo án Tuần ${selectedWeek}!`
+    );
+  };
+
+  const totalVersionsCount = plansByGrade.reduce(
+    (sum, p) => sum + getVersionsForPlan(planVersionStore, p.week, p.grade, p.lessonNum).length,
+    0
+  );
+
   return (
     <div className="space-y-6">
-      {/* 1. TOP CONTROL BAR & TOOLS */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4 no-print">
-        {/* Top Header & Actions */}
-        <div className="flex flex-wrap justify-between items-center gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-                Xem Trước & In Kế Hoạch Bài Dạy Chuẩn CV 5512
-              </h2>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> GDPT 2018 · BGH
-              </span>
-              {weekQuota.isLimitedToSingleWeek && (
-                <span
-                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    weekQuota.unlockedWeeks.includes(selectedWeek)
-                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : weekQuota.remainingSlots > 0
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}
-                >
-                  {weekQuota.unlockedWeeks.includes(selectedWeek)
-                    ? `Gói 1 Tuần · Đã mở Tuần ${selectedWeek} (tải lại miễn phí)`
-                    : weekQuota.remainingSlots > 0
-                    ? `Gói 1 Tuần · Còn ${weekQuota.remainingSlots} lượt tải tuần`
-                    : `Gói 1 Tuần · Đã khóa (chỉ tải Tuần ${weekQuota.unlockedWeeks.join(', ')})`}
-                </span>
-              )}
-            </div>
-            <p className="text-slate-500 text-xs mt-0.5 tabular-nums">
-              Hỗ trợ chỉnh sửa tất cả các phần, tự động lưu nháp liên tục và lưu lịch sử nhiều phiên bản.
-              {autoDraftStatus === 'saving' && (
-                <span className="ml-2 text-blue-600 font-semibold">· Đang tự động lưu bản nháp...</span>
-              )}
-              {autoDraftStatus === 'saved' && (
-                <span className="ml-2 text-emerald-700 font-semibold">· Đã tự động lưu nháp</span>
-              )}
-            </p>
-            {activeLayoutBlueprint ? (
-              <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900">
-                <FlaskConical className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span>
-                  Đang áp dụng mẫu riêng: <b>{activeLayoutBlueprint.name}</b> (
-                  {COLUMN_MODE_SPECS[activeLayoutBlueprint.columnMode].shortLabel})
-                </span>
-                {onNavigateToTemplateLab && (
-                  <button
-                    type="button"
-                    onClick={onNavigateToTemplateLab}
-                    className="font-bold text-indigo-700 hover:underline"
-                  >
-                    Chỉnh mẫu
-                  </button>
-                )}
-                {onClearActiveLayoutBlueprint && (
-                  <button
-                    type="button"
-                    onClick={onClearActiveLayoutBlueprint}
-                    className="font-bold text-rose-600 hover:underline"
-                  >
-                    Về mẫu chuẩn 4 cột
-                  </button>
-                )}
-              </div>
-            ) : (
-              onNavigateToTemplateLab && (
-                <div className="mt-1.5">
-                  <button
-                    type="button"
-                    onClick={onNavigateToTemplateLab}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
-                  >
-                    <FlaskConical className="w-3.5 h-3.5" />
-                    <span>Muốn xuất theo mẫu giáo án riêng của trường (2/3/5 cột)? Mở Tab 7 Thử Mẫu Giáo Án →</span>
-                  </button>
-                </div>
-              )
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Undo Button */}
-            {isEditMode && (
-              <button
-                onClick={handleUndo}
-                disabled={historyStack.length === 0}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-slate-300"
-                title="Hoàn tác thao tác chỉnh sửa vừa rồi"
-              >
-                <RotateCcw className="w-4 h-4 text-slate-600" />
-                <span>Hoàn Tác (Undo)</span>
-              </button>
-            )}
-
-            <button
-              onClick={() => {
+      {/* RIGHT FLOATING & DRAGGABLE TOOLS PANEL (1-Click Show/Hide from Anywhere) */}
+      <RightFloatingToolsPanel
+        isOpen={isRightToolsOpen}
+        onToggleOpen={toggleRightTools}
+        onClose={() => setRightToolsOpen(false)}
+        selectedWeek={selectedWeek}
+        isEditMode={isEditMode}
+        onToggleEditMode={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
+            return;
+          }
+          setIsEditMode(!isEditMode);
+        }}
+        canUndo={historyStack.length > 0}
+        onUndo={handleUndo}
+        onSaveWeekPlans={handleSaveWeekPlans}
+        viewMode={viewMode}
+        bundleGradesShortLabel={bundleGradesShortLabel}
+        isExportingWord={isExportingWord}
+        isPaidDownloadUnlocked={isPaidDownloadUnlocked}
+        isSemesterDownloadUnlocked={isSemesterDownloadUnlocked}
+        isGuest={isGuest}
+        auditOverallScore={auditReport.overallScore}
+        auditAllPassed={auditReport.allPassed}
+        versionsCount={totalVersionsCount}
+        isAllFiveBundleSelected={isAllFiveBundleSelected}
+        activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
+        onExportWord={handleExportWord}
+        onPrint={handlePrint}
+        onSplitAndBalance={handleSplitAndBalanceAllPlans}
+        onAutoSyncSharedGameImages={handleAutoSyncSharedGameImages}
+        onNavigateToGenerator={onNavigateToGenerator}
+        onOpenVersionModal={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Xem Lịch sử chỉnh sửa & Khôi phục phiên bản');
+            return;
+          }
+          const firstPlan = displayedPlans[0] || plansByGrade[0];
+          if (firstPlan) {
+            setVersionModalInitialKey(getPlanVersionKey(firstPlan.week, firstPlan.grade, firstPlan.lessonNum));
+          }
+          setIsVersionModalOpen(true);
+        }}
+        onOpenUploadPlanModal={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Nạp file Kế hoạch tuần & Tự động tích hợp');
+            return;
+          }
+          setIsUploadPlanModalOpen(true);
+        }}
+        onOpenPpctManager={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Quản lý & đối chiếu Phân phối chương trình (PPCT) 5 khối');
+            return;
+          }
+          setIsPpctManagerOpen(true);
+        }}
+        onOpenAuditModal={() => setIsAuditModalOpen(true)}
+        onOpenSgvModal={() => setIsSgvModalOpen(true)}
+        onSyncSgv={handleSyncSgvAllGrades}
+        onOpenGradeFormationStyle={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Đổi kiểu sơ đồ đội hình riêng cho Khối 1–5');
+            return;
+          }
+          setGradeFormationStyles(getGradeFormationStyles());
+          setIsGradeFormationStyleOpen(true);
+        }}
+        isHeaderEditorOpen={isHeaderEditorOpen}
+        onToggleHeaderEditor={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Chỉnh sửa Header trường & Khối ký duyệt BGH');
+            return;
+          }
+          setIsHeaderEditorOpen(!isHeaderEditorOpen);
+        }}
+        onNavigateToTemplateLab={onNavigateToTemplateLab}
+        onClearActiveLayoutBlueprint={onClearActiveLayoutBlueprint}
+        onOpenSemesterBundle={() => {
+          if (isGuest && onRequireAuth) {
+            onRequireAuth('Tải trọn bộ giáo án theo từng khối, Học kỳ I / Học kỳ II & Giáo án tích hợp năm học');
+            return;
+          }
+          const activeGradeFromView: GradeLevel =
+            viewMode === 'grade_1'
+              ? 1
+              : viewMode === 'grade_2'
+              ? 2
+              : viewMode === 'grade_3'
+              ? 3
+              : viewMode === 'grade_4'
+              ? 4
+              : viewMode === 'grade_5'
+              ? 5
+              : safeInitialGrade;
+          setSemesterBundleGrade(activeGradeFromView);
+          setSemesterBundleScope(selectedWeek <= 18 ? 'hk1' : 'hk2');
+          setIsSemesterBundleOpen(true);
+        }}
+        onOpenGoogleDrive={
+          onOpenGoogleDrive
+            ? () => {
                 if (isGuest && onRequireAuth) {
-                  onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
+                  onRequireAuth('Lưu & xem giáo án trên Google Docs / Google Drive');
                   return;
                 }
-                setIsEditMode(!isEditMode);
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs ${
-                isEditMode
-                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
-              }`}
-            >
-              {isEditMode ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Đang Bật Chế Độ Sửa</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-4 h-4 text-indigo-600" />
-                  <span>Chỉnh Sửa Giáo Án 5 Khối</span>
-                  {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
-                </>
-              )}
-            </button>
-
-            {onOpenWeeklyLibrary && (
-              <button
-                type="button"
-                onClick={onOpenWeeklyLibrary}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 shadow-2xs transition whitespace-nowrap shrink-0"
-                title="Mở Thư viện Giáo án Tuần: xem các tuần đã tạo & chỉnh sửa, quản lý hoặc tải trực tiếp"
-              >
-                <FolderArchive className="w-4 h-4 text-sky-600" />
-                <span>Thư Viện Tuần</span>
-              </button>
-            )}
-
-            {onOpenOerPlatformSearch && (
-              <button
-                type="button"
-                onClick={onOpenOerPlatformSearch}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300 shadow-2xs transition whitespace-nowrap shrink-0"
-                title="Tìm kiếm các hệ thống học liệu cho phép đăng tải giáo án miễn phí hoặc chỉ cần đăng nhập"
-              >
-                <Compass className="w-4 h-4 text-blue-600" />
-                <span>Tìm Nơi Up Học Liệu</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Xem Lịch sử chỉnh sửa & Khôi phục phiên bản');
-                  return;
-                }
-                const firstPlan = displayedPlans[0] || plansByGrade[0];
-                if (firstPlan) {
-                  setVersionModalInitialKey(getPlanVersionKey(firstPlan.week, firstPlan.grade, firstPlan.lessonNum));
-                }
-                setIsVersionModalOpen(true);
-              }}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 shadow-2xs transition whitespace-nowrap shrink-0 tabular-nums"
-              title="Xem toàn bộ lịch sử thay đổi, khôi phục phiên bản cũ, tiếp tục bản nháp dở hoặc chọn phiên bản hoàn hảo nhất"
-            >
-              <History className="w-4 h-4 text-blue-600" />
-              <span>
-                Lịch sử & Phiên bản (
-                {plansByGrade.reduce(
-                  (sum, p) => sum + getVersionsForPlan(planVersionStore, p.week, p.grade, p.lessonNum).length,
-                  0
-                )}
-                )
-              </span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
-            </button>
-
-            <button
-              onClick={handleSplitAndBalanceAllPlans}
-              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Tách 3.1, 3.2, 3.3 thành từng ô riêng, cân bằng chiều cao ô Cột GV (100-120 từ) và gắn ảnh chuẩn 100%"
-            >
-              <Sparkles className="w-4 h-4 text-amber-600" />
-              <span>⚡ Tách 3.1, 3.2, 3.3 & Cân Bằng Các Ô (100-120 Từ)</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAutoSyncSharedGameImages}
-              className="bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition whitespace-nowrap shrink-0"
-              title="Tự động tìm ảnh trò chơi có tên giống nhau trên cả 5 khối trong thư viện và chèn vào tất cả các khối có cùng trò chơi"
-            >
-              <Gamepad2 className="w-4 h-4 text-purple-600" />
-              <span>Ghép Ảnh Trò Chơi Đa Khối</span>
-              {isGuest && <Lock className="w-3 h-3 text-purple-600" />}
-            </button>
-
-            {onNavigateToGenerator && (
-              <button
-                onClick={onNavigateToGenerator}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-                title="Chuyển sang Tab 5 (Sinh Giáo Án Tuần Mới)"
-              >
-                <Edit3 className="w-4 h-4 text-amber-300" />
-                <span>{isGuest ? 'Xem Tại Tab 5' : 'Chỉnh Sửa Tại Tab 5'}</span>
-              </button>
-            )}
-
-            <button
-              onClick={handleSaveWeekPlans}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn"
-            >
-              <Save className="w-4 h-4" />
-              <span>
-                {viewMode === 'custom_template'
-                  ? 'Lưu Mẫu Người Dùng'
-                  : `Lưu Bộ 5 Khối (${plansByGrade.length || 10} Tiết) Tuần ${selectedWeek}`}
-              </span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            <button
-              onClick={handlePrint}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shadow-2xs transition"
-              title={
-                isPaidDownloadUnlocked
-                  ? 'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung'
-                  : 'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa'
+                const includeSched = viewMode === 'all_grades' && includeScheduleInBundle;
+                onOpenGoogleDrive({
+                  week: selectedWeek,
+                  title:
+                    viewMode === 'all_grades'
+                      ? `Bộ giáo án Tuần ${selectedWeek} (${bundleGradesFullLabel} · ${displayedPlans.length} tiết)`
+                      : displayedPlans[0]?.title || `Giáo án Tuần ${selectedWeek}`,
+                  plans: displayedPlans,
+                  scheduleRows: includeSched ? filteredWeeklyScheduleRows : undefined,
+                  includeSchedule: includeSched,
+                  settings: localSettings,
+                  approvalDate: customApprovalDate,
+                  dateRange: customDateRange
+                });
               }
-            >
-              <Printer className="w-4 h-4" />
-              <span>Lưu PDF / In A4</span>
-              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
+            : undefined
+        }
+        onOpenWeeklyLibrary={onOpenWeeklyLibrary}
+        onOpenOerPlatformSearch={onOpenOerPlatformSearch}
+        fontFamily={fontFamily}
+        onChangeFontFamily={setFontFamily}
+        fontSize={fontSize}
+        onChangeFontSize={setFontSize}
+        imageHeight={imageHeight}
+        onChangeImageHeight={setImageHeight}
+        showImageCaptions={showImageCaptions}
+        onChangeShowImageCaptions={setShowImageCaptions}
+      />
 
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => handleExportWord(false, 'doc')}
-                disabled={isExportingWord}
-                className="bg-slate-900 hover:bg-black disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-                title={
-                  isPaidDownloadUnlocked
-                    ? 'Xuất file Word MHTML (.DOC) theo đúng các khối lớp đang tick chọn'
-                    : 'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa'
-                }
-              >
-                <FileDown className="w-4 h-4 text-emerald-400" />
-                <span>
-                  {isExportingWord
-                    ? 'Đang xuất Word...'
-                    : viewMode === 'all_grades'
-                    ? `Tải ${bundleGradesShortLabel} (.DOC)`
-                    : viewMode === 'custom_template'
-                    ? 'Tải Mẫu Mới (.DOC)'
-                    : viewMode === 'single'
-                    ? 'Tải Tiết Lẻ (.DOC)'
-                    : `Tải K${viewMode.replace('grade_', '')} (.DOC)`}
-                </span>
-                {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
-              </button>
-
-              <button
-                onClick={() => handleExportWord(false, 'docx')}
-                disabled={isExportingWord}
-                className="bg-blue-800 hover:bg-blue-900 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-                title={
-                  isPaidDownloadUnlocked
-                    ? 'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn'
-                    : 'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa'
-                }
-              >
-                <FileText className="w-4 h-4 text-sky-300" />
-                <span>
-                  {isExportingWord
-                    ? '...'
-                    : viewMode === 'all_grades'
-                    ? `Tải ${bundleGradesShortLabel} (.DOCX)`
-                    : viewMode === 'custom_template'
-                    ? 'Tải Mẫu Mới (.DOCX)'
-                    : viewMode === 'single'
-                    ? 'Tải Tiết Lẻ (.DOCX)'
-                    : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
-                </span>
-                {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
-              </button>
-
-              {(viewMode !== 'all_grades' || !isAllFiveBundleSelected) && (
-                <button
-                  onClick={() => handleExportWord(true, 'docx')}
-                  disabled={isExportingWord}
-                  className="bg-slate-700 hover:bg-slate-800 disabled:opacity-50 text-white px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1 shadow-2xs transition"
-                  title={
-                    isPaidDownloadUnlocked
-                      ? 'Tải toàn bộ 5 khối (K1–K5) và lịch dạy tuần chung thành file Word .DOCX'
-                      : 'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa'
-                  }
-                >
-                  <span>+ Tải Cả 5 Khối (.DOCX)</span>
-                  {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isGuest && onRequireAuth) {
-                    onRequireAuth('Tải trọn bộ giáo án theo từng khối, Học kỳ I / Học kỳ II & Giáo án tích hợp năm học');
-                    return;
-                  }
-                  const activeGradeFromView: GradeLevel =
-                    viewMode === 'grade_1'
-                      ? 1
-                      : viewMode === 'grade_2'
-                      ? 2
-                      : viewMode === 'grade_3'
-                      ? 3
-                      : viewMode === 'grade_4'
-                      ? 4
-                      : viewMode === 'grade_5'
-                      ? 5
-                      : safeInitialGrade;
-                  setSemesterBundleGrade(activeGradeFromView);
-                  setSemesterBundleScope(selectedWeek <= 18 ? 'hk1' : 'hk2');
-                  setIsSemesterBundleOpen(true);
-                }}
-                className="bg-gradient-to-r from-indigo-600 to-teal-600 hover:from-indigo-700 hover:to-teal-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-                title="Mở khóa & tải toàn bộ giáo án của từng khối theo Học kỳ I (Tuần 1–18), Học kỳ II (Tuần 19–35) hoặc trọn bộ Giáo án tích hợp Cả năm học"
-              >
-                <FolderArchive className="w-4 h-4 text-amber-200" />
-                <span>Tải Trọn Bộ Học Kỳ / Năm Học</span>
-                {!isSemesterDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200" />}
-              </button>
-
-              {onOpenGoogleDrive && (
-                <button
-                  onClick={() => {
-                    if (isGuest && onRequireAuth) {
-                      onRequireAuth('Lưu & xem giáo án trên Google Docs / Google Drive');
-                      return;
-                    }
-                    const includeSched = viewMode === 'all_grades' && includeScheduleInBundle;
-                    onOpenGoogleDrive({
-                      week: selectedWeek,
-                      title:
-                        viewMode === 'all_grades'
-                          ? `Bộ giáo án Tuần ${selectedWeek} (${bundleGradesFullLabel} · ${displayedPlans.length} tiết)`
-                          : displayedPlans[0]?.title || `Giáo án Tuần ${selectedWeek}`,
-                      plans: displayedPlans,
-                      scheduleRows: includeSched ? filteredWeeklyScheduleRows : undefined,
-                      includeSchedule: includeSched,
-                      settings: localSettings,
-                      approvalDate: customApprovalDate,
-                      dateRange: customDateRange
-                    });
-                  }}
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-                  title="Lưu trực tiếp bộ giáo án đang chọn thành Google Docs, xem trước trong ứng dụng hoặc mở chỉnh sửa trên Google Docs"
-                >
-                  <HardDrive className="w-4 h-4 text-amber-200" />
-                  <span>Lưu & Xem Google Docs</span>
-                  {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* 2. DYNAMIC WEEK SELECTOR, DATES & PPCT CONTROLS */}
-        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-blue-600" />
-              <span className="font-bold text-slate-800">Chọn Tuần Học:</span>
+      {/* 1. COMPACT TOP CONTROL BAR + COLLAPSIBLE STRIP */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 no-print">
+        {/* Row 1: Single-line Primary Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Week Selector + Compact Status */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 bg-blue-50/70 border border-blue-200 rounded-xl px-2.5 py-1.5">
+              <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
               <select
                 value={selectedWeek}
                 onChange={(e) => {
@@ -2807,197 +2680,185 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   setSelectedWeek(nextW);
                   onActiveWeekChange?.(nextW);
                 }}
-                className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-bold text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Chọn tuần học"
+                className="bg-transparent text-xs font-extrabold text-blue-900 focus:outline-none cursor-pointer"
               >
                 {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
                   <option key={w} value={w}>
-                    Tuần {w} ({w <= 18 ? 'Học kỳ I' : 'Học kỳ II'})
+                    Tuần {w} ({w <= 18 ? 'HK I' : 'HK II'})
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Dynamic Date Range Display / In-place Editor */}
-            <div className="flex items-center gap-2 text-slate-700 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
-              <span className="font-semibold text-slate-500">Khoảng thời gian:</span>
-              {isEditMode ? (
-                <input
-                  type="text"
-                  value={customDateRange}
-                  onChange={(e) => setCustomDateRange(e.target.value)}
-                  className="font-bold text-slate-900 border-b border-blue-400 focus:outline-none text-xs w-64"
-                />
-              ) : (
-                <span className="font-bold text-slate-900">{customDateRange}</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs min-w-0">
+              <span className="font-bold text-slate-800 truncate">Xem Trước &amp; In CV 5512</span>
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                {auditReport.overallScore}% SGK
+              </span>
+              {autoDraftStatus === 'saving' && (
+                <span className="text-[11px] text-blue-600 font-semibold whitespace-nowrap">· Đang lưu nháp...</span>
+              )}
+              {autoDraftStatus === 'saved' && (
+                <span className="text-[11px] text-emerald-700 font-semibold whitespace-nowrap">· Đã lưu nháp</span>
               )}
             </div>
 
-            {/* Auto PPCT Display */}
-            <div className="hidden lg:flex flex-wrap items-center gap-1.5 text-slate-600 text-[11px]">
-              <span className="bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                K1: {ppctG1.periodLabel}
+            {weekQuota.isLimitedToSingleWeek && (
+              <span
+                className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-md border ${
+                  weekQuota.unlockedWeeks.includes(selectedWeek)
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : weekQuota.remainingSlots > 0
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
+              >
+                {weekQuota.unlockedWeeks.includes(selectedWeek)
+                  ? `Đã mở Tuần ${selectedWeek}`
+                  : weekQuota.remainingSlots > 0
+                  ? `Còn ${weekQuota.remainingSlots} lượt tải`
+                  : `Khóa tải (mở T.${weekQuota.unlockedWeeks.join(', ')})`}
               </span>
-              <span className="bg-sky-100 text-sky-800 font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                K2: {ppctG2.periodLabel}
+            )}
+
+            {activeLayoutBlueprint && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[10.5px] text-indigo-900">
+                <FlaskConical className="w-3 h-3 text-indigo-600 shrink-0" />
+                <span className="truncate max-w-[140px]">
+                  <b>{activeLayoutBlueprint.name}</b> ({COLUMN_MODE_SPECS[activeLayoutBlueprint.columnMode].shortLabel})
+                </span>
               </span>
-              <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                K3: {ppctG3.periodLabel}
-              </span>
-              <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                K4: {ppctG4.periodLabel}
-              </span>
-              <span className="bg-purple-100 text-purple-800 font-bold px-2 py-0.5 rounded whitespace-nowrap">
-                K5: {ppctG5.periodLabel}
-              </span>
-            </div>
+            )}
           </div>
 
-          {/* Quick Buttons for Header, Upload Weekly Plan & PPCT Manager */}
-          <div className="flex items-center gap-2 flex-wrap">
+          {/* Right: Essential Primary Actions + 1-Click Right Toolbar Toggle + Strip Arrow */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isEditMode && (
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyStack.length === 0}
+                className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition border border-slate-300 cursor-pointer"
+                title="Hoàn tác thao tác chỉnh sửa vừa rồi"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
+                <span className="hidden sm:inline">Hoàn Tác</span>
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={() => {
                 if (isGuest && onRequireAuth) {
-                  onRequireAuth('Nạp file Kế hoạch tuần & Tự động tích hợp');
+                  onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
                   return;
                 }
-                setIsUploadPlanModalOpen(true);
+                setIsEditMode(!isEditMode);
               }}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Tải lên file Word (.docx) hoặc dán bảng thời khóa biểu tuần mới để tự động phân tích và trích xuất nội dung tích hợp vào giáo án 5 khối"
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
+                isEditMode
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+              }`}
+              title="Bật/Tắt chế độ chỉnh sửa trực tiếp toàn bộ bảng 4 cột"
             >
-              <Upload className="w-3.5 h-3.5 text-blue-200" />
-              <span>Nạp File Kế Hoạch Tuần</span>
+              {isEditMode ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Đang Sửa</span>
+                </>
+              ) : (
+                <>
+                  <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Sửa Giáo Án</span>
+                  {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveWeekPlans}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title="Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{viewMode === 'custom_template' ? 'Lưu Mẫu' : `Lưu T.${selectedWeek}`}</span>
               {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
             </button>
 
             <button
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Quản lý & đối chiếu Phân phối chương trình (PPCT) 5 khối');
-                  return;
-                }
-                setIsPpctManagerOpen(true);
-              }}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Quản lý Phân phối chương trình cả 5 khối, đối chiếu và rà soát tiến độ tuần"
+              type="button"
+              onClick={() => handleExportWord(false, 'docx')}
+              disabled={isExportingWord}
+              className="bg-blue-800 hover:bg-blue-900 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title={
+                isPaidDownloadUnlocked
+                  ? 'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn'
+                  : 'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa'
+              }
             >
-              <BookOpen className="w-3.5 h-3.5 text-emerald-200" />
-              <span>PPCT 5 Khối & Rà Soát</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            <button
-              onClick={() => setIsAuditModalOpen(true)}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Rà soát đối chiếu tên bài TKB vs Giáo án, động tác, trò chơi và năng lực giảm tải cho HS khuyết tật chuẩn SGK"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-200" />
-              <span>Rà Soát &amp; Đồng Bộ SGK</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${auditReport.allPassed ? 'bg-emerald-400 text-emerald-950' : 'bg-amber-400 text-amber-950'}`}>
-                {auditReport.overallScore}%
+              <FileText className="w-3.5 h-3.5 text-sky-300" />
+              <span>
+                {isExportingWord
+                  ? 'Đang xuất...'
+                  : viewMode === 'all_grades'
+                  ? `Tải ${bundleGradesShortLabel} (.DOCX)`
+                  : viewMode === 'custom_template'
+                  ? 'Tải Mẫu (.DOCX)'
+                  : viewMode === 'single'
+                  ? 'Tải Tiết (.DOCX)'
+                  : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
               </span>
+              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
             </button>
 
             <button
               type="button"
-              onClick={() => setIsSgvModalOpen(true)}
-              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Mở Sách Giáo Viên (SGV), cây thư mục theo bài học và tra cứu hướng dẫn dạy học"
+              onClick={handlePrint}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title={
+                isPaidDownloadUnlocked
+                  ? 'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung'
+                  : 'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa'
+              }
             >
-              <BookOpen className="w-3.5 h-3.5 text-teal-100" />
-              <span>Sách Giáo Viên (SGV)</span>
+              <Printer className="w-3.5 h-3.5" />
+              <span>In A4 / PDF</span>
+              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200" />}
             </button>
 
+            {/* 1-Click Show/Hide Right Floating/Draggable Tools Panel */}
             <button
               type="button"
-              onClick={() => {
-                let syncedSgvCount = 0;
-                let syncedFitnessOnlyCount = 0;
-                const syncedGradeSet = new Set<number>();
-                const updated = plansByGrade.map((p) => {
-                  const sgvUnit = findOfficialSgvLesson(p.grade, p.title, p.topic);
-                  if (sgvUnit) {
-                    syncedSgvCount += 1;
-                    syncedGradeSet.add(p.grade);
-                    return {
-                      ...p,
-                      rows: applySgvOfficialLessonToRows(
-                        sgvUnit,
-                        p.grade,
-                        p.title || sgvUnit.title,
-                        images,
-                        p.week || selectedWeek,
-                        p.lessonNum
-                      )
-                    };
-                  }
-                  // Grades 2, 4 or Review weeks: still synchronize weekly PPCT-partitioned 3.5 Phát triển thể lực!
-                  syncedFitnessOnlyCount += 1;
-                  return {
-                    ...p,
-                    rows: ensureWeeklyFitnessRowInRows(
-                      p.rows,
-                      p.grade,
-                      p.title,
-                      p.topic,
-                      p.week || selectedWeek,
-                      p.lessonNum
-                    )
-                  };
-                });
-
-                recordHistory(updated);
-                const gradesList = Array.from(syncedGradeSet)
-                  .sort((a, b) => a - b)
-                  .map((g) => `K${g}`)
-                  .join(', ');
-                const extraFitnessNote =
-                  syncedFitnessOnlyCount > 0
-                    ? ` + bổ sung Phát triển thể lực (3.5) chia theo tiết cho ${syncedFitnessOnlyCount} giáo án còn lại`
-                    : '';
-                showToast(
-                  syncedSgvCount > 0
-                    ? `✓ Đã đồng bộ SGV chia theo tiết PPCT cho ${syncedSgvCount} giáo án (${gradesList})${extraFitnessNote} Tuần ${selectedWeek}!`
-                    : `✓ Đã bổ sung & chia theo tiết PPCT mục Phát triển thể lực (3.5) cho ${syncedFitnessOnlyCount} giáo án Tuần ${selectedWeek}!`
-                );
-              }}
-              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
-              title="Đồng bộ SGV chia theo tiết PPCT (Kiến thức mới, Luyện tập, Trò chơi, Phát triển thể lực 3.5, Vận dụng) cho toàn bộ các khối trong tuần"
+              onClick={toggleRightTools}
+              aria-expanded={isRightToolsOpen}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                isRightToolsOpen
+                  ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+              }`}
+              title={
+                isRightToolsOpen
+                  ? 'Ẩn thanh công cụ nổi bên phải (1 click)'
+                  : 'Hiện thanh công cụ nổi bên phải — Kéo rê tự do & chỉnh sửa mọi nơi không cần cuộn lên đầu trang'
+              }
             >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
-              <span>Đồng Bộ SGV</span>
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>{isRightToolsOpen ? 'Ẩn thanh công cụ' : 'Hiện thanh công cụ'}</span>
             </button>
 
+            {/* Collapse/Expand Arrow for Grade & View Strip */}
             <button
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Đổi kiểu sơ đồ đội hình riêng cho Khối 1–5');
-                  return;
-                }
-                setGradeFormationStyles(getGradeFormationStyles());
-                setIsGradeFormationStyleOpen(true);
-              }}
-              className="px-2.5 py-1.5 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg font-bold text-amber-900 flex items-center gap-1 transition"
-              title="Tùy chỉnh kiểu sơ đồ đội hình khác nhau cho cả 5 khối (Khối 1, 2, 3, 4, 5)"
+              type="button"
+              onClick={toggleTopStrip}
+              aria-expanded={!isTopStripCollapsed}
+              title={isTopStripCollapsed ? 'Hiện thanh chọn Khối 1–5 & Chế độ xem' : 'Thu gọn thanh chọn Khối 1–5 cho gọn màn hình'}
+              className="w-8 h-8 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer shrink-0"
             >
-              <Compass className="w-3.5 h-3.5 text-amber-700" />
-              <span>Đổi Kiểu Đội Hình K1–K5</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-600" />}
-            </button>
-
-            <button
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Chỉnh sửa Header trường & Khối ký duyệt BGH');
-                  return;
-                }
-                setIsHeaderEditorOpen(!isHeaderEditorOpen);
-              }}
-              className="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg font-semibold text-slate-700 flex items-center gap-1 transition"
-            >
-              <School className="w-3.5 h-3.5 text-slate-500" />
-              <span>Sửa Header & Khối BGH</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+              {isTopStripCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
           </div>
         </div>
@@ -3091,256 +2952,175 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           </div>
         )}
 
-        {/* 4. VIEW MODES, MULTI-GRADE BUNDLE CHECKBOXES & TYPOGRAPHY SELECTORS */}
-        <div className="space-y-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Primary View Modes */}
-            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setViewMode('all_grades')}
-                className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  viewMode === 'all_grades' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>
-                  Bộ Giáo Án Tuần ({bundleGradesShortLabel} · {viewMode === 'all_grades' ? displayedPlans.length : plansByGrade.filter((p) => selectedBundleGrades.includes(p.grade as GradeLevel)).length} tiết)
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('single')}
-                className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                  viewMode === 'single' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Xem Tiết Lẻ</span>
-              </button>
-              {userCustomTemplates.length > 0 && (
+        {/* 4. COLLAPSIBLE COMPACT VIEW & GRADE STRIP */}
+        {!isTopStripCollapsed && (
+          <div className="space-y-2.5 pt-2.5 border-t border-slate-100 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Primary View Modes */}
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isGuest && onRequireAuth) {
-                      onRequireAuth('Xem & sử dụng Mẫu giáo án mới từ người dùng');
-                      return;
-                    }
-                    setViewMode('custom_template');
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 ${
-                    viewMode === 'custom_template'
-                      ? 'bg-indigo-600 text-white shadow-xs font-bold'
-                      : 'text-indigo-700 hover:bg-indigo-50 font-semibold'
+                  onClick={() => setViewMode('all_grades')}
+                  className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    viewMode === 'all_grades' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Mẫu mới từ người dùng ({userCustomTemplates.length})</span>
-                  {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>
+                    Bộ Giáo Án Tuần ({bundleGradesShortLabel} · {viewMode === 'all_grades' ? displayedPlans.length : plansByGrade.filter((p) => selectedBundleGrades.includes(p.grade as GradeLevel)).length} tiết)
+                  </span>
                 </button>
-              )}
-            </div>
-
-            {/* Multi-Grade Quick Presets */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-500">Chọn nhanh:</span>
-              <button
-                type="button"
-                onClick={() => applyBundleGradePreset([1, 2, 3, 4, 5])}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  viewMode === 'all_grades' && isAllFiveBundleSelected
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                }`}
-              >
-                Cả 5 khối
-              </button>
-              <button
-                type="button"
-                onClick={() => applyBundleGradePreset([1, 3, 5])}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  viewMode === 'all_grades' &&
-                  selectedBundleGrades.length === 3 &&
-                  selectedBundleGrades.join(',') === '1,3,5'
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                }`}
-              >
-                Khối 1, 3, 5
-              </button>
-              <button
-                type="button"
-                onClick={() => applyBundleGradePreset([2, 4])}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  viewMode === 'all_grades' &&
-                  selectedBundleGrades.length === 2 &&
-                  selectedBundleGrades.join(',') === '2,4'
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                }`}
-              >
-                Khối 2, 4
-              </button>
-            </div>
-          </div>
-
-          {/* Multi-Grade Tick-Box Strip for Merging Weekly Lesson Plan Bundle */}
-          <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200/80 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-blue-950 mr-1">
-                Tick chọn các khối ghép vào bộ giáo án Tuần {selectedWeek}:
-              </span>
-              {(
-                [
-                  { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
-                  { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
-                  { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
-                  { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
-                  { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
-                ] as const
-              ).map(({ grade: g, label }) => {
-                const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
-                const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
-                return (
-                  <label
-                    key={g}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer select-none transition ${
-                      isChecked
-                        ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
+                <button
+                  type="button"
+                  onClick={() => setViewMode('single')}
+                  className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                    viewMode === 'single' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Xem Tiết Lẻ</span>
+                </button>
+                {userCustomTemplates.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isGuest && onRequireAuth) {
+                        onRequireAuth('Xem & sử dụng Mẫu giáo án mới từ người dùng');
+                        return;
+                      }
+                      setViewMode('custom_template');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer ${
+                      viewMode === 'custom_template'
+                        ? 'bg-indigo-600 text-white shadow-xs font-bold'
+                        : 'text-indigo-700 hover:bg-indigo-50 font-semibold'
                     }`}
-                    title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
                   >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Mẫu mới ({userCustomTemplates.length})</span>
+                    {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+                  </button>
+                )}
+              </div>
+
+              {/* Date Range + Multi-Grade Quick Presets */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                  <span className="font-semibold text-slate-500">Thời gian:</span>
+                  {isEditMode ? (
                     <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => toggleBundleGrade(g)}
-                      className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer"
+                      type="text"
+                      value={customDateRange}
+                      onChange={(e) => setCustomDateRange(e.target.value)}
+                      className="font-bold text-slate-900 border-b border-blue-400 focus:outline-none text-xs w-52 bg-transparent"
                     />
-                    <span>
-                      Khối {g}{' '}
-                      <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
-                        ({label})
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+                  ) : (
+                    <span className="font-bold text-slate-900">{customDateRange}</span>
+                  )}
+                </div>
 
-            <label
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 cursor-pointer select-none bg-white px-2.5 py-1.5 rounded-lg border border-blue-200"
-              title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung 7 cột của tuần ở đầu bộ giáo án"
-            >
-              <input
-                type="checkbox"
-                checked={includeScheduleInBundle}
-                onChange={(e) => {
-                  setViewMode('all_grades');
-                  setIncludeScheduleInBundle(e.target.checked);
-                }}
-                className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer"
-              />
-              <span>Kèm lịch tuần chung ({filteredWeeklyScheduleRows.length} tiết)</span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[11px] text-slate-600">
-              {viewMode === 'all_grades' ? (
-                <span>
-                  Đang ghép hiển thị toàn bộ giáo án Tuần <strong>{selectedWeek}</strong>:{' '}
-                  <strong className="text-blue-700">{bundleGradesFullLabel}</strong> (
-                  <strong>{displayedPlans.length}</strong> tiết giáo án chi tiết
-                  {includeScheduleInBundle ? ' + 1 trang lịch tuần chung' : ''})
-                </span>
-              ) : viewMode === 'single' ? (
-                <span>Đang xem chế độ tiết lẻ. Tick chọn bất kỳ khối lớp nào ở trên để quay lại chế độ ghép bộ giáo án tuần.</span>
-              ) : (
-                <span>Đang xem mẫu giáo án tùy chỉnh từ người dùng.</span>
-              )}
-            </div>
-
-          {/* Typography Controls */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <Type className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-semibold text-slate-500">Phông chữ:</span>
-              <select
-                value={fontFamily}
-                onChange={(e) => setFontFamily(e.target.value as any)}
-                className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium"
-              >
-                <option value="Times New Roman">Times New Roman</option>
-                <option value="Arial">Arial</option>
-                <option value="Roboto">Roboto</option>
-                <option value="Calibri">Calibri</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-slate-500">Cỡ chữ:</span>
-              <select
-                value={fontSize}
-                onChange={(e) => setFontSize(e.target.value as any)}
-                className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium"
-              >
-                <option value="11pt">11pt (Nhỏ)</option>
-                <option value="12pt">12pt (Chuẩn)</option>
-                <option value="13pt">13pt (Vừa)</option>
-                <option value="14pt">14pt (Lớn)</option>
-              </select>
-            </div>
-
-            {/* Image Scaling Slider */}
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-              <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-semibold text-slate-500">Cỡ ảnh: <strong>{imageHeight}px</strong></span>
-              <input
-                type="range"
-                min="65"
-                max="180"
-                step="5"
-                value={imageHeight}
-                onChange={(e) => setImageHeight(parseInt(e.target.value, 10))}
-                className="w-20 accent-blue-600 cursor-pointer"
-              />
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setImageHeight(95)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] ${imageHeight === 95 ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`}
-                >
-                  Gọn (95px)
-                </button>
-                <button
-                  onClick={() => setImageHeight(120)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${imageHeight === 120 ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'}`}
-                  title="Kích thước chuẩn in A4/Word khớp bản mẫu PDF thầy đã căn chỉnh (không cần chỉnh ảnh lại)"
-                >
-                  ⭐ Chuẩn in (120px)
-                </button>
-                <button
-                  onClick={() => setImageHeight(145)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] ${imageHeight === 145 ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`}
-                >
-                  Lớn (145px)
-                </button>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-500">Chọn nhanh:</span>
+                  <button
+                    type="button"
+                    onClick={() => applyBundleGradePreset([1, 2, 3, 4, 5])}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      viewMode === 'all_grades' && isAllFiveBundleSelected
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                    }`}
+                  >
+                    Cả 5 khối
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyBundleGradePreset([1, 3, 5])}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      viewMode === 'all_grades' &&
+                      selectedBundleGrades.length === 3 &&
+                      selectedBundleGrades.join(',') === '1,3,5'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                    }`}
+                  >
+                    Khối 1, 3, 5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyBundleGradePreset([2, 4])}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      viewMode === 'all_grades' &&
+                      selectedBundleGrades.length === 2 &&
+                      selectedBundleGrades.join(',') === '2,4'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                    }`}
+                  >
+                    Khối 2, 4
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Show Image Captions Toggle */}
-            <label className="flex items-center gap-1.5 pl-2 border-l border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer select-none" title="Bật/Tắt ghi chú tên hình ảnh bên dưới khung ảnh (Mặc định: Tắt theo chuẩn SGK để giáo án sạch đẹp, tránh sai lệch)">
-              <input
-                type="checkbox"
-                checked={showImageCaptions}
-                onChange={(e) => setShowImageCaptions(e.target.checked)}
-                className="rounded text-blue-600 focus:ring-0 cursor-pointer"
-              />
-              <span className="text-[11px]">Ghi chú dưới ảnh</span>
-            </label>
+            {/* Compact Grade K1-K5 Tick-Box Strip + Weekly Schedule Checkbox */}
+            <div className="p-2.5 rounded-xl bg-blue-50/55 border border-blue-200/80 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
+                    { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
+                    { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
+                    { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
+                    { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
+                  ] as const
+                ).map(({ grade: g, label }) => {
+                  const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
+                  const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
+                  return (
+                    <label
+                      key={g}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none transition ${
+                        isChecked
+                          ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
+                          : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
+                      }`}
+                      title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleBundleGrade(g)}
+                        className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer"
+                      />
+                      <span>
+                        Khối {g}{' '}
+                        <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
+                          ({label})
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <label
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 cursor-pointer select-none bg-white px-2.5 py-1 rounded-lg border border-blue-200"
+                title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung 7 cột của tuần ở đầu bộ giáo án"
+              >
+                <input
+                  type="checkbox"
+                  checked={includeScheduleInBundle}
+                  onChange={(e) => {
+                    setViewMode('all_grades');
+                    setIncludeScheduleInBundle(e.target.checked);
+                  }}
+                  className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer"
+                />
+                <span>Kèm lịch tuần chung ({filteredWeeklyScheduleRows.length} tiết)</span>
+              </label>
+            </div>
           </div>
-          </div>
-        </div>
+        )}
 
         {/* Single Mode Lesson Selector Tabs */}
         {viewMode === 'single' && (

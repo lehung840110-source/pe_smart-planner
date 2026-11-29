@@ -1,9 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Activity,
-  ScanLine,
   Images,
-  FileSpreadsheet,
   BookOpen,
   Wand2,
   Printer,
@@ -18,7 +16,6 @@ import {
   Database,
   LogIn,
   UserCheck,
-  Info,
   Lock,
   Menu,
   X,
@@ -26,7 +23,6 @@ import {
   ChevronRight,
   ChevronLeft,
   ChevronDown,
-  MessageSquareHeart,
   FlaskConical,
   Sparkles,
   Flower2,
@@ -35,7 +31,6 @@ import {
   Snowflake,
   Wrench,
   Type,
-  Check,
   Music2,
   FolderArchive,
   Compass
@@ -45,6 +40,7 @@ import type { AuthUser } from '../contexts/AuthContext';
 import { getShortPaidPlanBadge } from '../utils/subscriptionPlans';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { getWorkspaceNavTabs } from '../data/navTabs';
 
 interface HeaderProps {
   activeTab: string;
@@ -70,6 +66,9 @@ interface HeaderProps {
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
   savedWeeksCount?: number;
+  isLeftSidebarOpen?: boolean;
+  onToggleLeftSidebar?: () => void;
+  onOpenMobileSidebar?: () => void;
   showToast?: (msg: string) => void;
 }
 
@@ -104,6 +103,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
   savedWeeksCount = 0,
+  isLeftSidebarOpen = true,
+  onToggleLeftSidebar,
+  onOpenMobileSidebar,
   showToast,
 }) => {
   const { season, seasonMeta, setSeason, cycleSeason, uiScale, toggleUiScale, activeSoundTrack } =
@@ -111,7 +113,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
-  const desktopNavRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isToolsMenuOpen) return;
@@ -131,17 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [isToolsMenuOpen]);
 
-  const navTabs = [
-    { id: 'tab-scan', step: '1', label: 'Quét SGK', fullTitle: '1. Quét & Bóc Tách Ảnh SGK', shortLabel: 'Quét SGK', icon: ScanLine, memberOnly: true },
-    { id: 'tab-img-library', step: '2', label: `Thư Viện Ảnh (${imageCount})`, fullTitle: `2. Thư Viện Ảnh SGK (${imageCount})`, shortLabel: 'Thư viện', icon: Images, memberOnly: false },
-    { id: 'tab-extract', step: '3', label: 'Giáo Án Mẫu', fullTitle: '3. Giáo Án Mẫu & Sửa Trực Tiếp', shortLabel: 'GA Mẫu', icon: FileSpreadsheet, memberOnly: true },
-    { id: 'tab-library', step: '4', label: 'Kịch Bản', fullTitle: '4. Thư Viện Kịch Bản Giảng Dạy', shortLabel: 'Kịch bản', icon: BookOpen, memberOnly: false },
-    { id: 'tab-generator', step: '5', label: 'Sinh Giáo Án', fullTitle: '5. Sinh Giáo Án Tuần Mới', shortLabel: 'Sinh GA', icon: Wand2, memberOnly: false },
-    { id: 'tab-export', step: '6', label: 'Xem & In Word', fullTitle: '6. Xem Trước, Xuất Word & In A4', shortLabel: 'Xem & In', icon: Printer, memberOnly: false },
-    { id: 'tab-template-lab', step: '7', label: 'Thử Mẫu Riêng', fullTitle: '7. Thử Nghiệm Mẫu Giáo Án Riêng', shortLabel: 'Thử mẫu', icon: FlaskConical, memberOnly: false },
-    { id: 'tab-intro', step: '8', label: 'Giới Thiệu', fullTitle: '8. Giới Thiệu & Hướng Dẫn', shortLabel: 'Hướng dẫn', icon: Info, memberOnly: false },
-    { id: 'tab-feedback', step: '9', label: 'Góp Ý', fullTitle: '9. Đánh Giá & Góp Ý', shortLabel: 'Đánh giá', icon: MessageSquareHeart, memberOnly: false },
-  ];
+  const navTabs = getWorkspaceNavTabs(imageCount);
 
   const mobileBottomTabs = [
     { id: 'tab-generator', label: 'Sinh GA', icon: Wand2 },
@@ -181,14 +172,6 @@ export const Header: React.FC<HeaderProps> = ({
     setIsMobileMenuOpen(false);
     setIsToolsMenuOpen(false);
     if (fn) fn();
-  };
-
-  const scrollDesktopNav = (direction: 'left' | 'right') => {
-    if (!desktopNavRef.current) return;
-    desktopNavRef.current.scrollBy({
-      left: direction === 'left' ? -280 : 280,
-      behavior: 'smooth',
-    });
   };
 
   const isDrawerTabActive =
@@ -315,23 +298,36 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           {/* Mobile Top Bar (< md) */}
           <div className="flex md:hidden justify-between items-center h-[60px] gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('tab-generator')}
-              className="flex items-center gap-2.5 min-w-0 text-left"
-            >
-              <div className="season-brand-badge text-white w-10 h-10 rounded-xl shadow-sm flex items-center justify-center shrink-0">
-                <Activity className="w-5 h-5 text-white stroke-[2.5]" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="font-extrabold text-[15px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
-                  PE SmartPlan 2.0
-                </h1>
-                <p className="text-[11px] text-slate-600 font-medium whitespace-nowrap truncate">
-                  GDPT 2018 · Tuần {currentWeek}
-                </p>
-              </div>
-            </button>
+            <div className="flex items-center gap-1.5 min-w-0">
+              {onOpenMobileSidebar && (
+                <button
+                  type="button"
+                  onClick={onOpenMobileSidebar}
+                  className="min-h-[40px] min-w-[36px] px-1.5 rounded-xl border border-[var(--season-border)] bg-white active:bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"
+                  title="Mở menu dọc bên trái (9 phân hệ)"
+                  aria-label="Mở menu dọc bên trái"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('tab-generator')}
+                className="flex items-center gap-2 min-w-0 text-left"
+              >
+                <div className="season-brand-badge text-white w-9 h-9 rounded-xl shadow-sm flex items-center justify-center shrink-0">
+                  <Activity className="w-5 h-5 text-white stroke-[2.5]" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="font-extrabold text-[15px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
+                    PE SmartPlan 2.0
+                  </h1>
+                  <p className="text-[11px] text-slate-600 font-medium whitespace-nowrap truncate">
+                    GDPT 2018 · Tuần {currentWeek}
+                  </p>
+                </div>
+              </button>
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               {/* Mobile 1-Tap Season Theme Cycler */}
@@ -384,24 +380,48 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Desktop & Tablet Top Bar (>= md) */}
           <div className="hidden md:flex justify-between h-[72px] items-center gap-4">
-            {/* Zone 1: Clean Institutional Brand Wordmark */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('tab-generator')}
-              className="flex items-center gap-3 shrink-0 text-left group"
-            >
-              <div className="season-brand-badge text-white w-11 h-11 rounded-2xl shadow-sm flex items-center justify-center shrink-0 group-hover:scale-[1.03] transition-transform">
-                <Activity className="w-6 h-6 text-white stroke-[2.4]" />
-              </div>
-              <div>
-                <h1 className="font-extrabold text-lg text-slate-900 tracking-tight leading-none whitespace-nowrap">
-                  PE SmartPlan <span className="text-blue-600">2.0</span>
-                </h1>
-                <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
-                  Giáo án GDTC Tiểu học · GDPT 2018 · {seasonMeta.name}
-                </p>
-              </div>
-            </button>
+            {/* Zone 1: Left Sidebar Arrow Toggle + Clean Institutional Brand Wordmark */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              {onToggleLeftSidebar && (
+                <button
+                  type="button"
+                  onClick={onToggleLeftSidebar}
+                  title={isLeftSidebarOpen ? 'Ẩn hoàn toàn menu dọc bên trái' : 'Hiện menu dọc bên trái (9 phân hệ)'}
+                  aria-label={isLeftSidebarOpen ? 'Ẩn menu dọc bên trái' : 'Hiện menu dọc bên trái'}
+                  aria-expanded={isLeftSidebarOpen}
+                  className={`min-h-[40px] px-2.5 rounded-xl border flex items-center gap-1 text-xs font-bold transition cursor-pointer shrink-0 ${
+                    isLeftSidebarOpen
+                      ? 'bg-[var(--season-surface-soft)] border-[var(--season-border-strong)] text-blue-800 hover:bg-blue-100/70'
+                      : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700 shadow-xs'
+                  }`}
+                >
+                  <Menu className="w-4 h-4 shrink-0" />
+                  {isLeftSidebarOpen ? (
+                    <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('tab-generator')}
+                className="flex items-center gap-3 shrink-0 text-left group"
+              >
+                <div className="season-brand-badge text-white w-11 h-11 rounded-2xl shadow-sm flex items-center justify-center shrink-0 group-hover:scale-[1.03] transition-transform">
+                  <Activity className="w-6 h-6 text-white stroke-[2.4]" />
+                </div>
+                <div>
+                  <h1 className="font-extrabold text-lg text-slate-900 tracking-tight leading-none whitespace-nowrap">
+                    PE SmartPlan <span className="text-blue-600">2.0</span>
+                  </h1>
+                  <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
+                    Giáo án GDTC Tiểu học · GDPT 2018 · {seasonMeta.name}
+                  </p>
+                </div>
+              </button>
+            </div>
 
             {/* Zone 2: Prominent 4-Season Theme Switcher (Xuân · Hạ · Thu · Đông) + Text Clarity Toggle */}
             <div className="flex items-center gap-2 shrink-0">
@@ -676,74 +696,6 @@ export const Header: React.FC<HeaderProps> = ({
                 <Settings className="w-5 h-5" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* ROW 2: LARGE, HIGH-CONTRAST 9-TAB WORKSPACE NAVIGATION (>= md) */}
-        <div className="hidden md:block season-nav-strip border-t">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => scrollDesktopNav('left')}
-              className="xl:hidden min-h-[38px] min-w-[34px] rounded-xl border border-[var(--season-border)] bg-white hover:bg-blue-50 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
-              aria-label="Cuộn danh sách tab sang trái"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <nav
-              ref={desktopNavRef}
-              aria-label="Điều hướng 9 phân hệ chức năng"
-              className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 py-0.5"
-            >
-              {navTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                const showLock = isGuest && tab.memberOnly;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    title={tab.fullTitle}
-                    className={`min-h-[44px] px-3.5 py-2 text-sm font-bold rounded-xl flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-700 hover:text-blue-800 hover:bg-white border border-transparent hover:border-[var(--season-border)]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-xs font-extrabold tabular-nums shrink-0 ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[var(--season-surface-soft)] text-blue-700'
-                      }`}
-                    >
-                      {tab.step}
-                    </span>
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-blue-600/80'}`} />
-                    <span>{tab.label}</span>
-                    {tab.id === 'tab-template-lab' && activeLayoutBlueprintName && (
-                      <Check
-                        className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-emerald-600'}`}
-                      />
-                    )}
-                    {showLock && (
-                      <Lock className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-amber-200' : 'text-amber-600'}`} />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => scrollDesktopNav('right')}
-              className="xl:hidden min-h-[38px] min-w-[34px] rounded-xl border border-[var(--season-border)] bg-white hover:bg-blue-50 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
-              aria-label="Cuộn danh sách tab sang phải"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
           </div>
         </div>
       </header>
