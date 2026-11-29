@@ -16,7 +16,15 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
-import { sgkCurriculumTree, SgkLessonFolder } from '../data/sgkCurriculumTree';
+import { sgkCurriculumTree, SgkLessonFolder, SgkTreeLessonOverride, saveSgkTreeLessonOverride } from '../data/sgkCurriculumTree';
+import {
+  FormationDiagram,
+  GradeFormationStyleMap,
+  mergeCustomFormationsIntoStorage,
+  saveGradeFormationStyles
+} from '../data/formationDiagrams';
+import { AssetBindingRegistry, mergeAssetBindingRegistry } from '../utils/assetBindingRegistry';
+import { LibraryZipManifest } from '../utils/exportUtils';
 
 interface BatchImageUploadModalProps {
   isOpen: boolean;
@@ -28,7 +36,9 @@ interface BatchImageUploadModalProps {
 
 interface PendingImageItem {
   id: string;
-  file: File;
+  originalId?: string;
+  file?: File;
+  directUrl?: string;
   previewUrl: string;
   name: string;
   grade: string; // '1' | '2' | '3' | '4' | '5'
@@ -38,7 +48,21 @@ interface PendingImageItem {
   topicTitle?: string;
   lessonId?: string;
   lessonTitle?: string;
+  page?: number;
+  caption?: string;
+  sortOrder?: number;
+  matchKeywords?: string[];
+  createdAt?: number;
+  updatedAt?: number;
+  fromManifest?: boolean;
   status: 'ready' | 'uploading' | 'done' | 'error';
+}
+
+interface PendingManifestExtras {
+  customFormations: FormationDiagram[];
+  gradeFormationStyles?: GradeFormationStyleMap;
+  assetBindings?: AssetBindingRegistry;
+  sgkTreeOverrides?: Record<string, SgkTreeLessonOverride>;
 }
 
 /**
@@ -133,6 +157,7 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
   showToast
 }) => {
   const [pendingList, setPendingList] = useState<PendingImageItem[]>([]);
+  const [manifestExtras, setManifestExtras] = useState<PendingManifestExtras | null>(null);
   const [isProcessingZip, setIsProcessingZip] = useState<boolean>(false);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [selectedTargetGrade, setSelectedTargetGrade] = useState<string>(
@@ -147,28 +172,34 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
 
   if (!isOpen) return null;
 
+  const getMimeFromPath = (path: string): string => {
+    const p = path.toLowerCase();
+    if (p.endsWith('.svg')) return 'image/svg+xml';
+    if (p.endsWith('.jpg') || p.endsWith('.jpeg') || p.endsWith('.jfif')) return 'image/jpeg';
+    if (p.endsWith('.webp')) return 'image/webp';
+    if (p.endsWith('.gif')) return 'image/gif';
+    return 'image/png';
+  };
+
   // Read files and populate preview
   const handleAddFiles = (files: FileList | File[]) => {
     const newItems: PendingImageItem[] = [];
 
     Array.from(files).forEach((file) => {
-      // check if image
       if (!file.type.startsWith('image/') && !file.name.match(/\.(png|jpe?g|webp|svg|jfif)$/i)) {
         return;
       }
 
-      const meta = autoDetectMetadataFromFilename(
-        file.name,
-        selectedTargetGrade
-      );
-
+      const relPath = (file as any).webkitRelativePath || file.name;
+      const meta = autoDetectMetadataFromFilename(relPath, selectedTargetGrade);
+      const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
       const previewUrl = URL.createObjectURL(file);
 
       newItems.push({
         id: 'pending_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
         file,
         previewUrl,
-        name: meta.title,
+        name: cleanName || meta.title,
         grade: meta.grade,
         folder: applyFolderToAll ? selectedTargetFolder : meta.folder,
         category: meta.category,
@@ -189,7 +220,7 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
     showToast(`📸 Đã thêm ${newItems.length} hình ảnh vào danh sách tải lên!`);
   };
 
-  // Handle ZIP unpacking
+  // Handle ZIP unpacking (losslessly restoring manifest.json if present)
   const handleZipFile = async (zipFile: File) => {
     setIsProcessingZip(true);
     try {
@@ -197,22 +228,132 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
       const content = await zip.loadAsync(zipFile);
       const newItems: PendingImageItem[] = [];
 
+      // Check for lossless manifest.json
+      const manifestEntry = content.file('manifest.json') || content.file(/\/manifest\.json$/i)[0];
+      if (manifestEntry) {
+        try {
+          const manifestPrefix = manifestEntry.name.replace(/manifest\.json$/i, '');
+          const resolveZipEntry = (p?: string) => {
+            if (!p) return undefined;
+            return content.files[p] || (manifestPrefix ? content.files[manifestPrefix + p] : undefined);
+          };
+          const manifestText = await manifestEntry.async('string');
+          const manifest = JSON.parse(manifestText) as LibraryZipManifest;
+          if (manifest && Array.isArray(manifest.images)) {
+            for (let idx = 0; idx < manifest.images.length; idx++) {
+              const entry = manifest.images[idx];
+              let file: File | undefined;
+              let previewUrl = '';
+              let directUrl = entry.imgUrl;
+
+              const zipImgEntry = resolveZipEntry(entry.filePath);
+              if (entry.filePath && zipImgEntry) {
+                const rawBlob = await zipImgEntry.async('blob');
+                const mime = rawBlob.type || getMimeFromPath(entry.filePath);
+                const typedBlob = new Blob([rawBlob], { type: mime });
+                const fileName = entry.filePath.split('/').pop() || `${entry.title || 'image'}.png`;
+                file = new File([typedBlob], fileName, { type: mime });
+                previewUrl = URL.createObjectURL(typedBlob);
+                directUrl = undefined;
+              } else if (entry.imgUrl) {
+                previewUrl = entry.imgUrl;
+              }
+
+              if (!file && !directUrl) continue;
+
+              newItems.push({
+                id: 'manifest_' + (entry.id || idx) + '_' + Math.random().toString(36).substring(2, 6),
+                originalId: entry.id,
+                file,
+                directUrl,
+                previewUrl,
+                name: entry.title || `Ảnh ${idx + 1}`,
+                grade: String(entry.grade || selectedTargetGrade || '1'),
+                folder: entry.folder || 'kyThuat',
+                category: entry.category || 'dong_tac',
+                topicId: entry.topicId,
+                topicTitle: entry.topicTitle,
+                lessonId: entry.lessonId,
+                lessonTitle: entry.lessonTitle,
+                page: entry.page,
+                caption: entry.caption,
+                sortOrder: entry.sortOrder,
+                matchKeywords: entry.matchKeywords,
+                createdAt: entry.createdAt,
+                updatedAt: entry.updatedAt,
+                fromManifest: true,
+                status: 'ready'
+              });
+            }
+
+            // Reconstruct custom formation diagrams from manifest + SVG files
+            const restoredFormations: FormationDiagram[] = [];
+            if (Array.isArray(manifest.customFormations)) {
+              for (const cf of manifest.customFormations) {
+                let svgDataUrl = cf.svgDataUrl || '';
+                const zipFormationEntry = resolveZipEntry(cf.filePath);
+                if (cf.filePath && zipFormationEntry) {
+                  const svgText = await zipFormationEntry.async('string');
+                  svgDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(svgText)}`;
+                }
+                if (svgDataUrl) {
+                  restoredFormations.push({
+                    id: cf.id,
+                    name: cf.name,
+                    code: cf.code,
+                    phase: cf.phase,
+                    description: cf.description,
+                    svgDataUrl,
+                    grade: cf.grade,
+                    elements: cf.elements,
+                    updatedAt: cf.updatedAt
+                  });
+                }
+              }
+            }
+
+            setManifestExtras((prev) => ({
+              customFormations: [...(prev?.customFormations || []), ...restoredFormations],
+              gradeFormationStyles: manifest.gradeFormationStyles || prev?.gradeFormationStyles,
+              assetBindings: manifest.assetBindings || prev?.assetBindings,
+              sgkTreeOverrides: manifest.sgkTreeOverrides || prev?.sgkTreeOverrides
+            }));
+
+            if (newItems.length > 0 || restoredFormations.length > 0) {
+              setPendingList((prev) => [...prev, ...newItems]);
+              showToast(
+                `📦 Đã đọc gói sao lưu chuẩn: ${newItems.length} ảnh & ${restoredFormations.length} sơ đồ (giữ nguyên tên & thông tin)!`
+              );
+              setIsProcessingZip(false);
+              return;
+            }
+          }
+        } catch (manifestErr) {
+          console.warn('Could not parse manifest.json in ZIP, falling back to filename scan:', manifestErr);
+        }
+      }
+
+      // Fallback: standard ZIP without manifest.json
       for (const [relativePath, fileObj] of Object.entries(content.files)) {
         if (fileObj.dir) continue;
         if (!relativePath.match(/\.(png|jpe?g|webp|svg|jfif)$/i)) continue;
+        if (relativePath.startsWith('So_Do_Doi_Hinh/')) continue;
 
-        const blob = await fileObj.async('blob');
+        const rawBlob = await fileObj.async('blob');
+        const mime = rawBlob.type || getMimeFromPath(relativePath);
+        const typedBlob = new Blob([rawBlob], { type: mime });
         const filename = relativePath.split('/').pop() || 'image.png';
-        const file = new File([blob], filename, { type: blob.type || 'image/png' });
+        const file = new File([typedBlob], filename, { type: mime });
 
-        const meta = autoDetectMetadataFromFilename(filename, selectedTargetGrade);
-        const previewUrl = URL.createObjectURL(blob);
+        const meta = autoDetectMetadataFromFilename(relativePath, selectedTargetGrade);
+        const cleanTitle = filename.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ').trim();
+        const previewUrl = URL.createObjectURL(typedBlob);
 
         newItems.push({
           id: 'zip_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
           file,
           previewUrl,
-          name: meta.title,
+          name: cleanTitle || meta.title,
           grade: meta.grade,
           folder: applyFolderToAll ? selectedTargetFolder : meta.folder,
           category: meta.category,
@@ -250,16 +391,23 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
 
   // Final commit to image library
   const handleCommitUpload = async () => {
-    if (pendingList.length === 0) return;
+    const hasExtras =
+      manifestExtras &&
+      (manifestExtras.customFormations.length > 0 ||
+        Boolean(manifestExtras.gradeFormationStyles) ||
+        Boolean(manifestExtras.assetBindings) ||
+        Boolean(manifestExtras.sgkTreeOverrides));
+    if (pendingList.length === 0 && !hasExtras) return;
     setIsImporting(true);
 
     try {
       const convertedItems: SgkImageItem[] = [];
 
       for (const item of pendingList) {
-        const dataUrl = await fileToDataUrl(item.file);
+        const dataUrl = item.file ? await fileToDataUrl(item.file) : item.directUrl || '';
+        if (!dataUrl) continue;
         const sgkItem: SgkImageItem = {
-          id: 'img_user_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+          id: item.originalId || 'img_user_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
           title: item.name,
           grade: item.grade,
           topicId: item.topicId,
@@ -267,19 +415,65 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
           lessonId: item.lessonId,
           lessonTitle: item.lessonTitle,
           folder: item.folder,
-          page: 1,
+          page: item.page ?? 1,
           category: item.category,
           imgUrl: dataUrl,
-          caption: `Tải lên hàng loạt vào Khối ${item.grade} - ${item.folder}`,
+          caption: item.fromManifest
+            ? item.caption ?? ''
+            : item.caption || `Tải lên hàng loạt vào Khối ${item.grade} - ${item.folder}`,
+          sortOrder: item.sortOrder,
+          matchKeywords: item.matchKeywords,
           selected: false,
-          createdAt: Date.now()
+          createdAt: item.createdAt || Date.now(),
+          updatedAt: item.updatedAt || Date.now()
         };
         convertedItems.push(sgkItem);
       }
 
-      onImportImages(convertedItems);
-      showToast(`🎉 Đã tải lên và lưu trữ thành công ${convertedItems.length} hình ảnh vào kho thư viện!`);
+      if (convertedItems.length > 0) {
+        onImportImages(convertedItems);
+      }
+
+      let restoredFormationsCount = 0;
+      let restoredBindingsCount = 0;
+      if (manifestExtras) {
+        if (manifestExtras.customFormations.length > 0) {
+          const { addedCount } = mergeCustomFormationsIntoStorage(manifestExtras.customFormations, {
+            source: 'zip_manifest_restore'
+          });
+          restoredFormationsCount = manifestExtras.customFormations.length;
+          if (addedCount > 0) {
+            restoredFormationsCount = addedCount;
+          }
+        }
+        if (manifestExtras.gradeFormationStyles) {
+          saveGradeFormationStyles(manifestExtras.gradeFormationStyles);
+        }
+        if (manifestExtras.assetBindings) {
+          const { addedSlots, addedFormations } = mergeAssetBindingRegistry(manifestExtras.assetBindings);
+          restoredBindingsCount = addedSlots + addedFormations;
+        }
+        if (manifestExtras.sgkTreeOverrides) {
+          for (const [lessonId, ov] of Object.entries(manifestExtras.sgkTreeOverrides)) {
+            if (ov && typeof ov === 'object') {
+              saveSgkTreeLessonOverride(lessonId, ov);
+            }
+          }
+        }
+      }
+
+      const summaryParts = [
+        convertedItems.length > 0 ? `${convertedItems.length} hình ảnh` : '',
+        restoredFormationsCount > 0 ? `${restoredFormationsCount} sơ đồ đội hình` : '',
+        restoredBindingsCount > 0 ? `${restoredBindingsCount} ghim bài học` : ''
+      ].filter(Boolean);
+
+      showToast(`🎉 Đã nạp giữ nguyên tên & thông tin: ${summaryParts.join(', ')}!`);
+      pendingList.forEach((p) => {
+        if (p.previewUrl.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+      });
       setPendingList([]);
+      setManifestExtras(null);
       onClose();
     } catch (err: any) {
       console.error(err);
@@ -298,37 +492,41 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
   };
 
   const handleClearAll = () => {
-    pendingList.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    pendingList.forEach((p) => {
+      if (p.previewUrl.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+    });
     setPendingList([]);
+    setManifestExtras(null);
   };
 
   const handleGradeBatchChange = (newGrade: string) => {
     setSelectedTargetGrade(newGrade);
     setPendingList((prev) =>
-      prev.map((item) => ({
-        ...item,
-        grade: newGrade
-      }))
+      prev.map((item) => (item.fromManifest ? item : { ...item, grade: newGrade }))
     );
   };
 
   const handleFolderBatchChange = (newFolder: SubFolderType) => {
     setSelectedTargetFolder(newFolder);
     setPendingList((prev) =>
-      prev.map((item) => ({
-        ...item,
-        folder: newFolder,
-        category:
-          newFolder === 'troChoi'
-            ? 'tro_choi'
-            : newFolder === 'luyenTap'
-            ? 'tap_luyen'
-            : newFolder === 'vanDung'
-            ? 'van_dung'
-            : newFolder === 'khoiDong'
-            ? 'khoi_dong'
-            : 'dong_tac'
-      }))
+      prev.map((item) =>
+        item.fromManifest
+          ? item
+          : {
+              ...item,
+              folder: newFolder,
+              category:
+                newFolder === 'troChoi'
+                  ? 'tro_choi'
+                  : newFolder === 'luyenTap'
+                  ? 'tap_luyen'
+                  : newFolder === 'vanDung'
+                  ? 'van_dung'
+                  : newFolder === 'khoiDong'
+                  ? 'khoi_dong'
+                  : 'dong_tac'
+            }
+      )
     );
   };
 
@@ -500,6 +698,28 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
             </div>
           )}
 
+          {/* Manifest Archive Detected Banner */}
+          {(pendingList.some((p) => p.fromManifest) || (manifestExtras && manifestExtras.customFormations.length > 0)) && (
+            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-900">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Đã nhận diện gói sao lưu chuẩn (giữ nguyên 100% tên, khối lớp, bài học, thư mục &amp; sơ đồ):
+                </p>
+                <p className="text-[11px] text-emerald-800">
+                  {pendingList.filter((p) => p.fromManifest).length} ảnh giữ nguyên thông tin gốc
+                  {manifestExtras && manifestExtras.customFormations.length > 0
+                    ? ` · ${manifestExtras.customFormations.length} sơ đồ đội hình tự thiết kế`
+                    : ''}
+                  {manifestExtras?.assetBindings
+                    ? ` · ${Object.keys(manifestExtras.assetBindings.lessonSlots || {}).length + Object.keys(manifestExtras.assetBindings.formations || {}).length} cấu hình ghim bài học`
+                    : ''}
+                  . Khi bấm Nạp sẽ tự động khôi phục đầy đủ để dùng ngay.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Pending List Table / Grid */}
           {pendingList.length === 0 ? (
             <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 space-y-2">
@@ -508,7 +728,7 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
                 Chưa có ảnh nào được chọn tải lên
               </p>
               <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
-                Nhấn một trong 3 nút phía trên để chọn file ảnh từ máy tính hoặc kéo thả thư mục vào đây.
+                Nhấn một trong 3 nút phía trên để chọn file ảnh hoặc file ZIP đã tải từ ứng dụng (tự giữ nguyên tên, khối, bài học và sơ đồ).
               </p>
             </div>
           ) : (
@@ -521,7 +741,7 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-h-72 overflow-y-auto custom-scrollbar p-1">
-                {pendingList.map((item, idx) => (
+                {pendingList.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center gap-3 p-2.5 bg-white border border-slate-200 rounded-xl hover:shadow-xs transition group relative"
@@ -583,6 +803,8 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
                                       category:
                                         val === 'troChoi'
                                           ? 'tro_choi'
+                                          : val === 'troChoiKhoiDong'
+                                          ? 'tro_choi_khoi_dong'
                                           : val === 'luyenTap'
                                           ? 'tap_luyen'
                                           : val === 'vanDung'
@@ -601,9 +823,21 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
                           <option value="luyenTap">Luyện tập</option>
                           <option value="troChoi">Trò chơi</option>
                           <option value="khoiDong">Khởi động</option>
+                          <option value="troChoiKhoiDong">TC Khởi động</option>
                           <option value="vanDung">Vận dụng</option>
                         </select>
+
+                        {item.fromManifest && (
+                          <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
+                            Nguyên bản
+                          </span>
+                        )}
                       </div>
+                      {item.lessonTitle && (
+                        <p className="text-[10px] text-slate-500 truncate" title={item.lessonTitle}>
+                          {item.lessonTitle}
+                        </p>
+                      )}
                     </div>
 
                     {/* Delete button */}
@@ -627,7 +861,7 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
             {pendingList.length > 0 ? (
               <span>Đã chuẩn bị <strong>{pendingList.length}</strong> ảnh để lưu vào Thư viện.</span>
             ) : (
-              <span>Hỗ trợ định dạng: PNG, JPG, JPEG, WEBP, SVG, ZIP</span>
+              <span>Hỗ trợ định dạng: PNG, JPG, JPEG, WEBP, SVG, ZIP (có manifest)</span>
             )}
           </div>
 
@@ -642,7 +876,11 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
 
             <button
               onClick={handleCommitUpload}
-              disabled={pendingList.length === 0 || isImporting}
+              disabled={
+                (pendingList.length === 0 &&
+                  !(manifestExtras && manifestExtras.customFormations.length > 0)) ||
+                isImporting
+              }
               className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition active:scale-98"
             >
               {isImporting ? (

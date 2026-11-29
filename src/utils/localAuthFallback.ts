@@ -41,6 +41,8 @@ interface LocalStoredUser {
   paidUntil?: number;
   paidPlanId?: SubscriptionPlanId;
   paidPlanLabel?: string;
+  weekDownloadQuota?: number;
+  unlockedWeeks?: number[];
   registrationConfirmed?: boolean;
   confirmedAt?: number;
 }
@@ -208,7 +210,9 @@ function toPublicUser(u: LocalStoredUser): AuthUser {
     trialEndsAt: u.trialEndsAt,
     paidUntil: u.paidUntil,
     paidPlanId: u.paidPlanId,
-    paidPlanLabel: u.paidPlanLabel
+    paidPlanLabel: u.paidPlanLabel,
+    weekDownloadQuota: u.weekDownloadQuota,
+    unlockedWeeks: u.unlockedWeeks
   });
   return {
     id: u.id,
@@ -226,6 +230,8 @@ function toPublicUser(u: LocalStoredUser): AuthUser {
     paidUntil: sub.paidUntil,
     paidPlanId: sub.paidPlanId,
     paidPlanLabel: sub.paidPlanLabel,
+    weekDownloadQuota: sub.weekDownloadQuota,
+    unlockedWeeks: sub.unlockedWeeks,
     planTier: sub.planTier,
     activeUntil: sub.activeUntil,
     daysRemaining: sub.daysRemaining,
@@ -873,18 +879,92 @@ export function localRedeemLicenseKey(
   const prevRank =
     isCurrentlyPaid && users[userIdx].paidPlanId ? PLAN_TIER_RANK[users[userIdx].paidPlanId!] || 0 : 0;
   const newRank = PLAN_TIER_RANK[planId] || 1;
-  if (!isCurrentlyPaid || newRank >= prevRank) {
-    users[userIdx].paidPlanId = planId;
-    users[userIdx].paidPlanLabel = planLabel;
+  const nextPlanId = !isCurrentlyPaid || newRank >= prevRank ? planId : users[userIdx].paidPlanId!;
+  users[userIdx].paidPlanId = nextPlanId;
+  users[userIdx].paidPlanLabel = nextPlanId === planId ? planLabel : users[userIdx].paidPlanLabel || planLabel;
+  if (nextPlanId === 'week_1') {
+    if (!isCurrentlyPaid) {
+      users[userIdx].weekDownloadQuota = 1;
+      users[userIdx].unlockedWeeks = [];
+    } else {
+      users[userIdx].weekDownloadQuota = Math.max(1, Number(users[userIdx].weekDownloadQuota) || 1) + 1;
+      if (!Array.isArray(users[userIdx].unlockedWeeks)) {
+        users[userIdx].unlockedWeeks = [];
+      }
+    }
+  } else {
+    users[userIdx].weekDownloadQuota = undefined;
+    users[userIdx].unlockedWeeks = undefined;
   }
   writeUsers(users);
 
   return {
     success: true,
-    planId,
-    planLabel,
+    planId: nextPlanId,
+    planLabel: users[userIdx].paidPlanLabel,
     durationDays,
     user: toPublicUser(users[userIdx])
+  };
+}
+
+export function localConsumeWeekDownload(
+  token: string | null,
+  week: number
+): {
+  success: boolean;
+  allowed: boolean;
+  alreadyUnlocked?: boolean;
+  newlyLockedWeek?: number;
+  user?: AuthUser;
+  error?: string;
+} {
+  const authUser = resolveUserByToken(token);
+  if (!authUser) {
+    return { success: false, allowed: false, error: 'Vui lòng đăng nhập tài khoản trước khi tải giáo án.' };
+  }
+  if (!Number.isInteger(week) || week < 1 || week > 35) {
+    return { success: false, allowed: false, error: 'Số tuần không hợp lệ (Tuần 1 - 35).' };
+  }
+  const users = readUsers();
+  const idx = users.findIndex((u) => u.id === authUser.id);
+  if (idx < 0) return { success: false, allowed: false, error: 'Không tìm thấy tài khoản.' };
+
+  const pub = toPublicUser(users[idx]);
+  if (pub.planTier === 'admin_lifetime') {
+    return { success: true, allowed: true, user: pub };
+  }
+  if (pub.planTier !== 'paid' || pub.hasFullAccess === false) {
+    return {
+      success: false,
+      allowed: false,
+      error: 'Tài khoản miễn phí chưa được mở khóa tải về. Vui lòng thanh toán và nhập Mã Kích Hoạt.'
+    };
+  }
+  if (pub.paidPlanId !== 'week_1') {
+    return { success: true, allowed: true, user: pub };
+  }
+
+  const quota = Math.max(1, Number(users[idx].weekDownloadQuota) || 1);
+  const unlocked = Array.isArray(users[idx].unlockedWeeks)
+    ? Array.from(new Set(users[idx].unlockedWeeks!.filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)))
+    : [];
+
+  if (unlocked.includes(week)) {
+    return { success: true, allowed: true, alreadyUnlocked: true, user: toPublicUser(users[idx]) };
+  }
+  if (unlocked.length < quota) {
+    users[idx].weekDownloadQuota = quota;
+    users[idx].unlockedWeeks = [...unlocked, week].sort((a, b) => a - b);
+    writeUsers(users);
+    return { success: true, allowed: true, newlyLockedWeek: week, user: toPublicUser(users[idx]) };
+  }
+
+  const usedLabel = unlocked.map((w) => `Tuần ${w}`).join(', ');
+  return {
+    success: false,
+    allowed: false,
+    user: toPublicUser(users[idx]),
+    error: `Gói 1 Tuần (20.000 đ) chỉ cho phép tải duy nhất ${quota} tuần (${usedLabel}). Các tuần khác đã khóa — vui lòng mua thêm gói Tuần hoặc nâng cấp Học Kỳ / Cả Năm để tải Tuần ${week}.`
   };
 }
 

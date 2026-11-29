@@ -27,12 +27,15 @@ import {
   Save,
   Star,
   AlertCircle,
-  Lock
+  Lock,
+  Pin,
+  FolderArchive
 } from 'lucide-react';
-import { GradeLevel, LessonRow, ScenarioItem, SgkImageItem, DiagramAttachment, UserCustomTemplate } from '../types/gdtc';
+import { GradeLevel, LessonRow, ScenarioItem, SgkImageItem, DiagramAttachment, UserCustomTemplate, SubFolderType } from '../types/gdtc';
 import { MasterPlanItem, nextWeeksSyllabusPresets, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
 import { PlanVersionHistoryModal } from './PlanVersionHistoryModal';
 import { TextCaseButtons } from './TextCaseToolbar';
+import { WeekLibraryActionKind } from '../utils/weeklyLibraryManager';
 import {
   PlanVersionStore,
   LessonPlanVersion,
@@ -54,16 +57,27 @@ import {
   splitAndAlignRows1to1,
   splitAndBalanceExistingRows,
   resolveAccurateMovement,
+  resolveLessonSlotAssets,
+  applySgvOfficialLessonToRows,
+  insertSgvSectionIntoRows,
+  applyGradeDistinctFormationsToRows,
   isInvalidColumn1AttachmentForRow,
-  extractGameNameFromRowText
+  extractGameNameFromRowText,
+  ensureWeeklyFitnessRowInRows
 } from '../utils/planAutoMatcher';
+import { enforceStrict3ColumnSeparation } from '../utils/columnSeparationSanitizer';
+import { SgvInsertPayload } from '../utils/sgvSearchAndUsage';
+import {
+  ASSET_BINDINGS_EVENT,
+  saveLessonSlotBinding
+} from '../utils/assetBindingRegistry';
 import { auditPlanAgainstCurriculum, ComplianceAuditReport } from '../utils/curriculumAuditSync';
 import {
   getIntegrationAddressForLesson,
   getLessonActivityIntegrationPlacements,
   applyOfficialIntegrationsToLessonRows,
-  INTEGRATION_DOMAIN_META,
-  GENERAL_KNOWLEDGE_THREAD_NOTE
+  buildMasterPlanIntegrationsFromAddress,
+  INTEGRATION_DOMAIN_META
 } from '../data/integrationAddressesData';
 import {
   RichTextWithImages,
@@ -75,6 +89,9 @@ import { SelectFormationModal } from './SelectFormationModal';
 import { SelectMovementImageModal } from './SelectMovementImageModal';
 import { ImageClassificationCategory } from './ClassifiedImagePickerModal';
 import { FormationStudioModal } from './FormationStudioModal';
+import { AssetBindingManagerModal } from './AssetBindingManagerModal';
+import { SgvGuideModal } from './SgvGuideModal';
+import { findOfficialSgvLesson, SgvLessonUnit, SGV_LESSONS_UPDATED_EVENT } from '../data/sgvOfficialData';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveSlotMissingImageNotice } from '../utils/imageProvenance';
 import { splitColumn1ContentForMedia } from '../utils/column1MediaLayout';
@@ -122,6 +139,8 @@ interface TabGeneratorProps {
   onSwitchToMasterTemplate: () => void;
   onOpenImport?: () => void;
   onNavigateToScan?: (targetGrade: GradeLevel, targetPage?: number) => void;
+  onAutoSaveGeneratedPlan?: (plan: MasterPlanItem, actionKind?: WeekLibraryActionKind) => void;
+  onOpenWeeklyLibrary?: () => void;
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
@@ -157,6 +176,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   onSwitchToMasterTemplate,
   onOpenImport,
   onNavigateToScan,
+  onAutoSaveGeneratedPlan,
+  onOpenWeeklyLibrary,
   isGuest = false,
   onRequireAuth,
   showToast,
@@ -165,6 +186,68 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   const [lastAutoMatch, setLastAutoMatch] = useState<AutoMatchResult | null>(null);
   const [isEditMode, setIsEditMode] = useState<boolean>(!isGuest);
   const [isVersionModalOpen, setIsVersionModalOpen] = useState<boolean>(false);
+  const [isSgvModalOpen, setIsSgvModalOpen] = useState<boolean>(false);
+  const [sgvRefreshTick, setSgvRefreshTick] = useState<number>(0);
+
+  const persistGeneratedSnapshot = (
+    targetGrade: number,
+    targetWeek: number,
+    targetLessonNum: number,
+    targetTopic: string,
+    targetTitle: string,
+    nextRows: LessonRow[],
+    actionKind: WeekLibraryActionKind = 'generated'
+  ) => {
+    if (!onAutoSaveGeneratedPlan || !nextRows || nextRows.length === 0) return;
+    const officialInteg = buildMasterPlanIntegrationsFromAddress(
+      targetGrade,
+      targetWeek,
+      targetLessonNum,
+      targetTitle
+    );
+    const planSnapshot = normalizeMasterPlan({
+      ...currentMasterPlan,
+      id: `plan_k${targetGrade}_t${targetLessonNum}_w${targetWeek}`,
+      grade: targetGrade as GradeLevel,
+      week: targetWeek,
+      lessonNum: targetLessonNum,
+      topic: targetTopic,
+      title: targetTitle,
+      integrations: officialInteg,
+      rows: JSON.parse(JSON.stringify(nextRows))
+    });
+    onAutoSaveGeneratedPlan(planSnapshot, actionKind);
+  };
+
+  useEffect(() => {
+    const onSgvUpdated = () => setSgvRefreshTick((t) => t + 1);
+    window.addEventListener(SGV_LESSONS_UPDATED_EVENT, onSgvUpdated);
+    return () => window.removeEventListener(SGV_LESSONS_UPDATED_EVENT, onSgvUpdated);
+  }, []);
+
+  const matchedSgvLesson = useMemo(
+    () => findOfficialSgvLesson(grade, title, topic),
+    [grade, title, topic, sgvRefreshTick]
+  );
+
+  const handleApplySgvLessonToCurrent = (sgvUnit: SgvLessonUnit, unitPeriodIndex?: number) => {
+    const nextRows = applySgvOfficialLessonToRows(
+      sgvUnit,
+      grade,
+      title || sgvUnit.title,
+      images,
+      week,
+      lessonNum,
+      unitPeriodIndex
+    );
+    setLessonRows(nextRows);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title || sgvUnit.title, nextRows, 'generated');
+    const periodNote =
+      unitPeriodIndex && sgvUnit.periods > 1 ? ` (Tiết ${unitPeriodIndex}/${sgvUnit.periods})` : '';
+    showToast(
+      `✓ Đã phân bổ & tự lưu vào Thư viện: chuẩn SGV Lớp ${sgvUnit.grade} (${sgvUnit.sgvPages})${periodNote} — "${sgvUnit.title}"!`
+    );
+  };
 
   useEffect(() => {
     if (isGuest) {
@@ -239,6 +322,142 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   const [targetRowForStudio, setTargetRowForStudio] = useState<number | null>(null);
   const [studioInitialDiagram, setStudioInitialDiagram] = useState<FormationDiagram | null>(null);
   const [targetRowForImage, setTargetRowForImage] = useState<number | null>(null);
+  const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
+  const [bindingRevision, setBindingRevision] = useState<number>(0);
+
+  // Lắng nghe thay đổi từ Quản Lý Khớp Ảnh & Sơ Đồ (hoặc Tab 1 / Tab 2)
+  useEffect(() => {
+    const onBindingsUpdated = () => setBindingRevision((r) => r + 1);
+    window.addEventListener(ASSET_BINDINGS_EVENT, onBindingsUpdated);
+    return () => window.removeEventListener(ASSET_BINDINGS_EVENT, onBindingsUpdated);
+  }, []);
+
+  // Tự động cấp ảnh còn thiếu (đặc biệt ảnh Vận dụng như "vận dụng đầu cổ" hoặc ảnh vừa ghim khóa) ngay khi mở Tab 5
+  useEffect(() => {
+    if (!images || images.length === 0) return;
+
+    setLessonRows((prevRows) => {
+      if (!prevRows || prevRows.length === 0) return prevRows;
+
+      const warmupRow = prevRows.find((r) => r.content?.includes('1.3'));
+      const practiceRow = prevRows.find(
+        (r) =>
+          r.content?.includes('3.5') ||
+          (r.content?.includes('3.4') && r.content.toLowerCase().includes('trò chơi'))
+      );
+      const warmupGameHint = warmupRow ? extractGameNameFromRowText(warmupRow.content || '') : '';
+      const practiceGameHint = practiceRow ? extractGameNameFromRowText(practiceRow.content || '') : '';
+
+      const slotAssets = resolveLessonSlotAssets(
+        grade,
+        title,
+        topic,
+        images,
+        warmupGameHint || undefined,
+        practiceGameHint || undefined
+      );
+
+      let changed = false;
+      const isAssessment =
+        (title || '').toLowerCase().includes('kiểm tra') ||
+        (title || '').toLowerCase().includes('đánh giá');
+
+      const nextRows = prevRows.map((row, idx) => {
+        if (row.userEditedMedia || row.userClearedContentImages) return row;
+
+        const hasMedia =
+          Boolean(row.contentImgUrl) ||
+          Boolean(row.contentImages && row.contentImages.length > 0) ||
+          hasInlineMedia(row.content);
+        if (hasMedia && bindingRevision === 0) return row;
+
+        const c = (row.content || '').toLowerCase();
+        const isPureNhanLop =
+          (c.includes('1.1.') || c.includes('nhận lớp')) &&
+          !c.includes('1.2.') &&
+          !c.includes('1.3.');
+        if (isPureNhanLop) return row;
+
+        const isWarmupGame =
+          c.includes('1.3') || (c.includes('trò chơi') && c.includes('khởi động'));
+        const isKhoiDong =
+          !isWarmupGame &&
+          (c.includes('1.2.') || (c.includes('khởi động') && !c.includes('1.1.')));
+        const isMovement =
+          c.includes('2.1') || c.includes('khám phá') || c.includes('kỹ thuật mới');
+        const isPracticeGame =
+          c.includes('3.5') ||
+          (c.includes('3.4') && c.includes('trò chơi')) ||
+          (c.includes('trò chơi') && c.includes('vận động'));
+        const isPracticeSub =
+          !isPracticeGame &&
+          (c.includes('3.1.') || c.includes('3.2.'));
+        const hasVanDungText =
+          c.includes('4.2') || c.includes('câu hỏi vận dụng') || /vận dụng\s*:/.test(c);
+        const isPureCooldown =
+          (c.includes('4.1') || c.includes('hồi tĩnh')) && !hasVanDungText;
+        const isVanDung = !isPureCooldown && hasVanDungText;
+
+        const attachSingle = (url: string, imgTitle: string, idPrefix: string) => {
+          if (row.contentImgUrl === url && row.contentImages?.length === 1) return row;
+          changed = true;
+          return {
+            ...row,
+            contentImgUrl: url,
+            contentImgTitle: imgTitle,
+            contentImages: [{ id: `${idPrefix}_${idx}`, url, title: imgTitle }]
+          };
+        };
+
+        if (isKhoiDong && slotAssets.khoiDongImg?.url && (!hasMedia || bindingRevision > 0)) {
+          return attachSingle(slotAssets.khoiDongImg.url, slotAssets.khoiDongImg.title, 'live_kd');
+        }
+        if (isWarmupGame && slotAssets.warmupGameImg?.url && (!hasMedia || bindingRevision > 0)) {
+          return attachSingle(slotAssets.warmupGameImg.url, slotAssets.warmupGameImg.title, 'live_wg');
+        }
+        if (isMovement && !isAssessment && slotAssets.movementDetails?.imgUrl && (!hasMedia || bindingRevision > 0)) {
+          const mov = slotAssets.movementDetails;
+          const imgs =
+            mov.allImages && mov.allImages.length > 0
+              ? mov.allImages
+              : [{ id: `live_mv_${idx}`, url: mov.imgUrl, title: mov.imgTitle }];
+          if (row.contentImgUrl === mov.imgUrl && row.contentImages?.length === imgs.length) {
+            return row;
+          }
+          changed = true;
+          return {
+            ...row,
+            contentImgUrl: mov.imgUrl,
+            contentImgTitle: mov.imgTitle,
+            contentImages: imgs
+          };
+        }
+        if (isPracticeSub && (!hasMedia || bindingRevision > 0)) {
+          const ltImg = c.includes('3.1.')
+            ? slotAssets.luyenTapBySlot.dongLoat
+            : slotAssets.luyenTapBySlot.toNhom || slotAssets.luyenTapImg;
+          if (ltImg?.url) {
+            return attachSingle(ltImg.url, ltImg.title, 'live_lt');
+          }
+        }
+        if (isPracticeGame && slotAssets.practiceGameImg?.url && (!hasMedia || bindingRevision > 0)) {
+          return attachSingle(slotAssets.practiceGameImg.url, slotAssets.practiceGameImg.title, 'live_pg');
+        }
+        if (isVanDung && slotAssets.vanDungImg?.url && (!hasMedia || bindingRevision > 0)) {
+          return attachSingle(slotAssets.vanDungImg.url, slotAssets.vanDungImg.title, 'live_vd');
+        }
+
+        return row;
+      });
+
+      if (bindingRevision > 0) {
+        const withUpdatedFormations = applyGradeDistinctFormationsToRows(nextRows, grade);
+        return withUpdatedFormations;
+      }
+
+      return changed ? nextRows : prevRows;
+    });
+  }, [images, grade, title, topic, bindingRevision]);
 
   // Advanced inline & column attachment pickers
   const [targetInlinePicker, setTargetInlinePicker] = useState<{
@@ -315,19 +534,38 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       images
     );
 
-    const rowsWithOfficialInteg = applyOfficialIntegrationsToLessonRows(
-      match.newRows,
-      preset.grade,
-      preset.week,
-      preset.lessonNum,
-      preset.title
+    const rowsWithOfficialInteg = enforceStrict3ColumnSeparation(
+      ensureWeeklyFitnessRowInRows(
+        applyOfficialIntegrationsToLessonRows(
+          match.newRows,
+          preset.grade,
+          preset.week,
+          preset.lessonNum,
+          preset.title
+        ),
+        preset.grade,
+        preset.title,
+        preset.topic,
+        preset.week,
+        preset.lessonNum
+      ),
+      preset.grade
     );
 
     setLessonRows(rowsWithOfficialInteg);
     setLastAutoMatch(match);
+    persistGeneratedSnapshot(
+      preset.grade,
+      preset.week,
+      preset.lessonNum,
+      preset.topic,
+      preset.title,
+      rowsWithOfficialInteg,
+      'generated'
+    );
 
     showToast(
-      `✨ Đã tự động sinh giáo án Tuần ${preset.week} - Tiết ${preset.lessonNum} (Khối ${preset.grade}) theo Kế hoạch dạy học tích hợp!`
+      `✨ Đã sinh & tự lưu vào Thư viện giáo án Tuần ${preset.week} - Tiết ${preset.lessonNum} (Khối ${preset.grade})!`
     );
   };
 
@@ -343,19 +581,30 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       images
     );
 
-    const rowsWithOfficialInteg = applyOfficialIntegrationsToLessonRows(
-      match.newRows,
-      grade,
-      week,
-      lessonNum,
-      title
+    const rowsWithOfficialInteg = enforceStrict3ColumnSeparation(
+      ensureWeeklyFitnessRowInRows(
+        applyOfficialIntegrationsToLessonRows(
+          match.newRows,
+          grade,
+          week,
+          lessonNum,
+          title
+        ),
+        grade,
+        title,
+        topic,
+        week,
+        lessonNum
+      ),
+      grade
     );
 
     setLessonRows(rowsWithOfficialInteg);
     setLastAutoMatch(match);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title, rowsWithOfficialInteg, 'generated');
 
     showToast(
-      `⚡ Đã áp dụng khung giáo án chuẩn & Kế hoạch tích hợp: Nhận diện ${match.detectedMovements.length} động tác, tự gắn ${match.matchedImages.length} ảnh kỹ thuật và ${match.matchedFormations.length} sơ đồ đội hình!`
+      `⚡ Đã sinh & tự lưu vào Thư viện (Tuần ${week} · Khối ${grade}): Nhận diện ${match.detectedMovements.length} động tác, tự gắn ${match.matchedImages.length} ảnh kỹ thuật và ${match.matchedFormations.length} sơ đồ!`
     );
   };
 
@@ -366,9 +615,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       return;
     }
     const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title);
-    setLessonRows(result.updatedRows);
+    const cleaned = enforceStrict3ColumnSeparation(result.updatedRows, grade);
+    setLessonRows(cleaned);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title, cleaned, 'edited');
     showToast(
-      `⚡ Đã quét thư viện (${images.length} ảnh): Tự động gắn ${result.attachedCount} ảnh kỹ thuật & sơ đồ đội hình vào các hoạt động!`
+      `⚡ Đã quét thư viện (${images.length} ảnh): Tự động gắn ${result.attachedCount} ảnh kỹ thuật & sơ đồ đội hình và lưu lại!`
     );
   };
 
@@ -380,8 +631,9 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
     }
     const balanced = createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum);
     setLessonRows(balanced);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title, balanced, 'generated');
     showToast(
-      `✨ Đã chuẩn hóa bảng thành ${balanced.length} hoạt động tương xứng 1:1 và tự động chèn nội dung tích hợp Tuần ${week} vào đúng vị trí!`
+      `✨ Đã chuẩn hóa bảng ${balanced.length} hoạt động & tự động lưu vào Thư viện Tuần ${week}!`
     );
   };
 
@@ -392,9 +644,18 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       return;
     }
     const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title);
-    setLessonRows(result.updatedRows);
+    const rowsWithInteg =
+      week >= 1 && week <= 35
+        ? applyOfficialIntegrationsToLessonRows(result.updatedRows, grade, week, lessonNum, title)
+        : result.updatedRows;
+    const finalRows = enforceStrict3ColumnSeparation(
+      ensureWeeklyFitnessRowInRows(rowsWithInteg, grade, title, topic, week, lessonNum),
+      grade
+    );
+    setLessonRows(finalRows);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title, finalRows, 'edited');
     showToast(
-      `🛡️ Đã rà soát & chuẩn hóa sư phạm: Loại bỏ các ảnh chèn sai ở Cột 1 và khớp đúng tranh kỹ thuật động tác mới!`
+      `🛡️ Đã rà soát, chuẩn hóa sư phạm và tự động lưu vào Thư viện Tuần ${week}!`
     );
   };
 
@@ -417,13 +678,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
     }
     if (!lessonRows || lessonRows.length === 0) return;
 
-    setLessonRows((prev) =>
-      applyOfficialIntegrationsToLessonRows(prev, grade, week, lessonNum, title)
-    );
+    const updated = applyOfficialIntegrationsToLessonRows(lessonRows, grade, week, lessonNum, title);
+    setLessonRows(updated);
+    persistGeneratedSnapshot(grade, week, lessonNum, topic, title, updated, 'edited');
 
     const uniqueSlots = Array.from(new Set(officialActivityPlacements.map((p) => p.slotShortLabel))).join(', ');
     showToast(
-      `✅ Đã tự động chèn nội dung tích hợp (${officialIntegration.headerLabel} & Kiến thức chung) vào đúng các hoạt động: ${uniqueSlots}!`
+      `✅ Đã chèn nội dung tích hợp (${officialIntegration.headerLabel}) vào đúng các hoạt động: ${uniqueSlots} và tự động lưu!`
     );
   };
 
@@ -446,6 +707,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
           lessonNum,
           topic,
           title,
+          sgvContext: matchedSgvLesson || undefined
         }),
       });
 
@@ -464,7 +726,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         });
 
         setLessonRows(mergedRows);
-        showToast('✨ Gemini AI đã tinh chỉnh xong nội dung bài dạy!');
+        persistGeneratedSnapshot(grade, week, lessonNum, topic, title, mergedRows, 'generated');
+        showToast('✨ Gemini AI đã tinh chỉnh & tự lưu giáo án vào Thư viện!');
       } else {
         throw new Error(data.error || 'Lỗi xử lý AI');
       }
@@ -725,8 +988,39 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         }
         return updated;
       });
+      // Tự động ghi nhớ ghim khóa cho bài & mục này để các lần sinh giáo án / xuất Word sau khớp 100%
+      if (col === 'content' && sgkInfo.lesson) {
+        const targetRowText = (lessonRows[rIdx]?.content || '').toLowerCase();
+        let inferredSlot: SubFolderType | null = null;
+        if (targetRowText.includes('4.2') || targetRowText.includes('câu hỏi vận dụng') || /vận dụng\s*:/.test(targetRowText)) {
+          inferredSlot = 'vanDung';
+        } else if (targetRowText.includes('2.1') || targetRowText.includes('kỹ thuật mới') || targetRowText.includes('khám phá')) {
+          inferredSlot = 'kyThuat';
+        } else if (targetRowText.includes('1.3') || (targetRowText.includes('trò chơi') && targetRowText.includes('khởi động'))) {
+          inferredSlot = 'troChoiKhoiDong';
+        } else if (targetRowText.includes('1.2.') || (targetRowText.includes('khởi động') && !targetRowText.includes('1.1.'))) {
+          inferredSlot = 'khoiDong';
+        } else if (targetRowText.includes('3.5') || (targetRowText.includes('3.4') && targetRowText.includes('trò chơi'))) {
+          inferredSlot = 'troChoi';
+        } else if (targetRowText.includes('3.1.') || targetRowText.includes('3.2.')) {
+          inferredSlot = 'luyenTap';
+        }
+        if (inferredSlot) {
+          const matchedImgObj = images.find((im) => im.imgUrl === imgUrl || im.title === imgTitle);
+          saveLessonSlotBinding({
+            grade,
+            lessonId: sgkInfo.lesson.id,
+            lessonName: sgkInfo.lesson.lessonName,
+            slot: inferredSlot,
+            imageId: matchedImgObj?.id || `pin_${Date.now()}`,
+            imageUrl: imgUrl,
+            imageTitle: imgTitle,
+            keywords: matchedImgObj?.matchKeywords || [imgTitle]
+          });
+        }
+      }
       setTargetColAttachment(null);
-      showToast(`Đã đính kèm ảnh vào Cột ${col === 'content' ? '1' : col === 'gv' ? '3' : '4'} dòng ${rIdx + 1}!`);
+      showToast(`📌 Đã gắn & ghi nhớ tự động ảnh vào Cột ${col === 'content' ? '1' : col === 'gv' ? '3' : '4'} dòng ${rIdx + 1}!`);
       return;
     }
 
@@ -845,6 +1139,17 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {onOpenWeeklyLibrary && (
+            <button
+              type="button"
+              onClick={onOpenWeeklyLibrary}
+              className="bg-sky-500 hover:bg-sky-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-xs"
+              title="Mở Thư viện Giáo án Tuần: xem các tuần đã tự động lưu, sửa lại hoặc tải trực tiếp"
+            >
+              <FolderArchive className="w-4 h-4 text-white" />
+              <span>Thư Viện Giáo Án Tuần</span>
+            </button>
+          )}
           {onOpenImport && (
             <button
               type="button"
@@ -1068,6 +1373,26 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
                 <span>⚡ Quét Thư Viện Gắn Ảnh</span>
                 {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
               </button>
+
+              <button
+                type="button"
+                onClick={() => setIsSgvModalOpen(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
+                title="Tra cứu & trích xuất nguyên văn kỹ thuật động tác, trò chơi từ Sách Giáo Viên (hoặc tải PDF SGV mới)"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-emerald-100" />
+                <span>Sách Giáo Viên (SGV)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsBindingManagerOpen(true)}
+                className="bg-violet-600 hover:bg-violet-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition shrink-0"
+                title="Quản lý & ghim khóa chính xác ảnh động tác, vận dụng và sơ đồ đội hình để tự động khớp 100% không cần sửa lại"
+              >
+                <Pin className="w-3.5 h-3.5 text-amber-300" />
+                <span>Quản Lý Khớp Ảnh &amp; Sơ Đồ</span>
+              </button>
             </div>
           </div>
 
@@ -1098,6 +1423,29 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                 Trang SGK chuẩn: <strong>Trang {sgkInfo.page} - {sgkInfo.lesson.endPage}</strong> ({sgkInfo.movements.join(', ')})
               </span>
+            )}
+            {matchedSgvLesson ? (
+              <button
+                type="button"
+                onClick={() => setIsSgvModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-300 text-teal-900 text-[11px] font-bold transition"
+                title="Bấm để xem chi tiết hướng dẫn SGV & áp dụng nguyên văn kỹ thuật + trò chơi"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                <span>
+                  Bám chuẩn SGV Lớp {matchedSgvLesson.grade} ({matchedSgvLesson.sgvPages}): {matchedSgvLesson.practiceGame?.name ? `TC "${matchedSgvLesson.practiceGame.name}"` : matchedSgvLesson.title}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsSgvModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-semibold transition"
+                title="Tải PDF Sách Giáo Viên Lớp này để hệ thống tự trích xuất nguyên văn"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-600" />
+                <span>Chưa có SGV Lớp {grade} — Bấm để tải PDF SGV trích xuất</span>
+              </button>
             )}
           </div>
 
@@ -1168,8 +1516,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-slate-500 leading-snug">
-              <span className="font-semibold text-slate-600">Đối chiếu chương trình:</span> {officialIntegration.lessonRef} ·{' '}
-              <span className="italic">{GENERAL_KNOWLEDGE_THREAD_NOTE}</span>
+              <span className="font-semibold text-slate-600">Đối chiếu chương trình:</span> {officialIntegration.lessonRef} (tối đa 2 nội dung tích hợp chính; vệ sinh &amp; an toàn sân tập tích hợp gọn trong Mở đầu &amp; cuối Vận dụng).
             </p>
           </div>
         </div>
@@ -3000,6 +3347,34 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
           }}
         />
       )}
+
+      {/* Asset Binding Manager Modal */}
+      <AssetBindingManagerModal
+        isOpen={isBindingManagerOpen}
+        onClose={() => setIsBindingManagerOpen(false)}
+        images={images}
+        initialGrade={grade as GradeLevel}
+        showToast={showToast}
+      />
+
+      {/* Sách Giáo Viên (SGV) Guide & PDF Extractor Modal */}
+      <SgvGuideModal
+        isOpen={isSgvModalOpen}
+        onClose={() => setIsSgvModalOpen(false)}
+        activeGrade={grade}
+        activeWeek={week}
+        activeLessonNum={lessonNum}
+        activeTitle={title}
+        activeTopic={topic}
+        images={images}
+        onApplySgvLesson={handleApplySgvLessonToCurrent}
+        onInsertSgvSection={(payload: SgvInsertPayload) => {
+          setLessonRows((prev) => insertSgvSectionIntoRows(prev, payload));
+          showToast(
+            `✓ Đã chèn ${payload.targetLabel} (${payload.lesson.title}) vào Giáo án Lớp ${grade} · Tuần ${week}!`
+          );
+        }}
+      />
     </div>
   );
 };

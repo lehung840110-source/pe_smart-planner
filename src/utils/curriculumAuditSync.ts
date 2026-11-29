@@ -11,7 +11,10 @@ import {
   sanitizeRowColumn1Media,
   compactOverlongKnowledgeRow,
   isInvalidColumn1AttachmentForRow,
-  stripFabricatedGameRows
+  normalizeLessonRowsForCompactStandard,
+  stripFabricatedGameRows,
+  isFitnessRowContent,
+  ensureWeeklyFitnessRowInRows
 } from './planAutoMatcher';
 import {
   findSgkLessonByTopicOrTitle,
@@ -800,8 +803,9 @@ export function auditCurriculumSync(
     const rPractice =
       plan.rows?.find(
         (r) =>
-          r.content.includes('3.5.') ||
-          r.content.toLowerCase().includes('trò chơi vận động')
+          !isFitnessRowContent(r.content || '') &&
+          (r.content.includes('3.5.') ||
+            r.content.toLowerCase().includes('trò chơi vận động'))
       ) ||
       (plan.rows && plan.rows.length >= 6 ? plan.rows[5] : plan.rows?.[plan.rows.length - 2]);
     const r1Text = (r1?.content || '').toLowerCase();
@@ -969,11 +973,14 @@ export function autoSyncCurriculumAndPlans(
     // Map every classified image strictly by row section heading (never misplace onto 1.1 Nhận lớp!)
     const newRows: LessonRow[] = baseRows.map((row, rIdx) => {
       const cLower = (row.content || '').toLowerCase();
+      const isCompete34Row =
+        !cLower.includes('3.5.') &&
+        !cLower.includes('trò chơi') &&
+        (cLower.includes('3.4.') || cLower.includes('thi đua') || cLower.includes('trình diễn'));
       const isWarmupGameRow =
         cLower.includes('1.3.') ||
         cLower.includes('trò chơi bổ trợ khởi động') ||
-        cLower.includes('trò chơi khởi động') ||
-        (!isGranularPlan && rIdx === 0);
+        cLower.includes('trò chơi khởi động');
       const isKhoiDongChungRow =
         !isWarmupGameRow &&
         (cLower.includes('1.2.') || (cLower.includes('khởi động') && !cLower.includes('1.1.')));
@@ -983,20 +990,22 @@ export function autoSyncCurriculumAndPlans(
         cLower.includes('kiến thức mới') ||
         cLower.includes('tiêu chuẩn đánh giá') ||
         (!isGranularPlan && rIdx === 1);
+      const isFitnessRow = isFitnessRowContent(cLower);
       const isPracticeGameRow =
-        cLower.includes('3.5.') ||
-        (cLower.includes('3.4.') && cLower.includes('trò chơi')) ||
-        cLower.includes('trò chơi vận động') ||
-        (!isGranularPlan && (rIdx === 5 || rIdx === baseRows.length - 2));
+        !isCompete34Row &&
+        !isFitnessRow &&
+        (cLower.includes('3.5.') ||
+          (cLower.includes('3.4.') && cLower.includes('trò chơi')) ||
+          cLower.includes('trò chơi vận động'));
       const isPracticeGroupRow =
         !isPracticeGameRow &&
+        !isFitnessRow &&
         (cLower.includes('3.2.') || cLower.includes('tập theo tổ') || cLower.includes('3.1.') || cLower.includes('3.3.') || cLower.includes('3.4.'));
+      const hasVanDungInRow = cLower.includes('4.2.') || cLower.includes('4.2:') || cLower.includes('câu hỏi vận dụng');
       const hasCooldownInRow = cLower.includes('4.1.') || cLower.includes('4.1 ') || cLower.includes('hồi tĩnh');
-      const isSecondLastGranular = isGranularPlan && rIdx === baseRows.length - 2;
-      const isCooldownOnlyRow =
-        hasCooldownInRow || (isSecondLastGranular && (cLower.includes('4.2') || cLower.includes('vận dụng')));
+      const isCooldownOnlyRow = hasCooldownInRow && !hasVanDungInRow;
       const isVanDungRow =
-        !isCooldownOnlyRow && (cLower.includes('4.2.') || cLower.includes('vận dụng'));
+        !isCooldownOnlyRow && (hasVanDungInRow || cLower.includes('vận dụng'));
 
       // 1.2 Khởi động chung
       if (isKhoiDongChungRow) {
@@ -1104,7 +1113,14 @@ export function autoSyncCurriculumAndPlans(
         } else if (cLower.includes('đi đều') && !masterTitle.toLowerCase().includes('đi đều')) {
           updatedPracticeRow.content = `3. HOẠT ĐỘNG LUYỆN TẬP\n3.1. Tập đồng loạt:\n- Toàn lớp tập ${mName} theo nhịp hô GV (1-2 lần).\n3.2. Luyện tập theo tổ nhóm (2-3 lần):\n- 4 tổ về 4 khu vực sân bãi, tổ trưởng điều khiển.\n3.3. Luyện tập cặp đôi sửa sai.`;
         }
-        if (!isAssessmentWeek && (cLower.includes('3.2.') || !isGranularPlan) && slotAssets.luyenTapImg?.url) {
+        if (cLower.includes('3.3.') || cLower.includes('cặp đôi')) {
+          updatedPracticeRow.contentImgUrl = undefined;
+          updatedPracticeRow.contentImgTitle = undefined;
+          updatedPracticeRow.contentImages = [];
+          updatedPracticeRow.hsImgUrl = undefined;
+          updatedPracticeRow.hsImgTitle = undefined;
+          updatedPracticeRow.hsImages = [];
+        } else if (!isAssessmentWeek && cLower.includes('3.2.') && slotAssets.luyenTapImg?.url) {
           updatedPracticeRow.contentImgUrl = slotAssets.luyenTapImg.url;
           updatedPracticeRow.contentImgTitle = slotAssets.luyenTapImg.title;
           updatedPracticeRow.contentImages = [
@@ -1176,14 +1192,29 @@ export function autoSyncCurriculumAndPlans(
       return sanitizeRowColumn1Media(row, plan.grade, masterTitle);
     });
 
-    // Check if competencies mention a mismatched movement (e.g. mentions "đi đều" or "vươn thở" when teaching another topic or Assessment week)
-    const isCompMismatched =
-      (Boolean(plan.specialCompetencies?.basicMovement?.toLowerCase().includes('đi đều')) &&
-        !masterTitle.toLowerCase().includes('đi đều')) ||
-      (isAssessmentWeek &&
-        /vươn thở|bài thể dục/i.test(plan.specialCompetencies?.basicMovement || ''));
+    // Check if competencies or equipment leak mismatched Week 8 movements/props (e.g. "vươn thở", "gậy", "vòng", "đi đều", "phối hợp")
+    const titleLower = `${masterTitle} ${cleanTopic}`.toLowerCase();
+    const hasLeakedTopicTerm = (text?: string): boolean => {
+      const t = (text || '').toLowerCase();
+      if (!t) return false;
+      if (t.includes('đi đều') && !titleLower.includes('đi đều')) return true;
+      if (t.includes('vươn thở') && !titleLower.includes('vươn thở')) return true;
+      if (t.includes('động tác phối hợp') && !titleLower.includes('phối hợp')) return true;
+      if (/\bgậy\b/i.test(t) && !titleLower.includes('gậy')) return true;
+      if (/\bvòng\b/i.test(t) && !titleLower.includes('vòng')) return true;
+      if (isAssessmentWeek && /vươn thở|bài thể dục/i.test(t)) return true;
+      return false;
+    };
 
-    const specialComp = (!isCompMismatched && plan.specialCompetencies) ? plan.specialCompetencies : {
+    const specialCorpus = `${plan.specialCompetencies?.healthCare || ''} ${plan.specialCompetencies?.basicMovement || ''} ${plan.specialCompetencies?.sportsCompetency || ''}`;
+    const generalCorpus = `${plan.generalCompetencies?.autonomy || ''} ${plan.generalCompetencies?.collaboration || ''} ${plan.generalCompetencies?.problemSolving || ''}`;
+    const qualitiesCorpus = `${plan.qualities?.diligence || ''} ${plan.qualities?.honesty || ''} ${plan.qualities?.responsibility || ''}`;
+
+    const isSpecialMismatched = hasLeakedTopicTerm(specialCorpus);
+    const isGeneralMismatched = hasLeakedTopicTerm(generalCorpus);
+    const isQualitiesMismatched = hasLeakedTopicTerm(qualitiesCorpus);
+
+    const specialComp = (!isSpecialMismatched && plan.specialCompetencies) ? plan.specialCompetencies : {
       healthCare:
         `Biết chuẩn bị trang phục, giày tập, vệ sinh sân tập; thực hiện các yêu cầu an toàn trước, trong và sau khi tập luyện nội dung ${mName}.`,
       basicMovement:
@@ -1195,41 +1226,82 @@ export function autoSyncCurriculumAndPlans(
         'Giảm nhẹ các yêu cầu về năng lực đặc thù. Tuỳ tình hình của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập, giảm cường độ vận động, yêu cầu kỹ thuật động tác, thực hiện ở mức độ cơ bản. Giữ vệ sinh cá nhân và sân tập.'
     };
 
-    const generalComp = {
+    const generalComp = (!isGeneralMismatched && plan.generalCompetencies) ? {
       autonomy:
-        plan.generalCompetencies?.autonomy ||
+        plan.generalCompetencies.autonomy ||
         'Chủ động chuẩn bị SGK, trang phục, dụng cụ cá nhân; lắng nghe hướng dẫn, tự giác luyện tập và tự điều chỉnh lỗi sai.',
       collaboration:
-        plan.generalCompetencies?.collaboration ||
+        plan.generalCompetencies.collaboration ||
         'Biết phối hợp với bạn, tổ/nhóm; chấp hành phân công, hỗ trợ bạn trong quá trình tập luyện và tham gia trò chơi.',
       problemSolving:
-        plan.generalCompetencies?.problemSolving ||
+        plan.generalCompetencies.problemSolving ||
+        'Biết quan sát, nhận xét tình huống vận động đơn giản; phát hiện lỗi sai thường gặp và lựa chọn cách thực hiện an toàn, phù hợp.',
+      disabledStudents:
+        plan.generalCompetencies.disabledStudents ||
+        'Giảm nhẹ các yêu cầu về năng lực chung. Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.'
+    } : {
+      autonomy:
+        `Chủ động chuẩn bị SGK, trang phục, dụng cụ cá nhân; lắng nghe hướng dẫn, tự giác tập luyện ${mName} và tự điều chỉnh lỗi sai.`,
+      collaboration:
+        'Biết phối hợp với bạn, tổ/nhóm; chấp hành phân công, hỗ trợ bạn trong quá trình tập luyện và tham gia trò chơi.',
+      problemSolving:
         'Biết quan sát, nhận xét tình huống vận động đơn giản; phát hiện lỗi sai thường gặp và lựa chọn cách thực hiện an toàn, phù hợp.',
       disabledStudents:
         plan.generalCompetencies?.disabledStudents ||
         'Giảm nhẹ các yêu cầu về năng lực chung. Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.'
     };
 
-    const qualities = {
+    const qualities = (!isQualitiesMismatched && plan.qualities) ? {
       diligence:
-        plan.qualities?.diligence ||
+        plan.qualities.diligence ||
         'Tích cực, tự giác trong tập luyện, hoạt động tập thể và rèn luyện thể dục thể thao hằng ngày.',
       honesty:
-        plan.qualities?.honesty ||
+        plan.qualities.honesty ||
         'Thực hiện đúng luật chơi, đúng hiệu lệnh; nhận xét kết quả luyện tập của bản thân và bạn một cách trung thực.',
       responsibility:
-        plan.qualities?.responsibility ||
+        plan.qualities.responsibility ||
+        'Có trách nhiệm bảo đảm an toàn cho bản thân và bạn; đoàn kết, tôn trọng, giúp đỡ bạn khi luyện tập.',
+      disabledStudents:
+        plan.qualities.disabledStudents ||
+        'Giảm nhẹ các yêu cầu về phẩm chất, tham gia các hoạt động vui vẻ cùng bạn.'
+    } : {
+      diligence:
+        `Tích cực, tự giác trong tập luyện ${mName}, hoạt động tập thể và rèn luyện thể dục thể thao hằng ngày.`,
+      honesty:
+        'Thực hiện đúng luật chơi, đúng hiệu lệnh; nhận xét kết quả luyện tập của bản thân và bạn một cách trung thực.',
+      responsibility:
         'Có trách nhiệm bảo đảm an toàn cho bản thân và bạn; đoàn kết, tôn trọng, giúp đỡ bạn khi luyện tập.',
       disabledStudents:
         plan.qualities?.disabledStudents ||
         'Giảm nhẹ các yêu cầu về phẩm chất, tham gia các hoạt động vui vẻ cùng bạn.'
     };
 
+    const locEquipCorpus = `${plan.locationEquipment?.teacherTools || ''} ${plan.locationEquipment?.studentTools || ''}`;
+    const cleanedLocationEquipment = hasLeakedTopicTerm(locEquipCorpus)
+      ? {
+          location: plan.locationEquipment?.location || 'Sân trường bằng phẳng, sạch sẽ, an toàn.',
+          teacherTools: 'Giáo án, SGK, SGV, tranh ảnh minh họa động tác, còi thể thao.',
+          studentTools: 'Trang phục thể thao gọn gàng, giày thể thao vừa chân.'
+        }
+      : plan.locationEquipment;
+
     return {
       ...plan,
       topic: cleanTopic,
       title: masterTitle,
-      rows: sanitizePlanRowsVanDung(newRows, plan.grade),
+      locationEquipment: cleanedLocationEquipment,
+      rows: normalizeLessonRowsForCompactStandard(
+        ensureWeeklyFitnessRowInRows(
+          sanitizePlanRowsVanDung(newRows, plan.grade),
+          plan.grade,
+          masterTitle,
+          cleanTopic,
+          plan.week || currentWeek,
+          plan.lessonNum
+        ),
+        plan.grade,
+        masterTitle
+      ),
       specialCompetencies: specialComp,
       generalCompetencies: generalComp,
       qualities: qualities

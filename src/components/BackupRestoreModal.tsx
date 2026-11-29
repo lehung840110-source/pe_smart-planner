@@ -67,6 +67,11 @@ import {
   CLOUD_SYNC_WORKSPACE_FILENAME
 } from '../services/cloudAutoSyncService';
 import {
+  AssetBindingRegistry,
+  getAssetBindingRegistry,
+  mergeAssetBindingRegistry
+} from '../utils/assetBindingRegistry';
+import {
   getAllImagesDB,
   saveImagesDB,
   getAllScenariosDB,
@@ -145,6 +150,7 @@ export interface BackupDataPackage {
   customLayoutBlueprints?: CustomLayoutBlueprint[];
   activeLayoutBlueprintId?: string | null;
   sgkTreeOverrides?: Record<string, SgkTreeLessonOverride>;
+  assetBindings?: AssetBindingRegistry;
   activeState: {
     week: number;
     grade: number;
@@ -277,6 +283,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
         customLayoutBlueprints: getSavedLayoutBlueprints(),
         activeLayoutBlueprintId: getActiveLayoutBlueprintId(),
         sgkTreeOverrides: exportSgkTreeOverrides,
+        assetBindings: getAssetBindingRegistry(),
         activeState: {
           week: activeWeek,
           grade: activeGrade,
@@ -430,6 +437,10 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
 
       if (previewBackup.gradeFormationStyles && typeof previewBackup.gradeFormationStyles === 'object') {
         saveGradeFormationStyles(previewBackup.gradeFormationStyles);
+      }
+
+      if (previewBackup.assetBindings && typeof previewBackup.assetBindings === 'object') {
+        mergeAssetBindingRegistry(previewBackup.assetBindings);
       }
 
       if (previewBackup.scenarios && Array.isArray(previewBackup.scenarios)) {

@@ -28,6 +28,7 @@ export interface OfficialIntegrationAddress {
   domains: IntegrationDomainTag[];
   nlsCode?: string;
   keywords: string[];
+  isFallbackGeneral?: boolean;
 }
 
 export interface ResolvedPlanIntegrations {
@@ -1567,13 +1568,41 @@ function buildGeneralKnowledgeFallbackAddress(
     weekEnd: week,
     periodStart: p,
     periodEnd: p,
-    lessonRef: lessonTitle || `Kiến thức chung về GDTC (Tuần ${week} – Tiết ${p})`,
-    headerLabel: 'Kiến thức chung & KNS – BVMT',
+    lessonRef: lessonTitle || `Tuần ${week} – Tiết ${p}`,
+    headerLabel: 'Kỹ năng sống & Bảo vệ môi trường',
     content:
-      'Lồng ghép vệ sinh sân tập, vệ sinh cá nhân, chuẩn bị dụng cụ tập luyện, dinh dưỡng hợp lý và phòng chống tai nạn thương tích.',
+      'Giữ khoảng cách an toàn khi tập luyện, hợp tác thân thiện với bạn và giữ gìn vệ sinh sân bãi sạch đẹp.',
     domains: ['KNS', 'BVMT'],
-    keywords: ['kiến thức chung', 'vệ sinh sân tập', 'an toàn tập luyện']
+    keywords: ['an toàn tập luyện', 'vệ sinh sân bãi'],
+    isFallbackGeneral: true
   };
+}
+
+/**
+ * Returns true ONLY when the given (grade, week, period, lessonTitle) has an explicit official integration address
+ * in the curriculum plan (NOT a fabricated generic fallback).
+ */
+export function hasExplicitOfficialIntegration(
+  grade: number,
+  week: number,
+  period?: number,
+  lessonTitle?: string
+): boolean {
+  const addr = getIntegrationAddressForLesson(grade, week, period, lessonTitle);
+  return !(addr.isFallbackGeneral || addr.id.endsWith('_general'));
+}
+
+/**
+ * Detects previously injected generic fallback integration markers so cached plans on periods WITHOUT
+ * official integration can be cleaned automatically.
+ */
+export function hasStaleFallbackIntegrationMarkers(rows: LessonRow[] | undefined): boolean {
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+  return rows.some((r) =>
+    /Giữ khoảng cách an toàn khi tập luyện,\s*hợp tác thân thiện với bạn và giữ gìn vệ sinh sân bãi sạch đẹp/i.test(
+      `${r.content || ''}\n${r.gv || ''}\n${r.hs || ''}`
+    )
+  );
 }
 
 /**
@@ -1667,11 +1696,15 @@ export function formatIntegrationForScheduleCell(
   lessonTitle?: string
 ): string {
   const addr = getIntegrationAddressForLesson(grade, week, period, lessonTitle);
+  if (addr.isFallbackGeneral || addr.id.endsWith('_general')) {
+    return '';
+  }
   return `- ${addr.headerLabel}: ${addr.content}`;
 }
 
 /**
  * Builds the structured `MasterPlanItem['integrations']` object directly from the official address.
+ * Returns empty integration fields when the lesson has NO explicit official integration.
  */
 export function buildMasterPlanIntegrationsFromAddress(
   grade: number,
@@ -1680,6 +1713,22 @@ export function buildMasterPlanIntegrationsFromAddress(
   lessonTitle?: string
 ): ResolvedPlanIntegrations {
   const addr = getIntegrationAddressForLesson(grade, week, period, lessonTitle);
+  if (addr.isFallbackGeneral || addr.id.endsWith('_general')) {
+    return {
+      addressId: addr.id,
+      addressLabel: '',
+      addressContent: '',
+      domains: [],
+      digitalSkill: '',
+      digitalDescription: '',
+      qpan: undefined,
+      childRights: undefined,
+      trafficSafety: undefined,
+      lifeSkills: '',
+      environmentalEducation: ''
+    };
+  }
+
   const hasNLS = addr.domains.includes('NLS');
   const hasQPAN = addr.domains.includes('GDQPAN');
   const hasRights = addr.domains.includes('QuyenTreEm');
@@ -1695,21 +1744,13 @@ export function buildMasterPlanIntegrationsFromAddress(
     addressLabel: addr.headerLabel,
     addressContent: addr.content,
     domains: addr.domains,
-    digitalSkill: hasNLS ? addr.nlsCode || levelFallback : `Lồng ghép (${levelFallback})`,
-    digitalDescription: hasNLS
-      ? addr.content
-      : `Quan sát tranh ảnh/học liệu số minh họa tư thế bài học an toàn theo hướng dẫn của giáo viên.`,
+    digitalSkill: hasNLS ? addr.nlsCode || levelFallback : '',
+    digitalDescription: hasNLS ? addr.content : '',
     qpan: hasQPAN ? addr.content : undefined,
     childRights: hasRights ? addr.content : undefined,
     trafficSafety: hasATGT ? addr.content : undefined,
-    lifeSkills: hasKNS
-      ? addr.content
-      : hasRights
-      ? addr.content
-      : 'Rèn ý thức tự giác, hợp tác với bạn, tuân thủ quy tắc an toàn khi tập luyện và chơi trò chơi.',
-    environmentalEducation: hasBVMT
-      ? addr.content
-      : 'Giữ gìn vệ sinh sân tập sạch sẽ, thu dọn và bảo quản dụng cụ đúng nơi quy định sau tiết học.'
+    lifeSkills: hasKNS ? addr.content : hasRights ? addr.content : '',
+    environmentalEducation: hasBVMT ? addr.content : ''
   };
 }
 
@@ -2056,10 +2097,15 @@ export function getLessonActivityIntegrationPlacements(
   lessonTitle?: string
 ): ActivityIntegrationPlacement[] {
   const addr = getIntegrationAddressForLesson(grade, week, period, lessonTitle);
+  // Strict rule: if this lesson/period has NO explicit official integration, do NOT fabricate one
+  if (addr.isFallbackGeneral || addr.id.endsWith('_general')) {
+    return [];
+  }
   const rawClauses = addr.content
     .split(/\s*;\s*/)
     .map((c) => c.trim())
-    .filter((c) => c.length > 0);
+    .filter((c) => c.length > 0 && !/kiến thức chung|vệ sinh.*dinh dưỡng/i.test(c))
+    .slice(0, 2);
 
   const placements: ActivityIntegrationPlacement[] = [];
 
@@ -2085,75 +2131,8 @@ export function getLessonActivityIntegrationPlacements(
     });
   });
 
-  // Merge consecutive placements targeting the SAME slot & same domainLabel? No — keep separate if distinct,
-  // or combine if same slot so a row stays compact. Let's keep each distinct clause crisp!
-
-  // Mạch Kiến thức chung (Hướng dẫn Phụ lục 1 – trang 1 PDF):
-  // 1) Phần khởi động: An toàn tập luyện
-  const hasWarmupPlacement = placements.some((p) => p.slot === '1.2_khoi_dong');
-  if (!hasWarmupPlacement) {
-    placements.unshift({
-      id: `${addr.id}_ktc_kd`,
-      slot: '1.2_khoi_dong',
-      slotShortLabel: ACTIVITY_SLOT_META['1.2_khoi_dong'].shortLabel,
-      slotFullLabel: ACTIVITY_SLOT_META['1.2_khoi_dong'].fullLabel,
-      domainLabel: 'Kiến thức chung (An toàn tập luyện)',
-      domains: ['KNS'],
-      isGeneralKnowledgeThread: true,
-      rawText: 'Khởi động kỹ các khớp, giữ cự ly giãn cách an toàn để phòng tránh chấn thương khi vận động.',
-      contentLine:
-        '- Tích hợp Kiến thức chung (An toàn tập luyện): Khởi động kỹ các khớp, giữ cự ly giãn cách an toàn để phòng tránh chấn thương.',
-      gvLine:
-        '- (Tích hợp Kiến thức chung): GV nhắc HS kiểm tra dây giày, giữ khoảng cách giãn cách an toàn và khởi động đủ biên độ khớp.',
-      hsLine:
-        '- (Tích hợp Kiến thức chung): HS tự giác kiểm tra trang phục, giữ giãn cách an toàn với bạn xung quanh khi khởi động.'
-    });
-  }
-
-  // 2) Phần kết thúc (4.2): Vệ sinh cá nhân, vệ sinh sân bãi & dinh dưỡng
-  const alreadyHasHygieneInEnding = placements.some(
-    (p) =>
-      p.slot === '4.2_van_dung' &&
-      (p.domains.includes('BVMT') || /vệ sinh|thu dọn|sân tập|sân bãi|rác|lau mồ hôi/i.test(p.rawText))
-  );
-
-  if (alreadyHasHygieneInEnding) {
-    // Keep it ultra-concise (personal hygiene + hydration/nutrition only) so there is zero overlap with BVMT
-    placements.push({
-      id: `${addr.id}_ktc_end`,
-      slot: '4.2_van_dung',
-      slotShortLabel: ACTIVITY_SLOT_META['4.2_van_dung'].shortLabel,
-      slotFullLabel: ACTIVITY_SLOT_META['4.2_van_dung'].fullLabel,
-      domainLabel: 'Kiến thức chung (Vệ sinh cá nhân & Dinh dưỡng)',
-      domains: ['BVMT'],
-      isGeneralKnowledgeThread: true,
-      rawText: 'Nhắc HS lau mồ hôi, rửa tay sạch sẽ, uống nước và bổ sung dinh dưỡng hợp lý sau giờ tập.',
-      contentLine:
-        '- Tích hợp Kiến thức chung (Vệ sinh cá nhân & Dinh dưỡng): Lau mồ hôi, rửa tay sạch sẽ, uống nước và bổ sung dinh dưỡng hợp lý sau khi vận động.',
-      gvLine:
-        '- (Tích hợp Kiến thức chung): GV dặn HS lau mồ hôi, rửa tay sạch sẽ trước khi vào lớp và bổ sung nước, dinh dưỡng hợp lý.',
-      hsLine:
-        '- (Tích hợp Kiến thức chung): HS thực hiện vệ sinh cá nhân (lau mồ hôi, rửa tay) và uống nước bổ sung sau tiết học.'
-    });
-  } else {
-    placements.push({
-      id: `${addr.id}_ktc_end`,
-      slot: '4.2_van_dung',
-      slotShortLabel: ACTIVITY_SLOT_META['4.2_van_dung'].shortLabel,
-      slotFullLabel: ACTIVITY_SLOT_META['4.2_van_dung'].fullLabel,
-      domainLabel: 'Kiến thức chung (Vệ sinh & Dinh dưỡng)',
-      domains: ['BVMT'],
-      isGeneralKnowledgeThread: true,
-      rawText: 'Kiểm tra vệ sinh sân tập, thu dọn dụng cụ gọn gàng; giữ vệ sinh cá nhân và bổ sung nước, dinh dưỡng hợp lý sau vận động.',
-      contentLine:
-        '- Tích hợp Kiến thức chung (Vệ sinh & Dinh dưỡng): Kiểm tra vệ sinh sân bãi, thu dọn dụng cụ gọn gàng; giữ vệ sinh cá nhân (lau mồ hôi, rửa tay) và bổ sung nước, dinh dưỡng hợp lý.',
-      gvLine:
-        '- (Tích hợp Kiến thức chung): GV nhắc HS kiểm tra vệ sinh sân tập, cất dụng cụ đúng nơi quy định; lau mồ hôi, rửa tay và bổ sung nước/dinh dưỡng sau khi tập.',
-      hsLine:
-        '- (Tích hợp Kiến thức chung): HS cùng bạn giữ sân tập sạch sẽ, thu dọn dụng cụ ngăn nắp và thực hiện vệ sinh cá nhân, uống nước sau giờ học.'
-    });
-  }
-
+  // Kiến thức chung (vệ sinh sân tập, trang phục, an toàn & rửa tay/uống nước) được lồng gọn mặc định
+  // 1-2 dòng trong phần Mở đầu và cuối Hoạt động Vận dụng, KHÔNG chèn thành mục Tích hợp Kiến thức chung riêng biệt.
   return placements;
 }
 
@@ -2164,8 +2143,8 @@ export function hasActivityIntegrationMarkers(rows: LessonRow[] | undefined): bo
   if (!Array.isArray(rows) || rows.length === 0) return false;
   return rows.some(
     (r) =>
-      /\(Tích hợp\s+[^:\n)]+\):/i.test(r.gv || '') ||
-      /\(Tích hợp\s+[^:\n)]+\):/i.test(r.hs || '')
+      /\(Tích hợp\s+[^:\n]+\):/i.test(r.gv || '') ||
+      /\(Tích hợp\s+[^:\n]+\):/i.test(r.hs || '')
   );
 }
 
@@ -2262,7 +2241,7 @@ function stripPreviousIntegrationLinesFromAction(text: string, isEndingRow: bool
     .split('\n')
     .filter((line) => {
       const trimmed = line.trim();
-      if (/^[-•+]?\s*\(Tích hợp\s+[^:\n)]+\):/i.test(trimmed)) return false;
+      if (/^[-•+]?\s*\(Tích hợp\s+[^:\n]+\):/i.test(trimmed)) return false;
       if (/^[-•+]?\s*Tích hợp(?:\s+[^:\n]{0,60})?:/i.test(trimmed)) return false;
       // Remove legacy generic environment reminder on 4.2 when we inject the structured official BVMT / Kiến thức chung line
       if (

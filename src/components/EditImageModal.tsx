@@ -11,9 +11,17 @@ import {
   CheckCircle2,
   FileText,
   AlertCircle,
-  Sparkles
+  Sparkles,
+  Pin
 } from 'lucide-react';
 import { SgkImageItem, SubFolderType, ImageCategory } from '../types/gdtc';
+import { getEffectiveSgkCurriculumTree, SgkLessonFolder } from '../data/sgkCurriculumTree';
+import {
+  getAssetBindingRegistry,
+  getLessonSlotBindingKey,
+  saveLessonSlotBinding,
+  removeLessonSlotBinding
+} from '../utils/assetBindingRegistry';
 
 interface EditImageModalProps {
   isOpen: boolean;
@@ -31,28 +39,49 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
   showToast,
 }) => {
   const [title, setTitle] = useState('');
+  const [lessonId, setLessonId] = useState('');
   const [lessonTitle, setLessonTitle] = useState('');
   const [grade, setGrade] = useState<'1' | '2' | '3' | '4' | '5'>('1');
   const [folder, setFolder] = useState<SubFolderType>('kyThuat');
   const [page, setPage] = useState<number | string>('');
   const [caption, setCaption] = useState('');
+  const [keywordsText, setKeywordsText] = useState('');
+  const [pinToAutoMatch, setPinToAutoMatch] = useState(false);
   const [imgUrl, setImgUrl] = useState('');
   const [originalImgUrl, setOriginalImgUrl] = useState('');
   const [isReplaced, setIsReplaced] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const lessonsForGrade: SgkLessonFolder[] = React.useMemo(() => {
+    const tree = getEffectiveSgkCurriculumTree();
+    return tree.filter((l) => String(l.grade) === String(grade));
+  }, [grade]);
+
   useEffect(() => {
     if (imageItem && isOpen) {
+      const gStr = (imageItem.grade as '1' | '2' | '3' | '4' | '5') || '1';
+      const fVal = imageItem.folder || 'kyThuat';
+      const lId = imageItem.lessonId || '';
       setTitle(imageItem.title || '');
+      setLessonId(lId);
       setLessonTitle(imageItem.lessonTitle || '');
-      setGrade((imageItem.grade as '1' | '2' | '3' | '4' | '5') || '1');
-      setFolder(imageItem.folder || 'kyThuat');
+      setGrade(gStr);
+      setFolder(fVal);
       setPage(imageItem.page || '');
       setCaption(imageItem.caption || '');
+      setKeywordsText((imageItem.matchKeywords || []).join(', '));
       setImgUrl(imageItem.imgUrl || '');
       setOriginalImgUrl(imageItem.imgUrl || '');
       setIsReplaced(false);
+
+      if (lId) {
+        const reg = getAssetBindingRegistry();
+        const existingPin = reg.lessonSlots[getLessonSlotBindingKey(Number(gStr), lId, fVal)];
+        setPinToAutoMatch(existingPin?.imageId === imageItem.id);
+      } else {
+        setPinToAutoMatch(false);
+      }
     }
   }, [imageItem, isOpen]);
 
@@ -125,20 +154,55 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
     else if (folder === 'troChoi') category = 'tro_choi';
     else if (folder === 'khoiDong') category = 'khoi_dong';
 
+    const parsedKeywords = keywordsText
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+
+    const matchedLesson = lessonsForGrade.find((l) => l.id === lessonId);
+
     const updated: SgkImageItem = {
       ...imageItem,
       title: title.trim(),
-      lessonTitle: lessonTitle.trim(),
+      lessonId: lessonId || undefined,
+      lessonTitle: lessonTitle.trim() || matchedLesson?.lessonName || '',
       grade,
       folder,
       category,
       page: page ? Number(page) || undefined : undefined,
       caption: caption.trim(),
+      matchKeywords: parsedKeywords.length > 0 ? parsedKeywords : undefined,
       imgUrl
     };
 
     onSave(updated);
-    showToast(`✅ Đã lưu thông tin mới cho "${title.trim()}"!`);
+
+    if (lessonId && matchedLesson) {
+      if (pinToAutoMatch) {
+        saveLessonSlotBinding({
+          grade: Number(grade),
+          lessonId,
+          lessonName: matchedLesson.lessonName,
+          slot: folder,
+          imageId: updated.id,
+          imageUrl: updated.imgUrl,
+          imageTitle: updated.title,
+          keywords: parsedKeywords
+        });
+      } else {
+        const reg = getAssetBindingRegistry();
+        const key = getLessonSlotBindingKey(Number(grade), lessonId, folder);
+        if (reg.lessonSlots[key]?.imageId === updated.id) {
+          removeLessonSlotBinding(Number(grade), lessonId, folder);
+        }
+      }
+    }
+
+    showToast(
+      pinToAutoMatch && matchedLesson
+        ? `📌 Đã lưu & ghim khóa "${title.trim()}" tự động chèn cho ${matchedLesson.lessonName}!`
+        : `✅ Đã lưu thông tin mới cho "${title.trim()}"!`
+    );
     onClose();
   };
 
@@ -306,19 +370,80 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
                 </div>
               </div>
 
-              {/* Trang SGK */}
+              {/* Khớp bài học SGK & Trang */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-9">
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Gắn vào Bài học SGK Lớp {grade} (khớp chèn tự động):
+                  </label>
+                  <select
+                    value={lessonId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setLessonId(nextId);
+                      const found = lessonsForGrade.find((l) => l.id === nextId);
+                      if (found) {
+                        setLessonTitle(found.lessonName);
+                        if (!page && found.startPage) setPage(found.startPage);
+                      }
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+                  >
+                    <option value="">-- Tự động khớp theo tên &amp; từ khóa --</option>
+                    {lessonsForGrade.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.lessonName} (Tr.{l.startPage}–{l.endPage})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Trang SGK:
+                  </label>
+                  <input
+                    type="text"
+                    value={page}
+                    onChange={(e) => setPage(e.target.value)}
+                    placeholder="VD: 44"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 font-semibold"
+                  />
+                </div>
+              </div>
+
+              {/* Từ khóa khớp tự động */}
               <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Trang sách giáo khoa:
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1 mb-1">
+                  <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Từ khóa khớp tự động (cách nhau bằng dấu phẩy):</span>
                 </label>
                 <input
                   type="text"
-                  value={page}
-                  onChange={(e) => setPage(e.target.value)}
-                  placeholder="Ví dụ: 30"
-                  className="w-32 bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 font-semibold"
+                  value={keywordsText}
+                  onChange={(e) => setKeywordsText(e.target.value)}
+                  placeholder="VD: vận dụng đầu cổ, cúi đầu, ngửa đầu, nghiêng đầu"
+                  className="w-full bg-indigo-50/50 border border-indigo-200 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
                 />
               </div>
+
+              {/* Ghim khóa 100% */}
+              {lessonId && (
+                <label className="flex items-start gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pinToAutoMatch}
+                    onChange={(e) => setPinToAutoMatch(e.target.checked)}
+                    className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span className="text-[11px] text-emerald-900 leading-snug">
+                    <strong className="inline-flex items-center gap-1">
+                      <Pin className="w-3 h-3 text-emerald-700" /> Ghim khóa chèn tự động 100%
+                    </strong>{' '}
+                    cho bài &amp; mục đã chọn (luôn chèn đúng ảnh này khi sinh giáo án &amp; xuất Word, không cần sửa tay).
+                  </span>
+                </label>
+              )}
 
               {/* Ghi chú kỹ thuật / Mô tả */}
               <div>
@@ -328,7 +453,7 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
                 <textarea
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
-                  rows={4}
+                  rows={3}
                   placeholder="Ví dụ: TTCB: Đứng nghiêm, hai tay cầm hai đầu gậy xuôi trước đùi. Nhịp 1: Chân trái bước sang ngang, hai tay đưa gậy lên cao chếch chữ V..."
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed font-sans"
                 />

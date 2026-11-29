@@ -33,12 +33,13 @@ import {
   Check,
   RotateCcw,
   Cloud,
-  RefreshCw
+  RefreshCw,
+  Pin
 } from 'lucide-react';
 import { SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
 import { downloadZipOfImages, downloadJsonFile } from '../utils/exportUtils';
 import { removeBackgroundCanvas, autoCropCanvas, enhanceContrastCanvas } from '../utils/imageProcessing';
-import { isCalisthenicsMovementLesson, isNonCalisthenicsCoordinationText } from '../utils/keywordImageMatcher';
+import { isCalisthenicsMovementLesson, isNonCalisthenicsCoordinationText, normalizeViSearch } from '../utils/keywordImageMatcher';
 import { Database, Wand2, Eraser } from 'lucide-react';
 import {
   SgkLessonFolder,
@@ -54,10 +55,19 @@ import { deleteImageDB, saveImagesDB } from '../utils/db';
 import { ImageToImageModal } from './ImageToImageModal';
 import { BatchImageUploadModal } from './BatchImageUploadModal';
 import { EditImageModal } from './EditImageModal';
+import { AssetBindingManagerModal } from './AssetBindingManagerModal';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveImageUsageProvenance } from '../utils/imageProvenance';
 import { FormationStudioModal } from './FormationStudioModal';
-import { saveCustomFormationToStorage } from '../data/formationDiagrams';
+import {
+  saveCustomFormationToStorage,
+  getSavedCustomFormationsAsync,
+  standardFormationDiagrams,
+  getGradeFormationStyles,
+  mergeCustomFormationsIntoStorage,
+  saveGradeFormationStyles
+} from '../data/formationDiagrams';
+import { getAssetBindingRegistry, mergeAssetBindingRegistry } from '../utils/assetBindingRegistry';
 import { sortLibraryImages, LibrarySortMode } from '../utils/libraryImageOrder';
 
 interface TabImageLibraryProps {
@@ -95,6 +105,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   const [sortMode, setSortMode] = useState<LibrarySortMode>('sgk');
   const [imageToImageModalItem, setImageToImageModalItem] = useState<SgkImageItem | null>(null);
   const [isBatchUploadOpen, setIsBatchUploadOpen] = useState<boolean>(false);
+  const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
   const [studioRefImage, setStudioRefImage] = useState<SgkImageItem | null>(null);
 
   const [treeRevision, setTreeRevision] = useState<number>(0);
@@ -255,7 +266,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     showToast('Đã cập nhật phân loại khối lớp & thư mục cho hình ảnh!');
   };
 
-  // Direct PNG download of single image
+  // Direct PNG download of single image (keeping Vietnamese title intact)
   const handleDownloadSinglePng = (img: SgkImageItem) => {
     if (isGuest && onRequireAuth) {
       onRequireAuth('Tải hình ảnh SGK về máy');
@@ -264,10 +275,10 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     const a = document.createElement('a');
     a.href = img.imgUrl;
     const cleanTitle = (img.title || 'anh_gdtc')
-      .replace(/[^\w\s-]/gi, '')
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
       .trim()
-      .replace(/\s+/g, '_');
-    a.download = `${cleanTitle}.png`;
+      .replace(/\s+/g, ' ');
+    a.download = `${cleanTitle || 'anh_gdtc'}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -393,20 +404,81 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     }
   };
 
-  const handleExportZip = () => {
+  const handleExportZip = async (gradeOnly?: string) => {
     if (isGuest && onRequireAuth) {
-      onRequireAuth('Tải ZIP toàn bộ Thư viện ảnh SGK');
+      onRequireAuth('Tải ZIP toàn bộ Thư viện ảnh & sơ đồ SGK');
       return;
     }
-    if (images.length === 0) return showToast('Thư viện chưa có hình ảnh nào để tải về!');
-    downloadZipOfImages(images);
-    showToast('Đang nén và tải về file ZIP thư viện ảnh SGK!');
+    const targetImages =
+      gradeOnly && gradeOnly !== 'all'
+        ? images.filter((img) => String(img.grade || '1') === gradeOnly)
+        : images;
+
+    const customFormationsAll = await getSavedCustomFormationsAsync();
+    const targetCustomFormations =
+      gradeOnly && gradeOnly !== 'all'
+        ? customFormationsAll.filter((cf) => !cf.grade || cf.grade === 'all' || String(cf.grade) === gradeOnly)
+        : customFormationsAll;
+    const targetStandardFormations =
+      gradeOnly && gradeOnly !== 'all'
+        ? standardFormationDiagrams.filter((sf) => !sf.grade || sf.grade === 'all' || String(sf.grade) === gradeOnly)
+        : standardFormationDiagrams;
+
+    if (targetImages.length === 0 && targetCustomFormations.length === 0) {
+      return showToast('Chưa có hình ảnh hoặc sơ đồ nào trong phạm vi đã chọn để tải về!');
+    }
+
+    setIsProcessing(true);
+    showToast('📦 Đang đóng gói ZIP giữ nguyên tên, thông tin bài học & sơ đồ các khối...');
+    try {
+      const dateStr = new Date().toISOString().split('T')[0];
+      const fname =
+        gradeOnly && gradeOnly !== 'all'
+          ? `Kho_Anh_SoDo_GDTC_Khoi_${gradeOnly}_${dateStr}.zip`
+          : `Kho_Anh_SoDo_GDTC_5_Khoi_${dateStr}.zip`;
+
+      const { imageCount, formationCount } = await downloadZipOfImages(targetImages, {
+        filename: fname,
+        gradeFilter: gradeOnly || 'all',
+        customFormations: targetCustomFormations,
+        standardFormations: targetStandardFormations,
+        gradeFormationStyles: getGradeFormationStyles(),
+        assetBindings: getAssetBindingRegistry(),
+        sgkTreeOverrides: getSgkTreeOverrides()
+      });
+
+      showToast(
+        `✅ Đã tải ZIP (${imageCount} ảnh · ${formationCount} sơ đồ tự thiết kế + mẫu chuẩn). Khi cần chỉ cần up lại file ZIP này sẽ giữ nguyên 100% thông tin!`
+      );
+    } catch (err: any) {
+      showToast('❌ Lỗi khi nén file ZIP: ' + (err?.message || err));
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  const handleExportJson = () => {
-    if (images.length === 0) return showToast('Thư viện chưa có dữ liệu để xuất JSON!');
-    downloadJsonFile(images);
-    showToast(`Đã xuất file JSON chứa toàn bộ ${images.length} ảnh! Bạn có thể nạp file này sang Vercel hoặc máy khác.`);
+  const handleExportJson = async () => {
+    const customFormations = await getSavedCustomFormationsAsync();
+    if (images.length === 0 && customFormations.length === 0) {
+      return showToast('Thư viện chưa có dữ liệu để xuất JSON!');
+    }
+    const dateStr = new Date().toISOString().split('T')[0];
+    downloadJsonFile(
+      {
+        version: 2,
+        generator: 'PE SmartPlan GDTC Pro',
+        exportedAt: new Date().toISOString(),
+        images,
+        customFormations,
+        gradeFormationStyles: getGradeFormationStyles(),
+        assetBindings: getAssetBindingRegistry(),
+        sgkTreeOverrides: getSgkTreeOverrides()
+      },
+      `Kho_Anh_SoDo_GDTC_${dateStr}.json`
+    );
+    showToast(
+      `✅ Đã xuất JSON chứa ${images.length} ảnh & ${customFormations.length} sơ đồ (giữ nguyên toàn bộ thông tin)!`
+    );
   };
 
   const handleImportJsonLibrary = async (file: File) => {
@@ -422,26 +494,56 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
       const validIncoming = incomingList.filter(
         (item) => item && typeof item === 'object' && typeof item.imgUrl === 'string' && item.imgUrl.trim().length > 0
       );
-      if (validIncoming.length === 0) {
-        showToast('File JSON không chứa danh sách hình ảnh hợp lệ.');
+
+      let addedCount = 0;
+      let mergedImages = images;
+      if (validIncoming.length > 0) {
+        const byId = new Map<string, SgkImageItem>();
+        images.forEach((img) => {
+          if (img?.id) byId.set(img.id, img);
+        });
+        validIncoming.forEach((img, i) => {
+          const safeId = img.id || `imp_json_${Date.now()}_${i}`;
+          if (!byId.has(safeId)) addedCount += 1;
+          byId.set(safeId, { ...img, id: safeId, selected: false });
+        });
+        mergedImages = Array.from(byId.values());
+        setImages(mergedImages);
+        await saveImagesDB(mergedImages);
+      }
+
+      let restoredFormations = 0;
+      if (Array.isArray(parsed?.customFormations) && parsed.customFormations.length > 0) {
+        const { addedCount: fAdded } = mergeCustomFormationsIntoStorage(parsed.customFormations, {
+          source: 'library_json_import'
+        });
+        restoredFormations = fAdded || parsed.customFormations.length;
+      }
+      if (parsed?.gradeFormationStyles && typeof parsed.gradeFormationStyles === 'object') {
+        saveGradeFormationStyles(parsed.gradeFormationStyles);
+      }
+      if (parsed?.assetBindings && typeof parsed.assetBindings === 'object') {
+        mergeAssetBindingRegistry(parsed.assetBindings);
+      }
+      if (parsed?.sgkTreeOverrides && typeof parsed.sgkTreeOverrides === 'object') {
+        for (const [lessonId, ov] of Object.entries(parsed.sgkTreeOverrides)) {
+          if (ov && typeof ov === 'object') {
+            saveSgkTreeLessonOverride(lessonId, ov as any);
+          }
+        }
+        setTreeRevision((r) => r + 1);
+      }
+
+      if (validIncoming.length === 0 && restoredFormations === 0) {
+        showToast('File JSON không chứa danh sách hình ảnh hoặc sơ đồ hợp lệ.');
         return;
       }
 
-      const byId = new Map<string, SgkImageItem>();
-      images.forEach((img) => {
-        if (img?.id) byId.set(img.id, img);
-      });
-      let addedCount = 0;
-      validIncoming.forEach((img, i) => {
-        const safeId = img.id || `imp_json_${Date.now()}_${i}`;
-        if (!byId.has(safeId)) addedCount += 1;
-        byId.set(safeId, { ...img, id: safeId, selected: false });
-      });
-
-      const merged = Array.from(byId.values());
-      setImages(merged);
-      await saveImagesDB(merged);
-      showToast(`✅ Đã nạp & gộp thành công! Thêm ${addedCount} ảnh mới (Tổng thư viện: ${merged.length} ảnh).`);
+      showToast(
+        `✅ Đã nạp & gộp nguyên bản: thêm ${addedCount} ảnh mới (Tổng ${mergedImages.length} ảnh)${
+          restoredFormations > 0 ? ` và ${restoredFormations} sơ đồ` : ''
+        }!`
+      );
     } catch (err: any) {
       showToast('Không thể đọc file JSON thư viện ảnh: ' + (err?.message || 'Lỗi định dạng'));
     }
@@ -625,20 +727,64 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     const reader = new FileReader();
     reader.onload = (e) => {
       const g = filterGrade === 'all' ? '1' : filterGrade;
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      const normName = normalizeViSearch(cleanTitle);
+
+      // Tự động nhận diện đúng thư mục con từ tên tệp ảnh (tránh gán nhầm 'vận dụng đầu cổ' vào 'kyThuat')
+      let detectedFolder: SubFolderType =
+        selectedSubFolder !== 'all' ? (selectedSubFolder as SubFolderType) : 'kyThuat';
+      let detectedCategory: ImageCategory = 'dong_tac';
+
+      if (/\bvan dung\b/.test(normName) || /\bhoi tinh\b/.test(normName)) {
+        detectedFolder = 'vanDung';
+        detectedCategory = 'van_dung';
+      } else if (/\btro choi\b/.test(normName) && /\bkhoi dong\b/.test(normName)) {
+        detectedFolder = 'troChoiKhoiDong';
+        detectedCategory = 'tro_choi_khoi_dong';
+      } else if (/\btro choi\b/.test(normName)) {
+        detectedFolder = 'troChoi';
+        detectedCategory = 'tro_choi';
+      } else if (/\bluyen tap\b/.test(normName) || /\btap luyen\b/.test(normName)) {
+        detectedFolder = 'luyenTap';
+        detectedCategory = 'tap_luyen';
+      } else if (/\bkhoi dong\b/.test(normName)) {
+        detectedFolder = 'khoiDong';
+        detectedCategory = 'khoi_dong';
+      } else if (detectedFolder === 'vanDung') {
+        detectedCategory = 'van_dung';
+      } else if (detectedFolder === 'luyenTap') {
+        detectedCategory = 'tap_luyen';
+      } else if (detectedFolder === 'troChoiKhoiDong') {
+        detectedCategory = 'tro_choi_khoi_dong';
+      } else if (detectedFolder === 'troChoi') {
+        detectedCategory = 'tro_choi';
+      } else if (detectedFolder === 'khoiDong') {
+        detectedCategory = 'khoi_dong';
+      }
+
+      const folderLabelMap: Record<SubFolderType, string> = {
+        khoiDong: 'Khởi động chung',
+        troChoiKhoiDong: 'Trò chơi khởi động',
+        kyThuat: 'Động tác kỹ thuật',
+        luyenTap: 'Luyện tập',
+        troChoi: 'Trò chơi vận động',
+        vanDung: 'Vận dụng thực tế'
+      };
+
       const newImg: SgkImageItem = {
         id: 'img_user_' + Date.now(),
-        title: file.name.replace(/\.[^/.]+$/, ''),
+        title: cleanTitle || file.name.replace(/\.[^/.]+$/, ''),
         grade: g,
-        folder: 'kyThuat',
-        page: 1,
-        category: 'dong_tac',
+        folder: detectedFolder,
+        category: detectedCategory,
+        matchKeywords: cleanTitle ? [cleanTitle] : undefined,
         imgUrl: e.target?.result as string,
-        caption: `Ảnh người dùng tải lên trực tiếp vào Khối ${g}`,
+        caption: `Ảnh tải lên (${folderLabelMap[detectedFolder]}) · Khối ${g}`,
         selected: false,
         createdAt: Date.now()
       };
       setImages((prev) => [newImg, ...prev]);
-      showToast(`Đã thêm ảnh mới vào Thư viện Khối ${g}!`);
+      showToast(`✅ Đã thêm "${newImg.title}" vào mục ${folderLabelMap[detectedFolder]} (Khối ${g})!`);
     };
     reader.readAsDataURL(file);
   };
@@ -646,10 +792,26 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   const handleBatchImportImages = async (newImages: SgkImageItem[]) => {
     if (newImages.length === 0) return;
     setImages((prev) => {
-      const merged = [...newImages, ...prev];
+      const byId = new Map<string, SgkImageItem>();
+      const orderedNew: SgkImageItem[] = [];
+      const prevMap = new Map<string, SgkImageItem>();
+      prev.forEach((item) => {
+        if (item?.id) prevMap.set(item.id, item);
+      });
+
+      newImages.forEach((item) => {
+        byId.set(item.id, { ...item, selected: false });
+        if (!prevMap.has(item.id)) {
+          orderedNew.push({ ...item, selected: false });
+        }
+      });
+
+      const updatedExisting = prev.map((item) => (byId.has(item.id) ? byId.get(item.id)! : item));
+      const merged = [...orderedNew, ...updatedExisting];
       saveImagesDB(merged).catch((err) => console.error('Save to IndexedDB error:', err));
       return merged;
     });
+    setTreeRevision((r) => r + 1);
   };
 
   // State theo dõi ảnh đang sinh 3D
@@ -948,12 +1110,34 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </button>
 
             <button
-              onClick={handleExportZip}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs"
+              type="button"
+              onClick={() => setIsBindingManagerOpen(true)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+              title="Quản lý & ghim khóa chính xác ảnh động tác, ảnh vận dụng và sơ đồ đội hình cho từng bài học để không phải sửa lại khi xuất Word"
             >
-              <Download className="w-4 h-4" /> Tải ZIP
+              <Pin className="w-3.5 h-3.5 text-amber-300" /> Quản Lý Khớp Ảnh &amp; Sơ Đồ
+            </button>
+
+            <button
+              onClick={() => handleExportZip('all')}
+              disabled={isProcessing}
+              className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs"
+              title="Tải ZIP toàn bộ ảnh SGK 5 khối + sơ đồ đội hình (giữ nguyên tên, bài học, thư mục & ghim bài để upload lại dùng ngay)"
+            >
+              <Download className="w-4 h-4" /> Tải ZIP Ảnh &amp; Sơ Đồ
               {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
             </button>
+
+            {filterGrade !== 'all' && (
+              <button
+                onClick={() => handleExportZip(filterGrade)}
+                disabled={isProcessing}
+                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 disabled:opacity-60 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                title={`Tải riêng file ZIP ảnh & sơ đồ Khối ${filterGrade} (giữ nguyên tên & thông tin)`}
+              >
+                <Download className="w-3.5 h-3.5" /> ZIP Khối {filterGrade}
+              </button>
+            )}
 
             {onOpenCloudSync && (
               <button
@@ -2203,6 +2387,14 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
           }}
         />
       )}
+      {/* Asset Binding Manager Modal */}
+      <AssetBindingManagerModal
+        isOpen={isBindingManagerOpen}
+        onClose={() => setIsBindingManagerOpen(false)}
+        images={images}
+        initialGrade={(filterGrade === 'all' ? '1' : filterGrade) as any}
+        showToast={showToast}
+      />
     </div>
   );
 };

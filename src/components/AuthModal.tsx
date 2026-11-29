@@ -30,14 +30,17 @@ import {
   LogIn,
   Smartphone,
   Image as ImageIcon,
-  Link2
+  Link2,
+  History,
+  BookOpen
 } from 'lucide-react';
 import {
   useAuth,
   AuthUser,
   LicenseKeyRecord,
   RegistrationNotificationItem,
-  PaymentProofRequest
+  PaymentProofRequest,
+  LessonActivityRecord
 } from '../contexts/AuthContext';
 import {
   googleQuickSignIn,
@@ -51,6 +54,7 @@ import {
   sendEmailViaGmailApi,
   buildRegistrationNotificationEmail,
   buildActivationSuccessEmailToUser,
+  buildWeeklyCreationNoticeEmailToUser,
   buildGmailWebComposeUrl,
   SendGmailParams
 } from '../services/googleGmailService';
@@ -102,6 +106,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     adminGetPaymentRequests,
     adminApprovePaymentRequest,
     adminMarkPaymentRequestEmailed,
+    getMyLessonHistory,
+    adminGetLessonHistory,
+    adminMarkLessonHistoryEmailed,
     refreshUser,
     logout,
     getRegistrationNotifications,
@@ -147,6 +154,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [sendingManualKeyCode, setSendingManualKeyCode] = useState<string | null>(null);
   const [copiedKeyCode, setCopiedKeyCode] = useState<string | null>(null);
   const [extendingEmail, setExtendingEmail] = useState<string | null>(null);
+  const [myLessonHistory, setMyLessonHistory] = useState<LessonActivityRecord[]>([]);
+  const [adminLessonHistory, setAdminLessonHistory] = useState<LessonActivityRecord[]>([]);
+  const [adminHistoryFilter, setAdminHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
+  const [sendingWeeklyNoticeId, setSendingWeeklyNoticeId] = useState<string | null>(null);
 
   // Optional notifications state (for Gmail registration notification)
   const [notifications, setNotifications] = useState<RegistrationNotificationItem[]>([]);
@@ -165,9 +176,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const loadAdminData = useCallback(async () => {
     if (!user || user.email.toLowerCase() !== ADMIN_NOTIFICATION_EMAIL.toLowerCase()) return;
     setIsLoadingAdmin(true);
-    const [subRes, payRes] = await Promise.all([
+    const [subRes, payRes, histRes] = await Promise.all([
       adminGetSubscriptions(),
-      adminGetPaymentRequests()
+      adminGetPaymentRequests(),
+      adminGetLessonHistory()
     ]);
     if (subRes.success) {
       setAdminUsers(subRes.users || []);
@@ -176,8 +188,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (payRes.success) {
       setAdminPaymentRequests(payRes.requests || []);
     }
+    if (histRes.success) {
+      setAdminLessonHistory(histRes.activities || []);
+    }
     setIsLoadingAdmin(false);
-  }, [user, adminGetSubscriptions, adminGetPaymentRequests]);
+  }, [user, adminGetSubscriptions, adminGetPaymentRequests, adminGetLessonHistory]);
 
   const loadNotifications = useCallback(async () => {
     if (!user) return;
@@ -200,6 +215,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (user) {
         refreshUser();
         loadNotifications();
+        getMyLessonHistory().then((hRes) => {
+          if (hRes.success) setMyLessonHistory(hRes.activities || []);
+        });
         const isOwner = user.email.toLowerCase() === ADMIN_NOTIFICATION_EMAIL.toLowerCase();
         if (isOwner) {
           loadAdminData();
@@ -268,6 +286,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       triggerBackgroundSync(res.isNewUser ? 'register' : 'login');
       if (res.user.planTier === 'admin_lifetime') {
         showToast(`👑 Xin chào Quản trị viên ${res.user.fullName}! Toàn quyền vĩnh viễn đã sẵn sàng.`);
+      } else if (res.unlockedBonusAfterRelogin) {
+        showToast(
+          `🎁 Chào mừng ${res.user.fullName} quay lại! Đã mở khóa 1 lượt tải MIỄN PHÍ 0 đ cho giáo án tuần bạn tự tạo bằng ứng dụng.`
+        );
       } else if (res.user.hasFullAccess === false) {
         showToast(`⏰ Tài khoản ${res.user.email} đã hết thời gian trải nghiệm 1 học kỳ. Vui lòng xem gói duy trì để tiếp tục.`);
         setLoggedInTab('billing');
@@ -275,8 +297,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         showToast(
           res.isNewUser
-            ? `🎉 Chào mừng ${res.user.fullName}! Đã mở khóa FULL tính năng miễn phí trọn 1 học kỳ (120 ngày)!`
-            : `✅ Xin chào ${res.user.fullName}! Còn ${res.user.daysRemaining} ngày sử dụng Full tính năng.`
+            ? `🎉 Chào mừng ${res.user.fullName}! Đã mở khóa trải nghiệm miễn phí trực tuyến 120 ngày.`
+            : `✅ Xin chào ${res.user.fullName}! Đăng nhập thành công.`
         );
       }
       onClose();
@@ -321,6 +343,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       triggerBackgroundSync(res.isNewUser ? 'register' : 'login');
       if (res.user.planTier === 'admin_lifetime') {
         showToast(`👑 Xin chào Quản trị viên ${res.user.fullName}! Toàn quyền vĩnh viễn đã sẵn sàng.`);
+      } else if (res.unlockedBonusAfterRelogin) {
+        showToast(
+          `🎁 Chào mừng ${res.user.fullName} quay lại! Đã mở khóa 1 lượt tải MIỄN PHÍ 0 đ cho giáo án tuần bạn tự tạo bằng ứng dụng.`
+        );
       } else if (res.user.hasFullAccess === false) {
         showToast(`⏰ Tài khoản ${res.user.email} đã kết thúc giai đoạn trải nghiệm miễn phí. Mời thầy/cô xem gói duy trì.`);
         setLoggedInTab('billing');
@@ -328,8 +354,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         showToast(
           res.isNewUser
-            ? `🎉 Chào mừng ${res.user.fullName}! Đã mở khóa FULL tính năng miễn phí trọn 1 học kỳ (120 ngày)!`
-            : `✅ Đăng nhập thành công! Còn ${res.user.daysRemaining} ngày sử dụng Full tính năng.`
+            ? `🎉 Chào mừng ${res.user.fullName}! Đã mở khóa trải nghiệm miễn phí trực tuyến 120 ngày.`
+            : `✅ Đăng nhập thành công: ${res.user.fullName}!`
         );
       }
       onClose();
@@ -360,6 +386,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
       triggerBackgroundSync('login');
+      if (res.unlockedBonusAfterRelogin) {
+        showToast(
+          `🎁 Chào mừng ${res.user.fullName} quay lại! Đã mở khóa 1 lượt tải MIỄN PHÍ 0 đ cho giáo án tuần bạn tự tạo.`
+        );
+        onClose();
+        return;
+      }
       if (res.user.hasFullAccess === false) {
         showToast(`⏰ Tài khoản ${res.user.email} đã hết hạn dùng thử. Vui lòng gia hạn để tiếp tục.`);
         setLoggedInTab('billing');
@@ -391,7 +424,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
       triggerBackgroundSync('login');
-      showToast(`✅ Đăng nhập thành công: ${res.user.fullName}`);
+      if (res.unlockedBonusAfterRelogin) {
+        showToast(
+          `🎁 Đã mở khóa 1 lượt tải MIỄN PHÍ 0 đ cho giáo án tuần bạn tự tạo bằng ứng dụng!`
+        );
+      } else {
+        showToast(`✅ Đăng nhập thành công: ${res.user.fullName}`);
+      }
       onClose();
     } catch {
       setErrorMsg('Đăng nhập thất bại. Vui lòng thử lại.');
@@ -417,7 +456,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
     setLicenseCodeInput('');
-    const msg = `🎉 Đã kích hoạt sử dụng phần mềm thành công! (${res.planLabel || 'Bản quyền'}${res.durationDays ? ` · +${res.durationDays} ngày` : ''} · Toàn bộ tính năng tải về đã được mở khóa.)`;
+    const msg =
+      res.planId === 'week_1'
+        ? '🎉 Đã nạp +1 lượt tải Giáo án Tuần lẻ (20.000 đ)! Tải xong hệ thống sẽ khóa ngay và tặng 1 tuần tự tạo miễn phí 0 đ khi bạn đăng nhập lại.'
+        : `🎉 Đã kích hoạt sử dụng phần mềm thành công! (${res.planLabel || 'Bản quyền'}${res.durationDays ? ` · +${res.durationDays} ngày` : ''} · Đã mở khóa tải về 0 đ.)`;
     setSuccessMsg(msg);
     showToast(msg);
   };
@@ -685,6 +727,72 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(`Đã gia hạn trực tiếp +${days} ngày (${label}) cho tài khoản ${targetEmail}.`);
     showToast(`✅ Đã gia hạn +${days} ngày cho ${targetEmail}!`);
     await loadAdminData();
+  };
+
+  const buildWeeklyNoticeGmailWebHref = (item: LessonActivityRecord) => {
+    const appUrl = window.location.origin;
+    const isCreated = item.action === 'created';
+    const subject = isCreated
+      ? `[PE SmartPlan] Xác nhận bạn đã tạo giáo án Tuần thứ ${item.week} (${item.gradeLabel})`
+      : `[PE SmartPlan] Lịch sử tải giáo án Tuần thứ ${item.week} (${item.gradeLabel})`;
+    const body = [
+      `Xin chào ${item.fullName || item.email},`,
+      '',
+      isCreated
+        ? `Hệ thống PE SmartPlan xác nhận tài khoản của bạn (${item.email}) đã tạo giáo án Tuần thứ ${item.week} (${item.gradeLabel} — ${item.title}).`
+        : `Hệ thống PE SmartPlan ghi nhận tài khoản của bạn (${item.email}) đã tải giáo án Tuần thứ ${item.week} (${item.gradeLabel} — ${item.title}).`,
+      '',
+      'Lưu ý quyền tải giáo án tuần:',
+      '- Nếu bạn đã mua 1 tuần lẻ (20k), sau khi đăng nhập trở lại ứng dụng bạn được tải miễn phí 0 đ cho 1 tuần tự tạo bằng ứng dụng.',
+      '- Hoặc đăng ký gói 1 Học kỳ 18 tuần (360k) / Cả năm 2 Học kỳ (700k) để tải không giới hạn.',
+      `- Truy cập ứng dụng: ${appUrl}`,
+      '',
+      'Trân trọng, Thầy Lê Quốc Hưng (PE SmartPlan 2.0)'
+    ].join('\n');
+    return buildGmailWebComposeUrl({ to: item.email, subject, body });
+  };
+
+  const handleSendWeeklyHistoryEmailViaGmail = async (item: LessonActivityRecord) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSendingWeeklyNoticeId(item.id);
+    try {
+      let token = getCachedAccessTokenSync();
+      if (!token) {
+        const gRes = await googleGmailSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setErrorMsg('Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm nút "Mở Gmail" ngay bên cạnh để gửi nhanh.');
+        return;
+      }
+      const mailParams = buildWeeklyCreationNoticeEmailToUser({
+        recipientEmail: item.email,
+        fullName: item.fullName || item.email,
+        week: item.week,
+        gradeLabel: item.gradeLabel,
+        title: item.title,
+        action: item.action,
+        createdAt: item.createdAt,
+        appUrl: window.location.origin
+      });
+      await sendEmailViaGmailApi(mailParams);
+      await adminMarkLessonHistoryEmailed(item.id);
+      setAdminLessonHistory((prev) =>
+        prev.map((h) =>
+          h.id === item.id ? { ...h, notifiedEmailSent: true, notifiedEmailSentAt: Date.now() } : h
+        )
+      );
+      const msg = `📧 Đã gửi email xác nhận giáo án Tuần ${item.week} tới ${item.email}!`;
+      setSuccessMsg(msg);
+      showToast(msg);
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail" để gửi báo Tuần ${item.week} cho ${item.email}.`
+      );
+    } finally {
+      setSendingWeeklyNoticeId(null);
+    }
   };
 
   const handleCopyCode = async (code: string) => {
@@ -1080,6 +1188,62 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Đã đồng bộ giáo án lần cuối: {new Date(lastSyncedAt).toLocaleString('vi-VN')}
                       </p>
+                    )}
+                  </div>
+
+                  {/* Personal Weekly Credits & Lesson Activity Summary */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                        <History className="w-4 h-4 text-blue-600" />
+                        <span>Lượt tải Tuần lẻ &amp; Lịch sử Tạo/Tải giáo án</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums">
+                      <span>
+                        Lượt mua 20k: <strong className="text-blue-700">{user.weeklyPaidCredits || 0}</strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Tuần tự tạo 0 đ: <strong className="text-emerald-700">{user.freeCreatedWeekCredits || 0}</strong>
+                      </span>
+                      {(user.pendingBonusAfterRelogin || 0) > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="font-bold text-amber-700">
+                            Chờ đăng nhập lại để nhận {user.pendingBonusAfterRelogin} tuần tự tạo 0 đ
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {(user.createdWeeks?.length || 0) > 0 && (
+                      <div className="text-[11px] text-slate-600">
+                        Các tuần đã tạo trong app:{' '}
+                        <strong className="text-slate-900">
+                          {user.createdWeeks!.map((w) => `Tuần ${w}`).join(', ')}
+                        </strong>
+                      </div>
+                    )}
+                    {myLessonHistory.length > 0 && (
+                      <div className="border-t border-slate-100 pt-2 space-y-1 max-h-32 overflow-y-auto">
+                        {myLessonHistory.slice(0, 6).map((h) => (
+                          <div key={h.id} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate text-slate-700">
+                              <strong className="text-slate-900">Tuần {h.week}</strong> ({h.gradeLabel}) ·{' '}
+                              {h.action === 'created'
+                                ? 'Đã tạo'
+                                : h.action === 'downloaded_paid_week'
+                                ? 'Đã tải (20k)'
+                                : h.action === 'downloaded_free_bonus'
+                                ? 'Đã tải (Tặng 0đ)'
+                                : 'Đã tải (Gói)'}
+                            </span>
+                            <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                              {new Date(h.createdAt).toLocaleDateString('vi-VN')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
 
@@ -1537,13 +1701,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 font-medium'
                           }`}
                         >
-                          <div className="text-[11px]">{p.shortLabel} ({p.durationDays} ngày)</div>
+                          <div className="text-[11px]">{p.shortLabel}</div>
                           <div
                             className={`text-[10px] ${
                               adminGenPlanId === p.id ? 'text-indigo-100' : 'text-emerald-700 font-semibold'
                             }`}
                           >
-                            +{p.durationDays} ngày Full
+                            {p.id === 'week_1'
+                              ? '1 lượt tải tuần + 1 tuần tự tạo 0đ'
+                              : p.id === 'semester_1'
+                              ? '+126 ngày (Trọn 18 tuần · 1 HK)'
+                              : p.id === 'year_1'
+                              ? '+365 ngày (Trọn cả 2 Học kỳ)'
+                              : `+${p.durationDays} ngày Full`}
                           </div>
                         </button>
                       ))}
@@ -1702,11 +1872,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                                 <span className="text-[10px] text-slate-500">Gia hạn / Tặng thêm:</span>
                                 {[
-                                  { days: 7, label: '+7 ngày' },
                                   { days: 30, label: '+30 ngày' },
-                                  { days: 120, label: '+120 ngày (1 HK)' },
-                                  { days: 135, label: '+135 ngày (HK)' },
-                                  { days: 365, label: '+365 ngày (1 Năm)' }
+                                  { days: 126, label: '+126 ngày (18 tuần / 1 HK)' },
+                                  { days: 365, label: '+365 ngày (Cả 2 HK)' }
                                 ].map((btn) => (
                                   <button
                                     key={btn.days}
@@ -1722,6 +1890,128 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             )}
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Teacher Weekly Lesson Creation & Download History + Email Notifier */}
+                  <div className="border border-blue-200 rounded-xl p-3.5 space-y-2.5 bg-blue-50/35">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                        <BookOpen className="w-4 h-4 text-blue-600" />
+                        <span>Lịch sử Tạo &amp; Tải Giáo án Tuần ({adminLessonHistory.length})</span>
+                      </span>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                        {[
+                          { id: 'all', label: 'Tất cả' },
+                          { id: 'created', label: 'Đã tạo' },
+                          { id: 'downloaded', label: 'Đã tải' }
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setAdminHistoryFilter(tab.id as any)}
+                            className={`px-2 py-0.5 rounded ${
+                              adminHistoryFilter === tab.id
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {adminLessonHistory.filter((item) =>
+                      adminHistoryFilter === 'all'
+                        ? true
+                        : adminHistoryFilter === 'created'
+                        ? item.action === 'created'
+                        : item.action !== 'created'
+                    ).length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        Chưa có giáo viên nào tạo hoặc tải giáo án tuần.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                        {adminLessonHistory
+                          .filter((item) =>
+                            adminHistoryFilter === 'all'
+                              ? true
+                              : adminHistoryFilter === 'created'
+                              ? item.action === 'created'
+                              : item.action !== 'created'
+                          )
+                          .slice(0, 40)
+                          .map((item) => {
+                            const actionMeta =
+                              item.action === 'created'
+                                ? { label: 'Đã tạo', cls: 'bg-indigo-100 text-indigo-800' }
+                                : item.action === 'downloaded_paid_week'
+                                ? { label: 'Tải 20k', cls: 'bg-blue-100 text-blue-800' }
+                                : item.action === 'downloaded_free_bonus'
+                                ? { label: 'Tải 0đ tặng', cls: 'bg-emerald-100 text-emerald-800' }
+                                : { label: 'Tải gói', cls: 'bg-teal-100 text-teal-800' };
+                            return (
+                              <div
+                                key={item.id}
+                                className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-extrabold text-slate-900 text-[11px] truncate">
+                                        {item.fullName || item.email}
+                                      </span>
+                                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${actionMeta.cls}`}>
+                                        {actionMeta.label} · Tuần {item.week}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 truncate">
+                                      {item.email} · {item.gradeLabel} · {item.title}
+                                    </div>
+                                  </div>
+                                  <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                                    {new Date(item.createdAt).toLocaleDateString('vi-VN')}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                                  <button
+                                    type="button"
+                                    disabled={sendingWeeklyNoticeId === item.id}
+                                    onClick={() => handleSendWeeklyHistoryEmailViaGmail(item)}
+                                    className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[10px] inline-flex items-center gap-1"
+                                  >
+                                    {sendingWeeklyNoticeId === item.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Send className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {item.notifiedEmailSent
+                                        ? `Gửi lại mail báo Tuần ${item.week}`
+                                        : `Gửi mail báo Tuần ${item.week}`}
+                                    </span>
+                                  </button>
+                                  <a
+                                    href={buildWeeklyNoticeGmailWebHref(item)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[10px] inline-flex items-center gap-1"
+                                  >
+                                    <Mail className="w-3 h-3" />
+                                    <span>Mở Gmail</span>
+                                  </a>
+                                  {item.notifiedEmailSent && (
+                                    <span className="text-[10px] font-bold text-emerald-700 inline-flex items-center gap-0.5">
+                                      <Check className="w-3 h-3" /> Đã gửi mail
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                       </div>
                     )}
                   </div>

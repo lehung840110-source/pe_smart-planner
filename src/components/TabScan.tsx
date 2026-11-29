@@ -35,7 +35,10 @@ import {
   Flame,
   Users,
   HelpCircle,
-  Target
+  Target,
+  Pin,
+  Tag,
+  Move
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -59,6 +62,8 @@ import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveImageUsageProvenance } from '../utils/imageProvenance';
 import { standardMovementsLibrary } from '../data/movementLibrary';
 import { standardFormationDiagrams } from '../data/formationDiagrams';
+import { saveLessonSlotBinding } from '../utils/assetBindingRegistry';
+import { AssetBindingManagerModal } from './AssetBindingManagerModal';
 
 // Set up pdf.js worker with local Vite asset URL
 if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
@@ -140,6 +145,15 @@ export const TabScan: React.FC<TabScanProps> = ({
   const [pendingCropTitle, setPendingCropTitle] = useState<string>('');
   const [pendingCropGrade, setPendingCropGrade] = useState<string>('1');
   const [pendingCropFolder, setPendingCropFolder] = useState<SubFolderType>('kyThuat');
+  const [pendingCropLessonId, setPendingCropLessonId] = useState<string>('');
+  const [pendingCropKeywords, setPendingCropKeywords] = useState<string>('');
+  const [pinToBindingRegistry, setPinToBindingRegistry] = useState<boolean>(true);
+  const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
+
+  // Interactive Precision Crop Box state (8 resize handles + move + keyboard nudge)
+  const [cropRect, setCropRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [cropCursor, setCropCursor] = useState<string>('crosshair');
+  const [autoTrimMargins, setAutoTrimMargins] = useState<boolean>(true);
 
   const [recentExtracted, setRecentExtracted] = useState<SgkImageItem[]>([]);
   const [isBatchScanning, setIsBatchScanning] = useState<boolean>(false);
@@ -154,6 +168,8 @@ export const TabScan: React.FC<TabScanProps> = ({
   const cancelBatchRef = useRef<boolean>(false);
   const isDrawingRef = useRef<boolean>(false);
   const startCoordRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragModeRef = useRef<null | 'draw' | 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'>(null);
+  const dragOriginRectRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const subFolderLockRef = useRef<{ page: number; folder: SubFolderType; itemTitle?: string } | null>(null);
 
   // Map grade to default local PDF file
@@ -369,7 +385,8 @@ export const TabScan: React.FC<TabScanProps> = ({
   };
 
   const handleZoom = (delta: number) => {
-    const newZoom = Math.min(Math.max(zoomScale + delta, 0.5), 2.0);
+    const newZoom = Math.min(Math.max(Number((zoomScale + delta).toFixed(2)), 0.5), 2.5);
+    setCropRect(null);
     setZoomScale(newZoom);
     if (pdfDocRef.current) {
       renderPdfPage(pdfDocRef.current, currentPage, newZoom);
@@ -380,6 +397,7 @@ export const TabScan: React.FC<TabScanProps> = ({
 
   const handlePageChange = (newPage: number, preserveLock = false) => {
     if (newPage < 1 || newPage > totalPages) return;
+    setCropRect(null);
     if (!preserveLock) {
       subFolderLockRef.current = null;
     }
@@ -394,6 +412,7 @@ export const TabScan: React.FC<TabScanProps> = ({
   const handleFileUpload = async (file: File) => {
     setIsLoading(true);
     setLoadingText(`Đang mở ${file.name}...`);
+    setCropRect(null);
     try {
       const arrayBuffer = await file.arrayBuffer();
       const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
@@ -401,7 +420,6 @@ export const TabScan: React.FC<TabScanProps> = ({
       pdfDocRef.current = pdf;
       setFileName(file.name);
       setTotalPages(pdf.numPages);
-      // Skip cover (pages 1-8) automatically
       const startPage = pdf.numPages > 8 ? 9 : 1;
       setCurrentPage(startPage);
       await renderPdfPage(pdf, startPage, zoomScale);
@@ -412,93 +430,263 @@ export const TabScan: React.FC<TabScanProps> = ({
     }
   };
 
-  // Drawing box on the page to crop
+  // Render live precision selection box with 8 handles, rule-of-thirds guides, and pixel readout
+  const drawPrecisionCropOverlay = (box: { x: number; y: number; w: number; h: number } | null) => {
+    const drawCanvas = drawCanvasRef.current;
+    if (!drawCanvas) return;
+    const ctx = drawCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    if (!box || box.w < 4 || box.h < 4) return;
+
+    // Dim outside area
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+    ctx.clearRect(box.x, box.y, box.w, box.h);
+
+    // Rule-of-thirds precision guides
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(box.x + box.w / 3, box.y);
+    ctx.lineTo(box.x + box.w / 3, box.y + box.h);
+    ctx.moveTo(box.x + (box.w * 2) / 3, box.y);
+    ctx.lineTo(box.x + (box.w * 2) / 3, box.y + box.h);
+    ctx.moveTo(box.x, box.y + box.h / 3);
+    ctx.lineTo(box.x + box.w, box.y + box.h / 3);
+    ctx.moveTo(box.x, box.y + (box.h * 2) / 3);
+    ctx.lineTo(box.x + box.w, box.y + (box.h * 2) / 3);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Crisp outer frame
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+    // 8 resize handles
+    const handleSize = 10;
+    const half = handleSize / 2;
+    const handles = [
+      { x: box.x, y: box.y },
+      { x: box.x + box.w / 2, y: box.y },
+      { x: box.x + box.w, y: box.y },
+      { x: box.x + box.w, y: box.y + box.h / 2 },
+      { x: box.x + box.w, y: box.y + box.h },
+      { x: box.x + box.w / 2, y: box.y + box.h },
+      { x: box.x, y: box.y + box.h },
+      { x: box.x, y: box.y + box.h / 2 }
+    ];
+    for (const h of handles) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(h.x - half, h.y - half, handleSize, handleSize);
+      ctx.strokeStyle = '#1d4ed8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(h.x - half, h.y - half, handleSize, handleSize);
+    }
+
+    // Pixel dimensions badge
+    const label = `${Math.round(box.w)} × ${Math.round(box.h)} px`;
+    ctx.font = 'bold 12px Inter, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const badgeW = textW + 14;
+    const badgeH = 22;
+    const badgeX = Math.max(4, Math.min(box.x, drawCanvas.width - badgeW - 4));
+    const badgeY = box.y > badgeH + 6 ? box.y - badgeH - 6 : box.y + 6;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, badgeX + 7, badgeY + 15);
+  };
+
+  useEffect(() => {
+    drawPrecisionCropOverlay(cropRect);
+  }, [cropRect]);
+
+  const hitTestCropHandle = (
+    px: number,
+    py: number,
+    box: { x: number; y: number; w: number; h: number } | null
+  ): null | 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' => {
+    if (!box) return null;
+    const tol = 12;
+    const nearL = Math.abs(px - box.x) <= tol;
+    const nearR = Math.abs(px - (box.x + box.w)) <= tol;
+    const nearT = Math.abs(py - box.y) <= tol;
+    const nearB = Math.abs(py - (box.y + box.h)) <= tol;
+    const inX = px >= box.x - tol && px <= box.x + box.w + tol;
+    const inY = py >= box.y - tol && py <= box.y + box.h + tol;
+
+    if (nearL && nearT) return 'nw';
+    if (nearR && nearT) return 'ne';
+    if (nearR && nearB) return 'se';
+    if (nearL && nearB) return 'sw';
+    if (nearT && inX) return 'n';
+    if (nearB && inX) return 's';
+    if (nearL && inY) return 'w';
+    if (nearR && inY) return 'e';
+    if (px > box.x && px < box.x + box.w && py > box.y && py < box.y + box.h) return 'move';
+    return null;
+  };
+
+  const getCursorForHandle = (hit: ReturnType<typeof hitTestCropHandle>): string => {
+    switch (hit) {
+      case 'nw':
+      case 'se':
+        return 'nwse-resize';
+      case 'ne':
+      case 'sw':
+        return 'nesw-resize';
+      case 'n':
+      case 's':
+        return 'ns-resize';
+      case 'e':
+      case 'w':
+        return 'ew-resize';
+      case 'move':
+        return 'move';
+      default:
+        return 'crosshair';
+    }
+  };
+
+  // Keyboard fine-tuning for active crop box (Arrow keys = 2px, Shift+Arrow = 10px, Enter = cut, Esc = clear)
+  useEffect(() => {
+    if (!cropRect || pendingCrop) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const canvas = drawCanvasRef.current;
+      if (!canvas) return;
+      const step = e.shiftKey ? 10 : 2;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCropRect(null);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        void handleConfirmPrecisionCrop();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCropRect((prev) => (prev ? { ...prev, x: Math.max(0, prev.x - step) } : null));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCropRect((prev) => (prev ? { ...prev, x: Math.min(canvas.width - prev.w, prev.x + step) } : null));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCropRect((prev) => (prev ? { ...prev, y: Math.max(0, prev.y - step) } : null));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCropRect((prev) => (prev ? { ...prev, y: Math.min(canvas.height - prev.h, prev.y + step) } : null));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cropRect, pendingCrop]);
+
+  const handleConfirmPrecisionCrop = async () => {
+    if (!cropRect || cropRect.w < 16 || cropRect.h < 16) return;
+    const { x, y, w, h } = cropRect;
+    setCropRect(null);
+    await extractCroppedArea(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  };
+
+  // Precision adjustable drawing/resizing/moving on the PDF canvas
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const drawCanvas = drawCanvasRef.current;
     if (!drawCanvas) return;
     const rect = drawCanvas.getBoundingClientRect();
-    const scaleX = drawCanvas.width / rect.width;
-    const scaleY = drawCanvas.height / rect.height;
+    const px = ((e.clientX - rect.left) * drawCanvas.width) / rect.width;
+    const py = ((e.clientY - rect.top) * drawCanvas.height) / rect.height;
 
-    startCoordRef.current = {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-    };
+    const hit = hitTestCropHandle(px, py, cropRect);
+    startCoordRef.current = { x: px, y: py };
     isDrawingRef.current = true;
+    if (hit && cropRect) {
+      dragModeRef.current = hit;
+      dragOriginRectRef.current = { ...cropRect };
+    } else {
+      dragModeRef.current = 'draw';
+      dragOriginRectRef.current = null;
+      setCropRect({ x: px, y: py, w: 0, h: 0 });
+    }
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current) return;
     const drawCanvas = drawCanvasRef.current;
     if (!drawCanvas) return;
     const rect = drawCanvas.getBoundingClientRect();
-    const scaleX = drawCanvas.width / rect.width;
-    const scaleY = drawCanvas.height / rect.height;
+    const px = Math.max(0, Math.min(drawCanvas.width, ((e.clientX - rect.left) * drawCanvas.width) / rect.width));
+    const py = Math.max(0, Math.min(drawCanvas.height, ((e.clientY - rect.top) * drawCanvas.height) / rect.height));
 
-    const currentX = (e.clientX - rect.left) * scaleX;
-    const currentY = (e.clientY - rect.top) * scaleY;
-    const startX = startCoordRef.current.x;
-    const startY = startCoordRef.current.y;
-
-    const ctx = drawCanvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-
-    // Outer dark mask
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.4)';
-    ctx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
-
-    // Clear cut-out
-    const boxX = Math.min(startX, currentX);
-    const boxY = Math.min(startY, currentY);
-    const boxW = Math.abs(currentX - startX);
-    const boxH = Math.abs(currentY - startY);
-    ctx.clearRect(boxX, boxY, boxW, boxH);
-
-    // Glowing border
-    ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 4]);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-    ctx.setLineDash([]);
-  };
-
-  const handleMouseUp = async (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current) return;
-    isDrawingRef.current = false;
-
-    const drawCanvas = drawCanvasRef.current;
-    const pdfCanvas = pdfCanvasRef.current;
-    if (!drawCanvas || !pdfCanvas) return;
-
-    const rect = drawCanvas.getBoundingClientRect();
-    const scaleX = drawCanvas.width / rect.width;
-    const scaleY = drawCanvas.height / rect.height;
-
-    const currentX = (e.clientX - rect.left) * scaleX;
-    const currentY = (e.clientY - rect.top) * scaleY;
-    const startX = startCoordRef.current.x;
-    const startY = startCoordRef.current.y;
-
-    const cropX = Math.round(Math.min(startX, currentX));
-    const cropY = Math.round(Math.min(startY, currentY));
-    const cropW = Math.round(Math.abs(currentX - startX));
-    const cropH = Math.round(Math.abs(currentY - startY));
-
-    if (cropW > 30 && cropH > 30) {
-      await extractCroppedArea(cropX, cropY, cropW, cropH);
+    if (!isDrawingRef.current) {
+      setCropCursor(getCursorForHandle(hitTestCropHandle(px, py, cropRect)));
+      return;
     }
 
-    // Clear overlay
-    const ctx = drawCanvas.getContext('2d');
-    ctx?.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    const mode = dragModeRef.current;
+    const startX = startCoordRef.current.x;
+    const startY = startCoordRef.current.y;
+    const orig = dragOriginRectRef.current;
+
+    if (mode === 'draw') {
+      const nextBox = {
+        x: Math.min(startX, px),
+        y: Math.min(startY, py),
+        w: Math.abs(px - startX),
+        h: Math.abs(py - startY)
+      };
+      setCropRect(nextBox);
+      return;
+    }
+
+    if (!orig) return;
+    const dx = px - startX;
+    const dy = py - startY;
+    const minSize = 24;
+
+    if (mode === 'move') {
+      const nextX = Math.max(0, Math.min(drawCanvas.width - orig.w, orig.x + dx));
+      const nextY = Math.max(0, Math.min(drawCanvas.height - orig.h, orig.y + dy));
+      setCropRect({ ...orig, x: nextX, y: nextY });
+      return;
+    }
+
+    let x1 = orig.x;
+    let y1 = orig.y;
+    let x2 = orig.x + orig.w;
+    let y2 = orig.y + orig.h;
+
+    if (mode === 'nw' || mode === 'w' || mode === 'sw') x1 = Math.min(x2 - minSize, Math.max(0, orig.x + dx));
+    if (mode === 'ne' || mode === 'e' || mode === 'se') x2 = Math.max(x1 + minSize, Math.min(drawCanvas.width, orig.x + orig.w + dx));
+    if (mode === 'nw' || mode === 'n' || mode === 'ne') y1 = Math.min(y2 - minSize, Math.max(0, orig.y + dy));
+    if (mode === 'sw' || mode === 's' || mode === 'se') y2 = Math.max(y1 + minSize, Math.min(drawCanvas.height, orig.y + orig.h + dy));
+
+    setCropRect({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+  };
+
+  const handleMouseUp = async () => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    const mode = dragModeRef.current;
+    dragModeRef.current = null;
+    dragOriginRectRef.current = null;
+
+    if (mode === 'draw' && cropRect && (cropRect.w < 20 || cropRect.h < 20)) {
+      setCropRect(null);
+      return;
+    }
+    // If user enabled 1-step autoSaveOnCrop, immediately cut on draw completion; otherwise keep frame adjustable!
+    if (mode === 'draw' && autoSaveOnCrop && cropRect && cropRect.w >= 24 && cropRect.h >= 24) {
+      await handleConfirmPrecisionCrop();
+    }
   };
 
   const extractCroppedArea = async (x: number, y: number, w: number, h: number, customTitle?: string) => {
     const pdfCanvas = pdfCanvasRef.current;
     if (!pdfCanvas) return;
 
-    // Cắt CHÍNH XÁC 100% tọa độ vùng chọn người dùng vừa kéo chuột, không tự ý dời hay kéo dài làm méo hình
+    // Cắt CHÍNH XÁC 100% tọa độ vùng chọn người dùng vừa khoanh
     const safeX = Math.max(0, Math.min(x, pdfCanvas.width - 1));
     const safeY = Math.max(0, Math.min(y, pdfCanvas.height - 1));
     const safeW = Math.max(1, Math.min(w, pdfCanvas.width - safeX));
@@ -510,7 +698,44 @@ export const TabScan: React.FC<TabScanProps> = ({
     const cCtx = cropCanvas.getContext('2d')!;
     cCtx.drawImage(pdfCanvas, safeX, safeY, safeW, safeH, 0, 0, safeW, safeH);
 
-    const cleanDataUrl = cropCanvas.toDataURL('image/png');
+    // Optional tight auto-trim of pure white page border around the cropped illustration
+    let finalCanvas = cropCanvas;
+    if (autoTrimMargins && safeW > 40 && safeH > 40) {
+      try {
+        const imgData = cCtx.getImageData(0, 0, safeW, safeH);
+        const px = imgData.data;
+        let minX = safeW, minY = safeH, maxX = -1, maxY = -1;
+        for (let py = 0; py < safeH; py++) {
+          for (let pxIdx = 0; pxIdx < safeW; pxIdx++) {
+            const off = (py * safeW + pxIdx) * 4;
+            if (px[off + 3] > 20 && (px[off] < 246 || px[off + 1] < 246 || px[off + 2] < 246)) {
+              if (pxIdx < minX) minX = pxIdx;
+              if (pxIdx > maxX) maxX = pxIdx;
+              if (py < minY) minY = py;
+              if (py > maxY) maxY = py;
+            }
+          }
+        }
+        if (maxX > minX && maxY > minY) {
+          const pad = 6;
+          const tx = Math.max(0, minX - pad);
+          const ty = Math.max(0, minY - pad);
+          const tw = Math.min(safeW - tx, maxX - minX + 1 + pad * 2);
+          const th = Math.min(safeH - ty, maxY - minY + 1 + pad * 2);
+          if (tw >= 24 && th >= 24) {
+            const trimmedCanvas = document.createElement('canvas');
+            trimmedCanvas.width = tw;
+            trimmedCanvas.height = th;
+            trimmedCanvas.getContext('2d')!.drawImage(cropCanvas, tx, ty, tw, th, 0, 0, tw, th);
+            finalCanvas = trimmedCanvas;
+          }
+        }
+      } catch {
+        finalCanvas = cropCanvas;
+      }
+    }
+
+    const cleanDataUrl = finalCanvas.toDataURL('image/png');
 
     // 1. Tự động xác định bài học theo trang đang mở & khối lớp (Ưu tiên theo trang trước)
     const activeFolder = effectiveTree.find(
@@ -657,13 +882,34 @@ export const TabScan: React.FC<TabScanProps> = ({
 
     if (autoSaveOnCrop) {
       onImageExtracted(newImg);
+      if (activeFolder) {
+        const cleanLessonShort = activeFolder.lessonName.replace(/^Bài\s*\d+\s*[:\-–]?\s*/i, '').trim();
+        saveLessonSlotBinding({
+          grade: selectedGrade,
+          lessonId: activeFolder.id,
+          lessonName: activeFolder.lessonName,
+          slot: autoFolder,
+          imageId: newImg.id,
+          imageUrl: newImg.imgUrl,
+          imageTitle: newImg.title,
+          keywords: [autoTitle, cleanLessonShort]
+        });
+      }
       setRecentExtracted((prev) => [newImg, ...prev.slice(0, 6)]);
     } else {
-      // Chế độ an toàn: Chỉ mở hộp thoại xác nhận, KHÔNG tự ý lưu vào thư viện
+      // Chế độ an toàn: Mở hộp thoại xác nhận + khóa khớp bài học & từ khóa tự động
+      const cleanLessonShort = (activeFolder?.lessonName || '').replace(/^Bài\s*\d+\s*[:\-–]?\s*/i, '').trim();
+      const suggestedKws =
+        autoFolder === 'vanDung' && cleanLessonShort
+          ? `vận dụng ${cleanLessonShort}, ${cleanLessonShort}`
+          : cleanLessonShort || autoTitle;
       setPendingCrop(newImg);
       setPendingCropTitle(newImg.title);
       setPendingCropGrade(String(selectedGrade));
       setPendingCropFolder(autoFolder);
+      setPendingCropLessonId(activeFolder?.id || '');
+      setPendingCropKeywords(suggestedKws);
+      setPinToBindingRegistry(true);
     }
   };
 
@@ -677,14 +923,40 @@ export const TabScan: React.FC<TabScanProps> = ({
     else if (pendingCropFolder === 'luyenTap') cat = 'tap_luyen';
     else if (pendingCropFolder === 'vanDung') cat = 'van_dung';
 
+    const matchedLessonObj = effectiveTree.find((f) => f.id === pendingCropLessonId);
+    const parsedKeywords = pendingCropKeywords
+      .split(',')
+      .map((k) => k.trim())
+      .filter((k) => k.length >= 2);
+
     const confirmedImg: SgkImageItem = {
       ...pendingCrop,
       title: pendingCropTitle.trim() || pendingCrop.title,
       grade: pendingCropGrade,
+      topicId: matchedLessonObj?.topicId || pendingCrop.topicId,
+      topicTitle: matchedLessonObj?.topicName || pendingCrop.topicTitle,
+      lessonId: matchedLessonObj?.lessonId || pendingCrop.lessonId,
+      lessonTitle: matchedLessonObj?.lessonName || pendingCrop.lessonTitle,
       folder: pendingCropFolder,
-      category: cat
+      category: cat,
+      matchKeywords: parsedKeywords
     };
     onImageExtracted(confirmedImg);
+
+    if (pinToBindingRegistry && matchedLessonObj) {
+      saveLessonSlotBinding({
+        grade: Number(pendingCropGrade) || selectedGrade,
+        lessonId: matchedLessonObj.id,
+        lessonName: matchedLessonObj.lessonName,
+        slot: pendingCropFolder,
+        imageId: confirmedImg.id,
+        imageUrl: confirmedImg.imgUrl,
+        imageTitle: confirmedImg.title,
+        keywords: parsedKeywords
+      });
+      showToast?.(`📌 Đã lưu & ghim khóa tự động cho "${matchedLessonObj.lessonName}" (${SUBFOLDER_LABELS[pendingCropFolder]})!`);
+    }
+
     setRecentExtracted((prev) => [confirmedImg, ...prev.slice(0, 6)]);
     setPendingCrop(null);
   };
@@ -1303,6 +1575,16 @@ export const TabScan: React.FC<TabScanProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
               <span>Nạp SGK Mặc Định</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsBindingManagerOpen(true)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+              title="Quản lý khóa khớp cố định Ảnh SGK – Động tác – Sơ đồ đội hình cho 5 khối"
+            >
+              <Pin className="w-3.5 h-3.5 text-amber-300" />
+              <span>Quản Lý Khớp Ảnh &amp; Sơ Đồ</span>
             </button>
 
             {/* Toggle: Chỉ quét/lưu khi xác nhận (tránh làm đầy thư viện) */}
@@ -2046,15 +2328,58 @@ export const TabScan: React.FC<TabScanProps> = ({
             </div>
           )}
 
+          {/* Precision Crop Live Confirmation Bar (appears when a frame is drawn on the PDF) */}
+          {cropRect && cropRect.w >= 16 && cropRect.h >= 16 && (
+            <div className="bg-blue-950 text-white px-3.5 py-2.5 rounded-xl border border-blue-700 flex flex-wrap items-center justify-between gap-2 shadow-md text-xs">
+              <div className="flex items-center gap-2">
+                <Move className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="font-semibold">
+                  Vùng khoanh: <strong className="tabular-nums text-sky-300">{Math.round(cropRect.w)} × {Math.round(cropRect.h)} px</strong>
+                </span>
+                <span className="text-[11px] text-slate-300 hidden sm:inline">
+                  (Kéo 8 góc/cạnh để căn chuẩn · Phím mũi tên dịch 2px)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-sky-100 cursor-pointer select-none bg-white/10 px-2 py-1 rounded-lg">
+                  <input
+                    type="checkbox"
+                    checked={autoTrimMargins}
+                    onChange={(e) => setAutoTrimMargins(e.target.checked)}
+                    className="rounded border-slate-400 text-sky-500"
+                  />
+                  <span>Tự ôm sát viền trắng</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setCropRect(null)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold transition"
+                >
+                  Hủy (Esc)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmPrecisionCrop}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <Scissors className="w-3.5 h-3.5" />
+                  <span>Cắt Chuẩn Vùng Khoanh (Enter)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* PDF Canvas Viewport */}
           <div className="bg-slate-900 rounded-2xl border border-slate-700 relative overflow-auto custom-scrollbar flex items-center justify-center p-4 min-h-[540px] max-h-[650px]">
             {/* Instruction Tooltip Overlay */}
             <div className="absolute top-3 left-3 z-20 bg-slate-800/95 text-white px-3 py-1.5 rounded-lg border border-slate-700 text-[11px] flex items-center gap-2 shadow-md">
               <Scissors className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <span>
-                {autoSaveOnCrop
-                  ? `Tự lưu ngay vào: Khối ${selectedGrade} · ${SUBFOLDER_LABELS[selectedSubCategory]}`
-                  : `Kéo chọn hình để lưu vào: Khối ${selectedGrade} · ${SUBFOLDER_LABELS[selectedSubCategory]}`}
+                {cropRect
+                  ? 'Kéo 8 nút góc/cạnh để chỉnh chính xác từng pixel rồi bấm "Cắt Chuẩn" (Enter)'
+                  : autoSaveOnCrop
+                  ? `Tự lưu & ghim khóa vào: Khối ${selectedGrade} · ${SUBFOLDER_LABELS[selectedSubCategory]}`
+                  : `Khoanh khung chọn hình → căn chỉnh 8 góc → lưu vào: Khối ${selectedGrade} · ${SUBFOLDER_LABELS[selectedSubCategory]}`}
               </span>
             </div>
 
@@ -2071,7 +2396,8 @@ export const TabScan: React.FC<TabScanProps> = ({
               <canvas ref={pdfCanvasRef} className="block" />
               <canvas
                 ref={drawCanvasRef}
-                className="absolute top-0 left-0 cursor-crosshair"
+                style={{ cursor: cropCursor }}
+                className="absolute top-0 left-0"
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -2321,11 +2647,53 @@ export const TabScan: React.FC<TabScanProps> = ({
                 </div>
               </div>
 
-              <div className="text-[11px] text-slate-600 bg-emerald-50 text-emerald-800 p-2.5 rounded-xl border border-emerald-200 flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Bảo vệ thư viện:</strong> Ảnh chỉ được lưu vào Thư viện khi bạn bấm nút xác nhận bên dưới. Bạn cũng có thể bấm <strong>"Tải Về Máy (PNG)"</strong> ngay để lưu file vào máy tính.
-                </span>
+              {/* Direct Lesson + Keyword Binding for 100% Automatic Insertion */}
+              <div className="space-y-2.5 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200 text-xs">
+                <div>
+                  <label className="block font-bold text-indigo-950 mb-1">
+                    Bài Học SGK Khớp Tự Động (Khối {pendingCropGrade}):
+                  </label>
+                  <select
+                    value={pendingCropLessonId}
+                    onChange={(e) => setPendingCropLessonId(e.target.value)}
+                    className="w-full bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="">-- Tự động khớp theo từ khóa / trang --</option>
+                    {effectiveTree
+                      .filter((f) => String(f.grade) === String(pendingCropGrade))
+                      .map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.lessonName} (Tr.{f.startPage}–{f.endPage})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-indigo-950 mb-1 flex items-center gap-1">
+                    <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Từ khóa khớp nội dung động tác / vận dụng:</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={pendingCropKeywords}
+                    onChange={(e) => setPendingCropKeywords(e.target.value)}
+                    className="w-full bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                    placeholder="VD: vận dụng đầu cổ, đầu cổ, động tác cúi đầu..."
+                  />
+                </div>
+
+                <label className="flex items-start gap-2 cursor-pointer select-none pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={pinToBindingRegistry}
+                    onChange={(e) => setPinToBindingRegistry(e.target.checked)}
+                    className="mt-0.5 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="text-[11px] text-indigo-900 leading-snug">
+                    <strong>Ghim khóa chèn tự động 100%:</strong> Tự động chèn đúng ảnh này vào mục đã chọn mỗi khi tạo/xuất Word &amp; PDF (không phải chọn hay sửa lại).
+                  </span>
+                </label>
               </div>
             </div>
 
@@ -2364,13 +2732,22 @@ export const TabScan: React.FC<TabScanProps> = ({
                   className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition shadow-xs flex items-center gap-1.5"
                 >
                   <Save className="w-4 h-4" />
-                  <span>💾 Lưu Vào Thư Viện</span>
+                  <span>{pinToBindingRegistry ? '📌 Lưu & Ghim Khóa Tự Động' : '💾 Lưu Vào Thư Viện'}</span>
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Quản Lý Khớp Ảnh – Động Tác – Sơ Đồ Đội Hình */}
+      <AssetBindingManagerModal
+        isOpen={isBindingManagerOpen}
+        onClose={() => setIsBindingManagerOpen(false)}
+        images={images}
+        initialGrade={selectedGrade}
+        showToast={(msg) => showToast?.(msg)}
+      />
     </div>
   );
 };

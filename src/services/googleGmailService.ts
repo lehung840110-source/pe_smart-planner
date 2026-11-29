@@ -399,3 +399,96 @@ export function buildPasswordRecoveryEmail(info: {
     htmlBody
   };
 }
+
+function escapeEmailHtml(val: string): string {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Build email sent to teacher confirming they created / downloaded a weekly lesson plan ("đã tạo giáo án tuần thứ ...")
+ */
+export function buildWeeklyCreationNoticeEmailToUser(info: {
+  recipientEmail: string;
+  fullName: string;
+  week: number;
+  gradeLabel: string;
+  title: string;
+  action: 'created' | 'downloaded_paid_week' | 'downloaded_paid' | 'downloaded_free_bonus' | 'downloaded_plan';
+  createdAt?: number;
+  timestamp?: number;
+  appUrl?: string;
+}): SendGmailParams {
+  const safeName = escapeEmailHtml(info.fullName || info.recipientEmail);
+  const safeGrade = escapeEmailHtml(info.gradeLabel || 'Khối 1–5');
+  const safeTitle = escapeEmailHtml(info.title || `Giáo án GDTC Tuần ${info.week}`);
+  const timeStr = new Date(info.createdAt || info.timestamp || Date.now()).toLocaleString('vi-VN');
+  const actionLabel =
+    info.action === 'created'
+      ? `đã tạo thành công giáo án Tuần thứ ${info.week}`
+      : info.action === 'downloaded_paid_week' || info.action === 'downloaded_paid'
+      ? `đã tải giáo án Tuần thứ ${info.week} (gói mua lẻ 20.000 đ)`
+      : info.action === 'downloaded_free_bonus'
+      ? `đã tải miễn phí (0 đ) giáo án Tuần thứ ${info.week} tự tạo`
+      : `đã tải giáo án Tuần thứ ${info.week}`;
+
+  const subject = `[PE SmartPlan] Thông báo: Bạn ${actionLabel} (${info.gradeLabel})`;
+  const htmlBody = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+      <div style="background: #1d4ed8; color: #ffffff; padding: 18px 24px;">
+        <h2 style="margin: 0; font-size: 17px;">📘 Ghi Nhận Hoạt Động Giáo Án Tuần Thứ ${info.week}</h2>
+        <p style="margin: 4px 0 0; font-size: 12.5px; opacity: 0.92;">PE SmartPlan 2.0 · Tài khoản ${escapeEmailHtml(info.recipientEmail)}</p>
+      </div>
+      <div style="padding: 20px 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+        <p style="margin-top:0;">Xin chào <strong>${safeName}</strong>,</p>
+        <p>Hệ thống <strong>PE SmartPlan 2.0</strong> xin thông báo: thầy/cô <strong>${escapeEmailHtml(actionLabel)}</strong>.</p>
+        <table style="width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px;">
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold; width: 34%;">Tuần học</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;"><strong>Tuần thứ ${info.week}</strong> (${info.week <= 18 ? 'Học kỳ I' : 'Học kỳ II'})</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold;">Khối lớp</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">${safeGrade}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold;">Nội dung</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">${safeTitle}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold;">Thời gian</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">${escapeEmailHtml(timeStr)}</td>
+          </tr>
+        </table>
+        ${
+          info.action === 'created'
+            ? `<p style="font-size: 13px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 10px 12px; border-radius: 8px;">
+                💡 Nếu thầy/cô vừa mua 1 tuần tại Thư viện (20.000 đ), hãy <strong>đăng nhập trở lại</strong> vào PE SmartPlan để mở khóa tải <strong>miễn phí (0 đ)</strong> cho Giáo án Tuần thứ ${info.week} này!
+              </p>`
+            : ''
+        }
+        ${
+          info.appUrl
+            ? `<div style="text-align: center; margin: 16px 0;">
+                <a href="${escapeEmailHtml(info.appUrl)}" style="display: inline-block; padding: 11px 22px; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 8px; font-size: 13.5px;">
+                  Mở PE SmartPlan 2.0
+                </a>
+              </div>`
+            : ''
+        }
+        <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Trân trọng, Thầy Lê Quốc Hưng · PE SmartPlan 2.0 (${ADMIN_NOTIFICATION_EMAIL})</p>
+      </div>
+    </div>
+  `.trim();
+
+  return {
+    to: info.recipientEmail,
+    subject,
+    htmlBody,
+    replyTo: ADMIN_NOTIFICATION_EMAIL
+  };
+}
+

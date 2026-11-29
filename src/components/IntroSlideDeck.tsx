@@ -65,11 +65,11 @@ const SLIDE_META: SlideMeta[] = [
   },
   {
     id: 3,
-    shortTitle: '3 Nguyên tắc',
-    kicker: 'NGUYÊN TẮC CỐT LÕI',
-    durationMs: 6000,
+    shortTitle: 'Tinh thần 2018',
+    kicker: 'TINH THẦN GDPT 2018 & 6C',
+    durationMs: 6500,
     speakerNote:
-      'Khi xây dựng PE SmartPlan, tôi giữ một nguyên tắc bất di bất dịch: AI chỉ là trợ lý làm phần tốn thời gian, còn giáo viên vẫn là người quyết định chuyên môn — đảm bảo thống nhất chương trình, trực quan sinh động và thật dễ thao tác.'
+      'Giá trị cốt lõi của PE SmartPlan không nằm ở việc lặp lại mẫu mặc định: hệ thống tự động phân tích từng động tác, tích hợp trọn vẹn 6 yếu tố Chiến lược 6C (Tự tin, Đóng góp, Khen ngợi, Lựa chọn, Rõ ràng/Súc tích, Gắn kết) giúp tăng thời lượng vận động, phân hóa CHT – HT – HTT và phát triển phẩm chất – năng lực học sinh.'
   },
   {
     id: 4,
@@ -114,10 +114,10 @@ const SLIDE_META: SlideMeta[] = [
   {
     id: 9,
     shortTitle: 'Chuyển đổi số',
-    kicker: 'Ý NGHĨA CỦA CHUYỂN ĐỔI SỐ',
+    kicker: 'Ý NGHĨA CỦA CHUYỂN ĐỔI SỐ GDTC',
     durationMs: 6500,
     speakerNote:
-      'Chuyển đổi số thực chất không phải là đưa tờ giấy lên màn hình máy tính, mà là biến quy trình chuyên môn và công sức âm thầm của người giáo viên thành một hệ thống dữ liệu có thể tìm kiếm, kiểm tra và phục vụ lại cho đồng nghiệp.'
+      'Chuyển đổi số thực chất trong GDTC không phải là đưa giáo án mẫu lặp lại lên máy tính, mà là chuyển từ soạn bài theo khuôn mẫu sang tự động phân tích phát triển phẩm chất – năng lực học sinh qua từng động tác và chia sẻ giá trị cho đồng nghiệp.'
   },
   {
     id: 10,
@@ -475,15 +475,15 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
                     <ul className="space-y-2 text-xs text-slate-800">
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#144A2B] shrink-0 mt-0.5" />
-                        <span>Đồng bộ PPCT 5 khối, tự phân biệt động tác mới (có diễn giải kỹ thuật) và ôn tập.</span>
+                        <span>Tự động phân tích năng lực – phẩm chất theo từng động tác &amp; trò chơi, phân hóa rõ CHT – HT – HTT (không lặp mẫu mặc định).</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#144A2B] shrink-0 mt-0.5" />
-                        <span>Bấm 1 chạm chèn tranh SGK đã làm sạch &amp; sơ đồ đội hình riêng theo từng khối.</span>
+                        <span>Chia tiết học mới – ôn tập – thể lực đồng bộ SGV/PPCT cả 5 khối; chỉ chèn tích hợp ở tiết thực sự có địa chỉ.</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-[#144A2B] shrink-0 mt-0.5" />
-                        <span>Tự kiểm định độ khớp, chốt lịch sử phiên bản và xuất Word / PDF A4 đồng loạt.</span>
+                        <span>Chèn 308+ tranh SGK &amp; sơ đồ đội hình 1 chạm, tự do chỉnh sửa, chốt lịch sử và xuất Word / PDF A4 đồng loạt.</span>
                       </li>
                     </ul>
                   </div>
@@ -499,50 +499,65 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
           <div className="h-full w-full grid grid-cols-1 lg:grid-cols-12">
             <div className="lg:col-span-5 bg-[#144A2B] text-white p-7 sm:p-10 lg:p-12 flex flex-col justify-center space-y-5">
               <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-[#B8D7B2]">
-                NGUYÊN TẮC CỐT LÕI
+                TINH THẦN GDPT 2018 &amp; 6C
               </p>
-              <h3 className="text-3xl sm:text-4xl lg:text-[42px] font-semibold tracking-tight leading-[1.12] text-white">
-                Giáo viên vẫn là người quyết định.
+              <h3 className="text-3xl sm:text-4xl lg:text-[40px] font-semibold tracking-tight leading-[1.14] text-white">
+                Lấy học sinh làm trung tâm — Giáo viên làm chủ chuyên môn.
               </h3>
               <FeatheredDivider light />
               <p className="font-serif text-sm sm:text-base leading-relaxed text-[#E4EFE1]">
-                Đây là ứng dụng trợ lý của giáo viên — đảm nhận phần việc cơ học tốn thời gian, không phải AI làm thay tư duy sư phạm.
+                Áp dụng tài liệu hướng dẫn Chiến lược 6C (VNIES – Nike, 144 trang, 40 trò chơi) với nguyên tắc vàng <strong>&lt;20% hướng dẫn · &gt;80% vận động</strong>. Ứng dụng tự phân tích bài dạy không lặp mẫu, còn thầy cô luôn làm chủ bản cuối.
               </p>
             </div>
 
-            <div className="lg:col-span-7 bg-[#FAF9F5] text-[#1E2E22] p-7 sm:p-10 lg:p-12 flex flex-col justify-center space-y-6">
+            <div className="lg:col-span-7 bg-[#FAF9F5] text-[#1E2E22] p-7 sm:p-10 lg:p-12 flex flex-col justify-center space-y-5">
               <div>
                 <h4 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#1D2C20]">
-                  3 tiêu chí tạo nên một giáo án mới chuẩn mực
+                  6 yếu tố cốt lõi của Chiến lược 6C (VNIES – Nike)
                 </h4>
-                <FeatheredDivider className="mt-4" />
+                <FeatheredDivider className="mt-3" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[
                   {
-                    num: '01',
-                    title: 'Thống nhất chương trình',
-                    desc: 'Khớp đúng tuần học, PPCT Khối 1, 2, 3, 4, 5 và tách bạch động tác mới với nội dung ôn tập.'
+                    num: 'C1',
+                    title: 'Confidence · Tự tin',
+                    desc: 'Chuyển tâm thế "em không thể" thành "em có thể", thoải mái thử sức và tự tin điều hành.'
                   },
                   {
-                    num: '02',
-                    title: 'Trực quan sinh động',
-                    desc: 'Bóc tách làm sạch ảnh SGK, gợi ý hình kỹ thuật và sơ đồ đội hình đúng vị trí.'
+                    num: 'C2',
+                    title: 'Contribution · Đóng góp',
+                    desc: 'Không để ai đứng ngoài cuộc: xếp xen kẽ hỗ trợ nhau và giao vai trò tổ trưởng, trọng tài.'
                   },
                   {
-                    num: '03',
-                    title: 'Dễ thao tác & Xác nhận',
-                    desc: 'Chỉnh sửa trực tiếp trên bảng 4 cột, xem trước A4 và giáo viên là người chốt bản cuối.'
+                    num: 'C3',
+                    title: 'Celebration · Công nhận',
+                    desc: 'Khen ngợi có chủ đích (đập tay khích lệ) từng tiến bộ so với chính mình, không chỉ thắng thua.'
+                  },
+                  {
+                    num: 'C4',
+                    title: 'Choice · Lựa chọn',
+                    desc: 'Chọn mức thử thách (CHT – HT – HTT), chiến thuật đội và thời gian – địa điểm tập ngoài giờ.'
+                  },
+                  {
+                    num: 'C5',
+                    title: 'Clear / Concise · Súc tích',
+                    desc: 'Nguyên tắc vàng <20% GV hướng dẫn / >80% HS vận động; tự khám phá tranh trước rồi khái quát.'
+                  },
+                  {
+                    num: 'C6',
+                    title: 'Connection · Gắn kết',
+                    desc: 'Khẩu lệnh "hô – ứng" đầu tiết, GV cùng chơi/cổ vũ và gắn vận động với sức khỏe hằng ngày.'
                   }
                 ].map((col) => (
-                  <div key={col.num} className="space-y-2.5">
-                    <div className="text-lg font-semibold text-[#144A2B] tabular-nums">{col.num}</div>
+                  <div key={col.num} className="space-y-1.5">
+                    <div className="text-sm font-bold text-[#144A2B] tabular-nums">{col.num}</div>
                     <div className="h-[1.5px] w-full bg-[#1B5E38]" />
-                    <h5 className="text-base sm:text-lg font-semibold text-[#1D2C20] leading-snug">
+                    <h5 className="text-sm sm:text-base font-semibold text-[#1D2C20] leading-snug">
                       {col.title}
                     </h5>
-                    <p className="font-serif text-xs sm:text-sm leading-relaxed text-[#384A3C]">
+                    <p className="font-serif text-xs leading-relaxed text-[#384A3C]">
                       {col.desc}
                     </p>
                   </div>
@@ -868,8 +883,8 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
                   },
                   {
                     icon: GraduationCap,
-                    title: 'Chuẩn hóa',
-                    desc: 'Phân hóa rõ theo khối, gồm HS khuyết tật.'
+                    title: 'Phân hóa & Năng lực',
+                    desc: 'Phân tích theo động tác, phân hóa CHT/HT/HTT & HS khuyết tật.'
                   },
                   {
                     icon: HardDriveDownload,
@@ -948,20 +963,20 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 text-center">
                   {[
                     {
-                      from: 'Quy trình chuyên môn',
-                      to: 'Dữ liệu có cấu trúc'
+                      from: 'Giáo án lặp lại theo mẫu cũ',
+                      to: 'Tự động phân tích năng lực từng động tác'
                     },
                     {
-                      from: 'Kinh nghiệm cá nhân',
-                      to: 'Thư viện tìm kiếm và tái sử dụng'
+                      from: 'Kinh nghiệm đứng lớp cá nhân',
+                      to: 'Phân hóa CHT – HT – HTT & học liệu chuẩn 5 khối'
                     },
                     {
-                      from: 'Những lỗi thường gặp',
-                      to: 'Các tiêu chí kiểm tra được'
+                      from: 'Cột GV – HS dài dòng chồng chéo',
+                      to: 'Lấy học sinh làm trung tâm (6C · GDPT 2018)'
                     },
                     {
                       from: 'Công sức âm thầm của giáo viên',
-                      to: 'Một hệ thống phục vụ đồng nghiệp'
+                      to: 'Hệ thống giá trị phục vụ đồng nghiệp GDTC'
                     }
                   ].map((node) => (
                     <div
@@ -999,7 +1014,7 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
                 </h3>
                 <FeatheredDivider light />
                 <p className="font-serif text-xs sm:text-sm leading-relaxed text-[#E7F1E5]">
-                  Tích hợp tự động kho 308+ ảnh SGK (Khối 1–5), Studio vẽ sơ đồ linh hoạt, kết nối trực tiếp Google Docs / Google Drive và xuất Word/PDF A4 chỉ trong vài phút — giúp Quý thầy cô tiết kiệm thời gian, nâng cao chất lượng dạy học động tác GDTC.
+                  Tự động phân tích phẩm chất – năng lực từng động tác không lặp mẫu mặc định, đồng bộ PPCT cả 5 khối cùng 308+ ảnh SGK, Studio sơ đồ và xuất Word/PDF A4 gọn đẹp — giúp Quý thầy cô vừa tiết kiệm thời gian, vừa dạy học GDTC đúng sâu sắc tinh thần GDPT 2018.
                 </p>
                 <p className="text-[11px] text-[#B8D7B2]">
                   Mọi ý kiến đóng góp xin gửi về hộp thư cá nhân:{' '}

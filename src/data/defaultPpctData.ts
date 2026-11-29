@@ -17,7 +17,7 @@ export const OFFICIAL_GENERAL_KNOWLEDGE_NOTE =
   'Kiến thức chung về GDTC (Vệ sinh sân tập, vệ sinh cá nhân; chuẩn bị đồ dùng, dụng cụ tập luyện; dinh dưỡng trong tập luyện): Được hướng dẫn lồng ghép tích hợp xuyên suốt vào tất cả các giờ học một cách phù hợp (NLS theo TT 02/2025/TT-BGDĐT, GDQPAN, Quyền trẻ em, ATGT, KNS, BVMT và phòng chống tai nạn thương tích).';
 
 export const DEFAULT_GENERAL_PERIOD_INTEGRATION =
-  'Lồng ghép Kiến thức chung: Vệ sinh sân tập, vệ sinh cá nhân, chuẩn bị dụng cụ, an toàn tập luyện & phòng chống tai nạn thương tích.';
+  'An toàn tập luyện, giữ vệ sinh sân bãi.';
 
 type PeriodRowTuple = [
   period: number,

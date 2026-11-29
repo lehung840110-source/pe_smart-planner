@@ -1,14 +1,341 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Upgraded global legibility scale across all 9 tabs (still crisp on A4 print via print isolation) */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+}
+
+/* ============================================================================
+   4-SEASON SYNCHRONIZED THEME SYSTEM (XUÂN · HẠ · THU · ĐÔNG)
+   Every primary/secondary brand token is WCAG AA contrast-verified (>= 5.1:1
+   for white text on 600/700 surfaces) and propagates natively to all 9 tabs.
+   ============================================================================ */
+
+/* 1. MÙA XUÂN — Xuân Khởi Sắc (Botanical Jade Emerald + Peach Blossom Accent) */
+:root,
+html[data-season="xuan"] {
+  --season-canvas: #f3faf6;
+  --season-surface: #ffffff;
+  --season-surface-soft: #e9f6ef;
+  --season-border: #cfe7da;
+  --season-border-strong: #9fd4b9;
+  --season-header-bg: rgba(255, 255, 255, 0.94);
+  --season-nav-bg: #eef8f2;
+  --season-glow-1: rgba(16, 185, 129, 0.09);
+  --season-glow-2: rgba(225, 29, 72, 0.05);
+  --season-primary: #047857;
+  --season-primary-hover: #065f46;
+  --season-primary-soft: #ecfdf5;
+  --season-primary-text: #065f46;
+  --season-accent: #e11d48;
+  --season-accent-soft: #fff1f2;
+  --season-hero-from: #064e3b;
+  --season-hero-via: #047857;
+  --season-hero-to: #0f766e;
+
+  /* Native Tailwind v4 brand scale synchronization across all 9 tabs & modals */
+  --color-slate-50: #f5faf7;
+  --color-slate-100: #ebf4ef;
+  --color-slate-200: #d4e6dc;
+  --color-blue-50: #ecfdf5;
+  --color-blue-100: #d1fae5;
+  --color-blue-200: #a7f3d0;
+  --color-blue-300: #6ee7b7;
+  --color-blue-400: #34d399;
+  --color-blue-500: #059669;
+  --color-blue-600: #047857;
+  --color-blue-700: #065f46;
+  --color-blue-800: #064e3b;
+  --color-blue-900: #033a2c;
+  --color-blue-950: #022c22;
+
+  --color-indigo-50: #f0fdfa;
+  --color-indigo-100: #ccfbf1;
+  --color-indigo-200: #99f6e4;
+  --color-indigo-300: #5eead4;
+  --color-indigo-400: #2dd4bf;
+  --color-indigo-500: #0d9488;
+  --color-indigo-600: #0f766e;
+  --color-indigo-700: #115e59;
+  --color-indigo-800: #134e4a;
+  --color-indigo-900: #0c3d3a;
+  --color-indigo-950: #042f2e;
+
+  --color-sky-50: #f0fdf4;
+  --color-sky-100: #dcfce7;
+  --color-sky-200: #bbf7d0;
+  --color-sky-300: #86efac;
+  --color-sky-400: #4ade80;
+  --color-sky-500: #16a34a;
+  --color-sky-600: #15803d;
+  --color-sky-700: #166534;
+  --color-sky-800: #14532d;
+  --color-sky-900: #052e16;
+  --color-sky-950: #052e16;
+}
+
+/* 2. MÙA HẠ — Hạ Năng Động (Athletic Ocean Cobalt + Sunburst Amber Accent) */
+html[data-season="ha"] {
+  --season-canvas: #f2f7fd;
+  --season-surface: #ffffff;
+  --season-surface-soft: #e8f2fc;
+  --season-border: #cde0f5;
+  --season-border-strong: #93c5fd;
+  --season-header-bg: rgba(255, 255, 255, 0.94);
+  --season-nav-bg: #edf5fd;
+  --season-glow-1: rgba(2, 132, 199, 0.09);
+  --season-glow-2: rgba(217, 119, 6, 0.06);
+  --season-primary: #0369a1;
+  --season-primary-hover: #075985;
+  --season-primary-soft: #eff6ff;
+  --season-primary-text: #075985;
+  --season-accent: #d97706;
+  --season-accent-soft: #fffbeb;
+  --season-hero-from: #082f49;
+  --season-hero-via: #0369a1;
+  --season-hero-to: #1d4ed8;
+
+  --color-slate-50: #f4f8fc;
+  --color-slate-100: #eaf1f8;
+  --color-slate-200: #d3e2f2;
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-200: #bfdbfe;
+  --color-blue-300: #93c5fd;
+  --color-blue-400: #38bdf8;
+  --color-blue-500: #0284c7;
+  --color-blue-600: #0369a1;
+  --color-blue-700: #075985;
+  --color-blue-800: #0c4a6e;
+  --color-blue-900: #0a3653;
+  --color-blue-950: #082f49;
+
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
+  --color-indigo-400: #60a5fa;
+  --color-indigo-500: #2563eb;
+  --color-indigo-600: #1d4ed8;
+  --color-indigo-700: #1e40af;
+  --color-indigo-800: #1e3a8a;
+  --color-indigo-900: #172554;
+  --color-indigo-950: #172554;
+
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+  --color-sky-800: #075985;
+  --color-sky-900: #0c4a6e;
+  --color-sky-950: #082f49;
+}
+
+/* 3. MÙA THU — Thu Khai Trường (Warm Autumn Copper-Amber + Deep Maple Accent) */
+html[data-season="thu"] {
+  --season-canvas: #fbf6f0;
+  --season-surface: #ffffff;
+  --season-surface-soft: #f7ece1;
+  --season-border: #ead7c5;
+  --season-border-strong: #e2b896;
+  --season-header-bg: rgba(255, 253, 250, 0.95);
+  --season-nav-bg: #f8efe6;
+  --season-glow-1: rgba(234, 88, 12, 0.08);
+  --season-glow-2: rgba(180, 83, 9, 0.06);
+  --season-primary: #c2410c;
+  --season-primary-hover: #9a3412;
+  --season-primary-soft: #fff7ed;
+  --season-primary-text: #9a3412;
+  --season-accent: #b45309;
+  --season-accent-soft: #fef3c7;
+  --season-hero-from: #431407;
+  --season-hero-via: #9a3412;
+  --season-hero-to: #9f1239;
+
+  --color-slate-50: #faf6f1;
+  --color-slate-100: #f3ece3;
+  --color-slate-200: #e8d8c8;
+  --color-blue-50: #fff7ed;
+  --color-blue-100: #ffedd5;
+  --color-blue-200: #fed7aa;
+  --color-blue-300: #fdba74;
+  --color-blue-400: #fb923c;
+  --color-blue-500: #ea580c;
+  --color-blue-600: #c2410c;
+  --color-blue-700: #9a3412;
+  --color-blue-800: #7c2d12;
+  --color-blue-900: #5c200d;
+  --color-blue-950: #431407;
+
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe4e6;
+  --color-indigo-200: #fecdd3;
+  --color-indigo-300: #fda4af;
+  --color-indigo-400: #fb7185;
+  --color-indigo-500: #be123c;
+  --color-indigo-600: #9f1239;
+  --color-indigo-700: #881337;
+  --color-indigo-800: #6b122b;
+  --color-indigo-900: #4c0519;
+  --color-indigo-950: #3b0413;
+
+  --color-sky-50: #fffbeb;
+  --color-sky-100: #fef3c7;
+  --color-sky-200: #fde68a;
+  --color-sky-300: #fcd34d;
+  --color-sky-400: #fbbf24;
+  --color-sky-500: #d97706;
+  --color-sky-600: #b45309;
+  --color-sky-700: #92400e;
+  --color-sky-800: #78350f;
+  --color-sky-900: #451a03;
+  --color-sky-950: #451a03;
+}
+
+/* 4. MÙA ĐÔNG — Đông Tinh Khiết (Nordic Midnight Indigo + Glacier Slate Accent) */
+html[data-season="dong"] {
+  --season-canvas: #f2f4fa;
+  --season-surface: #ffffff;
+  --season-surface-soft: #e8ecf7;
+  --season-border: #d2d9ec;
+  --season-border-strong: #a5b4fc;
+  --season-header-bg: rgba(255, 255, 255, 0.95);
+  --season-nav-bg: #edf0f8;
+  --season-glow-1: rgba(55, 48, 163, 0.08);
+  --season-glow-2: rgba(2, 132, 199, 0.06);
+  --season-primary: #3730a3;
+  --season-primary-hover: #312e81;
+  --season-primary-soft: #eef2ff;
+  --season-primary-text: #312e81;
+  --season-accent: #0284c7;
+  --season-accent-soft: #e0f2fe;
+  --season-hero-from: #0f172a;
+  --season-hero-via: #1e1b4b;
+  --season-hero-to: #312e81;
+
+  --color-slate-50: #f4f6fb;
+  --color-slate-100: #e9edf6;
+  --color-slate-200: #d5dcec;
+  --color-blue-50: #eef2ff;
+  --color-blue-100: #e0e7ff;
+  --color-blue-200: #c7d2fe;
+  --color-blue-300: #a5b4fc;
+  --color-blue-400: #818cf8;
+  --color-blue-500: #4f46e5;
+  --color-blue-600: #3730a3;
+  --color-blue-700: #312e81;
+  --color-blue-800: #1e1b4b;
+  --color-blue-900: #17153b;
+  --color-blue-950: #0f172a;
+
+  --color-indigo-50: #f1f5f9;
+  --color-indigo-100: #e2e8f0;
+  --color-indigo-200: #cbd5e1;
+  --color-indigo-300: #94a3b8;
+  --color-indigo-400: #64748b;
+  --color-indigo-500: #475569;
+  --color-indigo-600: #334155;
+  --color-indigo-700: #1e293b;
+  --color-indigo-800: #0f172a;
+  --color-indigo-900: #090f1d;
+  --color-indigo-950: #020617;
+
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0284c7;
+  --color-sky-600: #0369a1;
+  --color-sky-700: #075985;
+  --color-sky-800: #0c4a6e;
+  --color-sky-900: #082f49;
+  --color-sky-950: #082f49;
+}
+
+/* Optional large-display clarity mode (toggleable in Header) */
+html[data-ui-scale="large"] {
+  font-size: 17.5px;
+}
+
 @layer base {
   html,
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color: #1e293b;
-    background-color: #f8fafc;
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: var(--season-canvas);
+    background-image:
+      radial-gradient(900px circle at 12% 0%, var(--season-glow-1), transparent 55%),
+      radial-gradient(800px circle at 88% 4%, var(--season-glow-2), transparent 50%);
+    background-attachment: fixed;
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
+
+  h1, h2, h3 {
+    font-family: var(--font-display);
+  }
+
+  button,
+  [role="button"],
+  select,
+  input,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--season-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Dedicated seasonal shell helper classes */
+.season-app-shell {
+  background-color: transparent;
+}
+
+.season-header-glass {
+  background-color: var(--season-header-bg);
+  border-color: var(--season-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.season-nav-strip {
+  background-color: var(--season-nav-bg);
+  border-color: var(--season-border);
+}
+
+.season-brand-badge {
+  background: linear-gradient(135deg, var(--season-hero-via), var(--season-hero-to));
+}
+
+/* Protect official A4 preview & Word document rendering from UI scale distortion */
+#print-document {
+  font-size: 16px;
+  background-color: #ffffff;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
 }
 
 .scrollbar-none {
@@ -23,20 +350,20 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Custom modern scrollbars */
+/* Custom modern scrollbars synced to season */
 .custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: var(--season-surface-soft);
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
+  background: var(--season-border-strong);
+  border-radius: 999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--season-primary);
 }
 
 /* Keep resized table columns neat: prevent images or long tokens from overflowing cells */
@@ -67,11 +394,84 @@ table.table-fixed td img {
   animation: scan-line 2.2s linear infinite;
 }
 
+/* Smooth GPU-composited seasonal ambient drift (petals, sun motes, autumn leaves, snow) */
+@keyframes season-drift-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(var(--drift-x, 28px), 48vh, 0) rotate(175deg);
+    opacity: 0.62;
+  }
+  88% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(calc(var(--drift-x, 28px) * -0.6), 108vh, 0) rotate(350deg);
+    opacity: 0;
+  }
+}
+
+@keyframes season-mote-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.92);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(var(--drift-x, 18px), -26px, 0) scale(1.18);
+    opacity: 0.7;
+  }
+}
+
+@keyframes eq-pulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.season-particle-fall {
+  animation-name: season-drift-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.season-particle-mote {
+  animation-name: season-mote-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.audio-eq-bar {
+  transform-origin: bottom;
+  animation: eq-pulse 0.85s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Print optimizations for Ministry of Education standard A4 physical education lesson plans */
 @media print {
   @page {
     size: A4 portrait;
     margin: 10mm 10mm 12mm 10mm;
+  }
+  html,
+  html[data-ui-scale="large"] {
+    font-size: 16px !important;
   }
   * {
     -webkit-print-color-adjust: exact !important;
@@ -86,6 +486,7 @@ table.table-fixed td img {
   }
   body {
     background: #ffffff !important;
+    background-image: none !important;
     color: #000000 !important;
     font-size: 11pt;
   }

@@ -88,7 +88,7 @@ if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
 
 // API: Sinh kế hoạch bài dạy GDTC thông minh bằng Gemini AI
 app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
-  const { grade, week, lessonNum, topic, title, focusMovement } = req.body;
+  const { grade, week, lessonNum, topic, title, focusMovement, sgvContext } = req.body;
 
   if (!aiClient) {
     // Graceful offline fallback with pedagogically sound GDPT 2018 structure
@@ -101,33 +101,33 @@ app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
         rows: [
           {
             content: "1. HOẠT ĐỘNG MỞ ĐẦU\n- Nhận lớp, kiểm tra sức khỏe và trang phục\n- Khởi động chung: Xoay các khớp cổ tay, chân, vai, hông\n- Khởi động chuyên môn: Chạy bước nhỏ, nâng cao đùi tại chỗ",
-            lvd: "5 - 7'",
+            lvd: "10 phút",
             gv: "- GV nhận lớp, thăm hỏi sức khỏe học sinh.\n- Phổ biến mục tiêu, yêu cầu cần đạt của tiết học.\n- Quan sát, nhắc nhở học sinh khởi động đúng biên độ và đủ nhịp.",
             hs: "- Cán sự tập hợp 4 hàng ngang, kiểm tra sĩ số và báo cáo GV.\n- Cả lớp thực hiện bài khởi động nhịp nhàng theo nhịp đếm.\n- Tác phong khẩn trương, hào hứng."
           },
           {
             content: `2. HÌNH THÀNH KIẾN THỨC MỚI\n- Khám phá kỹ thuật: ${focusMovement || 'Động tác mới của bài học'}\n- Phân tích kỹ thuật từng nhịp và tư thế thân người`,
-            lvd: "6 - 8'",
+            lvd: "5 phút",
             gv: "- Làm mẫu chuẩn xác 2-3 lần kết hợp giải thích chậm kỹ thuật từng nhịp.\n- Cho HS quan sát hình ảnh kỹ thuật SGK đính kèm.\n- Hô nhịp chậm cho học sinh tập mô phỏng từng nhịp.\n- Chỉ ra các sai sót thường gặp: cúi đầu, cong gối, tay chưa thẳng.",
             hs: "- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Chú ý quan sát động tác mẫu của thầy/cô.\n- Thực hiện tập mô phỏng theo khẩu lệnh."
           },
           {
-            content: "3. HOẠT ĐỘNG LUYỆN TẬP\n3.1 Luyện tập đồng loạt cả lớp\n3.2 Luyện tập phân hóa theo tổ\n3.3 Luyện tập cặp đôi sửa sai cho nhau",
-            lvd: "14 - 16'",
-            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định.\n- GV đi từng tổ uốn nắn, sửa sai cụ thể cho từng em.\n- Tổ chức thi đua trình diễn giữa các tổ, biểu dương tổ tập đều, đẹp.",
-            hs: "- Lớp trưởng hô nhịp cho cả lớp tập luyện.\n- Về khu vực tổ luyện tập dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn.\n- Tham gia thi đua với tinh thần đoàn kết, tích cực."
+            content: "3. HOẠT ĐỘNG LUYỆN TẬP\n3.1 Luyện tập đồng loạt cả lớp\n3.2 Luyện tập phân hóa theo tổ & Trình diễn động tác\n3.3 Luyện tập cặp đôi sửa sai cho nhau",
+            lvd: "15 phút",
+            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định.\n- GV đi từng tổ uốn nắn, sửa sai cụ thể cho từng em.\n- Tổ chức trình diễn động tác sau khi tập nhóm, biểu dương tổ tập đều, đẹp.",
+            hs: "- Lớp trưởng hô nhịp cho cả lớp tập luyện.\n- Về khu vực tổ luyện tập dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn.\n- Tham gia trình diễn với tinh thần đoàn kết, tích cực."
           },
           {
-            content: "3.5 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
-            lvd: "4 - 5'",
+            content: "3.4 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
+            lvd: "2 - 3 lượt",
             gv: "- GV phổ biến tên trò chơi, luật chơi rõ ràng và tổ chức chơi thử.\n- Điều hành học sinh chơi 2-3 hiệp, nhắc nhở giữ an toàn tuyệt đối.",
             hs: "- HS nắm vững luật chơi, tham gia nhiệt tình, vui tươi.\n- Giữ cự ly an toàn, cổ vũ văn minh."
           },
           {
-            content: "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n- Thả lỏng toàn thân, hồi phục nhịp thở\n- Đánh giá tiết học và dặn dò bài tập rèn luyện tại nhà",
-            lvd: "4 - 5'",
-            gv: "- Hướng dẫn học sinh thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Cùng học sinh nhận xét ưu điểm và nội dung cần rèn thêm.\n- Giao nhiệm vụ tự ôn luyện động tác vào buổi sáng tại nhà.",
-            hs: "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Tự giác nhận xét bản thân và các bạn trong tổ.\n- Ghi nhớ dặn dò của giáo viên, giải tán: KHỎE!"
+            content: "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n- Thả lỏng toàn thân, hồi phục nhịp thở\n- Câu hỏi vận dụng sách giáo khoa; nhắc HS giữ vệ sinh sân tập, lau mồ hôi, rửa tay, uống nước.",
+            lvd: "5 phút",
+            gv: "- Hướng dẫn học sinh thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Tổ chức HS trả lời câu hỏi vận dụng SGK và nhận xét giờ học.",
+            hs: "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Trả lời câu hỏi vận dụng SGK, thu dọn dụng cụ, giải tán: KHỎE!"
           }
         ]
       }
@@ -135,14 +135,27 @@ app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
   }
 
   try {
+    const sgvStrictBlock = sgvContext
+      ? `\n\nQUY ĐỊNH BẮT BUỘC — BÁM SÁT NGUYÊN VĂN SÁCH GIÁO VIÊN (TUYỆT ĐỐI KHÔNG SÁNG TẠO KHÁC SGV):
+- Nguồn SGV: Lớp ${sgvContext.grade} (${sgvContext.sgvPages || ''}) — ${sgvContext.title || ''}
+- Khởi động SGV: ${sgvContext.warmupExercises || ''}
+- Trò chơi bổ trợ khởi động SGV: ${sgvContext.warmupGame?.name || ''} | Chuẩn bị: ${sgvContext.warmupGame?.preparation || ''} | Cách chơi: ${sgvContext.warmupGame?.rules || ''}
+- Kỹ thuật động tác NGUYÊN VĂN SGV (giữ nguyên TTCB, khẩu lệnh, nhịp 1-8 / cách thực hiện):
+${(sgvContext.movements || [])
+  .map((m: any) => `  * ${m.name}: ${m.ttcb ? `TTCB: ${m.ttcb}. ` : ''}${m.command ? `${m.command}. ` : ''}${m.execution || ''}`)
+  .join('\n')}
+- Trò chơi vận động SGV: ${sgvContext.practiceGame?.name || ''} | Mục đích: ${sgvContext.practiceGame?.purpose || ''} | Chuẩn bị: ${sgvContext.practiceGame?.preparation || ''} | Cách chơi: ${sgvContext.practiceGame?.rules || ''}${sgvContext.practiceGame?.fouls ? ` | Phạm quy: ${sgvContext.practiceGame.fouls}` : ''}
+CHỈ sử dụng đúng kỹ thuật động tác và đúng trò chơi nêu trên, tuyệt đối không bịa thêm động tác hay trò chơi khác!`
+      : '';
+
     const prompt = `Bạn là chuyên gia giảng dạy môn Giáo dục Thể chất (GDTC) tiểu học theo Chương trình GDPT 2018 tại Việt Nam.
-Hãy soạn kế hoạch bài dạy chi tiết cho tiết học sau:
+Hãy soạn kế hoạch bài dạy chi tiết, cô đọng cho tiết học sau:
 - Khối lớp: ${grade}
 - Tuần học: ${week}
 - Tiết PPCT: ${lessonNum}
 - Chủ đề: ${topic}
 - Tên bài: ${title}
-- Động tác trọng tâm / Nội dung: ${focusMovement || 'Tự động chọn phù hợp theo khung phân phối chương trình'}
+- Động tác trọng tâm / Nội dung: ${focusMovement || 'Theo đúng phân phối chương trình và Sách Giáo Viên'}${sgvStrictBlock}
 
 Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown bọc ngoài khác), theo schema:
 {
@@ -151,22 +164,22 @@ Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown b
   "rows": [
     {
       "content": "Nội dung hoạt động (Cột 1)",
-      "lvd": "Lượng vận động (Cột 2, VD: 5 - 7', 2 - 3 lần)",
-      "gv": "Kịch bản hoạt động của Giáo viên (Cột 3, gạch đầu dòng chi tiết)",
-      "hs": "Kịch bản hoạt động của Học sinh và đội hình (Cột 4, gạch đầu dòng chi tiết)"
+      "lvd": "Lượng vận động (Cột 2: Mở đầu 10 phút, Hình thành KT 5 phút, Luyện tập + Trò chơi 15 phút, Vận dụng 5 phút)",
+      "gv": "Kịch bản hoạt động của Giáo viên (Cột 3, gạch đầu dòng ngắn gọn, đúng trọng tâm)",
+      "hs": "Kịch bản hoạt động của Học sinh và đội hình (Cột 4, gạch đầu dòng ngắn gọn)"
     }
   ]
 }
 Yêu cầu gồm đủ 5 hàng:
-1. Hoạt động mở đầu (Nhận lớp, Khởi động chung, Khởi động chuyên môn)
-2. Hình thành kiến thức mới (Học động tác mới, phân tích kỹ thuật nhịp, quan sát tranh ảnh SGK)
-3. Hoạt động luyện tập (Đồng loạt, theo tổ nhóm, cặp đôi)
-4. Trò chơi vận động phát triển thể lực phù hợp lứa tuổi
-5. Hoạt động vận dụng & Hồi tĩnh (Thả lỏng, nhận xét, dặn dò tập ở nhà)
-Lời văn sư phạm chuẩn mực, phù hợp với giáo viên thể dục tiểu học Việt Nam.`;
+1. Hoạt động mở đầu (10 phút: Nhận lớp, Khởi động, Trò chơi bổ trợ khởi động đúng SGV)
+2. Hình thành kiến thức mới (5 phút: giữ nguyên văn kỹ thuật động tác TTCB/khẩu lệnh/nhịp 1-8 từ SGV)
+3. Hoạt động luyện tập (15 phút chung cho cả luyện tập + trò chơi: 3.1 Đồng loạt, 3.2 Theo tổ & Trình diễn động tác, 3.3 Cặp đôi)
+4. 3.4 Trò chơi vận động (đúng tên, mục đích, chuẩn bị, cách chơi từ SGV)
+5. Hoạt động vận dụng & Hồi tĩnh (5 phút: 4.1 Hồi tĩnh, 4.2 Vận dụng SGK & nhắc vệ sinh/uống nước, 4.3 Nhận xét & Xuống lớp)
+Lời văn sư phạm chuẩn mực, cô đọng, phù hợp với giáo viên thể dục tiểu học Việt Nam.`;
 
     const response = await aiClient.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -178,7 +191,7 @@ Lời văn sư phạm chuẩn mực, phù hợp với giáo viên thể dục ti
 
     return res.json({
       success: true,
-      source: 'gemini-3.8-flash',
+      source: 'gemini-4-hydrogen',
       plan: parsed
     });
   } catch (error: any) {
@@ -2365,6 +2378,8 @@ interface StoredUser {
   paidUntil?: number;
   paidPlanId?: 'week_1' | 'month_1' | 'semester_1' | 'year_1';
   paidPlanLabel?: string;
+  weekDownloadQuota?: number;
+  unlockedWeeks?: number[];
   registrationConfirmed?: boolean;
   confirmedAt?: number;
 }
@@ -2635,12 +2650,19 @@ function computeUserSubscription(u: StoredUser) {
     const remainingPaidDays = Math.max(1, Math.ceil((paidUntil - now) / DAY_MS));
     const resolvedPlanId = u.paidPlanId || inferPlanIdFromDays(remainingPaidDays);
     const resolvedPlanLabel = u.paidPlanLabel || SERVER_PLANS[resolvedPlanId]?.label || 'Gói bản quyền';
+    const isSingleWeekPlan = resolvedPlanId === 'week_1';
+    const unlockedWeeks = Array.isArray(u.unlockedWeeks)
+      ? Array.from(new Set(u.unlockedWeeks.filter((w) => Number.isInteger(w) && w >= 1 && w <= 35))).sort((a, b) => a - b)
+      : [];
+    const weekDownloadQuota = isSingleWeekPlan ? Math.max(1, Number(u.weekDownloadQuota) || 1) : undefined;
     return {
       trialStartedAt,
       trialEndsAt,
       paidUntil,
       paidPlanId: resolvedPlanId,
       paidPlanLabel: resolvedPlanLabel,
+      weekDownloadQuota,
+      unlockedWeeks: isSingleWeekPlan ? unlockedWeeks : undefined,
       planTier: 'paid' as const,
       activeUntil: paidUntil,
       daysRemaining: remainingPaidDays,
@@ -2655,6 +2677,8 @@ function computeUserSubscription(u: StoredUser) {
       paidUntil,
       paidPlanId: undefined,
       paidPlanLabel: undefined,
+      weekDownloadQuota: undefined,
+      unlockedWeeks: undefined,
       planTier: 'trial' as const,
       activeUntil: trialEndsAt,
       daysRemaining: Math.max(1, Math.ceil((trialEndsAt - now) / DAY_MS)),
@@ -2668,6 +2692,8 @@ function computeUserSubscription(u: StoredUser) {
     paidUntil,
     paidPlanId: undefined,
     paidPlanLabel: undefined,
+    weekDownloadQuota: undefined,
+    unlockedWeeks: undefined,
     planTier: 'expired' as const,
     activeUntil: paidUntil && paidUntil > trialEndsAt ? paidUntil : trialEndsAt,
     daysRemaining: 0,
@@ -2777,6 +2803,8 @@ function toPublicUser(u: StoredUser) {
     paidUntil: sub.paidUntil,
     paidPlanId: sub.paidPlanId,
     paidPlanLabel: sub.paidPlanLabel,
+    weekDownloadQuota: sub.weekDownloadQuota,
+    unlockedWeeks: sub.unlockedWeeks,
     planTier: sub.planTier,
     activeUntil: sub.activeUntil,
     daysRemaining: sub.daysRemaining,
@@ -3361,6 +3389,22 @@ app.post('/api/subscription/redeem', (req: Request, res: Response) => {
     SERVER_PLAN_RANK[redeemedPlanId] >= existingRank ? redeemedPlanId : users[userIdx].paidPlanId!;
   users[userIdx].paidPlanId = nextPlanId;
   users[userIdx].paidPlanLabel = SERVER_PLANS[nextPlanId]?.label || planLabel;
+
+  // Enforce 1-unique-week quota for week_1 plan; higher tiers unlock unlimited weeks within their tier
+  if (nextPlanId === 'week_1') {
+    if (!isCurrentlyPaid) {
+      users[userIdx].weekDownloadQuota = 1;
+      users[userIdx].unlockedWeeks = [];
+    } else {
+      users[userIdx].weekDownloadQuota = Math.max(1, Number(users[userIdx].weekDownloadQuota) || 1) + 1;
+      if (!Array.isArray(users[userIdx].unlockedWeeks)) {
+        users[userIdx].unlockedWeeks = [];
+      }
+    }
+  } else {
+    users[userIdx].weekDownloadQuota = undefined;
+    users[userIdx].unlockedWeeks = undefined;
+  }
   writeUsersList(users);
 
   return res.json({
@@ -3368,6 +3412,84 @@ app.post('/api/subscription/redeem', (req: Request, res: Response) => {
     planId: nextPlanId,
     planLabel: users[userIdx].paidPlanLabel,
     durationDays,
+    user: toPublicUser(users[userIdx])
+  });
+});
+
+// Consume/verify single-week download quota (enforces 1 unique week for week_1 plan)
+app.post('/api/subscription/consume-week', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  if (!authUser) {
+    return res.status(401).json({
+      success: false,
+      allowed: false,
+      error: 'Vui lòng đăng nhập tài khoản trước khi tải giáo án.'
+    });
+  }
+
+  const weekNum = Number(req.body?.week);
+  if (!Number.isInteger(weekNum) || weekNum < 1 || weekNum > 35) {
+    return res.status(400).json({
+      success: false,
+      allowed: false,
+      error: 'Số tuần không hợp lệ (chỉ từ Tuần 1 đến Tuần 35).'
+    });
+  }
+
+  const users = readUsersList();
+  const userIdx = users.findIndex((u) => u.id === authUser.id);
+  if (userIdx < 0) {
+    return res.status(404).json({ success: false, allowed: false, error: 'Không tìm thấy tài khoản.' });
+  }
+
+  const sub = computeUserSubscription(users[userIdx]);
+  if (sub.planTier === 'admin_lifetime') {
+    return res.json({ success: true, allowed: true, user: toPublicUser(users[userIdx]) });
+  }
+  if (sub.planTier !== 'paid' || !sub.hasFullAccess) {
+    return res.status(403).json({
+      success: false,
+      allowed: false,
+      error: 'Tài khoản miễn phí chưa được mở khóa tải về. Vui lòng thanh toán và nhập Mã Kích Hoạt.'
+    });
+  }
+  if (sub.paidPlanId !== 'week_1') {
+    return res.json({ success: true, allowed: true, user: toPublicUser(users[userIdx]) });
+  }
+
+  const quota = Math.max(1, Number(users[userIdx].weekDownloadQuota) || 1);
+  const existingUnlocked = Array.isArray(users[userIdx].unlockedWeeks)
+    ? Array.from(new Set(users[userIdx].unlockedWeeks!.filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)))
+    : [];
+
+  if (existingUnlocked.includes(weekNum)) {
+    return res.json({
+      success: true,
+      allowed: true,
+      alreadyUnlocked: true,
+      user: toPublicUser(users[userIdx])
+    });
+  }
+
+  if (existingUnlocked.length < quota) {
+    const nextUnlocked = [...existingUnlocked, weekNum].sort((a, b) => a - b);
+    users[userIdx].weekDownloadQuota = quota;
+    users[userIdx].unlockedWeeks = nextUnlocked;
+    writeUsersList(users);
+    return res.json({
+      success: true,
+      allowed: true,
+      newlyLockedWeek: weekNum,
+      user: toPublicUser(users[userIdx])
+    });
+  }
+
+  const usedLabel = existingUnlocked.map((w) => `Tuần ${w}`).join(', ');
+  return res.status(403).json({
+    success: false,
+    allowed: false,
+    lockedWeeks: existingUnlocked,
+    error: `Gói 1 Tuần (20.000 đ) chỉ cho phép tải duy nhất ${quota} tuần (${usedLabel}). Các tuần khác đã khóa — vui lòng mua thêm Gói 1 Tuần hoặc nâng cấp lên Gói Học Kỳ / Cả Năm để tải Tuần ${weekNum}.`,
     user: toPublicUser(users[userIdx])
   });
 });
@@ -3980,6 +4102,392 @@ ${rawText.slice(0, 9000)}`,
     source: 'heuristic',
     analysis: extractedDraft || null
   });
+});
+
+// ============================================================================
+// SGV PDF READER & VERBATIM LESSON UNIT EXTRACTOR (NO HALLUCINATION / INVENTION)
+// ============================================================================
+app.post('/api/ai/parse-sgv-lesson', async (req: Request, res: Response) => {
+  const { grade, pageImages, rawText, pageRangeLabel } = req.body || {};
+
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Dịch vụ AI đọc Sách Giáo Viên chưa được cấu hình GEMINI_API_KEY trên máy chủ.'
+    });
+  }
+
+  const validImages = Array.isArray(pageImages)
+    ? pageImages
+        .filter((img: unknown): img is string => typeof img === 'string' && img.length > 40)
+        .slice(0, 8)
+    : [];
+  const cleanText = typeof rawText === 'string' ? rawText.trim().slice(0, 14000) : '';
+
+  if (validImages.length === 0 && cleanText.length < 40) {
+    return res.status(400).json({
+      success: false,
+      error: 'Vui lòng cung cấp ít nhất 1 trang ảnh PDF Sách Giáo Viên hoặc nội dung văn bản bài học.'
+    });
+  }
+
+  try {
+    const parts: any[] = [];
+    for (const imgData of validImages) {
+      const match = imgData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        parts.push({
+          inlineData: {
+            mimeType: match[1],
+            data: match[2]
+          }
+        });
+      } else {
+        parts.push({
+          inlineData: {
+            mimeType: 'image/jpeg',
+            data: imgData
+          }
+        });
+      }
+    }
+
+    parts.push({
+      text: `Bạn là chuyên gia số hóa Sách Giáo Viên (SGV) môn Giáo dục Thể chất Tiểu học (GDPT 2018 - bộ Kết nối tri thức với cuộc sống).
+NHIỆM VỤ: Đọc CHÍNH XÁC NGUYÊN VĂN các trang Sách Giáo Viên đính kèm (Khối lớp ${grade || ''}${pageRangeLabel ? `, ${pageRangeLabel}` : ''}) và trích xuất đầy đủ thành 1 đơn vị bài học chuẩn JSON.
+
+NGUYÊN TẮC BẮT BUỘC (TUYỆT ĐỐI KHÔNG VI PHẠM):
+1. TRÍCH XUẤT NGUYÊN VĂN 100% từ SGV: tên bài, chủ đề, số tiết, số trang SGV, mục tiêu, chuẩn bị, khởi động, trò chơi bổ trợ khởi động (tên, mục đích, chuẩn bị, cách chơi), từng động tác/kĩ thuật ở mục 2. Kiến thức mới (đúng nguyên văn TTCB, Khẩu lệnh, từng nhịp 1-8 hoặc từng bước/giai đoạn thực hiện), câu hỏi làm quen, bước hình thành động tác, tổ chức luyện tập, trò chơi vận động (tên, mục đích, chuẩn bị, cách chơi, các trường hợp phạm quy), bài tập phát triển thể lực, đáp án & gợi ý mục 4. Vận dụng, và bảng IV. Gợi ý đánh giá (Hoàn thành tốt / Hoàn thành / Chưa hoàn thành).
+2. TUYỆT ĐỐI KHÔNG tự bịa thêm kỹ thuật động tác, không tự sáng tạo tên trò chơi khác, không thay đổi luật chơi so với trang SGV.
+3. Tạo mảng keywords gồm 3–6 cụm từ khóa đặc trưng nhất của bài học để hệ thống nhận diện tự động theo PPCT.
+${cleanText ? `\nVăn bản phụ trợ trích từ PDF:\n${cleanText}` : ''}`
+    });
+
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: { parts },
+      config: {
+        systemInstruction:
+          'Bạn là bộ trích xuất nguyên văn Sách Giáo Viên Giáo dục Thể chất Tiểu học Việt Nam. Chỉ trích xuất chính xác nội dung có trong tài liệu, tuyệt đối không sáng tạo thêm.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            topic: { type: Type.STRING, description: 'Tên Chủ đề (VD: Chủ đề 1: Đội hình đội ngũ)' },
+            lessonNumber: { type: Type.INTEGER, description: 'Số thứ tự bài trong chủ đề' },
+            title: { type: Type.STRING, description: 'Tên bài học đầy đủ (VD: Bài 1: ...)' },
+            periods: { type: Type.INTEGER, description: 'Số tiết dự kiến trong SGV (mặc định 2)' },
+            sgvPages: { type: Type.STRING, description: 'Khoảng trang SGV (VD: Tr. 23–26)' },
+            keywords: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Các cụm từ khóa chính của tên bài và động tác'
+            },
+            objectives: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            preparation: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            warmupExercises: { type: Type.STRING },
+            warmupGame: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                purpose: { type: Type.STRING },
+                preparation: { type: Type.STRING },
+                rules: { type: Type.STRING },
+                fouls: { type: Type.STRING }
+              }
+            },
+            movements: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  ttcb: { type: Type.STRING },
+                  command: { type: Type.STRING },
+                  execution: { type: Type.STRING }
+                }
+              }
+            },
+            introQuestions: { type: Type.STRING },
+            formationSteps: { type: Type.STRING },
+            practiceOrg: { type: Type.STRING },
+            practiceGame: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                purpose: { type: Type.STRING },
+                preparation: { type: Type.STRING },
+                rules: { type: Type.STRING },
+                fouls: { type: Type.STRING }
+              }
+            },
+            fitnessExercises: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            applicationGuide: { type: Type.STRING },
+            evaluationRubric: {
+              type: Type.OBJECT,
+              properties: {
+                htt: { type: Type.STRING },
+                ht: { type: Type.STRING },
+                cht: { type: Type.STRING }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const jsonText = (response.text || '').trim();
+    if (!jsonText) {
+      return res.status(502).json({
+        success: false,
+        error: 'AI không trả về dữ liệu trích xuất từ trang SGV. Vui lòng thử lại với trang rõ nét hơn.'
+      });
+    }
+
+    const parsed = JSON.parse(jsonText);
+    const parsedGrade = Number(grade) >= 1 && Number(grade) <= 5 ? (Number(grade) as 1 | 2 | 3 | 4 | 5) : 3;
+
+    const lesson = {
+      id: `sgv_custom_g${parsedGrade}_${Date.now()}`,
+      grade: parsedGrade,
+      topic: parsed.topic || 'Chủ đề SGV',
+      lessonNumber: Number(parsed.lessonNumber) || 1,
+      title: parsed.title || 'Bài học trích xuất từ SGV',
+      periods: Number(parsed.periods) || 2,
+      sgvPages: parsed.sgvPages || pageRangeLabel || '',
+      source: 'uploaded-sgv-pdf',
+      keywords: Array.isArray(parsed.keywords) ? parsed.keywords.filter(Boolean) : [],
+      objectives: Array.isArray(parsed.objectives) ? parsed.objectives.filter(Boolean) : [],
+      preparation: Array.isArray(parsed.preparation) ? parsed.preparation.filter(Boolean) : [],
+      warmupExercises: parsed.warmupExercises || '',
+      warmupGame: {
+        name: parsed.warmupGame?.name || '',
+        purpose: parsed.warmupGame?.purpose || '',
+        preparation: parsed.warmupGame?.preparation || '',
+        rules: parsed.warmupGame?.rules || '',
+        fouls: parsed.warmupGame?.fouls || ''
+      },
+      movements: Array.isArray(parsed.movements)
+        ? parsed.movements.map((m: any) => ({
+            name: m?.name || '',
+            ttcb: m?.ttcb || '',
+            command: m?.command || '',
+            execution: m?.execution || ''
+          }))
+        : [],
+      introQuestions: parsed.introQuestions || '',
+      formationSteps: parsed.formationSteps || '',
+      practiceOrg: parsed.practiceOrg || '',
+      practiceGame: {
+        name: parsed.practiceGame?.name || '',
+        purpose: parsed.practiceGame?.purpose || '',
+        preparation: parsed.practiceGame?.preparation || '',
+        rules: parsed.practiceGame?.rules || '',
+        fouls: parsed.practiceGame?.fouls || ''
+      },
+      fitnessExercises: Array.isArray(parsed.fitnessExercises) ? parsed.fitnessExercises.filter(Boolean) : [],
+      applicationGuide: parsed.applicationGuide || '',
+      evaluationRubric: {
+        htt: parsed.evaluationRubric?.htt || '',
+        ht: parsed.evaluationRubric?.ht || '',
+        cht: parsed.evaluationRubric?.cht || ''
+      }
+    };
+
+    return res.json({
+      success: true,
+      source: 'gemini-sgv-ocr',
+      lesson
+    });
+  } catch (err: any) {
+    console.error('[parse-sgv-lesson] error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      error: `Không thể phân tích trang SGV: ${err?.message || 'Lỗi máy chủ AI'}`
+    });
+  }
+});
+
+// =========================================================================
+// OPEN EDUCATIONAL RESOURCES (OER) PLATFORM SEARCH: Free / Login-Only Upload
+// =========================================================================
+function sanitizeExternalHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host === '169.254.169.254'
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+app.post('/api/resources/search-upload-platforms', async (req: Request, res: Response) => {
+  const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 160) : '';
+  const filterMode = typeof req.body?.filterMode === 'string' ? req.body.filterMode : 'all';
+
+  const searchQuery =
+    rawQuery ||
+    'hệ thống học liệu kho giáo án cho phép tải lên chia sẻ giáo án miễn phí hoặc đăng nhập tài khoản';
+
+  if (!aiClient) {
+    return res.json({
+      success: true,
+      source: 'curated_offline',
+      query: searchQuery,
+      summary:
+        'Hiển thị danh sách các hệ thống học liệu đã kiểm chứng cho phép tải lên giáo án miễn phí hoặc chỉ cần tài khoản đăng nhập.',
+      platforms: [],
+      groundingSources: []
+    });
+  }
+
+  try {
+    const filterInstruction =
+      filterMode === 'vietnam'
+        ? 'Ưu tiên các hệ thống, cổng học liệu và cộng đồng giáo viên tại Việt Nam.'
+        : filterMode === 'international'
+        ? 'Ưu tiên các kho học liệu mở (OER) quốc tế uy tín hỗ trợ chia sẻ giáo án miễn phí.'
+        : filterMode === 'free_open'
+        ? 'Chỉ chọn các nền tảng hoàn toàn miễn phí để đăng tải và chia sẻ giáo án (không thu phí đăng bài).'
+        : filterMode === 'login_only'
+        ? 'Chỉ chọn các nền tảng chỉ yêu cầu đăng ký/đăng nhập tài khoản giáo viên hoặc thành viên miễn phí để tải giáo án lên.'
+        : 'Bao gồm cả hệ thống học liệu tại Việt Nam và quốc tế cho phép đăng tải miễn phí hoặc chỉ cần tài khoản đăng nhập.';
+
+    const prompt = `Bạn là chuyên gia công nghệ giáo dục. Hãy tìm kiếm trên web các hệ thống học liệu số, kho bài giảng và cổng chia sẻ giáo án phù hợp với yêu cầu sau của giáo viên môn Giáo dục Thể chất tiểu học:
+Từ khóa tìm kiếm: "${searchQuery}"
+Điều kiện lọc bắt buộc: ${filterInstruction}
+QUAN TRỌNG:
+- CHỈ liệt kê các trang web/hệ thống thực sự tồn tại trên web, cho phép giáo viên tải lên/chia sẻ giáo án miễn phí hoặc chỉ cần đăng nhập tài khoản (KHÔNG đưa vào các trang bắt buộc trả phí VIP mới được đăng tải).
+- Ghi rõ tên hệ thống, URL chính thức (https://...), khu vực ("vn" hoặc "global"), hình thức yêu cầu tài khoản ("free_login" nếu đăng ký tài khoản miễn phí, "edu_account" nếu dùng tài khoản ngành/trường, "open_cc" nếu mở theo giấy phép CC), định dạng file hỗ trợ (ví dụ .docx, .pdf, .pptx), và 2-3 bước tải lên ngắn gọn.
+
+Trả về kết quả gồm phần tóm tắt ngắn 1-2 câu và một khối JSON hợp lệ bọc trong \`\`\`json ... \`\`\` theo cấu trúc:
+{
+  "summary": "Tóm tắt ngắn gọn kết quả tìm kiếm",
+  "platforms": [
+    {
+      "name": "Tên hệ thống học liệu",
+      "url": "https://...",
+      "uploadUrl": "https://...",
+      "region": "vn" | "global",
+      "accessType": "free_login" | "edu_account" | "open_cc",
+      "accessLabel": "Miễn phí · Chỉ cần đăng nhập",
+      "acceptedFormats": [".docx", ".pdf"],
+      "description": "Mô tả ngắn 1-2 câu về khả năng tải lên giáo án",
+      "uploadSteps": ["Bước 1...", "Bước 2..."]
+    }
+  ]
+}`;
+
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }]
+      }
+    });
+
+    const rawText = (response.text || '').trim();
+    let parsedSummary = '';
+    let parsedPlatforms: any[] = [];
+
+    const jsonMatch = rawText.match(/```json\s*([\s\S]*?)```/i) || rawText.match(/\{[\s\S]*"platforms"[\s\S]*\}/);
+    if (jsonMatch) {
+      try {
+        const jsonCandidate = jsonMatch[1] ? jsonMatch[1] : jsonMatch[0];
+        const parsed = JSON.parse(jsonCandidate);
+        if (typeof parsed?.summary === 'string') parsedSummary = parsed.summary.trim();
+        if (Array.isArray(parsed?.platforms)) parsedPlatforms = parsed.platforms;
+      } catch {
+        // Fallback to grounding chunks below if JSON formatting varied
+      }
+    }
+
+    const sanitizedPlatforms = parsedPlatforms
+      .map((item, idx) => {
+        const safeUrl = sanitizeExternalHttpUrl(item?.url);
+        const safeUpload = sanitizeExternalHttpUrl(item?.uploadUrl) || safeUrl;
+        if (!safeUrl || !item?.name) return null;
+        return {
+          id: `live_${idx}_${Date.now()}`,
+          name: String(item.name).slice(0, 120),
+          url: safeUrl,
+          uploadUrl: safeUpload || safeUrl,
+          region: item.region === 'global' ? 'global' : 'vn',
+          accessType:
+            item.accessType === 'edu_account' || item.accessType === 'open_cc'
+              ? item.accessType
+              : 'free_login',
+          accessLabel: String(item.accessLabel || 'Miễn phí · Chỉ cần đăng nhập').slice(0, 80),
+          acceptedFormats: Array.isArray(item.acceptedFormats)
+            ? item.acceptedFormats.slice(0, 6).map((f: unknown) => String(f).slice(0, 16))
+            : ['.docx', '.pdf'],
+          description: String(item.description || '').slice(0, 280),
+          uploadSteps: Array.isArray(item.uploadSteps)
+            ? item.uploadSteps.slice(0, 5).map((s: unknown) => String(s).slice(0, 180))
+            : []
+        };
+      })
+      .filter(Boolean);
+
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const seenUris = new Set<string>();
+    const groundingSources = chunks
+      .map((chunk: any) => {
+        const safeUri = sanitizeExternalHttpUrl(chunk?.web?.uri);
+        if (!safeUri || seenUris.has(safeUri)) return null;
+        seenUris.add(safeUri);
+        return {
+          title: String(chunk?.web?.title || safeUri).slice(0, 120),
+          uri: safeUri
+        };
+      })
+      .filter(Boolean);
+
+    return res.json({
+      success: true,
+      source: 'gemini_google_search',
+      query: searchQuery,
+      summary:
+        parsedSummary ||
+        `Đã tìm thấy ${sanitizedPlatforms.length} hệ thống học liệu và ${groundingSources.length} nguồn web phù hợp với từ khóa "${searchQuery}".`,
+      platforms: sanitizedPlatforms,
+      groundingSources
+    });
+  } catch (err: any) {
+    console.warn('[search-upload-platforms] fallback notice:', err?.message || err);
+    return res.json({
+      success: true,
+      source: 'curated_fallback',
+      query: searchQuery,
+      summary:
+        'Tạm thời chưa truy vấn trực tuyến được — đang hiển thị các hệ thống học liệu đã kiểm chứng sẵn có trong ứng dụng.',
+      platforms: [],
+      groundingSources: []
+    });
+  }
 });
 
 // =========================================================================

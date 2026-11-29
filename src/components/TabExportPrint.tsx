@@ -39,11 +39,14 @@ import {
   FolderArchive
 } from 'lucide-react';
 import { SemesterBundleExportModal, SemesterExportScope } from './SemesterBundleExportModal';
+import { SgvGuideModal } from './SgvGuideModal';
+import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
 import { useAuth } from '../contexts/AuthContext';
 import {
   ADMIN_OWNER_EMAIL,
   canDownloadScopeByPlan,
-  canDownloadWeeklyPlan
+  canDownloadWeeklyPlan,
+  getWeekQuotaStatus
 } from '../utils/subscriptionPlans';
 import mammoth from 'mammoth';
 import { LessonRow, SchoolSettings, SgkImageItem, WeeklyMasterScheduleRow, DiagramAttachment, PpctItem, UserCustomTemplate, GradeLevel, CustomLayoutBlueprint } from '../types/gdtc';
@@ -74,14 +77,16 @@ import {
   GradeFormationStyleMap,
   GradeFormationStyleKey
 } from '../data/formationDiagrams';
+import { ASSET_BINDINGS_EVENT } from '../utils/assetBindingRegistry';
 import { standardMovementsLibrary } from '../data/movementLibrary';
 import { exportWordDocument, exportCleanWordDocxFromData } from '../utils/exportUtils';
 import {
   buildMasterPlanIntegrationsFromAddress,
   applyOfficialIntegrationsToLessonRows,
   hasActivityIntegrationMarkers,
+  hasExplicitOfficialIntegration,
+  hasStaleFallbackIntegrationMarkers,
   getLessonActivityIntegrationPlacements,
-  GENERAL_KNOWLEDGE_THREAD_NOTE,
   INTEGRATION_DOMAIN_META,
   IntegrationDomainTag
 } from '../data/integrationAddressesData';
@@ -124,8 +129,16 @@ import {
   applyGameImageToMatchingPlans,
   autoSyncSharedGameImagesAcrossPlans,
   normalizeGameNameForMatch,
-  stripFabricatedGameRows
+  normalizeLessonRowsForCompactStandard,
+  stripFabricatedGameRows,
+  applySgvOfficialLessonToRows,
+  insertSgvSectionIntoRows,
+  ensureWeeklyFitnessRowInRows,
+  isFitnessRowContent
 } from '../utils/planAutoMatcher';
+import { enforceStrict3ColumnSeparation } from '../utils/columnSeparationSanitizer';
+import { buildLessonStrategy6C } from '../utils/movementCompetencyAnalyzer';
+import { SgvInsertPayload } from '../utils/sgvSearchAndUsage';
 import {
   cleanLessonTitleForHeader,
   cleanTopicForDisplay,
@@ -145,6 +158,11 @@ import {
   getPreferredVersionForPlan,
   getVersionsForPlan
 } from '../utils/planVersionHistory';
+import {
+  buildBaselinePlanForSlot as buildBaselinePlanForSlotShared,
+  resolveWeekSlotPlan as resolveWeekSlotPlanShared,
+  resolveWeekPlansForGrade as resolveWeekPlansForGradeShared
+} from '../utils/weekPlanResolver';
 
 interface TabExportPrintProps {
   week: number;
@@ -199,6 +217,8 @@ interface TabExportPrintProps {
   activeLayoutBlueprint?: CustomLayoutBlueprint | null;
   onClearActiveLayoutBlueprint?: () => void;
   onNavigateToTemplateLab?: () => void;
+  onOpenWeeklyLibrary?: () => void;
+  onOpenOerPlatformSearch?: () => void;
   semesterBundleTrigger?: { grade: GradeLevel; scope: SemesterExportScope; nonce: number } | null;
 }
 
@@ -240,17 +260,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   activeLayoutBlueprint = null,
   onClearActiveLayoutBlueprint,
   onNavigateToTemplateLab,
+  onOpenWeeklyLibrary,
+  onOpenOerPlatformSearch,
   semesterBundleTrigger = null
 }) => {
-  const { user: authUser } = useAuth();
-  // Email sign-in alone is still a Free account; download/export unlocks strictly by activated package tier
-  const isPaidDownloadUnlocked = canDownloadWeeklyPlan(authUser);
-  const isSemesterDownloadUnlocked = canDownloadScopeByPlan(authUser, 'hk1');
+  const { user: authUser, consumeWeekDownload } = useAuth();
 
   // 1. Dynamic Week Selection (Weeks 1 to 35)
   const [selectedWeek, setSelectedWeek] = useState<number>(() => {
     return initialWeek || currentMasterPlan?.week || 9;
   });
+
+  // Email sign-in alone is still a Free account; download/export unlocks strictly by activated package tier & single-week quota
+  const weekQuota = getWeekQuotaStatus(authUser, selectedWeek);
+  const isPaidDownloadUnlocked = canDownloadWeeklyPlan(authUser, selectedWeek);
+  const isSemesterDownloadUnlocked = canDownloadScopeByPlan(authUser, 'hk1');
 
   // Always sync selectedWeek if teacher switches to Tab 6 from a different week in Tab 5
   useEffect(() => {
@@ -508,6 +532,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   const [imageHeight, setImageHeight] = useState<number>(120); // Chuẩn 120px tương ứng ảnh lớn sắc nét (~154x95pt Cột 1, ~134x89pt Cột 4) theo bản mẫu PDF thầy đã căn chỉnh
   const [showImageCaptions, setShowImageCaptions] = useState<boolean>(false); // Mặc định tắt ghi chú dưới hình theo chuẩn giáo án GDTC tiểu học
   const [isExportingWord, setIsExportingWord] = useState(false);
+  const [isSgvModalOpen, setIsSgvModalOpen] = useState(false);
 
   // Local editable administrative settings
   const [localSettings, setLocalSettings] = useState<SchoolSettings>({
@@ -836,20 +861,20 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   };
 
 
-  // Builds standard 1:1 granular horizontally aligned lesson rows where each sub-activity stands on its own row
+  // Builds compact 7-8 row lesson plans calibrated for ~27-28 A4 pages across a 6-lesson weekly bundle
   const buildOfficialLessonRows = (
     gradeVal: GradeLevel,
     pNum: number,
-    topicName: string,
+    _topicName: string,
     titleName: string,
     warmupGame?: string,
     practiceGame?: string,
     weekVal?: number
   ): LessonRow[] => {
-    return createBalancedGranularLessonRows(gradeVal, titleName, images, warmupGame, practiceGame, weekVal, pNum);
+    return createBalanced7LessonRows(gradeVal, titleName, images, warmupGame, practiceGame, weekVal, pNum);
   };
 
-  // Build factory/SGK baseline plan for a specific (grade, lessonNum, week) slot (used when no user edits exist or for diff comparison)
+  // Build factory/SGK baseline plan for a specific (grade, lessonNum, week) slot (shared resolver)
   const buildBaselinePlanForSlot = (
     g: GradeLevel,
     pNum: number,
@@ -862,381 +887,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       themes?: WeeklyIntegrationThemes | null;
     }
   ): MasterPlanItem => {
-    const targetWeek = overrides?.week ?? selectedWeek;
-    const targetSchedule = overrides?.scheduleRows ?? weeklyScheduleRows;
-    const targetDateRange = overrides?.dateRange ?? customDateRange;
-    const targetApprovalDate = overrides?.approvalDate ?? customApprovalDate;
-    const targetThemes = overrides?.themes !== undefined ? overrides.themes : customWeeklyThemes;
-
-    const key = `k${g}_t${pNum}`;
-    const ppct = getGradePpctInfo(g, targetWeek);
-    const ppctPeriod = getPpctPeriodItem(g, pNum, ppctList);
-    const rule = getCurriculumRule(g, pNum, targetWeek);
-
-    const timetableMatch = targetSchedule.find((r) => r.grade === g && r.ppct === pNum);
-    const resolvedTitle =
-      timetableMatch?.lessonTitle ||
-      ppctPeriod?.lessonTitle ||
-      rule.cleanTitle ||
-      ppct.defaultTitle;
-    const resolvedTopic = ppctPeriod?.topic || rule.topic || ppct.defaultTopic;
-
-    let base: MasterPlanItem;
-    if (targetWeek === 9 && masterPlansTuan9[key]) {
-      base = masterPlansTuan9[key];
-    } else if (masterPlansTuan8[fallbackKey]) {
-      base = masterPlansTuan8[fallbackKey];
-    } else {
-      base = masterPlansTuan8.k1_t15;
-    }
-
-    const normalized = normalizeMasterPlan(base);
-    const cleanBaseTitle = cleanLessonTitleForHeader(base.title || '').toLowerCase();
-    const cleanResolvedTitle = cleanLessonTitleForHeader(resolvedTitle).toLowerCase();
-    const isAssessmentResolved = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(cleanResolvedTitle);
-    const isMismatched =
-      isAssessmentResolved ||
-      (cleanBaseTitle !== cleanResolvedTitle &&
-        !cleanBaseTitle.includes(cleanResolvedTitle.slice(0, 10)) &&
-        !cleanResolvedTitle.includes(cleanBaseTitle.slice(0, 10))) ||
-      (cleanResolvedTitle.includes('vươn thở') && normalized.specialCompetencies?.basicMovement?.toLowerCase().includes('đi đều')) ||
-      (cleanResolvedTitle.includes('bụng') && normalized.specialCompetencies?.basicMovement?.toLowerCase().includes('đi đều'));
-
-    let rawRows: LessonRow[];
-    let specialComp = normalized.specialCompetencies;
-    let generalComp = normalized.generalCompetencies;
-    let qualitiesComp = normalized.qualities;
-
-    if (isMismatched) {
-      if (targetWeek === 9 && masterPlansTuan9[key]) {
-        const auth9 = masterPlansTuan9[key];
-        rawRows = auth9.rows;
-        specialComp = auth9.specialCompetencies;
-        generalComp = auth9.generalCompetencies;
-        qualitiesComp = auth9.qualities;
-      } else {
-        rawRows = buildOfficialLessonRows(g, pNum, resolvedTopic, resolvedTitle, rule.warmupGame, rule.practiceGame, targetWeek);
-        specialComp = {
-          healthCare: `Biết chuẩn bị trang phục, giày tập, vệ sinh sân tập; thực hiện các yêu cầu an toàn trước, trong và sau khi tập luyện nội dung ${rule.movementName || resolvedTitle}.`,
-          basicMovement: `Thực hiện được ${rule.movementName || resolvedTitle} theo hướng dẫn của GV; biết xử lí một số tình huống đơn giản trong tập luyện và trò chơi vận động.`,
-          sportsCompetency: `Biết quan sát tranh ảnh SGK, video/học liệu số hoặc động tác mẫu của GV về ${rule.movementName || resolvedTitle}; biết tự điều chỉnh động tác khi luyện tập.`,
-          disabledStudents: rule.disabledStudentsSpecial || 'Giảm nhẹ các yêu cầu về năng lực đặc thù. Tuỳ tình hình của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập, giảm cường độ vận động, yêu cầu kỹ thuật động tác, thực hiện ở mức độ cơ bản. Giữ vệ sinh cá nhân và sân tập.'
-        };
-      }
-    } else {
-      rawRows =
-        normalized.rows && normalized.rows.length >= 5
-          ? normalized.rows
-          : buildOfficialLessonRows(g, pNum, resolvedTopic, resolvedTitle, rule.warmupGame, rule.practiceGame, targetWeek);
-    }
-
-    rawRows = splitAndAlignRows1to1(rawRows, g, resolvedTitle, images, rule.warmupGame, rule.practiceGame);
-
-    if (!specialComp?.disabledStudents || specialComp.disabledStudents.trim().length === 0) {
-      specialComp = {
-        ...specialComp,
-        disabledStudents: rule.disabledStudentsSpecial || 'Giảm nhẹ các yêu cầu về năng lực đặc thù. Tuỳ tình hình của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập, giảm cường độ vận động, yêu cầu kỹ thuật động tác, thực hiện ở mức độ cơ bản. Giữ vệ sinh cá nhân và sân tập.'
-      };
-    }
-    if (!generalComp?.disabledStudents || generalComp.disabledStudents.trim().length === 0) {
-      generalComp = {
-        ...generalComp,
-        disabledStudents: rule.disabledStudentsGeneral || 'Giảm nhẹ các yêu cầu về năng lực chung. Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.'
-      };
-    }
-
-    const slotAssets = resolveLessonSlotAssets(g, resolvedTitle, resolvedTopic, images, rule.warmupGame, rule.practiceGame);
-    const cleanedRawRows = stripFabricatedGameRows(rawRows);
-    const isGranularRaw = cleanedRawRows.length >= 9;
-
-    const rows = cleanedRawRows.map((r, rIdx) => {
-      const rLower = (r.content || '').toLowerCase();
-      const isWarmupGame = r.content.includes('1.3') || (rLower.includes('trò chơi') && rLower.includes('khởi động')) || (!isGranularRaw && rIdx === 0);
-      const isKhoiDongChung = !isWarmupGame && (r.content.includes('1.2.') || (rLower.includes('khởi động') && !r.content.includes('1.1.')));
-      const isMovement = r.content.includes('2.1') || rLower.includes('khám phá') || rLower.includes('kỹ thuật mới') || (!isGranularRaw && rIdx === 1);
-      const isPracticeGame = r.content.includes('3.5') || (rLower.includes('trò chơi') && rLower.includes('vận động')) || (!isGranularRaw && rIdx === 5);
-      const isPracticeSubRow = !isPracticeGame && (r.content.includes('3.1.') || r.content.includes('3.2.') || r.content.includes('3.3.') || r.content.includes('3.4.'));
-      const isCooldownRow = r.content.includes('4.1') || rLower.includes('hồi tĩnh');
-      const isVanDung = !isCooldownRow && (r.content.includes('4.2') || rLower.includes('vận dụng'));
-
-      if (isKhoiDongChung) {
-        if (slotAssets.khoiDongImg?.url && (!r.contentImgUrl || isInvalidColumn1AttachmentForRow(r.content, r.contentImgUrl, r.contentImgTitle, g, resolvedTitle))) {
-          return {
-            ...r,
-            contentImgUrl: slotAssets.khoiDongImg.url,
-            contentImgTitle: slotAssets.khoiDongImg.title,
-            contentImages: [{ id: `kdc_${rIdx}`, url: slotAssets.khoiDongImg.url, title: slotAssets.khoiDongImg.title }]
-          };
-        }
-        return sanitizeRowColumn1Media(r, g, resolvedTitle);
-      }
-
-      if (isWarmupGame) {
-        const wName = (slotAssets.warmupGameName || rule.warmupGame || '').trim();
-        if (!wName) {
-          return sanitizeRowColumn1Media(r, g, resolvedTitle);
-        }
-        const gameImg = slotAssets.warmupGameImg;
-        let contentText = r.content || '';
-        if (!contentText.toLowerCase().includes(wName.toLowerCase())) {
-          if (contentText.includes('1.3.')) {
-            contentText = contentText.replace(/1\.3\..*$/m, `1.3. Trò chơi bổ trợ khởi động: "${wName}".`);
-          } else {
-            contentText = `${contentText}\n1.3. Trò chơi bổ trợ khởi động: "${wName}".`;
-          }
-        }
-        let gvText = r.gv || '';
-        let hsText = r.hs || '';
-        gvText = gvText
-          .replace(/trò chơi bổ trợ khởi động "[^"]*"/gi, `trò chơi bổ trợ khởi động "${wName}"`)
-          .replace(/trò chơi khởi động "[^"]*"/gi, `trò chơi khởi động "${wName}"`);
-        hsText = hsText
-          .replace(/trò chơi khởi động "[^"]*"/gi, `trò chơi khởi động "${wName}"`)
-          .replace(/trò chơi bổ trợ khởi động "[^"]*"/gi, `trò chơi bổ trợ khởi động "${wName}"`);
-        return {
-          ...r,
-          content: contentText,
-          gv: gvText,
-          hs: hsText,
-          contentImgUrl: gameImg.url || undefined,
-          contentImgTitle: gameImg.title || undefined,
-          contentImages: gameImg.url ? [{ id: `wg_${rIdx}`, url: gameImg.url, title: gameImg.title }] : []
-        };
-      }
-
-      if (isMovement && !isAssessmentResolved) {
-        const compactedMovRow = compactOverlongKnowledgeRow(r);
-        const acc = slotAssets.movementDetails;
-        const currentUrl = compactedMovRow.contentImgUrl || '';
-        const mediaCorpus = [
-          currentUrl,
-          compactedMovRow.contentImgTitle || '',
-          ...(compactedMovRow.contentImages || []).map((i) => `${i.url || ''} ${i.title || ''}`)
-        ]
-          .join(' ')
-          .toLowerCase();
-        const cLower = (compactedMovRow.content || '').toLowerCase();
-        const tLower = resolvedTitle.toLowerCase();
-
-        // Inspect BOTH URL and Title so authentic cropped PNGs (data:image/png...) are NOT falsely discarded,
-        // while fake .svg placeholders and cross-grade/cross-domain leaks are strictly rejected!
-        // IMPORTANT: Only run Bài thể dục movement keyword checks when this lesson actually belongs to Chủ đề 2 (Bài thể dục).
-        const isBtdLesson = isCalisthenicsMovementLesson(resolvedTitle, resolvedTopic);
-        const isWrongImage =
-          !currentUrl ||
-          isInvalidColumn1AttachmentForRow(compactedMovRow.content, currentUrl, compactedMovRow.contentImgTitle, g, resolvedTitle) ||
-          isMismatched ||
-          (isBtdLesson && g === 5 && (tLower.includes('bụng') || cLower.includes('bụng')) && !mediaCorpus.includes('bụng') && !mediaCorpus.includes('bung')) ||
-          (isBtdLesson && g === 5 && (tLower.includes('vặn mình') || cLower.includes('vặn mình')) && !mediaCorpus.includes('vặn mình') && !mediaCorpus.includes('van_minh')) ||
-          (isBtdLesson && g === 5 && (tLower.includes('toàn thân') || cLower.includes('toàn thân')) && !mediaCorpus.includes('toàn thân') && !mediaCorpus.includes('toan_than')) ||
-          (isBtdLesson && g === 5 && (tLower.includes('chân') || cLower.includes('chân')) && !mediaCorpus.includes('chân') && !mediaCorpus.includes('chan')) ||
-          (isBtdLesson && g === 1 && (tLower.includes('bụng') || cLower.includes('bụng')) && !mediaCorpus.includes('bụng') && !mediaCorpus.includes('bung')) ||
-          (isBtdLesson && g === 1 && (tLower.includes('chân') || cLower.includes('chân')) && !mediaCorpus.includes('chân') && !mediaCorpus.includes('chan')) ||
-          (isBtdLesson && (tLower.includes('phối hợp') || cLower.includes('phối hợp')) && !mediaCorpus.includes('phối hợp') && !mediaCorpus.includes('phoi_hop'));
-
-        if (isWrongImage) {
-          if (acc.imgUrl) {
-            return {
-              ...compactedMovRow,
-              contentImgUrl: acc.imgUrl,
-              contentImgTitle: acc.imgTitle,
-              contentImages:
-                acc.allImages && acc.allImages.length > 0
-                  ? acc.allImages
-                  : [{ id: `mv_${rIdx}`, url: acc.imgUrl, title: acc.imgTitle }]
-            };
-          }
-          return {
-            ...compactedMovRow,
-            contentImgUrl: undefined,
-            contentImgTitle: acc.imgTitle || undefined,
-            contentImages: []
-          };
-        }
-        return sanitizeRowColumn1Media(compactedMovRow, g, resolvedTitle);
-      }
-
-      if (isPracticeSubRow) {
-        const cleanedPractice = sanitizeRowColumn1Media(r, g, resolvedTitle);
-        const rLowerP = (r.content || '').toLowerCase();
-        const isThiDuaRow = rLowerP.includes('thi đua') || rLowerP.includes('trình diễn');
-        const targetLtImg = r.content.includes('3.1.')
-          ? slotAssets.luyenTapBySlot.dongLoat || (!isGranularRaw ? slotAssets.luyenTapImg : null)
-          : r.content.includes('3.2.')
-          ? slotAssets.luyenTapBySlot.toNhom || slotAssets.luyenTapImg
-          : r.content.includes('3.3.')
-          ? slotAssets.luyenTapBySlot.capDoi
-          : r.content.includes('3.4.') && !isThiDuaRow
-          ? slotAssets.luyenTapBySlot.caNhan
-          : null;
-
-        if (targetLtImg?.url && !cleanedPractice.contentImgUrl && !cleanedPractice.userClearedContentImages && !cleanedPractice.userEditedMedia) {
-          return {
-            ...cleanedPractice,
-            contentImgUrl: targetLtImg.url,
-            contentImgTitle: targetLtImg.title,
-            contentImages: [{ id: `lt_${rIdx}`, url: targetLtImg.url, title: targetLtImg.title }]
-          };
-        }
-        return cleanedPractice;
-      }
-
-      if (isPracticeGame) {
-        const pName = (slotAssets.practiceGameName || rule.practiceGame || '').trim();
-        if (!pName) {
-          return sanitizeRowColumn1Media(r, g, resolvedTitle);
-        }
-        const gameImg = slotAssets.practiceGameImg;
-        let contentText = r.content || '';
-        if (contentText.includes('Kéo co thể thao')) {
-          contentText = contentText.replace(/Kéo co thể thao/g, pName);
-        }
-        if (!contentText.toLowerCase().includes(pName.toLowerCase())) {
-          if (contentText.includes('Trò chơi vận động:')) {
-            contentText = contentText.replace(/\*?\s*Trò chơi vận động:[^\n]*/i, `* Trò chơi vận động: "${pName}": Tổ chức cho học sinh chơi theo luật.`);
-          } else {
-            contentText = `* Trò chơi vận động: "${pName}": Tổ chức cho học sinh chơi theo luật.\n${contentText}`;
-          }
-        }
-        let gvText = r.gv || '';
-        let hsText = r.hs || '';
-        gvText = gvText
-          .replace(/trò chơi vận động "[^"]*"/gi, `trò chơi vận động "${pName}"`)
-          .replace(/trò chơi "[^"]*"/gi, `trò chơi "${pName}"`);
-        hsText = hsText
-          .replace(/trò chơi vận động "[^"]*"/gi, `trò chơi vận động "${pName}"`)
-          .replace(/trò chơi "[^"]*"/gi, `trò chơi "${pName}"`);
-        if (g === 1) {
-          contentText = contentText.replace(/4\s*gậy\/bóng\/cọc tiêu/gi, 'vạch xuất phát, cọc mốc an toàn');
-          gvText = gvText.replace(/cất gậy và\s*/gi, '').replace(/4\s*gậy/gi, 'cọc mốc');
-          hsText = hsText.replace(/cầm gậy/gi, 'chạy tiếp sức');
-        }
-
-        const currentGameUrl = r.contentImgUrl || '';
-        const gameCorpus = `${currentGameUrl} ${r.contentImgTitle || ''}`.toLowerCase();
-        const isWrongGameImg =
-          !currentGameUrl ||
-          isInvalidColumn1AttachmentForRow(r.content, currentGameUrl, r.contentImgTitle, g, resolvedTitle) ||
-          (g === 5 && (pName.includes('Trao gậy') || contentText.includes('Trao gậy')) && !gameCorpus.includes('trao gậy') && !gameCorpus.includes('trao_gay')) ||
-          (g === 5 && currentGameUrl.includes('k1_tro_choi'));
-
-        const nextUrl = isWrongGameImg ? (gameImg.url || '') : currentGameUrl;
-        const nextTitle = isWrongGameImg ? (gameImg.title || '') : (r.contentImgTitle || gameImg.title || '');
-
-        return {
-          ...r,
-          content: contentText,
-          gv: gvText,
-          hs: hsText,
-          contentImgUrl: nextUrl || undefined,
-          contentImgTitle: nextTitle || undefined,
-          contentImages: nextUrl ? [{ id: `pg_${rIdx}`, url: nextUrl, title: nextTitle || 'Trò chơi vận động' }] : []
-        };
-      }
-
-      if (isVanDung) {
-        const cleanedVd = sanitizeVanDungRow(sanitizeRowColumn1Media(r, g, resolvedTitle));
-        if (slotAssets.vanDungImg?.url && !cleanedVd.contentImgUrl) {
-          return {
-            ...cleanedVd,
-            contentImgUrl: slotAssets.vanDungImg.url,
-            contentImgTitle: slotAssets.vanDungImg.title,
-            contentImages: [{ id: `vd_${rIdx}`, url: slotAssets.vanDungImg.url, title: slotAssets.vanDungImg.title }]
-          };
-        }
-        return cleanedVd;
-      }
-
-      return sanitizeRowColumn1Media(r, g, resolvedTitle);
+    return buildBaselinePlanForSlotShared(g, pNum, fallbackKey, {
+      week: overrides?.week ?? selectedWeek,
+      planVersionStore,
+      allMasterPlans,
+      images,
+      schoolSettings: localSettings,
+      ppctList,
+      scheduleRows: overrides?.scheduleRows ?? weeklyScheduleRows,
+      dateRange: overrides?.dateRange ?? customDateRange,
+      approvalDate: overrides?.approvalDate ?? customApprovalDate,
+      themes: overrides?.themes !== undefined ? overrides.themes : customWeeklyThemes
     });
-
-    const officialInteg = buildMasterPlanIntegrationsFromAddress(g, targetWeek, pNum, resolvedTitle);
-    let resolvedIntegrations: MasterPlanItem['integrations'] = {
-      addressLabel: officialInteg.addressLabel,
-      addressContent: officialInteg.addressContent,
-      domains: officialInteg.domains,
-      digitalSkill: officialInteg.digitalSkill,
-      digitalDescription: officialInteg.digitalDescription,
-      qpan: officialInteg.qpan,
-      childRights: officialInteg.childRights,
-      trafficSafety: officialInteg.trafficSafety,
-      lifeSkills: officialInteg.lifeSkills,
-      environmentalEducation: officialInteg.environmentalEducation
-    };
-
-    if (timetableMatch && timetableMatch.integrationNotes) {
-      const cleanInteg = timetableMatch.integrationNotes.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      const isGenericLegacyNote =
-        /^[-•+]?\s*(tích hợp năng lực số|tích hợp an toàn tập luyện|giữ vệ sinh sân tập|lồng ghép kiến thức chung)/i.test(cleanInteg);
-
-      if (cleanInteg && !isGenericLegacyNote) {
-        const splitMatch = cleanInteg.replace(/^[-•+]\s*/, '').match(/^([^:]{2,70}):\s*(.+)$/);
-        if (splitMatch) {
-          resolvedIntegrations = {
-            ...resolvedIntegrations,
-            addressLabel: splitMatch[1].trim(),
-            addressContent: splitMatch[2].trim()
-          };
-        } else {
-          resolvedIntegrations = {
-            ...resolvedIntegrations,
-            addressContent: cleanInteg
-          };
-        }
-
-        const codeMatch = cleanInteg.match(/(?:mã\s*)?([1-6]\.\d+(?:TC\w+)?(?:\s*\/\s*[1-6]\.\d+(?:TC\w+)?)?)/i);
-        if (codeMatch) {
-          resolvedIntegrations.digitalSkill = codeMatch[1].toUpperCase().startsWith('MÃ')
-            ? codeMatch[1]
-            : `Mã ${codeMatch[1]}`;
-        }
-        if (/học liệu|ai|thiết bị số|phần mềm|quan sát|video|nls|năng lực số/i.test(cleanInteg)) {
-          resolvedIntegrations.digitalDescription = resolvedIntegrations.addressContent || cleanInteg;
-        }
-        if (/môi trường|sân tập|xanh|sạch|đẹp|rác|bvmt/i.test(cleanInteg)) {
-          resolvedIntegrations.environmentalEducation = resolvedIntegrations.addressContent || cleanInteg;
-        }
-      }
-    }
-
-    const resolvedEquipment = ppctPeriod?.equipment || timetableMatch?.equipment || '';
-    const resolvedLocationEquipment =
-      resolvedEquipment && /gậy|bóng rổ|thảm|nệm|chướng ngại vật|vòng thể dục|nhảy dây/i.test(resolvedEquipment)
-        ? {
-            ...normalized.locationEquipment,
-            teacherTools: `Giáo án, SGK, SGV; ${resolvedEquipment}.`,
-            studentTools: `SGK, giày thể thao, trang phục gọn gàng; dụng cụ luyện tập (${resolvedEquipment}).`
-          }
-        : normalized.locationEquipment;
-
-    return {
-      ...normalized,
-      id: `plan_k${g}_t${pNum}_w${targetWeek}`,
-      grade: g,
-      week: targetWeek,
-      lessonNum: pNum,
-      topic: resolvedTopic,
-      title: resolvedTitle,
-      dateRange: targetDateRange,
-      locationEquipment: resolvedLocationEquipment,
-      rows: applyOfficialIntegrationsToLessonRows(
-        sanitizePlanRowsVanDung(rows, g),
-        g,
-        targetWeek,
-        pNum,
-        resolvedTitle
-      ),
-      specialCompetencies: specialComp,
-      generalCompetencies: generalComp,
-      qualities: qualitiesComp,
-      integrations: resolvedIntegrations,
-      signatures: {
-        locationDate: targetApprovalDate,
-        bgh: localSettings.approverPrincipal || 'Võ Thị Thuận',
-        headTeacher: localSettings.approverHead || 'Bùi Ngọc Lâm',
-        teacher: localSettings.teacherName || 'Lê Quốc Hưng'
-      }
-    };
   };
 
   // Resolve a grade's master plan: ALWAYS prioritize the user's last edited / active version in planVersionStore!
@@ -1252,344 +914,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       themes?: WeeklyIntegrationThemes | null;
     }
   ): MasterPlanItem => {
-    const targetWeek = overrides?.week ?? selectedWeek;
-    const targetDateRange = overrides?.dateRange ?? customDateRange;
-    const targetApprovalDate = overrides?.approvalDate ?? customApprovalDate;
-    const key = `k${g}_t${pNum}`;
-
-    const expectedRule = getCurriculumRule(g, pNum, targetWeek);
-    const expectedPpctPeriod = getPpctPeriodItem(g, pNum, ppctList);
-    const isPdfIntegratedGrade = g === 1 || g === 3 || g === 5;
-    const isAssessmentWeekTarget =
-      expectedRule.movementKey === 'danh_gia' ||
-      /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện/i.test(expectedRule.cleanTitle || '');
-
-    const hasStaleExerciseLeakInAssessment = (planObj: MasterPlanItem): boolean => {
-      if (!isAssessmentWeekTarget) return false;
-      const corpus = [
-        planObj.topic || '',
-        ...(planObj.rows || []).map((r) => r.content || '')
-      ]
-        .join(' ')
-        .toLowerCase();
-      return corpus.includes('vươn thở') || corpus.includes('bài thể dục') || corpus.includes('bài tập thể dục');
-    };
-
-    const hasStalePpctTitleMismatch = (planObj: MasterPlanItem): boolean => {
-      if (!isPdfIntegratedGrade || !expectedPpctPeriod?.lessonTitle) return false;
-      const norm = (s: string) =>
-        cleanLessonTitleForHeader(s || '')
-          .toLowerCase()
-          .replace(/[^a-z0-9àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệđìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/gi, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-      const a = norm(planObj.title || '');
-      const b = norm(expectedPpctPeriod.lessonTitle);
-      if (!a || !b) return false;
-      return a !== b && !a.includes(b.slice(0, 14)) && !b.includes(a.slice(0, 14));
-    };
-
-    // Helper: non-destructively sanitize invalid cross-domain attachments and hydrate empty Column 1 image slots
-    // using the current library (e.g. after IndexedDB loads all 273+ images). Never overwrites valid teacher-chosen images.
-    const hydrateEmptySlotImages = (
-      rowsIn: LessonRow[],
-      gradeNum: number,
-      lessonTitleStr: string,
-      lessonTopicStr: string,
-      warmupGameHint?: string,
-      practiceGameHint?: string
-    ): { rows: LessonRow[]; changed: boolean } => {
-      if (!images || images.length === 0) return { rows: rowsIn, changed: false };
-      const slotAssets = resolveLessonSlotAssets(
-        gradeNum,
-        lessonTitleStr,
-        lessonTopicStr,
-        images,
-        warmupGameHint,
-        practiceGameHint
-      );
-      const isGranular = rowsIn.length >= 9;
-      const isAssessmentPlan =
-        lessonTitleStr.toLowerCase().includes('kiểm tra') ||
-        lessonTitleStr.toLowerCase().includes('đánh giá');
-
-      let changed = false;
-      const nextRows = rowsIn.map((origRow, rIdx) => {
-        // Strictly respect any row whose media was manually edited or cleared by the teacher
-        if (origRow.userEditedMedia || origRow.userClearedContentImages) {
-          return origRow;
-        }
-        const cleaned = sanitizeRowColumn1Media(origRow, gradeNum, lessonTitleStr);
-        if (
-          cleaned.contentImgUrl !== origRow.contentImgUrl ||
-          (cleaned.contentImages?.length || 0) !== (origRow.contentImages?.length || 0)
-        ) {
-          changed = true;
-        }
-
-        const alreadyHasMedia =
-          Boolean(cleaned.contentImgUrl) ||
-          Boolean(cleaned.contentImages && cleaned.contentImages.length > 0) ||
-          hasInlineMedia(cleaned.content);
-        if (alreadyHasMedia) return cleaned;
-
-        const rLower = (cleaned.content || '').toLowerCase();
-        const isPureNhanLop =
-          (rLower.includes('1.1.') || rLower.includes('nhận lớp')) &&
-          !rLower.includes('1.2.') &&
-          !rLower.includes('1.3.');
-        if (isPureNhanLop) return cleaned;
-
-        const isWarmupGame =
-          cleaned.content.includes('1.3') ||
-          (rLower.includes('trò chơi') && rLower.includes('khởi động')) ||
-          (!isGranular && rIdx === 0);
-        const isKhoiDongChung =
-          !isWarmupGame &&
-          (cleaned.content.includes('1.2.') || (rLower.includes('khởi động') && !cleaned.content.includes('1.1.')));
-        const isMovement =
-          cleaned.content.includes('2.1') ||
-          rLower.includes('khám phá') ||
-          rLower.includes('kỹ thuật mới') ||
-          (!isGranular && rIdx === 1);
-        const isPracticeGame =
-          cleaned.content.includes('3.5') ||
-          (rLower.includes('trò chơi') && rLower.includes('vận động')) ||
-          (!isGranular && rIdx === 5);
-        const isPracticeSubRow =
-          !isPracticeGame &&
-          (cleaned.content.includes('3.1.') ||
-            cleaned.content.includes('3.2.') ||
-            cleaned.content.includes('3.3.') ||
-            cleaned.content.includes('3.4.'));
-        const isPureCooldown =
-          (cleaned.content.includes('4.1') || rLower.includes('hồi tĩnh')) &&
-          !cleaned.content.includes('4.2');
-        const isPureDismissal =
-          (cleaned.content.includes('4.3') || rLower.includes('nhận xét') || rLower.includes('xuống lớp')) &&
-          !cleaned.content.includes('4.2');
-        const isVanDung =
-          !isPureCooldown &&
-          !isPureDismissal &&
-          (cleaned.content.includes('4.2') || /vận dụng\s*:/.test(rLower));
-
-        if (isKhoiDongChung && slotAssets.khoiDongImg?.url) {
-          changed = true;
-          return {
-            ...cleaned,
-            contentImgUrl: slotAssets.khoiDongImg.url,
-            contentImgTitle: slotAssets.khoiDongImg.title,
-            contentImages: [{ id: `hyd_kdc_${rIdx}`, url: slotAssets.khoiDongImg.url, title: slotAssets.khoiDongImg.title }]
-          };
-        }
-        if (isWarmupGame && slotAssets.warmupGameImg?.url) {
-          changed = true;
-          return {
-            ...cleaned,
-            contentImgUrl: slotAssets.warmupGameImg.url,
-            contentImgTitle: slotAssets.warmupGameImg.title,
-            contentImages: [{ id: `hyd_wg_${rIdx}`, url: slotAssets.warmupGameImg.url, title: slotAssets.warmupGameImg.title }]
-          };
-        }
-        if (isMovement && !isAssessmentPlan && slotAssets.movementDetails?.imgUrl) {
-          changed = true;
-          const mov = slotAssets.movementDetails;
-          return {
-            ...cleaned,
-            contentImgUrl: mov.imgUrl,
-            contentImgTitle: mov.imgTitle,
-            contentImages:
-              mov.allImages && mov.allImages.length > 0
-                ? mov.allImages
-                : [{ id: `hyd_mv_${rIdx}`, url: mov.imgUrl, title: mov.imgTitle }]
-          };
-        }
-        if (isPracticeSubRow) {
-          const isThiDuaRow = rLower.includes('thi đua') || rLower.includes('trình diễn');
-          const targetLtImg = cleaned.content.includes('3.1.')
-            ? slotAssets.luyenTapBySlot.dongLoat || (!isGranular ? slotAssets.luyenTapImg : null)
-            : cleaned.content.includes('3.2.')
-            ? slotAssets.luyenTapBySlot.toNhom || slotAssets.luyenTapImg
-            : cleaned.content.includes('3.3.')
-            ? slotAssets.luyenTapBySlot.capDoi
-            : cleaned.content.includes('3.4.') && !isThiDuaRow
-            ? slotAssets.luyenTapBySlot.caNhan
-            : null;
-          if (targetLtImg?.url) {
-            changed = true;
-            return {
-              ...cleaned,
-              contentImgUrl: targetLtImg.url,
-              contentImgTitle: targetLtImg.title,
-              contentImages: [{ id: `hyd_lt_${rIdx}`, url: targetLtImg.url, title: targetLtImg.title }]
-            };
-          }
-        }
-        if (isPracticeGame && slotAssets.practiceGameImg?.url) {
-          changed = true;
-          return {
-            ...cleaned,
-            contentImgUrl: slotAssets.practiceGameImg.url,
-            contentImgTitle: slotAssets.practiceGameImg.title,
-            contentImages: [{ id: `hyd_pg_${rIdx}`, url: slotAssets.practiceGameImg.url, title: slotAssets.practiceGameImg.title }]
-          };
-        }
-        if (isVanDung && slotAssets.vanDungImg?.url) {
-          changed = true;
-          return {
-            ...cleaned,
-            contentImgUrl: slotAssets.vanDungImg.url,
-            contentImgTitle: slotAssets.vanDungImg.title,
-            contentImages: [{ id: `hyd_vd_${rIdx}`, url: slotAssets.vanDungImg.url, title: slotAssets.vanDungImg.title }]
-          };
-        }
-
-        return cleaned;
-      });
-
-      return { rows: nextRows, changed };
-    };
-
-    // Priority 1: Preferred (last edited / active / best) version from persistent planVersionStore
-    // CRITICAL: When edited by the teacher in Tab 5 or Tab 6, Tab 6 MUST display that exact final version
-    // WITHOUT auto-hydrating deleted images/diagrams or overwriting manual edits!
-    const preferredVer = getPreferredVersionForPlan(planVersionStore, targetWeek, g, pNum);
-    if (preferredVer?.snapshot) {
-      const snap = normalizeMasterPlan(preferredVer.snapshot);
-      const isUserEditedSource =
-        preferredVer.sourceTab === 'tab-generator' ||
-        preferredVer.sourceTab === 'tab-export' ||
-        preferredVer.status !== 'draft' ||
-        preferredVer.isStarredBest;
-      const isUnpinnedAutoDraft = !isUserEditedSource && preferredVer.status === 'draft' && !preferredVer.isStarredBest;
-
-      if (
-        !(isUnpinnedAutoDraft && (hasStaleExerciseLeakInAssessment(snap) || hasStalePpctTitleMismatch(snap)))
-      ) {
-        const finalRows = isUserEditedSource
-          ? stripFabricatedGameRows(snap.rows)
-          : applyGradeDistinctFormationsToRows(
-              sanitizePlanRowsVanDung(
-                hydrateEmptySlotImages(
-                  stripFabricatedGameRows(snap.rows).map((r) => compactOverlongKnowledgeRow(r)),
-                  g,
-                  snap.title || expectedRule.cleanTitle,
-                  snap.topic || expectedRule.topic,
-                  expectedRule.warmupGame,
-                  expectedRule.practiceGame
-                ).rows,
-                g
-              ),
-              g,
-              false
-            );
-        const officialSnapInteg = buildMasterPlanIntegrationsFromAddress(
-          g,
-          targetWeek,
-          pNum,
-          snap.title || expectedRule.cleanTitle
-        );
-        const needsPdfIntegRefresh =
-          !snap.integrations?.addressLabel ||
-          !snap.integrations?.addressContent ||
-          (isUnpinnedAutoDraft && isPdfIntegratedGrade && snap.integrations.addressContent !== officialSnapInteg.addressContent);
-        const hydratedIntegrations = needsPdfIntegRefresh
-          ? {
-              ...officialSnapInteg
-            }
-          : snap.integrations;
-        const rowsWithIntegrations =
-          isUserEditedSource || (hasActivityIntegrationMarkers(finalRows) && !needsPdfIntegRefresh)
-            ? finalRows
-            : applyOfficialIntegrationsToLessonRows(
-                finalRows,
-                g,
-                targetWeek,
-                pNum,
-                snap.title || expectedRule.cleanTitle
-              );
-        return {
-          ...snap,
-          integrations: hydratedIntegrations,
-          rows: rowsWithIntegrations,
-          id: `plan_k${g}_t${pNum}_w${targetWeek}`,
-          grade: g,
-          week: targetWeek,
-          lessonNum: pNum,
-          dateRange: snap.dateRange || targetDateRange,
-          signatures: snap.signatures?.teacher
-            ? snap.signatures
-            : {
-                locationDate: targetApprovalDate,
-                bgh: localSettings.approverPrincipal || 'Võ Thị Thuận',
-                headTeacher: localSettings.approverHead || 'Bùi Ngọc Lâm',
-                teacher: localSettings.teacherName || 'Lê Quốc Hưng'
-              }
-        };
-      }
-    }
-
-    // Priority 2: Stored week-exact master plan in allMasterPlans dictionary
-    const weekSpecific = allMasterPlans?.[`${key}_w${targetWeek}`];
-    const fallbackDict =
-      allMasterPlans?.[key] && Number(allMasterPlans[key].week) === Number(targetWeek)
-        ? allMasterPlans[key]
-        : undefined;
-    const savedDictPlan = weekSpecific || fallbackDict;
-    if (savedDictPlan && savedDictPlan.rows && savedDictPlan.rows.length >= 5) {
-      const snap = normalizeMasterPlan(savedDictPlan);
-      if (!hasStaleExerciseLeakInAssessment(snap) && !hasStalePpctTitleMismatch(snap)) {
-        const officialDictInteg = buildMasterPlanIntegrationsFromAddress(
-          g,
-          targetWeek,
-          pNum,
-          snap.title || expectedRule.cleanTitle
-        );
-        const needsDictIntegRefresh =
-          !snap.integrations?.addressLabel ||
-          !snap.integrations?.addressContent ||
-          (isPdfIntegratedGrade && snap.integrations.addressContent !== officialDictInteg.addressContent);
-        const hydratedDictIntegrations = needsDictIntegRefresh
-          ? { ...officialDictInteg }
-          : snap.integrations;
-        const hydratedDictRows = hydrateEmptySlotImages(
-          stripFabricatedGameRows(snap.rows).map((r) => compactOverlongKnowledgeRow(r)),
-          g,
-          snap.title || expectedRule.cleanTitle,
-          snap.topic || expectedRule.topic,
-          expectedRule.warmupGame,
-          expectedRule.practiceGame
-        ).rows;
-        const cleanedDictRows = applyGradeDistinctFormationsToRows(
-          sanitizePlanRowsVanDung(hydratedDictRows, g),
-          g,
-          false
-        );
-        const dictRowsWithIntegrations =
-          hasActivityIntegrationMarkers(cleanedDictRows) && !needsDictIntegRefresh
-            ? cleanedDictRows
-            : applyOfficialIntegrationsToLessonRows(
-                cleanedDictRows,
-                g,
-                targetWeek,
-                pNum,
-                snap.title || expectedRule.cleanTitle
-              );
-        return {
-          ...snap,
-          integrations: hydratedDictIntegrations,
-          rows: dictRowsWithIntegrations,
-          id: `plan_k${g}_t${pNum}_w${targetWeek}`,
-          grade: g,
-          week: targetWeek,
-          lessonNum: pNum,
-          dateRange: snap.dateRange || targetDateRange
-        };
-      }
-    }
-
-    // Priority 3: Build clean SGK baseline
-    return buildBaselinePlanForSlot(g, pNum, fallbackKey, overrides);
+    return resolveWeekSlotPlanShared(g, pNum, fallbackKey, {
+      week: overrides?.week ?? selectedWeek,
+      planVersionStore,
+      allMasterPlans,
+      images,
+      schoolSettings: localSettings,
+      ppctList,
+      scheduleRows: overrides?.scheduleRows ?? weeklyScheduleRows,
+      dateRange: overrides?.dateRange ?? customDateRange,
+      approvalDate: overrides?.approvalDate ?? customApprovalDate,
+      themes: overrides?.themes !== undefined ? overrides.themes : customWeeklyThemes
+    });
   };
 
   // Load week schedule/dates/themes & build plans when selectedWeek or versionRefreshNonce changes
@@ -1685,8 +1021,15 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     latestPlansRef.current = list;
   }, [selectedWeek, versionRefreshNonce]);
 
+  const [bindingRevision, setBindingRevision] = useState(0);
+  useEffect(() => {
+    const onBindingsChanged = () => setBindingRevision((r) => r + 1);
+    window.addEventListener(ASSET_BINDINGS_EVENT, onBindingsChanged);
+    return () => window.removeEventListener(ASSET_BINDINGS_EVENT, onBindingsChanged);
+  }, []);
+
   // Non-destructive auto-hydration whenever the image library finishes loading from IndexedDB (e.g. 50 -> 273+ images)
-  // or when new photos are added in Tab 2: fills empty Column 1 slots & clears cross-domain leaks without touching user edits.
+  // or when new photos/bindings are updated: fills empty Column 1 slots & clears cross-domain leaks without touching user edits.
   useEffect(() => {
     if (!images || images.length === 0) return;
 
@@ -1719,7 +1062,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           titleStr.toLowerCase().includes('đánh giá');
 
         const warmupRow = plan.rows.find((r) => r.content?.includes('1.3'));
-        const practiceRow = plan.rows.find((r) => r.content?.includes('3.5'));
+        const practiceRow = plan.rows.find(
+          (r) =>
+            r.content?.includes('3.5') ||
+            (r.content?.includes('3.4') && r.content.toLowerCase().includes('trò chơi'))
+        );
         const warmupGameHint = warmupRow ? extractGameNameFromRowText(warmupRow.content || '') : '';
         const practiceGameHint = practiceRow ? extractGameNameFromRowText(practiceRow.content || '') : '';
 
@@ -1761,23 +1108,35 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             !rLower.includes('1.3.');
           if (isPureNhanLop) return cleaned;
 
+          const isFitnessRow = isFitnessRowContent(rLower);
+          if (isFitnessRow) return cleaned;
+          const isCompete34 =
+            !isFitnessRow &&
+            !cleaned.content.includes('3.5') &&
+            !rLower.includes('trò chơi') &&
+            (cleaned.content.includes('3.4.') || rLower.includes('thi đua') || rLower.includes('trình diễn'));
           const isWarmupGame =
-            cleaned.content.includes('1.3') ||
-            (rLower.includes('trò chơi') && rLower.includes('khởi động')) ||
-            (!isGranular && rIdx === 0);
+            !isFitnessRow &&
+            (cleaned.content.includes('1.3') ||
+              (rLower.includes('trò chơi') && rLower.includes('khởi động')));
           const isKhoiDongChung =
+            !isFitnessRow &&
             !isWarmupGame &&
             (cleaned.content.includes('1.2.') || (rLower.includes('khởi động') && !cleaned.content.includes('1.1.')));
           const isMovement =
-            cleaned.content.includes('2.1') ||
-            rLower.includes('khám phá') ||
-            rLower.includes('kỹ thuật mới') ||
-            (!isGranular && rIdx === 1);
+            !isFitnessRow &&
+            (cleaned.content.includes('2.1') ||
+              rLower.includes('khám phá') ||
+              rLower.includes('kỹ thuật mới') ||
+              (!isGranular && rIdx === 1));
           const isPracticeGame =
-            cleaned.content.includes('3.5') ||
-            (rLower.includes('trò chơi') && rLower.includes('vận động')) ||
-            (!isGranular && rIdx === 5);
+            !isFitnessRow &&
+            !isCompete34 &&
+            (cleaned.content.includes('3.5') ||
+              (cleaned.content.includes('3.4') && rLower.includes('trò chơi')) ||
+              (rLower.includes('trò chơi') && rLower.includes('vận động')));
           const isPracticeSubRow =
+            !isFitnessRow &&
             !isPracticeGame &&
             (cleaned.content.includes('3.1.') ||
               cleaned.content.includes('3.2.') ||
@@ -1826,13 +1185,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             };
           }
           if (isPracticeSubRow) {
+            if (cleaned.content.includes('3.3.') || rLower.includes('cặp đôi')) {
+              return cleaned;
+            }
             const isThiDuaRow = rLower.includes('thi đua') || rLower.includes('trình diễn');
             const targetLtImg = cleaned.content.includes('3.1.')
               ? slotAssets.luyenTapBySlot.dongLoat || (!isGranular ? slotAssets.luyenTapImg : null)
               : cleaned.content.includes('3.2.')
               ? slotAssets.luyenTapBySlot.toNhom || slotAssets.luyenTapImg
-              : cleaned.content.includes('3.3.')
-              ? slotAssets.luyenTapBySlot.capDoi
               : cleaned.content.includes('3.4.') && !isThiDuaRow
               ? slotAssets.luyenTapBySlot.caNhan
               : null;
@@ -1879,7 +1239,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       latestPlansRef.current = updatedPlans;
       return updatedPlans;
     });
-  }, [images]);
+  }, [images, bindingRevision]);
 
   // Editable row handler
   const handlePlanRowChange = (planId: string, rowIndex: number, field: keyof LessonRow, value: any) => {
@@ -1893,19 +1253,30 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     recordHistory(newPlans);
   };
 
-  // Editable section handler (Yêu cầu cần đạt, Địa điểm...)
+  // Editable section handler (Yêu cầu cần đạt, Chiến lược 6C, Địa điểm...)
   const handlePlanSectionChange = (
     planId: string,
-    section: 'specialCompetencies' | 'generalCompetencies' | 'qualities' | 'integrations' | 'locationEquipment',
+    section: 'specialCompetencies' | 'generalCompetencies' | 'qualities' | 'integrations' | 'strategy6C' | 'locationEquipment',
     subField: string,
     value: string
   ) => {
     const newPlans = getEditablePlansList().map((p) => {
       if (p.id !== planId) return p;
+      const baseSection =
+        section === 'strategy6C' && !p.strategy6C
+          ? buildLessonStrategy6C({
+              grade: p.grade,
+              week: p.week,
+              lessonNum: p.lessonNum,
+              title: p.title,
+              topic: p.topic,
+              rows: p.rows
+            })
+          : (p[section] as any);
       return {
         ...p,
         [section]: {
-          ...(p[section] as any),
+          ...baseSection,
           [subField]: value
         }
       };
@@ -2250,9 +1621,17 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         addBtnLabel: '+ Gắn ảnh động tác'
       };
     }
+    if (c.includes('phát triển thể lực') || (c.includes('3.5.') && c.includes('thể lực'))) {
+      return {
+        rowName: '3.5. Bài tập phát triển thể lực',
+        category: 'luyen_tap',
+        defaultQuery: 'phát triển thể lực',
+        addBtnLabel: '+ Gắn ảnh thể lực'
+      };
+    }
     if (c.includes('3.5.') || (c.includes('trò chơi') && c.includes('vận động'))) {
       return {
-        rowName: '3.5. Trò chơi vận động',
+        rowName: '3.4. Trò chơi vận động',
         category: 'tro_choi_vd',
         defaultQuery: 'trò chơi vận động',
         addBtnLabel: '+ Gắn ảnh trò chơi'
@@ -2833,16 +2212,33 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   };
 
   // Print & Word Export Handlers
-  const handlePrint = () => {
+  const handlePrint = async () => {
     if (isGuest && onRequireAuth) {
       onRequireAuth('Lưu PDF / In giáo án A4');
       return;
     }
     if (!isPaidDownloadUnlocked) {
+      if (weekQuota.isLimitedToSingleWeek && weekQuota.unlockedWeeks.length > 0 && !weekQuota.unlockedWeeks.includes(selectedWeek)) {
+        showToast(
+          `🔒 Gói 1 Tuần chỉ cho phép tải 1 tuần duy nhất (đã dùng cho Tuần ${weekQuota.unlockedWeeks.join(', ')}). Vui lòng mua thêm mã hoặc nâng cấp gói để tải Tuần ${selectedWeek}!`
+        );
+      }
       openDownloadUnlockModal('Lưu PDF / In A4', 'week_1');
       return;
     }
-    showToast("💡 Mẹo lưu PDF: Khi hộp thoại in mở ra, tại mục 'Máy in đích' (Destination) chọn 'Lưu dưới dạng PDF' (Save as PDF) để tải file PDF trọn vẹn!");
+    const quotaRes = await consumeWeekDownload(selectedWeek);
+    if (!quotaRes.allowed) {
+      showToast(`🔒 ${quotaRes.error || 'Gói 1 Tuần đã hết lượt tải tuần này.'}`);
+      openDownloadUnlockModal('Lưu PDF / In A4', 'week_1');
+      return;
+    }
+    if (quotaRes.newlyLockedWeek) {
+      showToast(
+        `✅ Đã mở khóa tải Tuần ${quotaRes.newlyLockedWeek} cho gói 1 Tuần (tải lại Tuần ${quotaRes.newlyLockedWeek} không giới hạn; các tuần khác tự động khóa).`
+      );
+    } else {
+      showToast("💡 Mẹo lưu PDF: Khi hộp thoại in mở ra, tại mục 'Máy in đích' (Destination) chọn 'Lưu dưới dạng PDF' (Save as PDF) để tải file PDF trọn vẹn!");
+    }
     setTimeout(() => {
       window.print();
     }, 400);
@@ -2879,62 +2275,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
   // Resolve all plans for a given (week, grade) across Weeks 1–35 for Semester / Full-Year Bundle Export
   const resolveWeekPlansForGrade = (targetW: number, targetGrade: GradeLevel) => {
-    const ppct = getGradePpctInfo(targetGrade, targetW);
-    const wDate = getWeekDateInfo(targetW);
-
-    let resolvedDateRange = targetW === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : wDate.dateRangeText;
-    let resolvedApprovalDate = targetW === 9 ? 'Vệ Giang, ngày 06 tháng 11 năm 2026' : wDate.approvalDateText;
-    try {
-      const savedDates = localStorage.getItem(`gdtc_dates_w${targetW}`);
-      if (savedDates) {
-        const parsed = JSON.parse(savedDates);
-        if (parsed.dateRange) resolvedDateRange = parsed.dateRange;
-        if (parsed.approvalDate) resolvedApprovalDate = parsed.approvalDate;
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    let resolvedSchedule: WeeklyMasterScheduleRow[] =
-      targetW === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(targetW);
-    try {
-      const savedSchedule = localStorage.getItem(`gdtc_schedule_w${targetW}`);
-      if (savedSchedule) {
-        const parsed = JSON.parse(savedSchedule);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          resolvedSchedule = parsed;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    let resolvedThemes: WeeklyIntegrationThemes | null = null;
-    try {
-      const savedThemes = localStorage.getItem(`gdtc_themes_w${targetW}`);
-      if (savedThemes) resolvedThemes = JSON.parse(savedThemes);
-    } catch {
-      resolvedThemes = null;
-    }
-
-    const overrides = {
-      week: targetW,
-      scheduleRows: resolvedSchedule,
-      dateRange: resolvedDateRange,
-      approvalDate: resolvedApprovalDate,
-      themes: resolvedThemes
-    };
-
-    const p1 = resolvePlan(targetGrade, ppct.periods[0], `k${targetGrade}_t15`, overrides);
-    const p2 = resolvePlan(targetGrade, ppct.periods[1], `k${targetGrade}_t16`, overrides);
-
-    return {
-      plans: [p1, p2],
-      dateRange: resolvedDateRange,
-      approvalDate: resolvedApprovalDate,
-      scheduleRows: resolvedSchedule,
-      themes: resolvedThemes || getWeeklyIntegrationThemes(targetW)
-    };
+    return resolveWeekPlansForGradeShared(targetW, targetGrade, {
+      planVersionStore,
+      allMasterPlans,
+      images,
+      schoolSettings: localSettings,
+      ppctList,
+      ...(targetW === selectedWeek
+        ? {
+            scheduleRows: weeklyScheduleRows,
+            dateRange: customDateRange,
+            approvalDate: customApprovalDate,
+            themes: customWeeklyThemes
+          }
+        : {})
+    });
   };
 
   const handleExportWord = async (forceJoint = false, format: 'doc' | 'docx' = 'doc') => {
@@ -2943,14 +2298,29 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       return;
     }
     if (!isPaidDownloadUnlocked) {
+      if (weekQuota.isLimitedToSingleWeek && weekQuota.unlockedWeeks.length > 0 && !weekQuota.unlockedWeeks.includes(selectedWeek)) {
+        showToast(
+          `🔒 Gói 1 Tuần chỉ cho phép tải 1 tuần duy nhất (đã dùng cho Tuần ${weekQuota.unlockedWeeks.join(', ')}). Vui lòng mua thêm mã hoặc nâng cấp gói để tải Tuần ${selectedWeek}!`
+        );
+      }
       openDownloadUnlockModal(
         `Tải file Word (.${format.toUpperCase()})`,
         forceJoint ? (selectedWeek <= 18 ? 'hk1' : 'hk2') : 'week_1'
       );
       return;
     }
+    const quotaRes = await consumeWeekDownload(selectedWeek);
+    if (!quotaRes.allowed) {
+      showToast(`🔒 ${quotaRes.error || 'Gói 1 Tuần đã hết lượt tải tuần này.'}`);
+      openDownloadUnlockModal(`Tải file Word (.${format.toUpperCase()})`, 'week_1');
+      return;
+    }
     setIsExportingWord(true);
-    showToast(`⏳ Đang nhúng hình ảnh PNG chuẩn và tạo file Word (.${format.toUpperCase()}) in trực tiếp...`);
+    showToast(
+      quotaRes.newlyLockedWeek
+        ? `✅ Đã xác nhận tải Tuần ${quotaRes.newlyLockedWeek} (gói 1 Tuần). Đang tạo file Word (.${format.toUpperCase()})...`
+        : `⏳ Đang nhúng hình ảnh PNG chuẩn và tạo file Word (.${format.toUpperCase()}) in trực tiếp...`
+    );
     try {
       const isCustomView = !forceJoint && viewMode === 'custom_template' && customPlanState !== null;
       const isBundleView = forceJoint || viewMode === 'all_grades';
@@ -3068,6 +2438,23 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> GDPT 2018 · BGH
               </span>
+              {weekQuota.isLimitedToSingleWeek && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    weekQuota.unlockedWeeks.includes(selectedWeek)
+                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                      : weekQuota.remainingSlots > 0
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                  }`}
+                >
+                  {weekQuota.unlockedWeeks.includes(selectedWeek)
+                    ? `Gói 1 Tuần · Đã mở Tuần ${selectedWeek} (tải lại miễn phí)`
+                    : weekQuota.remainingSlots > 0
+                    ? `Gói 1 Tuần · Còn ${weekQuota.remainingSlots} lượt tải tuần`
+                    : `Gói 1 Tuần · Đã khóa (chỉ tải Tuần ${weekQuota.unlockedWeeks.join(', ')})`}
+                </span>
+              )}
             </div>
             <p className="text-slate-500 text-xs mt-0.5 tabular-nums">
               Hỗ trợ chỉnh sửa tất cả các phần, tự động lưu nháp liên tục và lưu lịch sử nhiều phiên bản.
@@ -3161,6 +2548,30 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 </>
               )}
             </button>
+
+            {onOpenWeeklyLibrary && (
+              <button
+                type="button"
+                onClick={onOpenWeeklyLibrary}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 shadow-2xs transition whitespace-nowrap shrink-0"
+                title="Mở Thư viện Giáo án Tuần: xem các tuần đã tạo & chỉnh sửa, quản lý hoặc tải trực tiếp"
+              >
+                <FolderArchive className="w-4 h-4 text-sky-600" />
+                <span>Thư Viện Tuần</span>
+              </button>
+            )}
+
+            {onOpenOerPlatformSearch && (
+              <button
+                type="button"
+                onClick={onOpenOerPlatformSearch}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300 shadow-2xs transition whitespace-nowrap shrink-0"
+                title="Tìm kiếm các hệ thống học liệu cho phép đăng tải giáo án miễn phí hoặc chỉ cần đăng nhập"
+              >
+                <Compass className="w-4 h-4 text-blue-600" />
+                <span>Tìm Nơi Up Học Liệu</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -3481,10 +2892,80 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               title="Rà soát đối chiếu tên bài TKB vs Giáo án, động tác, trò chơi và năng lực giảm tải cho HS khuyết tật chuẩn SGK"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-200" />
-              <span>Rà Soát & Đồng Bộ SGK</span>
+              <span>Rà Soát &amp; Đồng Bộ SGK</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${auditReport.allPassed ? 'bg-emerald-400 text-emerald-950' : 'bg-amber-400 text-amber-950'}`}>
                 {auditReport.overallScore}%
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSgvModalOpen(true)}
+              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
+              title="Mở Sách Giáo Viên (SGV), cây thư mục theo bài học và tra cứu hướng dẫn dạy học"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-teal-100" />
+              <span>Sách Giáo Viên (SGV)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                let syncedSgvCount = 0;
+                let syncedFitnessOnlyCount = 0;
+                const syncedGradeSet = new Set<number>();
+                const updated = plansByGrade.map((p) => {
+                  const sgvUnit = findOfficialSgvLesson(p.grade, p.title, p.topic);
+                  if (sgvUnit) {
+                    syncedSgvCount += 1;
+                    syncedGradeSet.add(p.grade);
+                    return {
+                      ...p,
+                      rows: applySgvOfficialLessonToRows(
+                        sgvUnit,
+                        p.grade,
+                        p.title || sgvUnit.title,
+                        images,
+                        p.week || selectedWeek,
+                        p.lessonNum
+                      )
+                    };
+                  }
+                  // Grades 2, 4 or Review weeks: still synchronize weekly PPCT-partitioned 3.5 Phát triển thể lực!
+                  syncedFitnessOnlyCount += 1;
+                  return {
+                    ...p,
+                    rows: ensureWeeklyFitnessRowInRows(
+                      p.rows,
+                      p.grade,
+                      p.title,
+                      p.topic,
+                      p.week || selectedWeek,
+                      p.lessonNum
+                    )
+                  };
+                });
+
+                recordHistory(updated);
+                const gradesList = Array.from(syncedGradeSet)
+                  .sort((a, b) => a - b)
+                  .map((g) => `K${g}`)
+                  .join(', ');
+                const extraFitnessNote =
+                  syncedFitnessOnlyCount > 0
+                    ? ` + bổ sung Phát triển thể lực (3.5) chia theo tiết cho ${syncedFitnessOnlyCount} giáo án còn lại`
+                    : '';
+                showToast(
+                  syncedSgvCount > 0
+                    ? `✓ Đã đồng bộ SGV chia theo tiết PPCT cho ${syncedSgvCount} giáo án (${gradesList})${extraFitnessNote} Tuần ${selectedWeek}!`
+                    : `✓ Đã bổ sung & chia theo tiết PPCT mục Phát triển thể lực (3.5) cho ${syncedFitnessOnlyCount} giáo án Tuần ${selectedWeek}!`
+                );
+              }}
+              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-2xs transition"
+              title="Đồng bộ SGV chia theo tiết PPCT (Kiến thức mới, Luyện tập, Trò chơi, Phát triển thể lực 3.5, Vận dụng) cho toàn bộ các khối trong tuần"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
+              <span>Đồng Bộ SGV</span>
             </button>
 
             <button
@@ -3979,11 +3460,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                     />
                   </div>
                 </div>
-              ) : (
-                <p className="text-[11px] text-slate-600 pt-1">
-                  Giáo viên phụ trách: <strong>{localSettings.teacherName || 'LÊ QUỐC HƯNG'}</strong> · Năm học: <strong>{localSettings.schoolYear || '2026 - 2027'}</strong>
-                </p>
-              )}
+              ) : null}
             </div>
 
             {/* ACTION TOOLBAR SPECIFIC TO WEEKLY PLAN & PPCT AUDIT */}
@@ -4659,6 +4136,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                         </div>
                       </div>
                     </div>
+
                   </div>
                 ) : (
                   <div className="pl-3 space-y-2 text-xs text-slate-700 leading-relaxed">
@@ -4735,34 +4213,62 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                         plan.lessonNum,
                         plan.title
                       );
-                      const primaryLabel = plan.integrations?.addressLabel || officialInteg.addressLabel;
-                      const primaryContent = plan.integrations?.addressContent || officialInteg.addressContent;
+                      const isStaleFallbackText = (t: string) =>
+                        /Giữ khoảng cách an toàn khi tập luyện,\s*hợp tác thân thiện với bạn và giữ gìn vệ sinh sân bãi sạch đẹp/i.test(t) ||
+                        /Rèn ý thức tự giác,\s*hợp tác với bạn,\s*tuân thủ quy tắc an toàn khi tập luyện và chơi trò chơi/i.test(t) ||
+                        /Giữ gìn vệ sinh sân tập sạch sẽ,\s*thu dọn và bảo quản dụng cụ đúng nơi quy định sau tiết học/i.test(t) ||
+                        /Quan sát tranh ảnh\/học liệu số minh họa tư thế bài học an toàn theo hướng dẫn của giáo viên/i.test(t);
+
+                      const rawPrimaryContent = (plan.integrations?.addressContent || officialInteg.addressContent || '').trim();
+                      const primaryContent = isStaleFallbackText(rawPrimaryContent) ? '' : rawPrimaryContent;
+                      const primaryLabel = (plan.integrations?.addressLabel || officialInteg.addressLabel || 'Tích hợp').trim();
+                      const isGeneralKnowledgeLabel = /kiến thức chung|vệ sinh\s*&\s*dinh dưỡng/i.test(primaryLabel);
                       const domainTags = (
-                        (plan.integrations?.domains && plan.integrations.domains.length > 0
+                        (plan.integrations?.domains && plan.integrations.domains.length > 0 && primaryContent
                           ? plan.integrations.domains
                           : officialInteg.domains) || []
-                      ) as IntegrationDomainTag[];
-                      const normPrimary = primaryContent.trim().toLowerCase();
-                      const digitalDesc = (plan.integrations?.digitalDescription || officialInteg.digitalDescription || '').trim();
+                      ).slice(0, 2) as IntegrationDomainTag[];
+                      const normPrimary = primaryContent.toLowerCase();
+                      const rawDigitalDesc = (plan.integrations?.digitalDescription || officialInteg.digitalDescription || '').trim();
+                      const digitalDesc = isStaleFallbackText(rawDigitalDesc) ? '' : rawDigitalDesc;
                       const digitalSkill = (plan.integrations?.digitalSkill || officialInteg.digitalSkill || '').trim();
-                      const lifeSkills = (plan.integrations?.lifeSkills || officialInteg.lifeSkills || '').trim();
-                      const envText = (plan.integrations?.environmentalEducation || officialInteg.environmentalEducation || '').trim();
+                      const rawLifeSkills = (plan.integrations?.lifeSkills || officialInteg.lifeSkills || '').trim();
+                      const lifeSkills = isStaleFallbackText(rawLifeSkills) ? '' : rawLifeSkills;
+                      const rawEnvText = (plan.integrations?.environmentalEducation || officialInteg.environmentalEducation || '').trim();
+                      const envText = isStaleFallbackText(rawEnvText) ? '' : rawEnvText;
 
-                      const showDigitalExtra =
-                        Boolean(digitalDesc) && digitalDesc.toLowerCase() !== normPrimary;
-                      const showLifeSkillsExtra =
-                        Boolean(lifeSkills) &&
+                      const integItems: Array<{ label: string; text: string }> = [];
+                      if (primaryContent && !isGeneralKnowledgeLabel) {
+                        integItems.push({ label: primaryLabel, text: primaryContent });
+                      }
+                      if (integItems.length < 2 && digitalDesc && digitalDesc.toLowerCase() !== normPrimary) {
+                        integItems.push({
+                          label: `Năng lực số${digitalSkill ? ` (${digitalSkill})` : ''}`,
+                          text: digitalDesc
+                        });
+                      }
+                      if (
+                        integItems.length < 2 &&
+                        lifeSkills &&
                         lifeSkills.toLowerCase() !== normPrimary &&
-                        lifeSkills.toLowerCase() !== digitalDesc.toLowerCase();
-                      const showEnvExtra =
-                        Boolean(envText) &&
+                        lifeSkills.toLowerCase() !== digitalDesc.toLowerCase()
+                      ) {
+                        integItems.push({ label: 'Kỹ năng sống & An toàn', text: lifeSkills });
+                      }
+                      if (
+                        integItems.length < 2 &&
+                        envText &&
                         envText.toLowerCase() !== normPrimary &&
-                        envText.toLowerCase() !== lifeSkills.toLowerCase();
+                        envText.toLowerCase() !== lifeSkills.toLowerCase()
+                      ) {
+                        integItems.push({ label: 'Bảo vệ môi trường', text: envText });
+                      }
+                      if (integItems.length === 0) return null;
 
                       return (
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-bold text-slate-900">4. Tích hợp liên môn:</p>
+                            <p className="font-bold text-slate-900">4. Tích hợp:</p>
                             {domainTags.map((tag) => {
                               const meta = INTEGRATION_DOMAIN_META[tag];
                               if (!meta) return null;
@@ -4777,32 +4283,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                             })}
                           </div>
                           <ul className="pl-4 space-y-0.5 mt-0.5 list-none">
-                            <li>
-                              <span className="font-semibold text-slate-800">- {primaryLabel}:</span>{' '}
-                              {primaryContent}
-                            </li>
-                            {showDigitalExtra && (
-                              <li>
-                                <span className="font-semibold text-slate-800">
-                                  - Năng lực số{digitalSkill ? ` (${digitalSkill})` : ''}:
-                                </span>{' '}
-                                {digitalDesc}
+                            {integItems.slice(0, 2).map((item, iIdx) => (
+                              <li key={iIdx}>
+                                <span className="font-semibold text-slate-800">- {item.label}:</span>{' '}
+                                {item.text}
                               </li>
-                            )}
-                            {showLifeSkillsExtra && (
-                              <li>
-                                <span className="font-semibold text-slate-800">- Kỹ năng sống &amp; An toàn:</span>{' '}
-                                {lifeSkills}
-                              </li>
-                            )}
-                            <li>
-                              <span className="font-semibold text-slate-800">
-                                - {showEnvExtra ? 'Bảo vệ môi trường & An toàn sân bãi' : 'Mạch Kiến thức chung'}:
-                              </span>{' '}
-                              {showEnvExtra
-                                ? envText
-                                : GENERAL_KNOWLEDGE_THREAD_NOTE.replace(/^Mạch Kiến thức chung:\s*/i, '')}
-                            </li>
+                            ))}
                           </ul>
                         </div>
                       );
@@ -5127,11 +4613,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                                           style={{ maxHeight: `${imageHeight}px` }}
                                                           className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                                         />
-                                                        {im.title && (
-                                                          <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5">
-                                                            {im.title}
-                                                          </p>
-                                                        )}
                                                       </div>
                                                     ))}
                                                   </div>
@@ -5157,11 +4638,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                                       style={{ maxHeight: `${imageHeight}px` }}
                                                       className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                                     />
-                                                    {im.title && (
-                                                      <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5">
-                                                        {im.title}
-                                                      </p>
-                                                    )}
                                                   </div>
                                                 ))}
                                               </div>
@@ -5574,11 +5050,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                                 style={{ maxHeight: `${imageHeight}px` }}
                                                 className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                               />
-                                              {showImageCaptions && cImg.title && (
-                                                <p className="text-[10px] text-slate-600 italic mt-0.5">
-                                                  {cImg.title}
-                                                </p>
-                                              )}
                                               <ImageProvenanceTooltip
                                                 image={{
                                                   title: cImg.title || row.contentImgTitle || movementName,
@@ -5713,11 +5184,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                             style={{ maxHeight: `${imageHeight}px` }}
                                             className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                           />
-                                          {gvImg.title && (
-                                            <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5 truncate" title={gvImg.title}>
-                                              {gvImg.title}
-                                            </p>
-                                          )}
                                           <button
                                             onClick={() => handleRemoveGvImage(plan.id, rowIdx, gvIdx)}
                                             className="absolute top-1 right-1 bg-red-600 hover:bg-red-700 text-white p-1 rounded text-[10px] shadow-xs no-print transition"
@@ -5773,11 +5239,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                           style={{ maxHeight: `${imageHeight}px` }}
                                           className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                         />
-                                        {gvImg.title && (
-                                          <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5 truncate">
-                                            {gvImg.title}
-                                          </p>
-                                        )}
                                       </div>
                                     ))}
                                   </div>
@@ -5868,11 +5329,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                             style={{ maxHeight: `${imageHeight}px` }}
                                             className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                           />
-                                          {diag.title && (
-                                            <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5 truncate" title={diag.title}>
-                                              {diag.title}
-                                            </p>
-                                          )}
                                           <button
                                             onClick={() => handleRemoveDiagram(plan.id, rowIdx, diagIdx)}
                                             className="absolute top-1 right-1 bg-red-600 hover:bg-red-700 text-white p-1 rounded text-[10px] shadow-xs no-print transition"
@@ -5936,11 +5392,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                                             style={{ maxHeight: `${imageHeight}px` }}
                                             className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
                                           />
-                                          {diag.title && (
-                                            <p className="text-[9.5px] text-slate-700 font-semibold mt-0.5 truncate">
-                                              {diag.title}
-                                            </p>
-                                          )}
                                         </div>
                                       ))}
                                     </div>
@@ -6702,6 +6153,91 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         imageMaxHeightPt={Math.max(82, Math.min(120, Math.round(imageHeight * 0.85)))}
         layoutBlueprint={activeLayoutBlueprint || null}
         showToast={showToast}
+      />
+
+      <SgvGuideModal
+        isOpen={isSgvModalOpen}
+        onClose={() => setIsSgvModalOpen(false)}
+        activeGrade={
+          viewMode.startsWith('grade_')
+            ? Number(viewMode.replace('grade_', ''))
+            : currentMasterPlan?.grade || initialGrade || 3
+        }
+        activeWeek={selectedWeek}
+        activeLessonNum={
+          (() => {
+            const gTarget = viewMode.startsWith('grade_')
+              ? Number(viewMode.replace('grade_', ''))
+              : currentMasterPlan?.grade || initialGrade || 3;
+            const matchPlan = plansByGrade.find((p) => p.grade === gTarget);
+            return matchPlan?.lessonNum || currentMasterPlan?.lessonNum;
+          })()
+        }
+        activeTitle={
+          (() => {
+            const gTarget = viewMode.startsWith('grade_')
+              ? Number(viewMode.replace('grade_', ''))
+              : currentMasterPlan?.grade || initialGrade || 3;
+            const matchPlan = plansByGrade.find((p) => p.grade === gTarget);
+            return matchPlan?.title || currentMasterPlan?.title || initialTitle;
+          })()
+        }
+        activeTopic={
+          (() => {
+            const gTarget = viewMode.startsWith('grade_')
+              ? Number(viewMode.replace('grade_', ''))
+              : currentMasterPlan?.grade || initialGrade || 3;
+            const matchPlan = plansByGrade.find((p) => p.grade === gTarget);
+            return matchPlan?.topic || currentMasterPlan?.topic || initialTopic;
+          })()
+        }
+        images={images}
+        onApplySgvLesson={(sgvUnit: SgvLessonUnit, unitPeriodIndex?: number) => {
+          const sameGradePlans = plansByGrade.filter((p) => p.grade === sgvUnit.grade);
+          const updated = plansByGrade.map((p) => {
+            if (p.grade !== sgvUnit.grade) return p;
+            // When 2 periods of the same grade exist in the week, let each period resolve its OWN PPCT slot (e.g. T25 = Tiết 1/3, T26 = Tiết 2/3)
+            const explicitForThisPlan = sameGradePlans.length === 1 ? unitPeriodIndex : undefined;
+            const newRows = applySgvOfficialLessonToRows(
+              sgvUnit,
+              p.grade,
+              p.title || sgvUnit.title,
+              images,
+              p.week || selectedWeek,
+              p.lessonNum,
+              explicitForThisPlan
+            );
+            return {
+              ...p,
+              rows: newRows
+            };
+          });
+          recordHistory(updated);
+          showToast(
+            `✓ Đã chia tiết theo PPCT & áp dụng SGV Lớp ${sgvUnit.grade} (${sgvUnit.sgvPages}): "${sgvUnit.title}" vào giáo án Tuần ${selectedWeek}!`
+          );
+        }}
+        onInsertSgvSection={(payload: SgvInsertPayload) => {
+          const activeTargetGrade = viewMode.startsWith('grade_')
+            ? Number(viewMode.replace('grade_', ''))
+            : payload.lesson.grade;
+          const hasMatchingGrade = plansByGrade.some((p) => p.grade === activeTargetGrade);
+          const resolvedGrade = hasMatchingGrade
+            ? activeTargetGrade
+            : currentMasterPlan?.grade || initialGrade || payload.lesson.grade;
+
+          const updated = plansByGrade.map((p) => {
+            if (p.grade !== resolvedGrade) return p;
+            return {
+              ...p,
+              rows: insertSgvSectionIntoRows(p.rows, payload)
+            };
+          });
+          recordHistory(updated);
+          showToast(
+            `✓ Đã chèn ${payload.targetLabel} (${payload.lesson.title}) vào Giáo án Lớp ${resolvedGrade} · Tuần ${selectedWeek}!`
+          );
+        }}
       />
     </div>
   );

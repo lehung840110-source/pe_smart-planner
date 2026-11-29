@@ -45,7 +45,8 @@ import {
   buildDonationVietQrUrl,
   canDownloadScopeByPlan,
   formatVnd,
-  getShortPaidPlanBadge
+  getShortPaidPlanBadge,
+  getWeekQuotaStatus
 } from '../utils/subscriptionPlans';
 import {
   buildPaymentProofToAdminEmail,
@@ -216,7 +217,7 @@ async function buildIntegratedSummaryDocxBlob(
         domains ? `<b>[${escapeHtml(domains)}]</b>` : '',
         addrLabel ? `<b>${escapeHtml(addrLabel)}:</b> ` : '',
         escapeHtml(addrContent),
-        nls ? `<br/><i>Năng lực số: ${escapeHtml(nls)}</i>` : '',
+        nls ? `<br/><i>Năng lực số: ${escapeHtml(nls)}</i>` : ''
       ].filter(Boolean);
 
       return `
@@ -249,8 +250,8 @@ async function buildIntegratedSummaryDocxBlob(
       </style>
     </head>
     <body>
-      <h1>KẾ HOẠCH DẠY HỌC &amp; ĐỊA CHỈ TÍCH HỢP MÔN GIÁO DỤC THỂ CHẤT — LỚP ${grade}</h1>
-      <h2>${escapeHtml(scopeMeta.label)} · Bộ sách Kết nối tri thức với cuộc sống</h2>
+      <h1>KẾ HOẠCH DẠY HỌC &amp; ĐỊA CHỈ TÍCH HỢP MÔN GDTC — LỚP ${grade}</h1>
+      <h2>${escapeHtml(scopeMeta.label)} · Bộ sách Kết nối tri thức với cuộc sống · Chuẩn GDPT 2018</h2>
       <div class="meta">
         Đơn vị: <b>${escapeHtml(schoolName)}</b> &nbsp;|&nbsp; Năm học: <b>${escapeHtml(schoolYear)}</b> &nbsp;|&nbsp; Giáo viên: <b>${escapeHtml(teacherName)}</b>
       </div>
@@ -259,9 +260,9 @@ async function buildIntegratedSummaryDocxBlob(
           <tr>
             <th style="width:9%;">Tuần</th>
             <th style="width:9%;">Tiết PPCT</th>
-            <th style="width:20%;">Chủ đề / Mạch nội dung</th>
-            <th style="width:26%;">Tên bài học (SGK Kết nối tri thức)</th>
-            <th style="width:36%;">Nội dung Giáo án tích hợp (KNS, BVMT, QCN, ATGT, QPAN, NLS)</th>
+            <th style="width:19%;">Chủ đề / Mạch nội dung</th>
+            <th style="width:25%;">Tên bài học (SGK Kết nối tri thức)</th>
+            <th style="width:38%;">Tích hợp liên môn (KNS, BVMT, QCN, ATGT, QPAN, NLS)</th>
           </tr>
         </thead>
         <tbody>
@@ -333,7 +334,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   layoutBlueprint,
   showToast,
 }) => {
-  const { user, redeemLicenseKey, submitPaymentProof, getMyPaymentRequests, refreshUser } = useAuth();
+  const { user, redeemLicenseKey, consumeWeekDownload, submitPaymentProof, getMyPaymentRequests, refreshUser } = useAuth();
   const [targetGrade, setTargetGrade] = useState<BundleGradeTarget>(initialGrade);
   const [scope, setScope] = useState<SemesterExportScope>(initialScope);
   const [selectedSingleWeek, setSelectedSingleWeek] = useState<number>(currentWeek || 1);
@@ -364,21 +365,24 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
 
   const isAdmin = user?.planTier === 'admin_lifetime';
   const isPaidActive = user?.planTier === 'paid' && user?.hasFullAccess !== false;
-  const isScopeUnlocked = (s: SemesterExportScope) => canDownloadScopeByPlan(user, s);
+  const weekQuota = getWeekQuotaStatus(user, selectedSingleWeek);
+  const isScopeUnlocked = (s: SemesterExportScope) =>
+    canDownloadScopeByPlan(user, s, s === 'week_1' ? selectedSingleWeek : undefined);
   const canDownloadCurrentSelection = isScopeUnlocked(scope);
 
   useEffect(() => {
     if (isOpen) {
       setTargetGrade(initialGrade);
       setScope(initialScope);
-      setSelectedSingleWeek(currentWeek || 1);
+      const startWeek = currentWeek || 1;
+      setSelectedSingleWeek(startWeek);
       setErrorMsg(null);
       setUnlockNotice(null);
       setProofNotice(null);
       setProgressPercent(0);
       setProgressLabel('');
       setQrFailed(false);
-      setShowPaymentPanel(!canDownloadScopeByPlan(user, initialScope));
+      setShowPaymentPanel(!canDownloadScopeByPlan(user, initialScope, initialScope === 'week_1' ? startWeek : undefined));
       cancelRef.current = false;
 
       if (user) {
@@ -394,8 +398,19 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
 
   useEffect(() => {
     if (!isOpen) return;
-    setShowPaymentPanel(!canDownloadScopeByPlan(user, scope));
-  }, [isOpen, scope, user?.planTier, user?.paidPlanId, user?.hasFullAccess]);
+    setShowPaymentPanel(
+      !canDownloadScopeByPlan(user, scope, scope === 'week_1' ? selectedSingleWeek : undefined)
+    );
+  }, [
+    isOpen,
+    scope,
+    selectedSingleWeek,
+    user?.planTier,
+    user?.paidPlanId,
+    user?.hasFullAccess,
+    user?.weekDownloadQuota,
+    user?.unlockedWeeks?.join(',')
+  ]);
 
   useEffect(() => {
     if (targetGrade === 'all' && packageMode === 'single_docx') {
@@ -660,7 +675,11 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
       const res = await redeemLicenseKey(cleaned);
       if (res.success) {
         setLicenseCodeInput('');
-        const unlockedCurrent = canDownloadScopeByPlan(res.user, scope);
+        const unlockedCurrent = canDownloadScopeByPlan(
+          res.user,
+          scope,
+          scope === 'week_1' ? selectedSingleWeek : undefined
+        );
         let nextScope = scope;
         if (!unlockedCurrent) {
           if (res.planId === 'week_1' || res.planId === 'month_1') {
@@ -671,7 +690,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
             setScope('hk1');
           }
         }
-        if (canDownloadScopeByPlan(res.user, nextScope)) {
+        if (canDownloadScopeByPlan(res.user, nextScope, nextScope === 'week_1' ? selectedSingleWeek : undefined)) {
           setShowPaymentPanel(false);
         }
         const activeLabel = res.planLabel || getShortPaidPlanBadge(res.user?.paidPlanId);
@@ -715,8 +734,32 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   const handleStartExport = async () => {
     if (!canDownloadCurrentSelection) {
       scrollToPaymentPanel();
-      showToast('🔒 Tính năng tải về đang khóa. Vui lòng chuyển khoản, tải ảnh lên để nhận Mã & Link kích hoạt!');
+      showToast(
+        weekQuota.lockedReason ||
+          '🔒 Tính năng tải về đang khóa. Vui lòng chuyển khoản, tải ảnh lên để nhận Mã & Link kích hoạt!'
+      );
       return;
+    }
+
+    // For single-week package (week_1), verify & lock this chosen week on the server BEFORE generating file
+    if (scope === 'week_1' && weekQuota.isLimitedToSingleWeek) {
+      const consumeRes = await consumeWeekDownload(selectedSingleWeek);
+      if (!consumeRes.allowed) {
+        setShowPaymentPanel(true);
+        setUnlockNotice({
+          type: 'error',
+          text:
+            consumeRes.error ||
+            `Gói 1 Tuần chỉ cho phép tải 1 tuần duy nhất. Các tuần khác đã bị khóa.`
+        });
+        showToast(consumeRes.error || '🔒 Gói 1 Tuần đã hết lượt chọn tuần!');
+        return;
+      }
+      if (consumeRes.newlyLockedWeek) {
+        showToast(
+          `🔒 Đã ghi nhận tải Tuần ${consumeRes.newlyLockedWeek} cho Gói 1 Tuần (các tuần khác sẽ tự động khóa).`
+        );
+      }
     }
 
     setIsExporting(true);
@@ -924,7 +967,25 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                 ) : isPaidActive ? (
                   canDownloadCurrentSelection ? (
                     <>
-                      <strong>Đã kích hoạt {user?.paidPlanLabel || `Gói ${getShortPaidPlanBadge(user?.paidPlanId)}`}</strong> (còn {user?.daysRemaining ?? 0} ngày · Đã mở khóa tải 0 đ)
+                      <strong>Đã kích hoạt {user?.paidPlanLabel || `Gói ${getShortPaidPlanBadge(user?.paidPlanId)}`}</strong>{' '}
+                      {weekQuota.isLimitedToSingleWeek ? (
+                        weekQuota.unlockedWeeks.length > 0 ? (
+                          <>
+                            (chỉ mở khóa <strong>{weekQuota.unlockedWeeks.map((w) => `Tuần ${w}`).join(', ')}</strong> · còn {weekQuota.remainingSlots} lượt chọn tuần mới)
+                          </>
+                        ) : (
+                          <>
+                            (còn <strong>{weekQuota.remainingSlots}</strong> lượt tải <strong>1 tuần duy nhất</strong> — sau khi tải sẽ khóa các tuần khác)
+                          </>
+                        )
+                      ) : (
+                        <>(còn {user?.daysRemaining ?? 0} ngày · Đã mở khóa tải 0 đ)</>
+                      )}
+                    </>
+                  ) : weekQuota.isLimitedToSingleWeek && scope === 'week_1' && weekQuota.lockedReason ? (
+                    <>
+                      <strong>Đã dùng hết lượt Gói 1 Tuần</strong> (đã tải{' '}
+                      <strong>{weekQuota.unlockedWeeks.map((w) => `Tuần ${w}`).join(', ')}</strong>) · Tuần {selectedSingleWeek} đang khóa — mua thêm gói Tuần (20k) hoặc nâng cấp Học Kỳ / Cả Năm
                     </>
                   ) : (
                     <>

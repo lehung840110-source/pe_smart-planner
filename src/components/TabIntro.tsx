@@ -38,10 +38,12 @@ import {
   Copy,
   Check,
   Globe,
-  FolderArchive
+  FolderArchive,
+  Compass
 } from 'lucide-react';
 import { IntroSlideDeck, IntroSlideLiveStats } from './IntroSlideDeck';
 import { DonationSupportCard } from './DonationSupportCard';
+import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 
@@ -55,6 +57,9 @@ interface TabIntroProps {
   onOpenSettings?: () => void;
   onOpenSemesterBundle?: (grade: GradeLevel, scope: SemesterExportScope) => void;
   onOpenGradeTextbook?: (grade: GradeLevel) => void;
+  onOpenWeeklyLibrary?: () => void;
+  onOpenOerPlatformSearch?: () => void;
+  savedWeeksCount?: number;
   showToast?: (msg: string) => void;
   liveStats?: IntroSlideLiveStats;
 }
@@ -69,6 +74,9 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   onOpenSettings,
   onOpenSemesterBundle,
   onOpenGradeTextbook,
+  onOpenWeeklyLibrary,
+  onOpenOerPlatformSearch,
+  savedWeeksCount = 0,
   showToast,
   liveStats
 }) => {
@@ -102,16 +110,16 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     {
       icon: ShieldCheck,
       color: 'text-indigo-600 bg-indigo-50 border-indigo-200',
-      title: 'Chuẩn hóa sư phạm, phân hóa đối tượng & hỗ trợ HS khuyết tật',
-      problem: 'Rà soát thủ công dễ sót mục tiêu Năng lực số, Giáo dục môi trường, tách phần lý thuyết mới/ôn tập hoặc thiếu điều chỉnh cho học sinh khuyết tật, chưa hoàn thành.',
-      solution: 'Tự động lọc nội dung cô đọng, chỉ diễn giải kỹ thuật ở động tác mới, bổ sung sẵn mục giảm tải hòa nhập và kiểm định độ khớp 100% với SGK trước khi xuất bản.'
+      title: 'Tạm biệt giáo án “tuần nào cũng lặp lại một mẫu” — Đúng tinh thần GDPT 2018',
+      problem: 'Nhiều mẫu giáo án sẵn có chỉ thay tên bài trong khi cột Giáo viên – Học sinh tuần nào cũng na ná nhau, nặng câu chữ mà chưa làm rõ học sinh học được gì, rèn kỹ năng – phẩm chất gì và phân hóa ra sao.',
+      solution: 'Tự động phân tích chuyên sâu theo từng động tác, trò chơi và bài tập thể lực (đồng bộ cả 5 khối K1–K5): nêu rõ năng lực vận động, tự sửa lỗi – tìm hỗ trợ, phân hóa CHT/HT/HTT, giảm tải HS khuyết tật và chỉ chèn tích hợp ở tiết thực sự có địa chỉ.'
     },
     {
       icon: History,
       color: 'text-amber-600 bg-amber-50 border-amber-200',
-      title: 'Chống mất bản sửa cuối & kế thừa mẫu giáo án riêng của trường',
-      problem: 'Sửa nhiều lần dễ thất lạc phiên bản ưng ý nhất, hoặc giáo viên có mẫu giáo án Word/PDF riêng muốn đưa vào để chỉnh sửa và tái sử dụng nhanh.',
-      solution: 'Lưu nháp tự động liên tục + lịch sử phiên bản chọn bản hoàn hảo nhất; phân tích đa nhiệm tệp tải lên thành "Mẫu mới từ người dùng" và đồng bộ qua tài khoản.'
+      title: 'Toàn quyền tùy chỉnh, chống mất bản sửa cuối & kế thừa mẫu riêng của trường',
+      problem: 'Sửa nhiều lần dễ thất lạc phiên bản ưng ý nhất, hoặc giáo viên muốn tự bổ sung ý sư phạm riêng, nạp mẫu giáo án Word/PDF của nhà trường để tái sử dụng nhanh.',
+      solution: 'Giáo viên chỉnh sửa trực tiếp mọi ô bất cứ lúc nào, lưu nháp tự động + lịch sử phiên bản; phân tích đa nhiệm tệp tải lên thành "Mẫu mới từ người dùng" và đồng bộ an toàn qua tài khoản.'
     }
   ];
 
@@ -152,8 +160,8 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     },
     {
       badge: 'Tab 5',
-      title: 'Sinh Giáo Án Tuần Mới & Rà Soát 100%',
-      desc: 'Tự nhận diện động tác mới vs ôn tập theo PPCT tích hợp, đổi chữ hoa/thường nhanh, tự động chèn ảnh SGK chuẩn và chấm điểm mức độ khớp chương trình.',
+      title: 'Sinh Giáo Án Phân Tích Năng Lực & Đồng Bộ 5 Khối',
+      desc: 'Tự động chia tiết học mới – ôn tập – thể lực theo PPCT & SGV cả 5 khối; phân tích phẩm chất – năng lực riêng từng động tác, phân hóa CHT/HT/HTT và chèn tích hợp đúng địa chỉ.',
       icon: Wand2,
       actionLabel: 'Mở Tab 5',
       onClick: () => onNavigateTab('tab-generator')
@@ -253,30 +261,30 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           <div className="space-y-3 max-w-3xl">
             <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1 rounded-full text-[11px] font-semibold text-sky-200">
               <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Giải pháp số hóa Kế hoạch bài dạy GDTC Tiểu học · Chương trình GDPT 2018</span>
+              <span>Chuẩn tinh thần GDPT 2018 · Chiến lược 6C · Lấy học sinh làm trung tâm</span>
             </div>
 
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-snug">
-              PE SmartPlan — Trợ Lý Thiết Kế & Chuẩn Hóa Giáo Án Giáo Dục Thể Chất
+              PE SmartPlan — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
             </h2>
 
             <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
-              Giải pháp soạn Kế hoạch bài dạy thông minh <strong>“Tất cả trong 1”</strong> dành riêng cho giáo viên Giáo dục Thể chất: tích hợp tự động PPCT cả 5 khối, sở hữu bộ thư viện lên tới <strong>308 hình ảnh SGK từ Khối 1 đến Khối 5</strong>, <strong>Studio vẽ sơ đồ đội hình mạnh mẽ &amp; linh hoạt</strong>, kết nối trực tiếp tài liệu <strong>Google Docs / Google Drive</strong> và xuất Word/PDF A4 — giúp Quý thầy cô tiết kiệm tối đa thời gian, công sức soạn giảng và nâng cao vượt trội chất lượng dạy học động tác.
+              Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (đặc biệt cấp Tiểu học). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>308+ ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong> và xuất Word/PDF A4 gọn đẹp.
             </p>
 
             {/* Key Value Stats Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
               <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-emerald-300 tabular-nums">308+ Hình Ảnh</div>
-                <div className="text-[11px] text-blue-100/85">Thư viện chuẩn SGK từ Khối 1 đến Khối 5</div>
+                <div className="text-base sm:text-lg font-extrabold text-emerald-300">Phân Tích Năng Lực</div>
+                <div className="text-[11px] text-blue-100/85">Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT</div>
               </div>
               <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-sky-300">Studio Sơ Đồ Pro</div>
-                <div className="text-[11px] text-blue-100/85">Nối nét liền/đứt, xoay góc, Mirror, lưới ô</div>
+                <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">Đồng Bộ 5 Khối · 308+ Ảnh</div>
+                <div className="text-[11px] text-blue-100/85">Chia tiết SGV/PPCT, thể lực &amp; Studio sơ đồ Pro</div>
               </div>
               <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-amber-300">Tích Hợp Tự Động</div>
-                <div className="text-[11px] text-blue-100/85">Kết nối Google Docs / Drive &amp; Word A4</div>
+                <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; 6C</div>
+                <div className="text-[11px] text-blue-100/85">Tích hợp đúng địa chỉ · Tùy chỉnh &amp; Xuất A4</div>
               </div>
             </div>
 
@@ -289,6 +297,28 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                 <Wand2 className="w-4 h-4" />
                 <span>Bắt Đầu Soạn Giáo Án (Tab 5)</span>
               </button>
+              {onOpenWeeklyLibrary && (
+                <button
+                  type="button"
+                  onClick={onOpenWeeklyLibrary}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <FolderArchive className="w-4 h-4 text-sky-200" />
+                  <span>
+                    Thư Viện Giáo Án {savedWeeksCount > 0 ? `(${savedWeeksCount} tuần đã lưu)` : '(Tải trực tiếp)'}
+                  </span>
+                </button>
+              )}
+              {onOpenOerPlatformSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenOerPlatformSearch}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Compass className="w-4 h-4 text-sky-300" />
+                  <span>Tìm Hệ Thống Up Giáo Án Miễn Phí</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onNavigateTab('tab-export')}
@@ -441,19 +471,19 @@ export const TabIntro: React.FC<TabIntroProps> = ({
         </div>
       </section>
 
-      {/* 1A. Unique All-in-One Competitive Advantages */}
+      {/* 1A. Core GDPT 2018 Pedagogical Value & Differentiators */}
       <section className="bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/80 rounded-2xl border border-emerald-200/80 p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 max-w-3xl">
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100/90 px-2.5 py-0.5 rounded-md">
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              Ưu Điểm Nổi Trội Độc Quyền Trong Một Ứng Dụng Duy Nhất
+              Giá Trị Cốt Lõi Theo Tinh Thần GDPT 2018 · Dạy Học GDTC Phát Triển Năng Lực
             </span>
             <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-              Vì Sao PE SmartPlan Khác Biệt Hoàn Toàn So Với Các Công Cụ Soạn Thảo Thông Thường?
+              Vì Sao Giáo Án Của PE SmartPlan Có Giá Trị Sử Dụng Thực Sự Thay Vì Lặp Lại Một Mẫu Mặc Định?
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Không có ứng dụng đơn lẻ nào tích hợp trọn vẹn từ kho ảnh SGK chuẩn, công cụ vẽ sơ đồ đội hình chuyên sâu, sinh giáo án tự động theo PPCT đến kết nối trực tiếp tài liệu Google Docs &amp; Google Drive ngay trong cùng một không gian làm việc.
+              Trong GDPT 2018, học động tác mới hay ôn động tác cũ không phải mục đích cuối cùng mà là <strong>phương tiện</strong> để học sinh tự trải nghiệm, nhận biết cơ thể, hình thành kỹ năng vận động và bộc lộ phẩm chất. PE SmartPlan tự động phân tích điều đó vào thẳng từng tiết dạy, đồng thời để giáo viên toàn quyền điều chỉnh khi cần bổ sung.
             </p>
           </div>
           {isGuest && (
@@ -468,52 +498,127 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           )}
         </div>
 
+        {/* Contrast Strip: Generic Template vs GDPT 2018 Competency-Driven PE SmartPlan */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="rounded-xl bg-rose-50/60 border border-rose-200/80 p-3.5 space-y-1.5">
+            <div className="font-extrabold text-rose-800 text-[11.5px] uppercase tracking-wide">
+              Giáo án lặp mẫu thông thường
+            </div>
+            <ul className="space-y-1 text-slate-700 text-[11.5px] leading-relaxed">
+              <li>• Tuần nào cũng lặp lại một khung chữ chung, chỉ thay tên bài học.</li>
+              <li>• Dồn hết cả bài nhiều tiết vào một tiết; cột Giáo viên dài dòng chi tiết máy móc, chồng chéo với cột Học sinh.</li>
+              <li>• Chưa chỉ rõ học sinh học được năng lực gì từ động tác đó và chưa phân hóa theo từng đối tượng học sinh.</li>
+            </ul>
+          </div>
+          <div className="rounded-xl bg-emerald-50/80 border border-emerald-300/80 p-3.5 space-y-1.5">
+            <div className="font-extrabold text-emerald-900 text-[11.5px] uppercase tracking-wide">
+              PE SmartPlan · Tự động phân tích theo tinh thần GDPT 2018
+            </div>
+            <ul className="space-y-1 text-slate-800 text-[11.5px] leading-relaxed">
+              <li>• <strong>Tự phân tích từng động tác, trò chơi &amp; bài tập thể lực:</strong> làm rõ học sinh biết tự điều chỉnh tư thế ra sao, rèn kỹ năng – phẩm chất gì.</li>
+              <li>• <strong>Thấm nhuần trọn vẹn Chiến lược 6C trong GDTC tiểu học:</strong> Tự tin (Confidence) · Đóng góp (Contribution) · Khen ngợi/Công nhận (Celebration) · Lựa chọn (Choice) · Rõ ràng/Súc tích (Clear/Concise) · Gắn kết (Connection).</li>
+              <li>• <strong>Phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> &amp; chia tiết học mới – ôn tập – củng cố tiến triển đồng bộ cả 5 khối, chỉ chèn tích hợp ở tiết thực sự có địa chỉ.</li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Dedicated 6C Strategy in Primary PE Matrix */}
+        <div className="bg-white rounded-2xl border border-blue-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
+          <div className="space-y-1">
+            <h4 className="text-sm sm:text-base font-extrabold text-slate-900">
+              Chiến Lược 6C Trong Giáo Dục Thể Chất Tiểu Học (GDPT 2018) Được Lồng Ghép Vào Từng Tiết Dạy
+            </h4>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Nhóm kỹ thuật dạy học tích cực lấy học sinh làm trung tâm giúp tăng cường sự hứng thú, tính chủ động và tối đa hóa thời lượng vận động của học sinh tiểu học:
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {[
+              {
+                c: '1. Confidence · Tự tin',
+                desc: 'Chuyển tâm thế "em không thể" thành "em có thể"; hỏi "Em đã làm bằng cách nào?", khuyến khích thử sức không sợ sai và mạnh dạn điều hành trò chơi.'
+              },
+              {
+                c: '2. Contribution · Đóng góp',
+                desc: 'Không để bất kì học sinh nào ở ngoài cuộc: xếp xen kẽ hỗ trợ nhau, giao việc chung (tổ trưởng, xếp dụng cụ, trọng tài, quản trò) và đóng góp ý kiến.'
+              },
+              {
+                c: '3. Celebration · Khen ngợi / Công nhận',
+                desc: 'Khen ngợi có chủ đích (đập tay "Tốt lắm", "Rất giỏi") từng tiến bộ so với chính mình; phân tích vì sao đội thắng và động viên đội chưa thắng.'
+              },
+              {
+                c: '4. Choice · Lựa chọn',
+                desc: 'Trao quyền chọn mức thử thách (CHT – HT – HTT), cách vượt chướng ngại vật, chiến thuật đội và tự chọn thời gian – địa điểm tập ngoài giờ.'
+              },
+              {
+                c: '5. Clear / Concise · Rõ ràng / Súc tích',
+                desc: 'Nguyên tắc vàng <20% GV hướng dẫn / >80% HS vận động: để HS tự quan sát tranh thử làm trước rồi khái quát ngắn gọn, giải thích luật gắn với chơi thử.'
+              },
+              {
+                c: '6. Connection · Gắn kết',
+                desc: 'Khẩu lệnh "hô – ứng" đầu tiết, hỏi thăm sức khỏe gần gũi, GV cùng tham gia chơi/cổ vũ theo nhịp và gắn vận động với đời sống hằng ngày.'
+              }
+            ].map((item) => (
+              <div
+                key={item.c}
+                className="rounded-xl bg-blue-50/60 border border-blue-200/70 p-3 space-y-1"
+              >
+                <div className="font-extrabold text-blue-900 text-xs">{item.c}</div>
+                <p className="text-slate-700 leading-relaxed text-[11.5px]">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Official VNIES - Nike 6C Handbook & 40-Game Library */}
+        <Vnies6CHandbookPanel />
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
           <div className="bg-white rounded-xl border border-emerald-200/80 p-4 space-y-2 shadow-2xs">
             <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-              <Images className="w-5 h-5" />
+              <Sparkles className="w-5 h-5" />
             </div>
             <h4 className="font-extrabold text-slate-900 leading-snug">
-              Thư viện lên tới 308 hình ảnh SGK (Khối 1 → Khối 5)
+              Tự động phân tích năng lực &amp; phẩm chất riêng từng động tác
             </h4>
             <p className="text-slate-600 leading-relaxed text-[11.5px]">
-              Kho hình ảnh động tác &amp; trò chơi đầy đủ cả 5 khối lớp, được phân loại khoa học và tự động gán đúng vị trí sau tiêu đề động tác giúp giờ dạy trực quan, sinh động hơn hẳn.
+              Nhận diện chuyên sâu <strong>16 nhóm động tác, 6 nhóm trò chơi, 4 nhóm thể lực</strong> và 3 bậc lứa tuổi (Lớp 1 / 2–3 / 4–5): chỉ rõ trọng tâm điều chỉnh cơ thể, lỗi sai đặc trưng, kỹ năng – phẩm chất và cách vận dụng vào thực tế.
             </p>
           </div>
 
           <div className="bg-white rounded-xl border border-blue-200/80 p-4 space-y-2 shadow-2xs">
             <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
-              <Shapes className="w-5 h-5" />
+              <Users className="w-5 h-5" />
             </div>
             <h4 className="font-extrabold text-slate-900 leading-snug">
-              Studio tạo sơ đồ đội hình mạnh mẽ &amp; cực kỳ linh hoạt
+              Tách bạch 3 cột chuẩn CV 5512 &amp; Phân hóa rõ CHT – HT – HTT
             </h4>
             <p className="text-slate-600 leading-relaxed text-[11.5px]">
-              Hỗ trợ vẽ vùng lưới ô vuông (3x3, 1x5...), đường song song dọc/ngang, nhóm hình tròn/tam giác/gấp khúc, <strong>nối đối tượng bằng đường nét liền – nét đứt – mũi tên</strong>, <strong>xoay góc tùy chỉnh (45°, 90°...)</strong>, lật gương <strong>Mirror</strong>, nhóm &amp; thu nhỏ tỷ lệ, canh thẳng hàng tức thì.
+              Cột Nội dung cô đọng; cột Giáo viên chỉ nêu kỹ thuật hướng dẫn ngắn gọn (Clear/Concise), trao quyền lựa chọn (Choice) và cổ vũ tiến bộ (Celebration); cột Học sinh thể hiện rõ trải nghiệm tự tin, đóng góp và <strong>phân hóa 3 mức độ theo TT27</strong>.
             </p>
           </div>
 
           <div className="bg-white rounded-xl border border-indigo-200/80 p-4 space-y-2 shadow-2xs">
             <div className="w-9 h-9 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
-              <Cloud className="w-5 h-5" />
+              <Layers className="w-5 h-5" />
             </div>
             <h4 className="font-extrabold text-slate-900 leading-snug">
-              Tích hợp tự động &amp; kết nối tài liệu Google Docs / Drive
+              Chia tiết SGV/PPCT đồng bộ cả 5 khối &amp; Tích hợp trung thực
             </h4>
             <p className="text-slate-600 leading-relaxed text-[11.5px]">
-              Kết nối đồng bộ trực tiếp với <strong>Google Docs &amp; Google Drive</strong>, nạp tệp mẫu Word/PDF đa nhiệm, tự động sinh giáo án theo PPCT tích hợp và xuất file Word/PDF chuẩn Công văn 5512 chỉ trong 1 chạm.
+              Chia bài nhiều tiết chuẩn xác (1–2 động tác mới + ôn tập mỗi tiết), bổ sung phát triển thể lực theo tuần, tiến triển 3 mức cho tiết ôn củng cố; <strong>chỉ chèn tích hợp (KNS, NLS, BVMT, QPAN, ATGT...) khi tiết học thực sự có địa chỉ</strong>.
             </p>
           </div>
 
           <div className="bg-white rounded-xl border border-amber-200/80 p-4 space-y-2 shadow-2xs">
             <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
-              <Award className="w-5 h-5" />
+              <Shapes className="w-5 h-5" />
             </div>
             <h4 className="font-extrabold text-slate-900 leading-snug">
-              Tiết kiệm công sức, nâng cao chất lượng dạy học động tác
+              Hệ sinh thái trực quan 308+ ảnh SGK, Studio sơ đồ &amp; Tùy chỉnh tự do
             </h4>
             <p className="text-slate-600 leading-relaxed text-[11.5px]">
-              Giải phóng Quý thầy cô khỏi việc cắt dán, căn chỉnh thủ công lặp đi lặp lại mỗi tuần để dành trọn tâm huyết hướng dẫn kỹ thuật động tác chính xác, an toàn cho học sinh GDTC.
+              Sẵn kho <strong>308+ hình ảnh SGK (Khối 1–5)</strong>, <strong>Studio vẽ sơ đồ đội hình Pro</strong> (nối nét liền/đứt, xoay góc, Mirror, lưới ô), kết nối Google Docs/Drive và cho phép giáo viên chỉnh sửa bổ sung mọi ô theo thực tế lớp học.
             </p>
           </div>
         </div>
@@ -868,10 +973,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
             onClick={() => {
               const origin = typeof window !== 'undefined' ? window.location.origin : '';
               const shareText = [
-                'PE SmartPlan 2.0 – Kho Giáo Án GDTC Tiểu Học Lớp 1–5 (Bộ sách Kết nối tri thức với cuộc sống)',
-                '• Tải trọn bộ giáo án từng khối theo Học kỳ I, Học kỳ II & Giáo án tích hợp cả năm học (.DOCX / .ZIP)',
-                '• Kế hoạch dạy học 35 tuần chuẩn GDPT 2018 & Công văn 2345',
-                '• Kho Sách giáo khoa GDTC & hình ảnh động tác bài thể dục lớp 1–5, sơ đồ đội hình sắc nét',
+                'PE SmartPlan 2.0 – Giải Pháp Thiết Kế Giáo Án GDTC Tiểu Học Lớp 1–5 Chuẩn Tinh Thần GDPT 2018 (KNTT)',
+                '• Tự động phân tích phẩm chất – năng lực cụ thể theo từng động tác, trò chơi & bài tập thể lực (không lặp lại một mẫu mặc định)',
+                '• Lấy học sinh làm trung tâm (6C), phân hóa rõ 3 mức độ (CHT – HT – HTT), chia tiết PPCT/SGV cả 5 khối & tích hợp đúng địa chỉ',
+                '• Kho 308+ hình ảnh SGK GDTC, Studio vẽ sơ đồ đội hình & tải trọn bộ giáo án HK I, HK II, Cả năm (.DOCX / .ZIP)',
                 `• Truy cập miễn phí & hỗ trợ chạy Offline: ${origin}/?tab=intro`
               ].join('\n');
               navigator.clipboard?.writeText(shareText).then(() => {

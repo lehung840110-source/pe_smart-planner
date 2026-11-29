@@ -1,6 +1,9 @@
 import { LessonRow, SchoolSettings } from '../types/gdtc';
 import { standardFormationDiagrams, getFormationDiagramForPhaseAndGrade } from './formationDiagrams';
 import { standardMovementsLibrary } from './movementLibrary';
+import type { LessonStrategy6C } from '../utils/movementCompetencyAnalyzer';
+
+export type { LessonStrategy6C };
 
 export interface MasterPlanItem {
   id: string;
@@ -40,6 +43,8 @@ export interface MasterPlanItem {
     trafficSafety?: string;
     environmentalEducation?: string;
   };
+  /** Chiến lược 6C trong GDTC Tiểu học (GDPT 2018) áp dụng riêng cho tiết học */
+  strategy6C?: LessonStrategy6C;
   locationEquipment: {
     location: string;
     teacherTools: string;

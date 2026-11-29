@@ -77,6 +77,7 @@ export interface SgkImageItem {
   caption: string;
   selected?: boolean;
   sortOrder?: number;
+  matchKeywords?: string[]; // Từ khóa khớp tự động (VD: "vận dụng đầu cổ", "động tác cúi đầu")
   createdAt?: number;
   updatedAt?: number;
 }

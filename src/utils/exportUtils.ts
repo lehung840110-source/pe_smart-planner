@@ -4,10 +4,13 @@ import { MasterPlanItem } from '../data/masterTemplateTuan8';
 import { cleanTopicForDisplay, cleanLessonTitleForHeader } from './curriculumAuditSync';
 import { parseInlineTextSegments, extractAllInlineImages } from './inlineImageHelper';
 import {
-  buildMasterPlanIntegrationsFromAddress,
-  GENERAL_KNOWLEDGE_THREAD_NOTE
+  buildMasterPlanIntegrationsFromAddress
 } from '../data/integrationAddressesData';
-import { compactOverlongKnowledgeRow, sanitizeRowColumn1Media } from './planAutoMatcher';
+import {
+  compactOverlongKnowledgeRow,
+  normalizeLessonRowsForCompactStandard,
+  sanitizeRowColumn1Media
+} from './planAutoMatcher';
 import { splitColumn1ContentForMedia } from './column1MediaLayout';
 import {
   getSavedLessonPlanColWidths,
@@ -21,52 +24,268 @@ import {
   projectRowForBlueprint
 } from './customLayoutBlueprint';
 
-export function downloadZipOfImages(images: SgkImageItem[], filename = 'Thu_Vien_Hinh_Anh_SGK_GDTC.zip') {
+import { FormationDiagram, GradeFormationStyleMap } from '../data/formationDiagrams';
+import { AssetBindingRegistry } from './assetBindingRegistry';
+import { SgkTreeLessonOverride } from '../data/sgkCurriculumTree';
+
+export interface LibraryZipManifestImageEntry extends Omit<SgkImageItem, 'imgUrl' | 'selected'> {
+  filePath?: string;
+  imgUrl?: string;
+}
+
+export interface LibraryZipManifestFormationEntry extends Omit<FormationDiagram, 'svgDataUrl'> {
+  filePath?: string;
+  svgDataUrl?: string;
+}
+
+export interface LibraryZipManifest {
+  version: number;
+  generator: string;
+  exportedAt: string;
+  gradeFilter: string;
+  images: LibraryZipManifestImageEntry[];
+  customFormations: LibraryZipManifestFormationEntry[];
+  gradeFormationStyles?: GradeFormationStyleMap;
+  assetBindings?: AssetBindingRegistry;
+  sgkTreeOverrides?: Record<string, SgkTreeLessonOverride>;
+}
+
+export interface DownloadZipOfImagesOptions {
+  filename?: string;
+  gradeFilter?: string;
+  customFormations?: FormationDiagram[];
+  standardFormations?: FormationDiagram[];
+  gradeFormationStyles?: GradeFormationStyleMap;
+  assetBindings?: AssetBindingRegistry;
+  sgkTreeOverrides?: Record<string, SgkTreeLessonOverride>;
+}
+
+function sanitizeZipSegment(name: string, fallback = 'tep'): string {
+  const cleaned = (name || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || fallback).slice(0, 96);
+}
+
+const SUBFOLDER_ZIP_DIR: Record<string, string> = {
+  khoiDong: '01_Khoi_dong_chung',
+  troChoiKhoiDong: '02_Tro_choi_khoi_dong',
+  kyThuat: '03_Dong_tac_ky_thuat',
+  luyenTap: '04_Luyen_tap',
+  troChoi: '05_Tro_choi_van_dong',
+  vanDung: '06_Van_dung'
+};
+
+function resolveSubFolderZipDir(img: SgkImageItem): string {
+  if (img.folder && SUBFOLDER_ZIP_DIR[img.folder]) {
+    return SUBFOLDER_ZIP_DIR[img.folder];
+  }
+  switch (img.category) {
+    case 'khoi_dong':
+      return SUBFOLDER_ZIP_DIR.khoiDong;
+    case 'tro_choi_khoi_dong':
+      return SUBFOLDER_ZIP_DIR.troChoiKhoiDong;
+    case 'tap_luyen':
+      return SUBFOLDER_ZIP_DIR.luyenTap;
+    case 'tro_choi':
+      return SUBFOLDER_ZIP_DIR.troChoi;
+    case 'van_dung':
+      return SUBFOLDER_ZIP_DIR.vanDung;
+    default:
+      return SUBFOLDER_ZIP_DIR.kyThuat;
+  }
+}
+
+function extractImageDataForZip(
+  url: string
+): { kind: 'text'; data: string; ext: string } | { kind: 'base64'; data: string; ext: string } | null {
+  if (!url) return null;
+  if (url.startsWith('data:image/svg+xml')) {
+    const commaIdx = url.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = url.slice(0, commaIdx);
+    const payload = url.slice(commaIdx + 1);
+    if (header.includes(';base64')) {
+      return { kind: 'base64', data: payload, ext: 'svg' };
+    }
+    try {
+      return { kind: 'text', data: decodeURIComponent(payload), ext: 'svg' };
+    } catch {
+      return { kind: 'text', data: payload, ext: 'svg' };
+    }
+  }
+  if (url.startsWith('data:image/')) {
+    const commaIdx = url.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = url.slice(0, commaIdx);
+    const payload = url.slice(commaIdx + 1);
+    const mime = header.match(/:(.*?);/)?.[1] || 'image/png';
+    const ext =
+      mime.includes('jpeg') || mime.includes('jpg')
+        ? 'jpg'
+        : mime.includes('webp')
+        ? 'webp'
+        : mime.includes('gif')
+        ? 'gif'
+        : 'png';
+    return { kind: 'base64', data: payload, ext };
+  }
+  return null;
+}
+
+function makeUniqueZipPath(usedPaths: Set<string>, dir: string, baseName: string, ext: string): string {
+  let candidate = `${dir}/${baseName}.${ext}`;
+  let counter = 2;
+  while (usedPaths.has(candidate.toLowerCase())) {
+    candidate = `${dir}/${baseName} (${counter}).${ext}`;
+    counter++;
+  }
+  usedPaths.add(candidate.toLowerCase());
+  return candidate;
+}
+
+export async function downloadZipOfImages(
+  images: SgkImageItem[],
+  filenameOrOptions: string | DownloadZipOfImagesOptions = 'Thu_Vien_Anh_SoDo_SGK_GDTC.zip'
+): Promise<{ imageCount: number; formationCount: number }> {
+  const opts: DownloadZipOfImagesOptions =
+    typeof filenameOrOptions === 'string' ? { filename: filenameOrOptions } : filenameOrOptions || {};
+  const filename = opts.filename || 'Thu_Vien_Anh_SoDo_SGK_GDTC.zip';
+  const gradeFilter = opts.gradeFilter || 'all';
+
   const zip = new JSZip();
-  const folder = zip.folder('Hinh_Anh_SGK_GDTC');
+  const usedPaths = new Set<string>();
+  const manifestImages: LibraryZipManifestImageEntry[] = [];
+  const manifestFormations: LibraryZipManifestFormationEntry[] = [];
 
-  images.forEach((img, idx) => {
-    let base64Data = '';
-    let ext = 'png';
+  for (let idx = 0; idx < images.length; idx++) {
+    const img = images[idx];
+    const gradeStr = String(img.grade || '1');
+    const subDir = resolveSubFolderZipDir(img);
+    const dir = `Hinh_Anh_SGK/Khoi_${gradeStr}/${subDir}`;
+    const safeTitle = sanitizeZipSegment(img.title, `Hinh_${idx + 1}_Khoi_${gradeStr}`);
 
-    if (img.imgUrl.startsWith('data:image/svg+xml')) {
-      const svgText = decodeURIComponent(img.imgUrl.replace('data:image/svg+xml;utf8,', ''));
-      folder?.file(`Hinh_${idx + 1}_K${img.grade}_Trang${img.page}.svg`, svgText);
-      return;
-    } else if (img.imgUrl.startsWith('data:image/')) {
-      const parts = img.imgUrl.split(',');
-      const mime = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
-      ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : 'png';
-      base64Data = parts[1];
-    } else {
-      return;
+    let writtenPath: string | undefined;
+    const inlineExtracted = extractImageDataForZip(img.imgUrl);
+
+    if (inlineExtracted) {
+      writtenPath = makeUniqueZipPath(usedPaths, dir, safeTitle, inlineExtracted.ext);
+      if (inlineExtracted.kind === 'base64') {
+        zip.file(writtenPath, inlineExtracted.data, { base64: true });
+      } else {
+        zip.file(writtenPath, inlineExtracted.data);
+      }
+    } else if (img.imgUrl && (img.imgUrl.startsWith('/') || img.imgUrl.startsWith('http'))) {
+      try {
+        const res = await fetch(img.imgUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          const mime = blob.type || '';
+          const ext =
+            mime.includes('svg') || img.imgUrl.toLowerCase().endsWith('.svg')
+              ? 'svg'
+              : mime.includes('jpeg') || mime.includes('jpg') || /\.jpe?g($|\?)/i.test(img.imgUrl)
+              ? 'jpg'
+              : mime.includes('webp')
+              ? 'webp'
+              : 'png';
+          writtenPath = makeUniqueZipPath(usedPaths, dir, safeTitle, ext);
+          zip.file(writtenPath, blob);
+        }
+      } catch {
+        // Fallback to keeping imgUrl in manifest below
+      }
     }
 
-    if (base64Data && folder) {
-      folder.file(`Hinh_${idx + 1}_K${img.grade}_Trang${img.page}.${ext}`, base64Data, { base64: true });
-    }
-  });
+    const { imgUrl, selected: _sel, ...restMeta } = img;
+    manifestImages.push({
+      ...restMeta,
+      ...(writtenPath ? { filePath: writtenPath } : { imgUrl })
+    });
+  }
 
-  zip.generateAsync({ type: 'blob' }).then((content) => {
-    const url = URL.createObjectURL(content);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  });
+  // Export Custom Formation Diagrams (preserving all elements, phase, grade, code, description)
+  const customFormations = opts.customFormations || [];
+  for (let i = 0; i < customFormations.length; i++) {
+    const cf = customFormations[i];
+    const gLabel = cf.grade && cf.grade !== 'all' ? `Khoi_${cf.grade}` : 'Chung_5_Khoi';
+    const dir = `So_Do_Doi_Hinh/Tuy_Chinh/${gLabel}`;
+    const safeName = sanitizeZipSegment(cf.name, `So_do_${i + 1}`);
+    const extracted = extractImageDataForZip(cf.svgDataUrl);
+    let writtenPath: string | undefined;
+    if (extracted) {
+      writtenPath = makeUniqueZipPath(usedPaths, dir, safeName, extracted.ext);
+      if (extracted.kind === 'base64') {
+        zip.file(writtenPath, extracted.data, { base64: true });
+      } else {
+        zip.file(writtenPath, extracted.data);
+      }
+    }
+    const { svgDataUrl, ...cfMeta } = cf;
+    manifestFormations.push({
+      ...cfMeta,
+      ...(writtenPath ? { filePath: writtenPath } : { svgDataUrl })
+    });
+  }
+
+  // Also include standard formation SVG files in So_Do_Doi_Hinh/Mau_Chuan for teacher reference/viewing
+  const standardFormations = opts.standardFormations || [];
+  for (let i = 0; i < standardFormations.length; i++) {
+    const sf = standardFormations[i];
+    const gLabel = sf.grade && sf.grade !== 'all' ? `Khoi_${sf.grade}` : 'Chung';
+    const dir = `So_Do_Doi_Hinh/Mau_Chuan/${gLabel}`;
+    const safeName = sanitizeZipSegment(sf.name, `Mau_${i + 1}`);
+    const extracted = extractImageDataForZip(sf.svgDataUrl);
+    if (extracted) {
+      const p = makeUniqueZipPath(usedPaths, dir, safeName, extracted.ext);
+      if (extracted.kind === 'base64') {
+        zip.file(p, extracted.data, { base64: true });
+      } else {
+        zip.file(p, extracted.data);
+      }
+    }
+  }
+
+  const manifest: LibraryZipManifest = {
+    version: 2,
+    generator: 'PE SmartPlan GDTC Pro',
+    exportedAt: new Date().toISOString(),
+    gradeFilter,
+    images: manifestImages,
+    customFormations: manifestFormations,
+    ...(opts.gradeFormationStyles ? { gradeFormationStyles: opts.gradeFormationStyles } : {}),
+    ...(opts.assetBindings ? { assetBindings: opts.assetBindings } : {}),
+    ...(opts.sgkTreeOverrides ? { sgkTreeOverrides: opts.sgkTreeOverrides } : {})
+  };
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+
+  const content = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(content);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  return {
+    imageCount: manifestImages.length,
+    formationCount: manifestFormations.length
+  };
 }
 
 export function downloadJsonFile(data: any, filename = 'Thu_Vien_Hinh_Anh_SGK.json') {
-  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(data, null, 2));
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.setAttribute('href', dataStr);
-  link.setAttribute('download', filename);
+  link.href = url;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
-  link.remove();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export interface ProcessedWordImage {
@@ -294,28 +513,29 @@ export async function buildWordExportPackage(
 
   // Calibrated A4 printable table width: 595.3pt - 62.4pt (left 2.2cm) - 28.3pt (right 1.0cm) = ~505pt
   const PRINTABLE_TABLE_WIDTH_PT = 505;
-  const effectiveBaseHeightPt = Math.max(82, Math.min(130, imageMaxHeightPt));
+  const effectiveBaseHeightPt = Math.max(66, Math.min(92, Math.round(imageMaxHeightPt * 0.82)));
 
-  // Compute column-aware target image bounds
-  const col1InnerPt = Math.max(100, Math.round((PRINTABLE_TABLE_WIDTH_PT * c1Pct) / 100) - 12);
-  const col1ImgMaxW = Math.min(200, Math.max(100, Math.round(col1InnerPt * 0.94)));
-  const col1ImgMaxH = Math.min(136, Math.max(92, Math.round(effectiveBaseHeightPt * 1.22)));
+  // Compute compact column-aware target image bounds (calibrated for ~27-28 A4 pages across 6 lessons)
+  const col1InnerPt = Math.max(96, Math.round((PRINTABLE_TABLE_WIDTH_PT * c1Pct) / 100) - 10);
+  const col1ImgMaxW = Math.min(182, Math.max(96, Math.round(col1InnerPt * 0.92)));
+  const col1ImgMaxH = Math.min(94, Math.max(66, Math.round(effectiveBaseHeightPt * 1.04)));
 
-  const col3InnerPt = Math.max(96, Math.round((PRINTABLE_TABLE_WIDTH_PT * c3Pct) / 100) - 12);
-  const col3ImgMaxW = Math.min(185, Math.max(96, Math.round(col3InnerPt * 0.92)));
-  const col3ImgMaxH = Math.min(114, Math.max(82, Math.round(effectiveBaseHeightPt)));
+  const col3InnerPt = Math.max(92, Math.round((PRINTABLE_TABLE_WIDTH_PT * c3Pct) / 100) - 10);
+  const col3ImgMaxW = Math.min(170, Math.max(92, Math.round(col3InnerPt * 0.9)));
+  const col3ImgMaxH = Math.min(82, Math.max(62, Math.round(effectiveBaseHeightPt * 0.92)));
 
-  const col4InnerPt = Math.max(100, Math.round((PRINTABLE_TABLE_WIDTH_PT * c4Pct) / 100) - 12);
-  const col4DiagMaxW = Math.min(190, Math.max(100, Math.round(col4InnerPt * 0.92)));
-  const col4DiagMaxH = Math.min(114, Math.max(82, Math.round(effectiveBaseHeightPt)));
+  const col4InnerPt = Math.max(96, Math.round((PRINTABLE_TABLE_WIDTH_PT * c4Pct) / 100) - 10);
+  const col4DiagMaxW = Math.min(176, Math.max(96, Math.round(col4InnerPt * 0.9)));
+  const col4DiagMaxH = Math.min(80, Math.max(60, Math.round(effectiveBaseHeightPt * 0.88)));
 
   const isDocx = format === 'docx' || filename.toLowerCase().endsWith('.docx');
 
   // 1. Pre-process and rasterize all images across all plans with exact column-fitted bounds
   const processedPlans = await Promise.all(
     plans.map(async (plan) => {
+      const standardizedRows = normalizeLessonRowsForCompactStandard(plan.rows, plan.grade, plan.title);
       const processedRows = await Promise.all(
-        plan.rows.map(async (rawRow) => {
+        standardizedRows.map(async (rawRow) => {
           const row = compactOverlongKnowledgeRow(sanitizeRowColumn1Media(rawRow, plan.grade, plan.title));
           let contentImgInfo: ProcessedWordImage = { pngBase64: '', widthPt: 0, heightPt: 0 };
           if (row.contentImgUrl) {
@@ -532,82 +752,75 @@ export async function buildWordExportPackage(
       `
         : '';
 
-    const teacherMetaHtml = activeBlueprint?.headerBlock?.showTeacherMetaLine
-      ? `<p style="margin: 4pt 0 0 0; font-size: 11pt;">
-          <b>Môn học:</b> Giáo dục thể chất &nbsp;|&nbsp; <b>Lớp:</b> Khối ${plan.grade} &nbsp;|&nbsp; <b>Giáo viên:</b> ${escapeHtml(
-          settings.teacherName || activeBlueprint.detectedTeacherName || ''
-        )}
-        </p>`
-      : '';
+    const teacherMetaHtml = '';
 
     bodyContent += `
       <!-- KẾ HOẠCH BÀI DẠY KHỐI ${plan.grade} -->
       ${topAdminHeaderHtml}
-      <div style="text-align: center; margin: 10pt 0 14pt 0;">
-        <h2 style="margin: 0; font-size: 13.5pt; font-weight: bold; text-transform: uppercase;">
+      <div style="text-align: center; margin: 6pt 0 9pt 0;">
+        <h2 style="margin: 0; font-size: 13pt; font-weight: bold; text-transform: uppercase;">
           ${escapeHtml(docTitlePrefix)} TUẦN ${plan.week} – KHỐI ${plan.grade}
         </h2>
-        <p style="margin: 2pt 0 6pt 0; font-size: 11pt; font-style: italic;">
+        <p style="margin: 1.5pt 0 4pt 0; font-size: 10.5pt; font-style: italic;">
           (${escapeHtml(plan.dateRange)})
         </p>
-        <p style="margin: 0; font-size: 12.5pt; font-weight: bold; color: #1e3a8a;">
+        <p style="margin: 0; font-size: 12pt; font-weight: bold; color: #1e3a8a;">
           ${escapeHtml(cleanTopicForDisplay(plan.topic, plan.grade))}&nbsp;&nbsp;&nbsp;&nbsp;TIẾT ${plan.lessonNum}
         </p>
-        <p style="margin: 4pt 0 0 0; font-size: 13pt; font-weight: bold;">
+        <p style="margin: 2.5pt 0 0 0; font-size: 12.5pt; font-weight: bold;">
           ${escapeHtml(cleanLessonTitleForHeader(plan.title))}
         </p>
         ${teacherMetaHtml}
       </div>
 
       <!-- I. YÊU CẦU CẦN ĐẠT -->
-      <div style="margin-bottom: 12pt;">
-        <p style="font-size: 12.5pt; font-weight: bold; margin: 6pt 0 4pt 0; text-transform: uppercase;">
+      <div style="margin-bottom: 8pt;">
+        <p style="font-size: 12pt; font-weight: bold; margin: 4pt 0 2pt 0; text-transform: uppercase;">
           ${escapeHtml(bpSec1)}
         </p>
 
-        <p style="font-size: 11.5pt; font-weight: bold; margin: 4pt 0 2pt 0;">1. Năng lực đặc thù</p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; font-weight: bold; margin: 3pt 0 1pt 0;">1. Năng lực đặc thù</p>
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Năng lực chăm sóc sức khỏe:</i> ${escapeHtml(plan.specialCompetencies?.healthCare || 'Biết chuẩn bị trang phục, giày tập, vệ sinh sân tập và thực hiện các yêu cầu an toàn trước, trong, sau khi tập luyện.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Năng lực vận động cơ bản:</i> ${escapeHtml(plan.specialCompetencies?.basicMovement || 'Thực hiện được động tác theo khẩu lệnh và biết giữ khoảng cách an toàn khi thực hiện.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Năng lực thể dục thể thao:</i> ${escapeHtml(plan.specialCompetencies?.sportsCompetency || 'Biết quan sát tranh ảnh SGK, học liệu số/video minh họa hoặc động tác mẫu của GV; biết tự điều chỉnh động tác khi luyện tập.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt; color: #78350f;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt; color: #78350f;">
           * <i>Học sinh khuyết tật:</i> ${escapeHtml(plan.specialCompetencies?.disabledStudents || 'Tuỳ tình hình của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập. Có thể giao những việc mà học sinh thích thú như bắt, tập theo các động tác của GV một cách đơn giản nhất. Tham gia các trò chơi cùng bạn.')}
         </p>
 
-        <p style="font-size: 11.5pt; font-weight: bold; margin: 6pt 0 2pt 0;">2. Năng lực chung</p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; font-weight: bold; margin: 4pt 0 1pt 0;">2. Năng lực chung</p>
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Tự chủ và tự học:</i> ${escapeHtml(plan.generalCompetencies?.autonomy || 'Chủ động chuẩn bị SGK, trang phục, dụng cụ cá nhân; lắng nghe hướng dẫn, tự giác luyện tập và tự điều chỉnh lỗi sai.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Giao tiếp và hợp tác:</i> ${escapeHtml(plan.generalCompetencies?.collaboration || 'Biết phối hợp với bạn, tổ/nhóm; chấp hành phân công, hỗ trợ bạn trong quá trình tập luyện và tham gia trò chơi.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Giải quyết vấn đề và sáng tạo:</i> ${escapeHtml(plan.generalCompetencies?.problemSolving || 'Biết quan sát, nhận xét tình huống vận động đơn giản; phát hiện lỗi sai thường gặp và lựa chọn cách thực hiện an toàn, phù hợp.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt; color: #78350f;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt; color: #78350f;">
           * <i>Học sinh khuyết tật:</i> ${escapeHtml(plan.generalCompetencies?.disabledStudents || 'Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.')}
         </p>
 
-        <p style="font-size: 11.5pt; font-weight: bold; margin: 6pt 0 2pt 0;">3. Phẩm chất</p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; font-weight: bold; margin: 4pt 0 1pt 0;">3. Phẩm chất</p>
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Chăm chỉ:</i> ${escapeHtml(plan.qualities?.diligence || 'Tích cực, tự giác trong tập luyện, hoạt động tập thể và rèn luyện thể dục thể thao hằng ngày.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Trung thực:</i> ${escapeHtml(plan.qualities?.honesty || 'Thực hiện đúng luật chơi, đúng hiệu lệnh; nhận xét kết quả luyện tập của bản thân và bạn một cách trung thực.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           - <i>Trách nhiệm, nhân ái:</i> ${escapeHtml(plan.qualities?.responsibility || 'Có trách nhiệm bảo đảm an toàn cho bản thân và bạn; đoàn kết, tôn trọng, giúp đỡ bạn khi luyện tập.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt; color: #78350f;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt; color: #78350f;">
           * <i>Học sinh khuyết tật:</i> ${escapeHtml(plan.qualities?.disabledStudents || 'Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.')}
         </p>
 
-        <p style="font-size: 11.5pt; font-weight: bold; margin: 6pt 0 2pt 0;">4. Tích hợp liên môn</p>
         ${(() => {
           const officialInteg = buildMasterPlanIntegrationsFromAddress(
             plan.grade,
@@ -615,75 +828,88 @@ export async function buildWordExportPackage(
             plan.lessonNum,
             plan.title
           );
-          const primaryLabel = plan.integrations?.addressLabel || officialInteg.addressLabel;
-          const primaryContent = plan.integrations?.addressContent || officialInteg.addressContent;
-          const normPrimary = primaryContent.trim().toLowerCase();
+          const isStaleFallbackText = (t: string) =>
+            /Giữ khoảng cách an toàn khi tập luyện,\s*hợp tác thân thiện với bạn và giữ gìn vệ sinh sân bãi sạch đẹp/i.test(t) ||
+            /Rèn ý thức tự giác,\s*hợp tác với bạn,\s*tuân thủ quy tắc an toàn khi tập luyện và chơi trò chơi/i.test(t) ||
+            /Giữ gìn vệ sinh sân tập sạch sẽ,\s*thu dọn và bảo quản dụng cụ đúng nơi quy định sau tiết học/i.test(t) ||
+            /Quan sát tranh ảnh\/học liệu số minh họa tư thế bài học an toàn theo hướng dẫn của giáo viên/i.test(t);
+
+          const rawPrimaryContent = (plan.integrations?.addressContent || officialInteg.addressContent || '').trim();
+          const primaryContent = isStaleFallbackText(rawPrimaryContent) ? '' : rawPrimaryContent;
+          const primaryLabel = (plan.integrations?.addressLabel || officialInteg.addressLabel || 'Tích hợp').trim();
+          const isGeneralKnowledgeLabel = /kiến thức chung|vệ sinh\s*&\s*dinh dưỡng/i.test(primaryLabel);
+          const normPrimary = primaryContent.toLowerCase();
           const digitalSkill = (plan.integrations?.digitalSkill || officialInteg.digitalSkill || '').trim();
-          const digitalDesc = (plan.integrations?.digitalDescription || officialInteg.digitalDescription || '').trim();
-          const lifeSkills = (plan.integrations?.lifeSkills || officialInteg.lifeSkills || '').trim();
-          const envText = (plan.integrations?.environmentalEducation || officialInteg.environmentalEducation || '').trim();
+          const rawDigitalDesc = (plan.integrations?.digitalDescription || officialInteg.digitalDescription || '').trim();
+          const digitalDesc = isStaleFallbackText(rawDigitalDesc) ? '' : rawDigitalDesc;
+          const rawLifeSkills = (plan.integrations?.lifeSkills || officialInteg.lifeSkills || '').trim();
+          const lifeSkills = isStaleFallbackText(rawLifeSkills) ? '' : rawLifeSkills;
+          const rawEnvText = (plan.integrations?.environmentalEducation || officialInteg.environmentalEducation || '').trim();
+          const envText = isStaleFallbackText(rawEnvText) ? '' : rawEnvText;
 
-          const paragraphs: string[] = [
-            `<p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">- <i>${escapeHtml(primaryLabel)}:</i> ${escapeHtml(primaryContent)}</p>`
-          ];
-
-          if (digitalDesc && digitalDesc.toLowerCase() !== normPrimary) {
+          const paragraphs: string[] = [];
+          if (primaryContent && !isGeneralKnowledgeLabel) {
             paragraphs.push(
-              `<p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">- <i>Năng lực số${digitalSkill ? ` (${escapeHtml(digitalSkill)})` : ''}:</i> ${escapeHtml(digitalDesc)}</p>`
+              `<p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">- <i>${escapeHtml(primaryLabel)}:</i> ${escapeHtml(primaryContent)}</p>`
+            );
+          }
+
+          if (paragraphs.length < 2 && digitalDesc && digitalDesc.toLowerCase() !== normPrimary) {
+            paragraphs.push(
+              `<p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">- <i>Năng lực số${digitalSkill ? ` (${escapeHtml(digitalSkill)})` : ''}:</i> ${escapeHtml(digitalDesc)}</p>`
             );
           }
 
           if (
+            paragraphs.length < 2 &&
             lifeSkills &&
             lifeSkills.toLowerCase() !== normPrimary &&
             lifeSkills.toLowerCase() !== digitalDesc.toLowerCase()
           ) {
             paragraphs.push(
-              `<p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">- <i>Kỹ năng sống &amp; An toàn:</i> ${escapeHtml(lifeSkills)}</p>`
+              `<p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">- <i>Kỹ năng sống &amp; An toàn:</i> ${escapeHtml(lifeSkills)}</p>`
             );
           }
 
-          const showEnvExtra =
-            Boolean(envText) &&
+          if (
+            paragraphs.length < 2 &&
+            envText &&
             envText.toLowerCase() !== normPrimary &&
-            envText.toLowerCase() !== lifeSkills.toLowerCase();
+            envText.toLowerCase() !== lifeSkills.toLowerCase()
+          ) {
+            paragraphs.push(
+              `<p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">- <i>Bảo vệ môi trường:</i> ${escapeHtml(envText)}</p>`
+            );
+          }
 
-          paragraphs.push(
-            `<p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">- <i>${
-              showEnvExtra ? 'Bảo vệ môi trường &amp; An toàn sân bãi' : 'Mạch Kiến thức chung'
-            }:</i> ${escapeHtml(
-              showEnvExtra
-                ? envText
-                : GENERAL_KNOWLEDGE_THREAD_NOTE.replace(/^Mạch Kiến thức chung:\s*/i, '')
-            )}</p>`
-          );
-
-          return paragraphs.join('\n        ');
+          return paragraphs.length > 0
+            ? `<p style="font-size: 11pt; font-weight: bold; margin: 4pt 0 1pt 0;">4. Tích hợp</p>\n        ${paragraphs.slice(0, 2).join('\n        ')}`
+            : '';
         })()}
       </div>
 
       <!-- II. ĐỊA ĐIỂM – PHƯƠNG TIỆN -->
-      <div style="margin-bottom: 12pt;">
-        <p style="font-size: 12.5pt; font-weight: bold; margin: 6pt 0 4pt 0; text-transform: uppercase;">
+      <div style="margin-bottom: 8pt;">
+        <p style="font-size: 12pt; font-weight: bold; margin: 4pt 0 2pt 0; text-transform: uppercase;">
           ${escapeHtml(bpSec2)}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           <b>1. Địa điểm:</b> ${escapeHtml(plan.locationEquipment?.location || 'Sân trường bằng phẳng, sạch sẽ, an toàn.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 15pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 14pt;">
           <b>2. Phương tiện:</b>
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 30pt;">
-          + <i>Đối với giáo viên:</i> ${escapeHtml(plan.locationEquipment?.teacherTools || 'Tranh ảnh động tác SGK, còi thể thao, thiết bị phát âm thanh, kế hoạch bài dạy.')}
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 26pt;">
+          + <i>Đối với giáo viên:</i> ${escapeHtml(plan.locationEquipment?.teacherTools || 'Tranh ảnh động tác SGK, còi thể thao, kế hoạch bài dạy.')}
         </p>
-        <p style="font-size: 11.5pt; margin: 2pt 0 2pt 30pt;">
+        <p style="font-size: 11pt; margin: 1.5pt 0 1.5pt 26pt;">
           + <i>Đối với học sinh:</i> ${escapeHtml(plan.locationEquipment?.studentTools || 'Trang phục thể thao gọn gàng, giày ba-ta vừa chân.')}
         </p>
       </div>
 
       <!-- III. HOẠT ĐỘNG DẠY HỌC CHỦ YẾU -->
-      <div style="margin-bottom: 12pt;">
-        <p style="font-size: 12.5pt; font-weight: bold; margin: 6pt 0 4pt 0; text-transform: uppercase;">
+      <div style="margin-bottom: 8pt;">
+        <p style="font-size: 12pt; font-weight: bold; margin: 4pt 0 3pt 0; text-transform: uppercase;">
           ${escapeHtml(bpSec3)}
         </p>
 
@@ -699,16 +925,16 @@ export async function buildWordExportPackage(
                   'Hoạt Động Của Học Sinh / Sơ Đồ'
                 ];
           return `
-        <table border="1" cellspacing="0" cellpadding="5" style="border-collapse: collapse; table-layout: fixed; mso-table-layout-alt: fixed; width: 100%; border: 1pt solid #000;">
+        <table border="1" cellspacing="0" cellpadding="3" style="border-collapse: collapse; table-layout: fixed; mso-table-layout-alt: fixed; width: 100%; border: 1pt solid #000;">
           <colgroup>
             ${tableWidths.map((w) => `<col style="width: ${w}%;" />`).join('')}
           </colgroup>
           <thead>
-            <tr style="background-color: #f2f2f2; font-weight: bold; text-align: center; font-size: 11pt;">
+            <tr style="background-color: #f2f2f2; font-weight: bold; text-align: center; font-size: 10.5pt;">
               ${tableHeaders
                 .map(
                   (hdr, idx) =>
-                    `<th width="${tableWidths[idx]}%" style="border: 1pt solid #000; padding: ${tableWidths[idx] <= 10 ? '5pt 3pt' : '5pt'}; width: ${tableWidths[idx]}%;">${escapeHtml(hdr)}</th>`
+                    `<th width="${tableWidths[idx]}%" style="border: 1pt solid #000; padding: ${tableWidths[idx] <= 10 ? '3.5pt 2.5pt' : '3.5pt 4pt'}; width: ${tableWidths[idx]}%;">${escapeHtml(hdr)}</th>`
                 )
                 .join('')}
             </tr>
@@ -734,15 +960,14 @@ export async function buildWordExportPackage(
                   const wPt = raster?.widthPt || fallbackW;
                   const hPt = raster?.heightPt || fallbackH;
                   return `
-                    <div style="text-align: center; margin: 3pt 0 4pt 0; page-break-inside: avoid;">
-                      <img src="${src}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 2pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
-                      ${seg.title ? `<p style="font-size: 8.5pt; font-style: italic; margin: 1.5pt 0 0 0; color: #4b5563;">${escapeHtml(seg.title)}</p>` : ''}
+                    <div style="text-align: center; margin: 2pt 0; page-break-inside: avoid;">
+                      <img src="${src}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 1pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
                     </div>
                   `;
                 }).join('');
               };
 
-              // Column 1 Content: place attached images immediately AFTER content/movement/practice/game/Vận dụng headings
+              // Column 1 Content: place attached images immediately AFTER content/movement/practice/game/Vận dụng headings (no captions)
               const col1Segments = splitColumn1ContentForMedia(
                 row.content || '',
                 (row.contentImagesProcessed || []) as Array<{
@@ -755,16 +980,15 @@ export async function buildWordExportPackage(
               const col1FlowHtml = col1Segments
                 .map((seg) => {
                   if (seg.type === 'text') {
-                    return `<div>${renderWordTextWithInline(seg.text, 'c1', col1ImgMaxW, Math.round(col1ImgMaxW * 0.62))}</div>`;
+                    return `<div>${renderWordTextWithInline(seg.text, 'c1', col1ImgMaxW, Math.round(col1ImgMaxW * 0.6))}</div>`;
                   }
                   return seg.images
                     .map((c) => {
                       const wPt = c.widthPt || col1ImgMaxW;
-                      const hPt = c.heightPt || Math.round(col1ImgMaxW * 0.62);
+                      const hPt = c.heightPt || Math.round(col1ImgMaxW * 0.6);
                       return `
-                <div style="text-align: center; margin: 4pt 0 5pt 0; page-break-inside: avoid;">
-                  <img src="${registerImage(c.pngBase64)}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 2pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
-                  ${c.title ? `<p style="font-size: 8.5pt; font-style: italic; margin: 1.5pt 0 0 0; color: #4b5563;">${escapeHtml(c.title)}</p>` : ''}
+                <div style="text-align: center; margin: 2pt 0 3pt 0; page-break-inside: avoid;">
+                  <img src="${registerImage(c.pngBase64)}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 1pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
                 </div>
               `;
                     })
@@ -772,34 +996,28 @@ export async function buildWordExportPackage(
                 })
                 .join('');
 
-              // Column 3 GV
-              const col3TextHtml = renderWordTextWithInline(row.gv, 'c3', col3ImgMaxW, Math.round(col3ImgMaxW * 0.65));
+              // Column 3 GV (no captions)
+              const col3TextHtml = renderWordTextWithInline(row.gv, 'c3', col3ImgMaxW, Math.round(col3ImgMaxW * 0.62));
               const col3AttachedHtml = (row.gvImagesProcessed || []).map((g: any) => {
                 const wPt = g.widthPt || col3ImgMaxW;
-                const hPt = g.heightPt || Math.round(col3ImgMaxW * 0.65);
+                const hPt = g.heightPt || Math.round(col3ImgMaxW * 0.62);
                 return `
-                <div style="text-align: center; margin: 4pt 0 5pt 0; page-break-inside: avoid;">
-                  <img src="${registerImage(g.pngBase64)}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 2pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
-                  ${g.title ? `<p style="font-size: 8.5pt; font-style: italic; margin: 1.5pt 0 0 0; color: #4b5563;">${escapeHtml(g.title)}</p>` : ''}
+                <div style="text-align: center; margin: 2pt 0 3pt 0; page-break-inside: avoid;">
+                  <img src="${registerImage(g.pngBase64)}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 1pt auto; border: 1px solid #e2e8f0; border-radius: 3px;" />
                 </div>
               `;
               }).join('');
 
-              // Column 4 HS
-              const col4TextHtml = renderWordTextWithInline(row.hs, 'c4', col4DiagMaxW, Math.round(col4DiagMaxW * 0.67));
+              // Column 4 HS & Diagrams (no captions)
+              const col4TextHtml = renderWordTextWithInline(row.hs, 'c4', col4DiagMaxW, Math.round(col4DiagMaxW * 0.56));
               const col4DiagramsHtml = diagramsWithSrc.length > 0 ? `
-                <div style="margin-top: 4pt;">
+                <div style="margin-top: 2pt;">
                   ${diagramsWithSrc.map((d: any) => {
                     const wPt = d.widthPt || col4DiagMaxW;
-                    const hPt = d.heightPt || Math.round(col4DiagMaxW * 0.67);
+                    const hPt = d.heightPt || Math.round(col4DiagMaxW * 0.56);
                     return `
-                    <div style="text-align: center; margin-top: 4pt; page-break-inside: avoid;">
-                      <img src="${d.src}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 2pt auto; border: 1px solid #d1d5db; border-radius: 4px;" />
-                      ${d.title ? `
-                        <p style="font-size: 8.5pt; font-style: italic; margin: 1.5pt 0 0 0; text-align: center; color: #374151;">
-                          ${escapeHtml(d.title)}
-                        </p>
-                      ` : ''}
+                    <div style="text-align: center; margin-top: 2pt; page-break-inside: avoid;">
+                      <img src="${d.src}" width="${ptToWordPx(wPt)}" height="${ptToWordPx(hPt)}" style="width: ${wPt}pt; height: ${hPt}pt; display: block; margin: 1pt auto; border: 1px solid #d1d5db; border-radius: 3px;" />
                     </div>
                   `;
                   }).join('')}
@@ -817,7 +1035,7 @@ export async function buildWordExportPackage(
                 };
 
                 return `
-                  <tr style="font-size: 11pt; vertical-align: top;">
+                  <tr style="font-size: 10.5pt; vertical-align: top;">
                     ${projectedCells
                       .map((cell, cIdx) => {
                         const w = bpWidths[cIdx] ?? 25;
@@ -825,12 +1043,12 @@ export async function buildWordExportPackage(
                           .map((blk, bIdx) => {
                             const content = blockHtmlBySource(blk.sourceCol, blk.text);
                             const badgeHtml = blk.badge
-                              ? `<p style="font-size: 10.5pt; font-weight: bold; margin: ${bIdx === 0 ? '0' : '6pt'} 0 2pt 0; color: #1e3a8a;">• ${escapeHtml(blk.badge)}:</p>`
+                              ? `<p style="font-size: 10pt; font-weight: bold; margin: ${bIdx === 0 ? '0' : '4pt'} 0 1.5pt 0; color: #1e3a8a;">• ${escapeHtml(blk.badge)}:</p>`
                               : '';
                             return `${badgeHtml}${content}`;
                           })
                           .join('');
-                        return `<td width="${w}%" style="border: 1pt solid #000; padding: ${w <= 10 ? '5pt 3pt' : '5pt'}; width: ${w}%; vertical-align: top; text-align: ${cell.align}; ${cell.bold ? 'font-weight: bold;' : ''}">${inner}</td>`;
+                        return `<td width="${w}%" style="border: 1pt solid #000; padding: ${w <= 10 ? '3.5pt 2.5pt' : '3.5pt 4pt'}; width: ${w}%; vertical-align: top; text-align: ${cell.align}; ${cell.bold ? 'font-weight: bold;' : ''}">${inner}</td>`;
                       })
                       .join('')}
                   </tr>
@@ -838,25 +1056,25 @@ export async function buildWordExportPackage(
               }
 
               return `
-                <tr style="font-size: 11pt; vertical-align: top;">
-                  <!-- Cột 1: Nội dung & Ảnh kỹ thuật chèn ngay sau tiêu đề động tác / trò chơi / luyện tập / vận dụng -->
-                  <td width="${tableWidths[0]}%" style="border: 1pt solid #000; padding: 5pt; width: ${tableWidths[0]}%; vertical-align: top; text-align: left;">
+                <tr style="font-size: 10.5pt; vertical-align: top;">
+                  <!-- Cột 1: Nội dung & Ảnh kỹ thuật -->
+                  <td width="${tableWidths[0]}%" style="border: 1pt solid #000; padding: 3.5pt 4pt; width: ${tableWidths[0]}%; vertical-align: top; text-align: left;">
                     ${col1FlowHtml}
                   </td>
 
                   <!-- Cột 2: LVĐ -->
-                  <td width="${tableWidths[1]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${tableWidths[1]}%; vertical-align: top; text-align: center; font-weight: bold;">
+                  <td width="${tableWidths[1]}%" style="border: 1pt solid #000; padding: 3.5pt 2.5pt; width: ${tableWidths[1]}%; vertical-align: top; text-align: center; font-weight: bold;">
                     ${escapeHtml((row.lvd || '').trim()).replace(/\n/g, '<br/>')}
                   </td>
 
                   <!-- Cột 3: HĐ của GV -->
-                  <td width="${tableWidths[2]}%" style="border: 1pt solid #000; padding: 5pt; width: ${tableWidths[2]}%; vertical-align: top; text-align: left;">
+                  <td width="${tableWidths[2]}%" style="border: 1pt solid #000; padding: 3.5pt 4pt; width: ${tableWidths[2]}%; vertical-align: top; text-align: left;">
                     <div>${col3TextHtml}</div>
                     ${col3AttachedHtml}
                   </td>
 
-                  <!-- Cột 4: HĐ của HS & SƠ ĐỒ ĐỘI HÌNH ĐÃ CHUẨN KÍCH THƯỚC -->
-                  <td width="${tableWidths[3]}%" style="border: 1pt solid #000; padding: 5pt; width: ${tableWidths[3]}%; vertical-align: top; text-align: left;">
+                  <!-- Cột 4: HĐ của HS & SƠ ĐỒ ĐỘI HÌNH -->
+                  <td width="${tableWidths[3]}%" style="border: 1pt solid #000; padding: 3.5pt 4pt; width: ${tableWidths[3]}%; vertical-align: top; text-align: left;">
                     <div>${col4TextHtml}</div>
                     ${col4DiagramsHtml}
                   </td>
@@ -961,9 +1179,9 @@ export async function buildWordExportPackage(
       <style>
         @page WordSection1 {
           size: 595.3pt 841.9pt; /* Standard A4 */
-          margin: 48.2pt 28.3pt 48.2pt 62.4pt; /* Top 1.7cm, Right 1.0cm, Bottom 1.7cm, Left 2.2cm -> ~505pt table width */
-          mso-header-margin: 35.4pt;
-          mso-footer-margin: 35.4pt;
+          margin: 39.7pt 28.3pt 39.7pt 56.7pt; /* Top 1.4cm, Right 1.0cm, Bottom 1.4cm, Left 2.0cm */
+          mso-header-margin: 31pt;
+          mso-footer-margin: 31pt;
           mso-paper-source: 0;
         }
         div.WordSection1 {
@@ -971,8 +1189,8 @@ export async function buildWordExportPackage(
         }
         body {
           font-family: 'Times New Roman', serif;
-          font-size: 12pt;
-          line-height: 1.25;
+          font-size: 11pt;
+          line-height: 1.18;
           color: #000000;
         }
         h1, h2, h3, h4, p, div, table, td, th {

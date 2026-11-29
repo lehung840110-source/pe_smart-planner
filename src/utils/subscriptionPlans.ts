@@ -17,6 +17,7 @@ export interface SubscriptionPlanOption {
 }
 
 export const TRIAL_DURATION_DAYS = 120;
+export const SEMESTER_DURATION_WEEKS = 18;
 export const EXPIRY_WARNING_DAYS = 7;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const ADMIN_OWNER_EMAIL = 'lehung840110@gmail.com';
@@ -186,6 +187,8 @@ export interface ComputedSubscriptionState {
   paidUntil?: number;
   paidPlanId?: SubscriptionPlanId;
   paidPlanLabel?: string;
+  weekDownloadQuota?: number;
+  unlockedWeeks?: number[];
   planTier: PlanTier;
   activeUntil: number | null;
   daysRemaining: number;
@@ -220,26 +223,201 @@ export function getShortPaidPlanBadge(planId?: SubscriptionPlanId): string {
   }
 }
 
+export interface WeekQuotaStatus {
+  isLimitedToSingleWeek: boolean;
+  quotaTotal: number;
+  unlockedWeeks: number[];
+  remainingSlots: number;
+  isWeekAllowed: boolean;
+  lockedReason?: string;
+}
+
+export function getWeekQuotaStatus(
+  user:
+    | {
+        planTier?: PlanTier;
+        hasFullAccess?: boolean;
+        paidPlanId?: SubscriptionPlanId;
+        weekDownloadQuota?: number;
+        unlockedWeeks?: number[];
+      }
+    | null
+    | undefined,
+  week?: number
+): WeekQuotaStatus {
+  if (!user || user.planTier === 'admin_lifetime') {
+    return {
+      isLimitedToSingleWeek: false,
+      quotaTotal: Infinity,
+      unlockedWeeks: [],
+      remainingSlots: Infinity,
+      isWeekAllowed: Boolean(user && user.planTier === 'admin_lifetime')
+    };
+  }
+  if (user.planTier !== 'paid' || user.hasFullAccess === false) {
+    return {
+      isLimitedToSingleWeek: false,
+      quotaTotal: 0,
+      unlockedWeeks: [],
+      remainingSlots: 0,
+      isWeekAllowed: false,
+      lockedReason: 'Tài khoản miễn phí chưa được mở khóa tải về.'
+    };
+  }
+  if ((user.paidPlanId || 'week_1') !== 'week_1') {
+    return {
+      isLimitedToSingleWeek: false,
+      quotaTotal: Infinity,
+      unlockedWeeks: [],
+      remainingSlots: Infinity,
+      isWeekAllowed: true
+    };
+  }
+
+  const quotaTotal = Math.max(1, Number(user.weekDownloadQuota) || 1);
+  const unlockedWeeks = Array.isArray(user.unlockedWeeks)
+    ? Array.from(new Set(user.unlockedWeeks.filter((w) => Number.isInteger(w) && w >= 1 && w <= 35))).sort(
+        (a, b) => a - b
+      )
+    : [];
+  const remainingSlots = Math.max(0, quotaTotal - unlockedWeeks.length);
+  const isWeekAllowed =
+    typeof week === 'number'
+      ? unlockedWeeks.includes(week) || remainingSlots > 0
+      : remainingSlots > 0 || unlockedWeeks.length > 0;
+  const usedLabel = unlockedWeeks.map((w) => `Tuần ${w}`).join(', ');
+  const lockedReason =
+    !isWeekAllowed && typeof week === 'number'
+      ? `Gói 1 Tuần (20k) chỉ cho phép tải duy nhất ${quotaTotal} tuần (đã dùng cho ${usedLabel}). Các tuần khác đã khóa — mua thêm gói Tuần hoặc nâng cấp Học Kỳ / Cả Năm để tải Tuần ${week}.`
+      : undefined;
+
+  return {
+    isLimitedToSingleWeek: true,
+    quotaTotal,
+    unlockedWeeks,
+    remainingSlots,
+    isWeekAllowed,
+    lockedReason
+  };
+}
+
 export function canDownloadWeeklyPlan(
-  user: { planTier?: PlanTier; hasFullAccess?: boolean } | null | undefined
+  user:
+    | {
+        planTier?: PlanTier;
+        hasFullAccess?: boolean;
+        paidPlanId?: SubscriptionPlanId;
+        weekDownloadQuota?: number;
+        unlockedWeeks?: number[];
+      }
+    | null
+    | undefined,
+  week?: number
 ): boolean {
   if (!user) return false;
   if (user.planTier === 'admin_lifetime') return true;
-  return user.planTier === 'paid' && user.hasFullAccess !== false;
+  if (user.planTier !== 'paid' || user.hasFullAccess === false) return false;
+  if ((user.paidPlanId || 'week_1') === 'week_1' && typeof week === 'number') {
+    return getWeekQuotaStatus(user, week).isWeekAllowed;
+  }
+  return true;
 }
 
 export function canDownloadScopeByPlan(
-  user: { planTier?: PlanTier; hasFullAccess?: boolean; paidPlanId?: SubscriptionPlanId } | null | undefined,
-  scope: 'week_1' | 'hk1' | 'hk2' | 'full_year'
+  user:
+    | {
+        planTier?: PlanTier;
+        hasFullAccess?: boolean;
+        paidPlanId?: SubscriptionPlanId;
+        weekDownloadQuota?: number;
+        unlockedWeeks?: number[];
+      }
+    | null
+    | undefined,
+  scope: 'week_1' | 'hk1' | 'hk2' | 'full_year',
+  week?: number
 ): boolean {
   if (!user) return false;
   if (user.planTier === 'admin_lifetime') return true;
   if (user.planTier !== 'paid' || user.hasFullAccess === false) return false;
   const activeRank = PLAN_TIER_RANK[user.paidPlanId || 'week_1'] || 1;
-  if (scope === 'week_1') return activeRank >= 1;
+  if (scope === 'week_1') {
+    if ((user.paidPlanId || 'week_1') === 'week_1' && typeof week === 'number') {
+      return getWeekQuotaStatus(user, week).isWeekAllowed;
+    }
+    return activeRank >= 1;
+  }
   if (scope === 'hk1' || scope === 'hk2') return activeRank >= 3; // semester_1 or year_1
   if (scope === 'full_year') return activeRank >= 4; // year_1
   return false;
+}
+
+export type WeeklyDownloadAccessMode =
+  | 'admin'
+  | 'plan_unlimited'
+  | 'paid_credit'
+  | 'free_created_bonus'
+  | 'needs_create_week'
+  | 'needs_relogin'
+  | 'locked';
+
+export function hasActiveFullPlan(
+  user:
+    | {
+        planTier?: PlanTier;
+        hasFullAccess?: boolean;
+        paidPlanId?: SubscriptionPlanId;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  if (user.planTier === 'admin_lifetime') return true;
+  if (user.planTier !== 'paid' || user.hasFullAccess === false) return false;
+  const planId = user.paidPlanId || 'week_1';
+  return planId === 'month_1' || planId === 'semester_1' || planId === 'year_1';
+}
+
+export function getWeeklyDownloadAccess(
+  user:
+    | {
+        planTier?: PlanTier;
+        hasFullAccess?: boolean;
+        paidPlanId?: SubscriptionPlanId;
+        weekDownloadQuota?: number;
+        unlockedWeeks?: number[];
+        weeklyPaidCredits?: number;
+        freeCreatedWeekCredits?: number;
+        pendingBonusAfterRelogin?: number;
+        createdWeeks?: number[];
+      }
+    | null
+    | undefined,
+  week: number
+): WeeklyDownloadAccessMode {
+  if (!user) return 'locked';
+  if (user.planTier === 'admin_lifetime') return 'admin';
+  if (hasActiveFullPlan(user)) return 'plan_unlimited';
+
+  if ((user.weeklyPaidCredits || 0) > 0) {
+    return 'paid_credit';
+  }
+  if (user.planTier === 'paid' && user.hasFullAccess !== false && (user.paidPlanId || 'week_1') === 'week_1') {
+    if (getWeekQuotaStatus(user, week).isWeekAllowed) {
+      return 'paid_credit';
+    }
+  }
+
+  if ((user.freeCreatedWeekCredits || 0) > 0) {
+    const createdList = Array.isArray(user.createdWeeks) ? user.createdWeeks : [];
+    return createdList.includes(week) ? 'free_created_bonus' : 'needs_create_week';
+  }
+
+  if ((user.pendingBonusAfterRelogin || 0) > 0) {
+    return 'needs_relogin';
+  }
+
+  return 'locked';
 }
 
 export function computeSubscriptionState(input: {
@@ -250,6 +428,8 @@ export function computeSubscriptionState(input: {
   paidUntil?: number;
   paidPlanId?: SubscriptionPlanId;
   paidPlanLabel?: string;
+  weekDownloadQuota?: number;
+  unlockedWeeks?: number[];
 }): ComputedSubscriptionState {
   const now = Date.now();
   const created = Number(input.createdAt) || now;
@@ -275,12 +455,20 @@ export function computeSubscriptionState(input: {
     const remainingDays = Math.max(1, Math.ceil((paidUntil - now) / DAY_MS));
     const resolvedPlanId = input.paidPlanId || inferPlanIdFromDays(remainingDays);
     const resolvedPlanLabel = input.paidPlanLabel || getSubscriptionPlanById(resolvedPlanId).name;
+    const isSingleWeek = resolvedPlanId === 'week_1';
+    const unlockedWeeks = Array.isArray(input.unlockedWeeks)
+      ? Array.from(new Set(input.unlockedWeeks.filter((w) => Number.isInteger(w) && w >= 1 && w <= 35))).sort(
+          (a, b) => a - b
+        )
+      : [];
     return {
       trialStartedAt,
       trialEndsAt,
       paidUntil,
       paidPlanId: resolvedPlanId,
       paidPlanLabel: resolvedPlanLabel,
+      weekDownloadQuota: isSingleWeek ? Math.max(1, Number(input.weekDownloadQuota) || 1) : undefined,
+      unlockedWeeks: isSingleWeek ? unlockedWeeks : undefined,
       planTier: 'paid',
       activeUntil: paidUntil,
       daysRemaining: remainingDays,

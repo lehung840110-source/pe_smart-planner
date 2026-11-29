@@ -26,9 +26,39 @@ import {
   detectLessonContextDomain,
   isCalisthenicsMovementLesson,
   isNonCalisthenicsCoordinationText,
-  matchTechnicalImagesByContext
+  matchTechnicalImagesByContext,
+  normalizeViSearch
 } from './keywordImageMatcher';
+import {
+  resolveBoundImageForSlot,
+  resolveBoundFormationForPhase
+} from './assetBindingRegistry';
 import { normalizeAllCapsForSentenceBody } from './textCaseHelper';
+import {
+  SgvLessonUnit,
+  findOfficialSgvLesson,
+  formatSgvMovementSteps,
+  formatSgvPracticeGameContent,
+  formatSgvWarmupGameLine,
+  selectSgvMovementsForTitle
+} from '../data/sgvOfficialData';
+import {
+  enforceStrict3ColumnSeparation,
+  inferPedagogicalPurpose,
+  sanitizeColumn1Content,
+  sanitizeColumn3Teacher,
+  sanitizeColumn4Student
+} from './columnSeparationSanitizer';
+import {
+  SgvPeriodSlice,
+  getSgvPeriodSlice,
+  buildWeeklyFitnessForAnyPlan
+} from './sgvPeriodSplitter';
+
+export function isFitnessRowContent(contentOrLower: string = ''): boolean {
+  const c = (contentOrLower || '').toLowerCase();
+  return c.includes('phát triển thể lực') || (c.includes('3.5.') && c.includes('thể lực'));
+}
 
 export interface AutoMatchResult {
   newRows: LessonRow[];
@@ -388,7 +418,13 @@ export function isInvalidColumn1AttachmentForRow(
   if (uLower.includes('k3_on_di_deu_doi_chan.jpg') && !cLower.includes('ai kéo')) {
     return true;
   }
+  const isFitnessRow = isFitnessRowContent(cLower);
+  // 3.5. Bài tập phát triển thể lực: mặc định KHÔNG tự ý chèn hình minh họa (chỉ giữ ảnh do GV chủ động gắn/ghim)
+  if (isFitnessRow && !userPinned) {
+    return true;
+  }
   if (
+    !isFitnessRow &&
     (uLower.includes('k1_tro_choi_tho.jpg') || uLower.includes('k5_chuyen_gay_tiep_suc.jpg')) &&
     (cLower.includes('1.3.') || cLower.includes('3.5.') || cLower.includes('trò chơi'))
   ) {
@@ -408,9 +444,10 @@ export function isInvalidColumn1AttachmentForRow(
     cLower.includes('khám phá') ||
     cLower.includes('kiến thức mới');
   const isPracticeGameRow =
-    cLower.includes('3.5.') ||
-    (cLower.includes('3.4.') && cLower.includes('trò chơi')) ||
-    cLower.includes('trò chơi vận động');
+    !isFitnessRow &&
+    (cLower.includes('3.5.') ||
+      (cLower.includes('3.4.') && cLower.includes('trò chơi')) ||
+      cLower.includes('trò chơi vận động'));
   const isGameRow = isWarmupGameRow || isPracticeGameRow;
 
   // 2. For movement, practice, and application rows (2.1, 3.1-3.4, 4.2): STRICTLY forbid any cross-grade image!
@@ -564,24 +601,45 @@ export function compactOverlongKnowledgeRow(row: LessonRow): LessonRow {
 
   let nextContent = raw;
 
-  // 1. Strip verbose beat-by-beat lines (- Nhịp 1: ... - Nhịp 5, 6, 7, 8: ...)
+  // 1. Collapse verbose beat-by-beat lines (- Nhịp 1: ... - Nhịp 5, 6, 7, 8: ...) & strip khẩu lệnh / mục đích filler
   if (hasVerboseBeats) {
     const lines = nextContent.split('\n');
     const kept: string[] = [];
-    let skippedBeatBlock = false;
-    for (const line of lines) {
-      const trimmed = line.trim();
+    let i = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (/^[-•]?\s*khẩu\s*lệnh\s*:/i.test(trimmed) || /^[-•]?\s*mục\s*đích\s*:/i.test(trimmed)) {
+        i++;
+        continue;
+      }
       if (/^[-•]?\s*nhịp\s*[1-8](?:\s*,\s*[1-8])*\s*[:\-]/i.test(trimmed)) {
-        if (!skippedBeatBlock) {
-          kept.push(
-            '- Thực hiện đúng tư thế chuẩn bị, biên độ kỹ thuật và nhịp thở theo tranh minh họa SGK (2x8 nhịp).'
-          );
-          skippedBeatBlock = true;
+        const beatActions: string[] = [];
+        while (i < lines.length && /^[-•]?\s*nhịp\s*[1-8](?:\s*,\s*[1-8])*\s*[:\-]/i.test(lines[i].trim())) {
+          const bLine = lines[i].trim();
+          const m = bLine.match(/^[-•]?\s*nhịp\s*([1-8](?:\s*,\s*[1-8])*)\s*[:\-]\s*(.+)$/i);
+          if (m) {
+            const numPart = m[1];
+            const act = m[2].trim().replace(/\.$/, '');
+            if (!/^như\s+nhịp/i.test(act) && !/tương\s+tự/i.test(act) && numPart.length <= 3) {
+              beatActions.push(act);
+            }
+          }
+          i++;
+        }
+        const compactBeats =
+          beatActions.length > 0 && beatActions.join(' → ').length <= 145
+            ? `${beatActions.join(' → ')} (2×8 nhịp).`
+            : 'Thực hiện đúng kỹ thuật, biên độ và nhịp điệu (2×8 nhịp) theo tranh SGK.';
+        if (kept.length > 0 && /^[-•]?\s*bài\s*tập\s*\d+\s*:?\s*$/i.test(kept[kept.length - 1].trim())) {
+          const prefix = kept.pop()!.trim().replace(/:$/, '');
+          kept.push(`${prefix}: ${compactBeats}`);
+        } else {
+          kept.push(`- ${compactBeats}`);
         }
         continue;
       }
-      skippedBeatBlock = false;
-      kept.push(line);
+      kept.push(lines[i]);
+      i++;
     }
     nextContent = kept.join('\n');
   }
@@ -680,16 +738,26 @@ export function getImageEffectiveSubFolder(img: SgkImageItem): SubFolderType {
     }
     return 'troChoi';
   }
+
+  // Respect explicit Vietnamese title cues even when user uploaded into default 'kyThuat' folder
+  // (e.g. "vận dụng đầu cổ" -> "van dung", distinct from "vận động" -> "van dong")
+  const titleNorm = normalizeViSearch(`${img.title || ''} ${(img.matchKeywords || []).join(' ')}`);
+  if (/\bvan dung\b|\bcau hoi van dung\b|\bhoi tinh\b/.test(titleNorm)) {
+    return 'vanDung';
+  }
   if (
-    img.folder === 'kyThuat' ||
-    img.folder === 'luyenTap' ||
     img.folder === 'vanDung' ||
+    img.folder === 'luyenTap' ||
     img.folder === 'khoiDong' ||
     img.folder === 'troChoi' ||
     img.folder === 'troChoiKhoiDong'
   ) {
     return img.folder;
   }
+  if (/^(luyen tap|tap luyen)\b/.test(titleNorm)) return 'luyenTap';
+  if (/^(khoi dong|xoay khop)\b/.test(titleNorm)) return 'khoiDong';
+
+  if (img.folder === 'kyThuat') return 'kyThuat';
   if (img.category === 'tro_choi_khoi_dong') return 'troChoiKhoiDong';
   if (img.category === 'tro_choi') return 'troChoi';
   if (img.category === 'van_dung') return 'vanDung';
@@ -1335,7 +1403,10 @@ export function resolveAccurateMovement(
   title: string = '',
   grade: number = 1,
   userImages: SgkImageItem[] = [],
-  topic: string = ''
+  topic: string = '',
+  week?: number,
+  period?: number,
+  explicitUnitPeriodIndex?: number
 ): AccurateMovementDetails {
   const targetLesson = title ? findSgkLessonByTopicOrTitle(grade, title, topic) : undefined;
   const lessonDomain = detectLessonContextDomain(title, topic, targetLesson);
@@ -1437,6 +1508,74 @@ export function resolveAccurateMovement(
       newMovements: [cleanTitle],
       reviewMovements: [],
       allImages: imgUrl ? [{ id: 'img_assess_1', url: imgUrl, title: imgTitle }] : []
+    };
+  }
+
+  // 0c. OFFICIAL SGV (SÁCH GIÁO VIÊN) VERBATIM GROUNDING — split accurately by PPCT period (Tiết k/N), NEVER dumping a whole multi-period unit into 1 period!
+  const sgvLesson = findOfficialSgvLesson(grade, title, topic);
+  if (sgvLesson && sgvLesson.movements && sgvLesson.movements.length > 0) {
+    const sgvSlice = getSgvPeriodSlice(sgvLesson, {
+      ppctPeriod: period,
+      week,
+      title,
+      explicitUnitPeriodIndex
+    });
+
+    const activeMovements = sgvSlice.visualTargetMovements;
+    const activeNames = activeMovements.map((m) => m.name);
+    const reviewNames = sgvSlice.reviewMovements.map((m) => m.name);
+    const displayName = sgvSlice.focusMovementSummary || activeNames.join(', ');
+
+    // Resolve authentic textbook images strictly for this period's active movements
+    const imgCandidates: Array<{ id: string; url: string; title: string }> = [];
+    if (isBtdLesson && activeNames.length > 0) {
+      activeNames.forEach((mName, idx) => {
+        const prof = getSingleMovementProfile(mName, grade, userImages, targetLesson);
+        if (prof.imgUrl && !imgCandidates.some((c) => c.url === prof.imgUrl)) {
+          imgCandidates.push({ id: `img_sgv_${idx}`, url: prof.imgUrl, title: prof.imgTitle || mName });
+        }
+      });
+    }
+    if (imgCandidates.length === 0) {
+      const periodContextContent = [content, ...activeNames].filter(Boolean).join(' ');
+      const matchedTechImgs = matchTechnicalImagesByContext(
+        grade,
+        title,
+        topic,
+        periodContextContent,
+        targetLesson,
+        userImages,
+        sgvSlice.periodIndex >= 2,
+        {
+          isSvgImageUrl,
+          isGameImage,
+          hasConflictingGradeTag,
+          getImageEffectiveSubFolder
+        }
+      );
+      matchedTechImgs.slice(0, 3).forEach((img, idx) => {
+        if (img.imgUrl && !imgCandidates.some((c) => c.url === img.imgUrl)) {
+          imgCandidates.push({
+            id: `img_sgv_tech_${idx}`,
+            url: img.imgUrl,
+            title: img.title || displayName
+          });
+        }
+      });
+    }
+    const primaryImg = imgCandidates[0];
+
+    return {
+      movementName: displayName,
+      imgUrl: primaryImg?.url || '',
+      imgTitle: primaryImg?.title || '',
+      movementSteps: sgvSlice.knowledge.stepsCol1.trim(),
+      gvExplanation: sgvSlice.knowledge.gvCol3,
+      hsTask: sgvSlice.knowledge.hsCol4,
+      practiceFocus: `đúng tư thế, biên độ và kĩ thuật ${displayName} (${sgvSlice.phaseLabel} · SGV Lớp ${grade})`,
+      newMovements: sgvSlice.newMovements.map((m) => m.name),
+      reviewMovements: reviewNames,
+      allImages: imgCandidates
     };
   }
 
@@ -1870,6 +2009,7 @@ export interface CrossGradeGameMatchTarget {
 
 function detectGameRowSlotType(row: LessonRow, rowIndex: number): 'tro_choi_kd' | 'tro_choi_vd' | null {
   const cLower = (row.content || '').toLowerCase();
+  if (isFitnessRowContent(cLower)) return null;
   if (
     cLower.includes('1.3.') ||
     cLower.includes('trò chơi bổ trợ khởi động') ||
@@ -1877,6 +2017,9 @@ function detectGameRowSlotType(row: LessonRow, rowIndex: number): 'tro_choi_kd' 
     (rowIndex === 0 && cLower.includes('trò chơi'))
   ) {
     return 'tro_choi_kd';
+  }
+  if (isFitnessRowContent(cLower)) {
+    return null;
   }
   if (
     cLower.includes('3.5.') ||
@@ -2288,8 +2431,15 @@ export function resolveLessonSlotImage(
   grade: number,
   targetSubFolder: 'khoiDong' | 'luyenTap' | 'vanDung',
   targetLesson: SgkLessonFolder | undefined,
-  userImages: SgkImageItem[] = []
+  userImages: SgkImageItem[] = [],
+  lessonTitleHint: string = ''
 ): { url: string; title: string } | null {
+  // 0. 100% Deterministic Teacher-Pinned Binding Registry (highest priority)
+  const pinned = resolveBoundImageForSlot(grade, targetLesson, targetSubFolder, userImages, lessonTitleHint);
+  if (pinned?.url) {
+    return { url: pinned.url, title: pinned.title };
+  }
+
   if (!userImages || userImages.length === 0) return null;
 
   const orderedImages = sortLibraryImages(userImages, 'sgk');
@@ -2328,7 +2478,6 @@ export function resolveLessonSlotImage(
       } else if (sameGrade) {
         score += 260;
       } else {
-        // Shared warm-up image from another grade in library
         score += 160;
       }
 
@@ -2344,59 +2493,140 @@ export function resolveLessonSlotImage(
     return best ? { url: best.imgUrl, title: best.title } : null;
   }
 
-  // 2. 'luyenTap' & 'vanDung': STRICTLY exact grade + exact SGK lesson (or exact same compound concept within same grade/subfolder)
-  if (!targetLesson) return null;
+  // 2. 'luyenTap' & 'vanDung': Exact SGK lesson OR exact compound concept / normalized Vietnamese keyword match (e.g. "vận dụng đầu cổ")
+  const effectiveTitleText = `${lessonTitleHint || ''} ${targetLesson?.lessonName || ''} ${(targetLesson?.movements || []).join(' ')}`.trim();
+  if (!targetLesson && !effectiveTitleText) return null;
 
-  const lessonDomain = detectLessonContextDomain(targetLesson.lessonName, targetLesson.topicName, targetLesson);
-  const targetConcept = detectCompoundConceptId(
-    `${targetLesson.lessonName} ${targetLesson.movements.join(' ')}`,
-    lessonDomain
+  const lessonDomain = detectLessonContextDomain(
+    lessonTitleHint || targetLesson?.lessonName || '',
+    targetLesson?.topicName || '',
+    targetLesson
   );
+  const targetConcept = detectCompoundConceptId(effectiveTitleText, lessonDomain);
 
-  const strictCandidates = orderedImages.filter((img) => {
-    if (!img.imgUrl || isSvgImageUrl(img.imgUrl)) return false;
-    if (isGameImage(img)) return false;
-    if (String(img.grade) !== String(grade)) return false;
+  const SLOT_STOP_WORDS = new Set([
+    'bai', 'tiet', 'hoc', 'tap', 'cac', 'cua', 'voi', 'cho', 'khi', 'trong', 'theo', 'tren', 'duoi',
+    'sgk', 'gdtc', 'lop', 'khoi', 'trang', 'chu', 'de', 'hoat', 'dong', 'van', 'dung', 'thuc', 'te',
+    'luyen', 'cau', 'hoi', 'hinh', 'anh', 'minh', 'hoa', 'dong', 'tac', 'tu', 'the', 'ban', 'va'
+  ]);
+  const extractCoreTokens = (text: string): string[] =>
+    Array.from(
+      new Set(
+        normalizeViSearch(text)
+          .split(' ')
+          .filter((w) => w.length >= 2 && !SLOT_STOP_WORDS.has(w))
+      )
+    );
+  const extractCoreBigrams = (text: string): string[] => {
+    const words = extractCoreTokens(text);
+    const out: string[] = [];
+    for (let i = 0; i < words.length - 1; i++) {
+      out.push(`${words[i]} ${words[i + 1]}`);
+    }
+    return out;
+  };
+
+  const targetCoreTokens = extractCoreTokens(effectiveTitleText);
+  const targetCoreBigrams = extractCoreBigrams(effectiveTitleText);
+  const targetNormFull = normalizeViSearch(effectiveTitleText);
+
+  let best: SgkImageItem | null = null;
+  let bestScore = -1;
+
+  for (const img of orderedImages) {
+    if (!img.imgUrl || isSvgImageUrl(img.imgUrl)) continue;
+    if (isGameImage(img)) continue;
     if (
       hasConflictingGradeTag(img.imgUrl, grade) ||
       hasConflictingGradeTag(img.title, grade) ||
       hasConflictingGradeTag((img.caption || '').split('•')[0], grade)
     ) {
-      return false;
+      continue;
     }
-    if (getImageEffectiveSubFolder(img) !== targetSubFolder) return false;
-    const belongsExact =
-      doesImageBelongToSgkLesson(img, targetLesson) ||
-      Boolean(img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage);
-    if (belongsExact) return true;
 
-    // Only allow keyword-based concept match if image is unassigned to a different lesson and matches exact compound concept
-    if (targetConcept !== 'generic' && !img.lessonId) {
-      const imgConcept = detectCompoundConceptId(
-        `${img.title || ''} ${(img.caption || '').split('•')[0] || ''} ${img.lessonTitle || ''}`,
-        lessonDomain
-      );
-      if (imgConcept === targetConcept) return true;
+    const gradeStr = String(img.grade || '').trim();
+    const isSameGrade = gradeStr === String(grade);
+    const isGradeAgnostic = !gradeStr || gradeStr.toLowerCase() === 'chung' || gradeStr === 'all';
+    if (!isSameGrade && !isGradeAgnostic) continue;
+
+    const effectiveSub = getImageEffectiveSubFolder(img);
+    const imgSearchRaw = `${img.title || ''} ${(img.matchKeywords || []).join(' ')} ${(img.caption || '').split('•')[0] || ''} ${img.lessonTitle || ''}`;
+    const imgTitleNorm = normalizeViSearch(`${img.title || ''} ${(img.matchKeywords || []).join(' ')}`);
+
+    // Check slot alignment:
+    // - exact effective subfolder match, OR
+    // - for 'vanDung', title/keywords explicitly say "van dung" / "cau hoi", OR image sits exclusively on vanDung.suggestedPage
+    const isExplicitVanDungCue = /\bvan dung\b|\bcau hoi\b/.test(imgTitleNorm);
+    const isExclusiveVanDungPage = Boolean(
+      targetSubFolder === 'vanDung' &&
+        isSameGrade &&
+        targetLesson?.subFolders?.vanDung?.suggestedPage &&
+        img.page === targetLesson.subFolders.vanDung.suggestedPage &&
+        !targetLesson.subFolders.kyThuat.items.some((it) => it.page === img.page)
+    );
+    const slotMatches =
+      effectiveSub === targetSubFolder ||
+      (targetSubFolder === 'vanDung' && (isExplicitVanDungCue || isExclusiveVanDungPage));
+    if (!slotMatches) continue;
+
+    const belongsExact = Boolean(
+      targetLesson &&
+        isSameGrade &&
+        (doesImageBelongToSgkLesson(img, targetLesson) ||
+          (img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage))
+    );
+
+    const imgConcept = detectCompoundConceptId(imgSearchRaw, lessonDomain);
+    const conceptExactMatch =
+      targetConcept !== 'generic' && imgConcept !== 'generic' && imgConcept === targetConcept;
+    const conceptConflict =
+      targetConcept !== 'generic' && imgConcept !== 'generic' && imgConcept !== targetConcept;
+
+    // Never match a conflicting concept unless image is explicitly bound to this exact lessonId
+    const exactLessonIdMatch = Boolean(
+      targetLesson &&
+        isSameGrade &&
+        (img.lessonId === targetLesson.id ||
+          (img.topicId === targetLesson.topicId && img.lessonId === targetLesson.lessonId))
+    );
+    if (conceptConflict && !exactLessonIdMatch) continue;
+
+    // Explicit teacher matchKeywords check
+    const customKwHit = (img.matchKeywords || []).some((kw) => {
+      const kwNorm = normalizeViSearch(kw);
+      if (kwNorm.length < 3) return false;
+      const coreKw = kwNorm.replace(/^(van dung|khoi dong|luyen tap|tro choi|dong tac|ky thuat)\s+/, '').trim();
+      return targetNormFull.includes(kwNorm) || (coreKw.length >= 4 && targetNormFull.includes(coreKw));
+    });
+
+    // Normalized Vietnamese token & bigram overlap (catches "vận dụng đầu cổ" <-> "Vận động của đầu, cổ")
+    const imgTokens = new Set(extractCoreTokens(imgSearchRaw));
+    const imgNormFull = normalizeViSearch(imgSearchRaw);
+    let tokenHits = 0;
+    for (const tok of targetCoreTokens) {
+      if (imgTokens.has(tok)) tokenHits++;
     }
-    return false;
-  });
-
-  if (strictCandidates.length === 0) return null;
-
-  let best: SgkImageItem | null = null;
-  let bestScore = -1;
-
-  for (const img of strictCandidates) {
-    let score = 100;
-    if (
-      img.lessonId === targetLesson.id ||
-      (img.topicId === targetLesson.topicId && img.lessonId === targetLesson.lessonId)
-    ) {
-      score += 140;
-    } else if (img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage) {
-      score += 100;
+    let bigramHits = 0;
+    for (const bg of targetCoreBigrams) {
+      if (imgNormFull.includes(bg)) bigramHits++;
     }
-    if (img.folder === targetSubFolder) score += 25;
+
+    const strongKeywordMatch =
+      customKwHit ||
+      conceptExactMatch ||
+      bigramHits >= 1 ||
+      (tokenHits >= 2 && (isExplicitVanDungCue || effectiveSub === targetSubFolder));
+
+    if (!belongsExact && !strongKeywordMatch) continue;
+
+    let score = 0;
+    if (isSameGrade) score += 180;
+    if (exactLessonIdMatch) score += 160;
+    else if (belongsExact) score += 110;
+    if (customKwHit) score += 200;
+    if (conceptExactMatch) score += 150;
+    score += bigramHits * 55 + tokenHits * 25;
+    if (img.folder === targetSubFolder || (targetSubFolder === 'vanDung' && isExplicitVanDungCue)) score += 60;
     if (!img.id.startsWith('img_sgk_')) score += 45;
 
     if (score > bestScore) {
@@ -2484,6 +2714,8 @@ export function resolvePracticeSlotImages(
 
 export interface ResolvedLessonSlotAssets {
   effectiveLesson?: SgkLessonFolder;
+  sgvLesson?: SgvLessonUnit;
+  sgvPeriodSlice?: SgvPeriodSlice;
   khoiDongImg: { url: string; title: string } | null;
   warmupGameName: string;
   warmupGameImg: { url: string; title: string };
@@ -2507,15 +2739,33 @@ export function resolveLessonSlotAssets(
   topic: string = '',
   userImages: SgkImageItem[] = [],
   customWarmupGame?: string,
-  customPracticeGame?: string
+  customPracticeGame?: string,
+  week?: number,
+  period?: number,
+  explicitUnitPeriodIndex?: number
 ): ResolvedLessonSlotAssets {
   const effectiveLesson = findSgkLessonByTopicOrTitle(grade, title, topic);
-  const movementDetails = resolveAccurateMovement('', title, grade, userImages, topic);
+  const sgvLesson = findOfficialSgvLesson(grade, title, topic);
+  const sgvPeriodSlice = sgvLesson
+    ? getSgvPeriodSlice(sgvLesson, { ppctPeriod: period, week, title, explicitUnitPeriodIndex })
+    : undefined;
+  const movementDetails = resolveAccurateMovement(
+    '',
+    title,
+    grade,
+    userImages,
+    topic,
+    week,
+    period,
+    explicitUnitPeriodIndex
+  );
 
   const treeWarmup = (effectiveLesson?.subFolders?.troChoiKhoiDong?.items?.[0]?.gameName || '').trim();
   const treePractice = (effectiveLesson?.subFolders?.troChoi?.items?.[0]?.gameName || '').trim();
+  const sgvWarmup = (sgvLesson?.warmupGame?.name || '').trim();
+  const sgvPractice = (sgvLesson?.practiceGame?.name || '').trim();
 
-  // Only accept non-fabricated custom or tree games; NEVER invent fallback games outside PPCT/SGK
+  // Only accept non-fabricated custom, SGV or tree games; NEVER invent fallback games outside PPCT/SGV/SGK
   const cleanCustomWarmup =
     customWarmupGame && !isFabricatedLegacyGameName(customWarmupGame) ? customWarmupGame.trim() : '';
   const cleanCustomPractice =
@@ -2545,38 +2795,62 @@ export function resolveLessonSlotAssets(
 
   const warmupGameName =
     overrideWarmup ||
+    sgvWarmup ||
     cleanCustomWarmup ||
     cleanTreeWarmup ||
     detectAuthenticLessonLibraryGame('troChoiKhoiDong') ||
     '';
   const practiceGameName =
     overridePractice ||
+    sgvPractice ||
     cleanCustomPractice ||
     cleanTreePractice ||
     detectAuthenticLessonLibraryGame('troChoi') ||
     '';
 
-  const khoiDongImg = resolveLessonSlotImage(grade, 'khoiDong', effectiveLesson, userImages);
-  const warmupGameImg = warmupGameName
+  const khoiDongImg = resolveLessonSlotImage(grade, 'khoiDong', effectiveLesson, userImages, title);
+  const pinnedWarmupGame = resolveBoundImageForSlot(grade, effectiveLesson, 'troChoiKhoiDong', userImages, title);
+  const warmupGameImg = pinnedWarmupGame?.url
+    ? { url: pinnedWarmupGame.url, title: pinnedWarmupGame.title }
+    : warmupGameName
     ? resolveAccurateGameImage(warmupGameName, grade, 'tro_choi_kd', userImages, effectiveLesson)
     : { url: '', title: '' };
+  const pinnedKyThuat = resolveBoundImageForSlot(grade, effectiveLesson, 'kyThuat', userImages, title);
+  const finalMovementDetails: AccurateMovementDetails = pinnedKyThuat?.url
+    ? {
+        ...movementDetails,
+        imgUrl: pinnedKyThuat.url,
+        imgTitle: pinnedKyThuat.title,
+        allImages: [{ id: `pinned_kt_${pinnedKyThuat.imageId}`, url: pinnedKyThuat.url, title: pinnedKyThuat.title }]
+      }
+    : movementDetails;
   const luyenTapBySlot = resolvePracticeSlotImages(grade, effectiveLesson, userImages);
-  const luyenTapImg = luyenTapBySlot.primary || resolveLessonSlotImage(grade, 'luyenTap', effectiveLesson, userImages);
-  const practiceGameImg = practiceGameName
+  const pinnedLuyenTap = resolveBoundImageForSlot(grade, effectiveLesson, 'luyenTap', userImages, title);
+  const luyenTapImg = pinnedLuyenTap?.url
+    ? { url: pinnedLuyenTap.url, title: pinnedLuyenTap.title }
+    : luyenTapBySlot.primary || resolveLessonSlotImage(grade, 'luyenTap', effectiveLesson, userImages, title);
+  const pinnedPracticeGame = resolveBoundImageForSlot(grade, effectiveLesson, 'troChoi', userImages, title);
+  const practiceGameImg = pinnedPracticeGame?.url
+    ? { url: pinnedPracticeGame.url, title: pinnedPracticeGame.title }
+    : practiceGameName
     ? resolveAccurateGameImage(practiceGameName, grade, 'tro_choi_vd', userImages, effectiveLesson)
     : { url: '', title: '' };
-  const vanDungImg = resolveLessonSlotImage(grade, 'vanDung', effectiveLesson, userImages);
+  const vanDungImg = resolveLessonSlotImage(grade, 'vanDung', effectiveLesson, userImages, title);
 
-  const appDetails = getLessonSpecificApplication(movementDetails.movementName, title, grade, effectiveLesson);
+  const appDetails = getLessonSpecificApplication(finalMovementDetails.movementName, title, grade, effectiveLesson);
 
   return {
     effectiveLesson,
+    sgvLesson,
+    sgvPeriodSlice,
     khoiDongImg,
     warmupGameName,
     warmupGameImg,
-    movementDetails,
+    movementDetails: finalMovementDetails,
     luyenTapImg,
-    luyenTapBySlot,
+    luyenTapBySlot: pinnedLuyenTap?.url
+      ? { ...luyenTapBySlot, toNhom: { url: pinnedLuyenTap.url, title: pinnedLuyenTap.title }, primary: { url: pinnedLuyenTap.url, title: pinnedLuyenTap.title } }
+      : luyenTapBySlot,
     practiceGameName,
     practiceGameImg,
     vanDungQuestion: appDetails.question,
@@ -2597,53 +2871,95 @@ export function createBalanced7LessonRows(
   title: string = 'Bài tập rèn luyện thể dục phát triển chung',
   userImages: SgkImageItem[] = [],
   customWarmupGame?: string,
-  customPracticeGame?: string
+  customPracticeGame?: string,
+  week?: number,
+  period?: number,
+  explicitUnitPeriodIndex?: number
 ): LessonRow[] {
-  const resolved = resolveLessonSlotAssets(grade, title, '', userImages, customWarmupGame, customPracticeGame);
+  const resolved = resolveLessonSlotAssets(
+    grade,
+    title,
+    '',
+    userImages,
+    customWarmupGame,
+    customPracticeGame,
+    week,
+    period,
+    explicitUnitPeriodIndex
+  );
   const accurate = resolved.movementDetails;
   const mName = normalizeAllCapsForSentenceBody(accurate.movementName);
   const resolvedWarmup = resolved.warmupGameName;
   const resolvedPractice = resolved.practiceGameName;
-  const warmupImg = resolved.warmupGameImg;
   const practiceImg = resolved.practiceGameImg;
   const appDetails = getLessonSpecificApplication(mName, title, grade, resolved.effectiveLesson);
 
   const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
   const equipmentDesc =
     isAssessmentLesson
-      ? 'Đồng hồ bấm giây, thước dây, còi, vạch xuất phát và phiếu ghi nhận kết quả kiểm tra theo tổ.'
-      : grade === 5
-      ? 'Gậy thể dục, cọc tiêu theo chuẩn nội dung trò chơi.'
-      : grade === 4
-      ? 'Vòng thể dục, cọc tiêu an toàn theo chuẩn nội dung trò chơi SGK.'
-      : 'Sân bãi sạch sẽ, vạch xuất phát, cọc tiêu đích an toàn theo đúng chuẩn SGK.';
+      ? 'Đồng hồ bấm giây, còi, vạch xuất phát, phiếu đánh giá.'
+      : 'Vạch xuất phát, cọc tiêu an toàn theo chuẩn SGK.';
 
   const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
   const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade);
   const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade);
   const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade);
-  const diagCapDoi = getFormationDiagramForPhaseAndGrade('cap_doi', grade);
   const diagThiDua = getFormationDiagramForPhaseAndGrade('thi_dua', grade);
   const diagTroChoi = resolvedPractice
     ? getFormationDiagramByKeyword(resolvedPractice, 'tro_choi', grade)
     : diagThiDua;
   const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
 
-  return [
-    // HÀNG 1: MỞ ĐẦU & KHỞI ĐỘNG (Chỉ chèn 1.3 nếu SGK có trò chơi khởi động)
+  const sgv = resolved.sgvLesson;
+  const sgvSlice = !isAssessmentLesson ? resolved.sgvPeriodSlice : undefined;
+  const useSgvWarmupGame = Boolean(
+    sgvSlice && sgv?.warmupGame?.name && resolvedWarmup.toLowerCase() === sgv.warmupGame.name.toLowerCase()
+  );
+  const useSgvPracticeGame = Boolean(
+    sgvSlice && sgv?.practiceGame?.name && resolvedPractice.toLowerCase() === sgv.practiceGame.name.toLowerCase()
+  );
+
+  const warmupExerciseLine = sgv?.warmupExercises
+    ? `- ${sgv.warmupExercises}`
+    : '- Xoay kỹ các khớp cổ tay, cổ chân, vai, hông, gối; ép dọc, ép ngang.';
+  const warmupGameBlock =
+    sgv?.warmupGame?.name && resolvedWarmup.toLowerCase() === sgv.warmupGame.name.toLowerCase()
+      ? formatSgvWarmupGameLine(sgv.warmupGame)
+      : resolvedWarmup
+      ? `1.3. Trò chơi khởi động: "${resolvedWarmup}":\n- Mục đích: ${inferPedagogicalPurpose(resolvedWarmup, 'warmup_game')}`
+      : '';
+  const practiceGameContent = useSgvPracticeGame
+    ? sgvSlice!.practiceGame.contentCol1
+    : sgv?.practiceGame?.name && resolvedPractice.toLowerCase() === sgv.practiceGame.name.toLowerCase()
+    ? formatSgvPracticeGameContent(sgv.practiceGame)
+    : `3.4. Trò chơi vận động: "${resolvedPractice}":\n- Mục đích: ${inferPedagogicalPurpose(resolvedPractice, 'practice_game')}\n- Chuẩn bị: ${equipmentDesc}\n- Luật chơi: Xuất phát đúng hiệu lệnh, thực hiện đúng kỹ thuật yêu cầu và tiếp sức an toàn.`;
+
+  const movementPurpose = inferPedagogicalPurpose(`${title} ${mName}`, 'knowledge');
+
+  const generatedRows: LessonRow[] = [
+    // HÀNG 1: 1. HOẠT ĐỘNG MỞ ĐẦU (10 phút cố định)
     {
-      content: resolvedWarmup
-        ? `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Kiểm tra vệ sinh sân tập, trang phục, sức khỏe học sinh.\n- Phổ biến mục tiêu, nội dung bài học.\n1.2. Khởi động:\n- Xoay kỹ các khớp: cổ tay, cổ chân, khớp vai, cánh tay, hông, đầu gối, ép dọc, ép ngang (theo nhạc).\n1.3. Trò chơi bổ trợ khởi động: "${resolvedWarmup}".`
-        : `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Kiểm tra vệ sinh sân tập, trang phục, sức khỏe học sinh.\n- Phổ biến mục tiêu, nội dung bài học.\n1.2. Khởi động:\n- Xoay kỹ các khớp: cổ tay, cổ chân, khớp vai, cánh tay, hông, đầu gối, ép dọc, ép ngang (theo nhạc).`,
-      lvd: `5 - 7 phút\n2L x 8N`,
-      gv: resolvedWarmup
-        ? `- GV tập trung lớp, thăm hỏi tình hình sức khỏe học sinh (nhắc em nào mệt, đau ốm báo ngay để nghỉ tập hoặc tập nhẹ); kiểm tra sân bãi sạch sẽ, trang phục giày thể thao đúng quy định.\n- Phổ biến mục tiêu, yêu cầu cần đạt của bài học một cách ngắn gọn, truyền cảm hứng.\n- Hướng dẫn cán sự điều khiển lớp khởi động xoay kỹ các khớp theo nhạc hoặc nhịp hô dứt khoát; nhắc nhở học sinh xoay đúng biên độ, không làm vội vàng để phòng tránh chấn thương.\n- Tổ chức trò chơi bổ trợ khởi động "${resolvedWarmup}" tạo không khí vui tươi, hào hứng trước khi vào bài mới; quan sát bao quát và nhắc nhở tinh thần tập trung, trật tự.`
-        : `- GV tập trung lớp, thăm hỏi tình hình sức khỏe học sinh (nhắc em nào mệt, đau ốm báo ngay để nghỉ tập hoặc tập nhẹ); kiểm tra sân bãi sạch sẽ, trang phục giày thể thao đúng quy định.\n- Phổ biến mục tiêu, yêu cầu cần đạt của bài học một cách ngắn gọn, truyền cảm hứng.\n- Hướng dẫn cán sự điều khiển lớp khởi động xoay kỹ các khớp theo nhạc hoặc nhịp hô dứt khoát; nhắc nhở học sinh xoay đúng biên độ, không làm vội vàng để phòng tránh chấn thương.`,
-      hs: resolvedWarmup
-        ? `- Cán sự tập hợp lớp thành 4 hàng ngang, điểm số, chỉnh đốn hàng ngũ và báo cáo sĩ số cho GV.\n- Học sinh lắng nghe phổ biến, ghi nhớ yêu cầu tiết học.\n- Thực hiện xoay kỹ các khớp theo nhịp đếm của cán sự lớp, khởi động tích cực, đúng biên độ.\n- Hào hứng tham gia trò chơi khởi động "${resolvedWarmup}", chấp hành nghiêm túc hiệu lệnh của giáo viên.`
-        : `- Cán sự tập hợp lớp thành 4 hàng ngang, điểm số, chỉnh đốn hàng ngũ và báo cáo sĩ số cho GV.\n- Học sinh lắng nghe phổ biến, ghi nhớ yêu cầu tiết học.\n- Thực hiện xoay kỹ các khớp theo nhịp đếm của cán sự lớp, khởi động tích cực, đúng biên độ.`,
-      contentImgUrl: undefined,
-      contentImgTitle: undefined,
+      content: useSgvWarmupGame
+        ? sgvSlice!.warmup.contentCol1
+        : warmupGameBlock
+        ? `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Mục tiêu, nội dung và yêu cầu bài học: ${mName}.\n1.2. Khởi động:\n${warmupExerciseLine}\n- Mục đích: Làm nóng cơ thể, tăng độ linh hoạt khớp, phòng tránh chấn thương.\n${warmupGameBlock}`
+        : `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Mục tiêu, nội dung và yêu cầu bài học: ${mName}.\n1.2. Khởi động:\n${warmupExerciseLine}\n- Mục đích: Làm nóng cơ thể, tăng độ linh hoạt khớp, phòng tránh chấn thương.`,
+      lvd: `10 phút\n2L x 8N`,
+      gv: useSgvWarmupGame
+        ? sgvSlice!.warmup.gvCol3
+        : resolvedWarmup
+        ? `- Nhận lớp, kiểm tra sĩ số, vệ sinh sân bãi, trang phục, sức khỏe; phổ biến mục tiêu, yêu cầu tiết học.\n- Điều khiển khởi động xoay các khớp theo nhịp đếm; quan sát, nhắc nhở xoay đúng biên độ.\n- Nêu tên trò chơi "${resolvedWarmup}", hướng dẫn cách chơi, luật chơi; làm mẫu, tổ chức điều hành và nhận xét.`
+        : `- Nhận lớp, kiểm tra sĩ số, vệ sinh sân bãi, trang phục, sức khỏe; phổ biến mục tiêu, yêu cầu tiết học.\n- Điều khiển khởi động xoay các khớp theo nhịp đếm; quan sát, nhắc nhở xoay đúng biên độ.`,
+      hs: useSgvWarmupGame
+        ? sgvSlice!.warmup.hsCol4
+        : resolvedWarmup
+        ? `- Tập trung đội hình 4 hàng ngang, lớp trưởng báo cáo sĩ số; lắng nghe mục tiêu bài học.\n- Giãn cách 4 hàng ngang so le, tích cực xoay kỹ các khớp theo nhịp hô.\n- Lắng nghe luật chơi, xếp đội hình và hào hứng tham gia trò chơi "${resolvedWarmup}" đúng hiệu lệnh.`
+        : `- Tập trung đội hình 4 hàng ngang, lớp trưởng báo cáo sĩ số; lắng nghe mục tiêu bài học.\n- Giãn cách 4 hàng ngang so le, tích cực xoay kỹ các khớp theo nhịp hô.`,
+      contentImgUrl: resolved.khoiDongImg?.url,
+      contentImgTitle: resolved.khoiDongImg?.title,
+      contentImages: resolved.khoiDongImg?.url
+        ? [{ id: 'img_kd_7r_1', url: resolved.khoiDongImg.url, title: resolved.khoiDongImg.title }]
+        : [],
       hsImgUrl: diagNhanLop.svgDataUrl,
       hsImgTitle: diagNhanLop.name,
       hsImages: [
@@ -2654,12 +2970,14 @@ export function createBalanced7LessonRows(
         }
       ]
     },
-    // HÀNG 2: HÌNH THÀNH KIẾN THỨC MỚI / HƯỚNG DẪN KIỂM TRA ĐÁNH GIÁ
+    // HÀNG 2: 2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI (5 phút cố định)
     {
       content: isAssessmentLesson
-        ? `2. HOẠT ĐỘNG HƯỚNG DẪN TIÊU CHÍ & TỔ CHỨC KIỂM TRA, ĐÁNH GIÁ\n2.1. Phổ biến nội dung, tiêu chuẩn đánh giá & thực hành mẫu:\n${accurate.movementSteps}`
-        : `2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Làm quen động tác:\n${accurate.movementSteps.startsWith('*') ? accurate.movementSteps : `* Học ${mName}:\n${accurate.movementSteps}`}`,
-      lvd: isAssessmentLesson ? `5 - 6 phút` : `6 - 8 phút\n2 - 3 lần`,
+        ? `2. HOẠT ĐỘNG HƯỚNG DẪN TIÊU CHÍ & TỔ CHỨC KIỂM TRA\n2.1. Nội dung và tiêu chuẩn đánh giá:\n${accurate.movementSteps}`
+        : sgvSlice
+        ? sgvSlice.knowledge.contentCol1
+        : `2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Làm quen động tác:\n${accurate.movementSteps.startsWith('*') ? accurate.movementSteps : `* ${mName}:\n${accurate.movementSteps}`}\n- Mục đích: ${movementPurpose}`,
+      lvd: `5 phút\n2 - 3 lần`,
       gv: accurate.gvExplanation,
       hs: accurate.hsTask,
       contentImgUrl: accurate.imgUrl,
@@ -2680,12 +2998,23 @@ export function createBalanced7LessonRows(
         }
       ]
     },
-    // HÀNG 3: 3.1. TẬP ĐỒNG LOẠT CẢ LỚP (Ô RIÊNG - Sơ đồ ở Cột 4)
+    // HÀNG 3: 3.1. LUYỆN TẬP ĐỒNG LOẠT (15 phút chung cho toàn bộ Hoạt động Luyện tập + Trò chơi)
     {
-      content: `3. HOẠT ĐỘNG LUYỆN TẬP\n3.1. Tập đồng loạt cả lớp:\n- Toàn lớp thực hiện ${mName} theo nhịp hô của giáo viên (2 - 3 lần, mỗi lần 2x8 nhịp).\n- Cán sự lớp lên điều hành hô nhịp cho cả lớp cùng tập luyện.\n- Rèn luyện kỹ thuật động tác đều, dứt khoát, đúng tư thế và phối hợp ${accurate.practiceFocus}.`,
-      lvd: `3 - 4 phút\n2 - 3 lần\n(2x8 nhịp)`,
-      gv: `- GV đứng ở vị trí trung tâm phía trước lớp, hô nhịp to, rõ ràng, dứt khoát để cả lớp cùng thực hiện động tác đồng loạt lần 1.\n- Quan sát bao quát toàn thể học sinh, chú ý điều chỉnh nhịp đếm phù hợp với nhịp hít thở và biên độ vận động của các em.\n- Mời cán sự lớp lên điều hành hô nhịp lần 2 và 3; GV di chuyển linh hoạt dọc các hàng ngang để quan sát góc độ tay, chân và tư thế thân người của từng học sinh.\n- Nhắc nhở các lỗi sai còn tồn tại ở nhiều em; yêu cầu cả lớp giữ cự ly thẳng hàng và chú trọng ${accurate.practiceFocus}.\n- Nhận xét nhanh và biểu dương tinh thần tập luyện nghiêm túc của toàn lớp.`,
-      hs: `- Đội hình tập luyện đồng loạt: 4 hàng ngang so le, cự ly giãn cách 1 sải tay.\n- Toàn lớp tập trung cao độ, thực hiện động tác chuẩn xác, nhịp nhàng theo khẩu lệnh của GV và cán sự lớp.\n- Chú ý giữ đúng biên độ kỹ thuật và tư thế thân người, không nói chuyện riêng.\n- Chỉnh đốn tư thế theo nhắc nhở của thầy cô.`,
+      content: sgvSlice
+        ? sgvSlice.practice.row31Content
+        : `3. HOẠT ĐỘNG LUYỆN TẬP\n3.1. Luyện tập đồng loạt:\n- Nội dung: Thực hiện ${mName} theo nhịp hô, tập trung đúng tư thế, biên độ và ${accurate.practiceFocus}.\n- Mục đích: ${inferPedagogicalPurpose(mName, 'practice_31')}`,
+      lvd: `15 phút\n2 - 3 lần`,
+      gv: sgvSlice
+        ? sgvSlice.practice.row31Gv
+        : `- Hô nhịp rõ ràng điều khiển tập đồng loạt (2 – 3 lần).\n- Di chuyển quan sát, phát hiện và sửa lỗi sai chung về tư thế, cự ly và ${accurate.practiceFocus}.`,
+      hs: sgvSlice
+        ? sgvSlice.practice.row31Hs
+        : `- Đội hình 4 hàng ngang so le, giãn cách 1 sải tay.\n- Thực hiện động tác đều, dứt khoát theo nhịp hô và tự điều chỉnh lỗi sai.`,
+      contentImgUrl: resolved.luyenTapBySlot.dongLoat?.url,
+      contentImgTitle: resolved.luyenTapBySlot.dongLoat?.title,
+      contentImages: resolved.luyenTapBySlot.dongLoat?.url
+        ? [{ id: 'img_lt_dl_7r_1', url: resolved.luyenTapBySlot.dongLoat.url, title: resolved.luyenTapBySlot.dongLoat.title }]
+        : [],
       hsImgUrl: diagDongLoat.svgDataUrl,
       hsImgTitle: diagDongLoat.name,
       hsImages: [
@@ -2696,12 +3025,23 @@ export function createBalanced7LessonRows(
         }
       ]
     },
-    // HÀNG 4: 3.2. TẬP THEO TỔ / NHÓM (Ô RIÊNG - Sơ đồ ở Cột 4)
+    // HÀNG 4: 3.2. LUYỆN TẬP THEO TỔ, NHÓM & TRÌNH DIỄN ĐỘNG TÁC
     {
-      content: `3.2. Tập luyện theo tổ / nhóm:\n- Lớp chia làm 4 tổ di chuyển về 4 khu vực quy định trên sân bãi.\n- Tổ trưởng điều khiển tổ mình ôn luyện ${mName} (2 - 3 lần).\n- Các thành viên trong tổ tự giác quan sát, đếm nhịp và sửa sai cho nhau.\n- Giúp đỡ các bạn có thể lực yếu hoặc còn lúng túng.`,
-      lvd: `4 - 5 phút\n2 - 3 lần\n(2x8 nhịp)`,
-      gv: `- Phân chia rõ ràng 4 khu vực sân tập cho 4 tổ (đảm bảo khoảng cách an toàn, không vướng vật cản và đủ không gian thoáng mát).\n- Giao nhiệm vụ cụ thể cho từng tổ trưởng: hô nhịp dõng dạc, quan sát các thành viên và điều hành tổ tập luyện nghiêm túc, chú trọng rèn ${accurate.practiceFocus}.\n- GV đi lần lượt đến từng tổ, theo dõi tiến độ tập luyện; trực tiếp uốn nắn, cầm tay sửa góc độ cho những học sinh còn thực hiện chưa đúng.\n- Quan sát thể trạng của từng em, cho học sinh có biểu hiện mệt mỏi nghỉ ngơi tại chỗ.\n- Đánh giá khả năng tự quản, tinh thần hợp tác và đoàn kết của từng nhóm.`,
-      hs: `- Đội hình tập luyện theo tổ: 4 tổ di chuyển trật tự về 4 góc sân quy định, xếp thành hàng ngang hoặc vòng tròn.\n- Học sinh chấp hành sự chỉ huy của tổ trưởng, luân phiên nhau hô nhịp để cùng luyện tập.\n- Chăm chú theo dõi tư thế của bạn bên cạnh, góp ý thân thiện giúp bạn sửa sai nhịp thở và biên độ tay.\n- Chủ động xin phép thầy cô nghỉ ngơi nếu thấy mệt trong người.`,
+      content: sgvSlice
+        ? sgvSlice.practice.row32Content
+        : `3.2. Luyện tập theo tổ, nhóm & Trình diễn động tác:\n- Nội dung: Ôn luyện kỹ thuật ${mName} và trình diễn động tác.\n- Mục đích: ${inferPedagogicalPurpose(mName, 'practice_32')}`,
+      lvd: `2 - 3 lần`,
+      gv: sgvSlice
+        ? sgvSlice.practice.row32Gv
+        : `- Phân chia 4 khu vực an toàn, tổ chức luyện tập theo tổ, nhóm; đi từng khu vực quan sát, uốn nắn lỗi sai về ${accurate.practiceFocus}.\n- Tổ chức trình diễn động tác giữa các tổ; nhận xét công tâm, đánh giá và tuyên dương.`,
+      hs: sgvSlice
+        ? sgvSlice.practice.row32Hs
+        : `- Di chuyển về 4 khu vực quy định, tổ chức đội hình luyện tập theo điều hành của tổ trưởng và hỗ trợ bạn sửa sai.\n- Lần lượt lên trình diễn động tác tự tin; các tổ khác quan sát, cổ vũ và nhận xét.`,
+      contentImgUrl: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.url,
+      contentImgTitle: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.title,
+      contentImages: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.url
+        ? [{ id: 'img_lt_tn_7r_1', url: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)!.url, title: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)!.title }]
+        : [],
       hsImgUrl: diagToNhom.svgDataUrl,
       hsImgTitle: diagToNhom.name,
       hsImages: [
@@ -2712,49 +3052,37 @@ export function createBalanced7LessonRows(
         }
       ]
     },
-    // HÀNG 5: 3.3. TẬP CẶP ĐÔI SỬA SAI (Ô RIÊNG - Sơ đồ ở Cột 4)
+    // HÀNG 5: 3.3. LUYỆN TẬP CẶP ĐÔI & CÁ NHÂN (XÓA HÌNH & SƠ ĐỒ, không chia phút lẻ)
     {
-      content: `3.3. Tập luyện cặp đôi & cá nhân sửa sai:\n- Từng cặp hai bạn quay mặt đối diện nhau để tập luyện.\n- 1 bạn thực hiện ${mName} kết hợp tự đếm nhịp, 1 bạn quan sát nhận xét, sau đó đổi vai.\n- Tự giác hoàn thiện kỹ thuật cá nhân; khắc phục triệt để các lỗi sai đã được chỉ dẫn.`,
-      lvd: `3 - 4 phút\n1 - 2 lần\nđổi vai`,
-      gv: `- Phát khẩu lệnh cho học sinh quay mặt vào nhau tạo thành từng cặp đôi đối diện, giữ cự ly tối thiểu 1.5m.\n- Hướng dẫn phương pháp kiểm tra chéo: bạn đứng ngoài quan sát kỹ xem bạn mình đã thực hiện chuẩn ${accurate.practiceFocus} hay chưa; sau đó dùng lời nói nhẹ nhàng, tích cực để góp ý cho bạn.\n- GV đi kiểm tra từng cặp đôi, khích lệ sự tự tin và tinh thần tương trợ giữa các học sinh; thị phạm trực tiếp cho các cặp còn bỡ ngỡ.\n- Cho các em đổi vai để cả hai đều được luyện tập và sửa sai; tuyên dương những cặp đôi hợp tác tốt.`,
-      hs: `- Đội hình cặp đôi: Đứng đối diện nhau theo từng đôi một cách nghiêm túc.\n- Bạn A thực hiện động tác 2 lần 8 nhịp, bạn B chăm chú quan sát và góp ý chân thành về tư thế, biên độ và nhịp thở; sau đó hai bạn đổi vai cho nhau.\n- Tiếp thu ý kiến đóng góp của bạn với thái độ cầu thị, tự điều chỉnh động tác cho thuần thục, đẹp mắt.\n- Báo cáo với giáo viên khi cả hai đã thực hiện tốt.`,
-      hsImgUrl: diagCapDoi.svgDataUrl,
-      hsImgTitle: diagCapDoi.name,
-      hsImages: [
-        {
-          id: 'diag_5_cap_doi',
-          url: diagCapDoi.svgDataUrl,
-          title: diagCapDoi.name
-        }
-      ]
-    },
-    // HÀNG 6: 3.4. THI ĐUA TRÌNH DIỄN GIỮA CÁC TỔ (HÀNG RIÊNG)
-    {
-      content: `3.4. Thi đua trình diễn giữa các tổ:\n- Từng tổ lên thực hiện ${mName} trước lớp, các tổ khác quan sát, nhận xét và chấm điểm.`,
-      lvd: `3 - 4 phút\n1 lượt / tổ`,
-      gv: `- Tổ chức thi đua biểu diễn: Gọi lần lượt từng tổ lên trước lớp trình diễn động tác; hướng dẫn các tổ ngồi xem quan sát, cổ vũ văn minh và tham gia nhận xét công tâm.\n- GV ghi nhận ưu điểm, sửa lỗi còn tồn tại và tuyên dương tổ thực hiện đều đẹp, đúng kỹ thuật.`,
-      hs: `- Đội hình thi đua: Ngồi theo hàng ngang quan sát tổ bạn biểu diễn, vỗ tay cổ vũ nhiệt tình và nêu nhận xét khách quan.\n- Từng tổ lên biểu diễn tự tin, thực hiện đúng động tác theo nhịp hô dứt khoát của tổ trưởng.`,
+      content: sgvSlice
+        ? sgvSlice.practice.row33Content
+        : `3.3. Luyện tập cặp đôi & cá nhân:\n- Nội dung: Thực hiện ${mName}, kiểm tra chéo kỹ thuật và khắc phục lỗi sai.\n- Mục đích: ${inferPedagogicalPurpose(mName, 'practice_33')}`,
+      lvd: `1 - 2 lần\nđổi vai`,
+      gv: sgvSlice
+        ? sgvSlice.practice.row33Gv
+        : `- Tổ chức luyện tập cặp đôi, hướng dẫn tiêu chí quan sát chéo và sửa lỗi về ${accurate.practiceFocus}.\n- Kiểm tra, điều hành đổi vai, nhận xét và khích lệ tinh thần hợp tác.`,
+      hs: sgvSlice
+        ? sgvSlice.practice.row33Hs
+        : `- Xếp đội hình cặp đôi đứng đối diện: lần lượt tập, quan sát góp ý sửa lỗi cho bạn và đổi vai hoàn thiện động tác.`,
       contentImgUrl: undefined,
       contentImgTitle: undefined,
       contentImages: [],
-      hsImgUrl: diagThiDua.svgDataUrl,
-      hsImgTitle: diagThiDua.name,
-      hsImages: [
-        {
-          id: 'diag_6_thi_dua',
-          url: diagThiDua.svgDataUrl,
-          title: diagThiDua.name
-        }
-      ]
+      hsImgUrl: undefined,
+      hsImgTitle: undefined,
+      hsImages: []
     },
-    // HÀNG 7: 3.5. TRÒ CHƠI VẬN ĐỘNG (HÀNG RIÊNG KHI SGK CÓ TRÒ CHƠI)
+    // HÀNG 6: 3.4. TRÒ CHƠI VẬN ĐỘNG (HÀNG RIÊNG KHI SGV/SGK CÓ TRÒ CHƠI, đánh số 3.4 chuẩn)
     ...(resolvedPractice
       ? [
           {
-            content: `3.5. Trò chơi vận động: "${resolvedPractice}":\n- Mục đích: Phát triển tố chất nhanh nhẹn, khéo léo, sức mạnh và tinh thần đồng đội.\n- Dụng cụ: ${equipmentDesc}\n- Luật chơi: Xuất phát đúng hiệu lệnh, di chuyển thực hiện động tác theo luật quay về tiếp sức an toàn cho bạn tiếp theo; đội nào hoàn thành trước ít lỗi phạm quy nhất sẽ đạt giải Nhất.`,
-            lvd: `4 - 5 phút\n2 - 3 lượt`,
-            gv: `- Phổ biến ngắn gọn tên trò chơi vận động "${resolvedPractice}", mục đích rèn luyện tố chất nhanh nhẹn, luật chơi và các lỗi phạm quy.\n- Cho 1 nhóm làm mẫu thao tác tham gia trò chơi; điều hành 4 đội thi đấu chính thức 2 - 3 lượt hào hứng, công bằng.\n- Đảm bảo an toàn tuyệt đối sân bãi; nhận xét tinh thần thi đấu, tuyên dương tổ chiến thắng và động viên các tổ còn lại.`,
-            hs: `- Học sinh chú ý lắng nghe GV phổ biến luật chơi và quan sát nhóm bạn chơi mẫu.\n- Đội hình trò chơi "${resolvedPractice}": 4 hàng dọc đứng sau vạch xuất phát hướng về cọc tiêu.\n- Chấp hành nghiêm chỉnh luật chơi, phối hợp ăn ý, nhanh nhẹn vượt qua thử thách và tiếp sức an toàn cho bạn.\n- Thể hiện tinh thần trung thực, đoàn kết, chúc mừng đội bạn khi giành chiến thắng.`,
+            content: practiceGameContent,
+            lvd: `2 - 3 lượt`,
+            gv: useSgvPracticeGame
+              ? sgvSlice!.practiceGame.gvCol3
+              : `- Nêu tên trò chơi "${resolvedPractice}", hướng dẫn cách chơi, luật chơi; làm mẫu và tổ chức chơi thử.\n- Điều hành thi đấu an toàn, công bằng; làm trọng tài, kiểm tra, đánh giá, nhận xét và tuyên dương.`,
+            hs: useSgvPracticeGame
+              ? sgvSlice!.practiceGame.hsCol4
+              : `- Lắng nghe hướng dẫn, ghi nhớ luật chơi; xếp đội hình theo tổ/hàng sẵn sàng thi đấu.\n- Tham gia chơi tích cực, trung thực, đoàn kết, an toàn và cổ vũ văn minh.`,
             contentImgUrl: practiceImg?.url,
             contentImgTitle: practiceImg?.title,
             contentImages: practiceImg?.url
@@ -2772,12 +3100,44 @@ export function createBalanced7LessonRows(
           }
         ]
       : []),
-    // HÀNG 7: 4. VẬN DỤNG & HỒI TĨNH (Ô RIÊNG)
+    // HÀNG 7: 3.5. BÀI TẬP PHÁT TRIỂN THỂ LỰC (Đồng bộ SGV & chia theo tiết PPCT cho cả 5 khối K1–K5)
+    (() => {
+      const fitnessSlice =
+        sgvSlice?.fitness ||
+        buildWeeklyFitnessForAnyPlan({
+          grade,
+          title,
+          topic: resolved.effectiveLesson?.topicName || resolved.sgvLesson?.topic || '',
+          week,
+          period,
+          sgvLesson: resolved.sgvLesson,
+          explicitUnitPeriodIndex
+        });
+      return {
+        content: fitnessSlice.contentCol1,
+        lvd: fitnessSlice.lvdCol2,
+        gv: fitnessSlice.gvCol3,
+        hs: fitnessSlice.hsCol4,
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: [],
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+    })(),
+    // HÀNG CUỐI: 4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH (5 phút cố định)
     {
-      content: `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, rũ tay, rung đùi, lắc chân và hít thở sâu theo nhịp chậm rãi.\n4.2. Vận dụng:\n- Câu hỏi vận dụng sách giáo khoa.\n- Tích hợp bảo vệ môi trường: ${appDetails.environmentNote}\n4.3. Nhận xét & Xuống lớp.`,
-      lvd: `3 - 5 phút\n1 - 2 lần`,
-      gv: `- Điều hành toàn lớp thực hiện các động tác hồi tĩnh: cúi người rũ tay, rung thả lỏng đùi và chân, hít thở sâu để đưa cơ thể về trạng thái hồi phục ổn định sau vận động.\n${appDetails.fullGvText}`,
-      hs: `- Đội hình hồi tĩnh: Đứng giãn cách tự nhiên hoặc vòng tròn, hít thở sâu, thả lỏng toàn thân theo sự điều khiển của giáo viên.\n${appDetails.fullHsText}`,
+      content: sgvSlice
+        ? sgvSlice.application.contentCol1
+        : `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, rũ tay chân, hít thở sâu.\n- Mục đích: ${inferPedagogicalPurpose('', 'cooldown')}\n4.2. Bài tập vận dụng:\n- Câu hỏi và bài tập vận dụng sách giáo khoa.\n- Mục đích: ${inferPedagogicalPurpose(mName, 'application')}\n4.3. Nhận xét & Xuống lớp.`,
+      lvd: `5 phút\n1 - 2 lần`,
+      gv: sgvSlice
+        ? sgvSlice.application.gvCol3
+        : `- Điều hành thả lỏng toàn thân, rũ tay chân, hít thở sâu để hồi phục.\n${appDetails.fullGvText}`,
+      hs: sgvSlice
+        ? sgvSlice.application.hsCol4
+        : `- Đội hình giãn cách/vòng tròn, thả lỏng toàn thân, hít thở sâu.\n${appDetails.fullHsText}`,
       contentImgUrl: resolved.vanDungImg?.url,
       contentImgTitle: resolved.vanDungImg?.title,
       contentImages: resolved.vanDungImg?.url
@@ -2794,6 +3154,400 @@ export function createBalanced7LessonRows(
       ]
     }
   ];
+
+  const finalRows =
+    typeof week === 'number' && week >= 1 && week <= 35
+      ? applyOfficialIntegrationsToLessonRows(generatedRows, grade, week, period, title)
+      : generatedRows;
+
+  return enforceStrict3ColumnSeparation(finalRows, grade);
+}
+
+/**
+ * Rebuilds a clean 7-row lesson plan grounded 100% verbatim in an explicitly chosen SGV lesson unit,
+ * partitioned pedagogically for the exact PPCT period (Tiết k/N) across Warmup, New/Review Movements,
+ * Practice (3.1–3.3), Practice Game (3.4), and Application (4).
+ */
+export function applySgvOfficialLessonToRows(
+  sgvLesson: SgvLessonUnit,
+  grade: number,
+  title: string,
+  userImages: SgkImageItem[] = [],
+  week?: number,
+  period?: number,
+  explicitUnitPeriodIndex?: number
+): LessonRow[] {
+  const effectiveTitle = title && title.trim().length > 0 ? title : sgvLesson.title;
+  const targetLesson = findSgkLessonByTopicOrTitle(grade, effectiveTitle, sgvLesson.topic);
+  const slice = getSgvPeriodSlice(sgvLesson, {
+    ppctPeriod: period,
+    week,
+    title: effectiveTitle,
+    explicitUnitPeriodIndex
+  });
+
+  const rows = createBalanced7LessonRows(
+    grade,
+    effectiveTitle,
+    userImages,
+    sgvLesson.warmupGame?.name || undefined,
+    sgvLesson.practiceGame?.name || undefined,
+    week,
+    period,
+    slice.periodIndex
+  );
+
+  // Lock all rows strictly to this period's SGV slice + strict 3-column separation
+  const mappedRows = rows.map((row) => {
+    const c = row.content || '';
+    if (c.includes('1. HOẠT ĐỘNG MỞ ĐẦU')) {
+      const wgResolved =
+        !row.contentImgUrl && sgvLesson.warmupGame?.name
+          ? resolveAccurateGameImage(sgvLesson.warmupGame.name, grade, 'tro_choi_kd', userImages, targetLesson)
+          : null;
+      return {
+        ...row,
+        content: slice.warmup.contentCol1,
+        gv: slice.warmup.gvCol3,
+        hs: slice.warmup.hsCol4,
+        ...(wgResolved?.url && !isSvgImageUrl(wgResolved.url)
+          ? {
+              contentImgUrl: wgResolved.url,
+              contentImgTitle: wgResolved.title,
+              contentImages: [{ id: 'img_sgv_wg_1', url: wgResolved.url, title: wgResolved.title }]
+            }
+          : {})
+      };
+    }
+    if (c.includes('2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI') || c.includes('2.1.')) {
+      return {
+        ...row,
+        content: slice.knowledge.contentCol1,
+        gv: slice.knowledge.gvCol3,
+        hs: slice.knowledge.hsCol4
+      };
+    }
+    if (c.includes('3.1.')) {
+      return {
+        ...row,
+        content: slice.practice.row31Content,
+        gv: slice.practice.row31Gv,
+        hs: slice.practice.row31Hs
+      };
+    }
+    if (c.includes('3.2.')) {
+      return {
+        ...row,
+        content: slice.practice.row32Content,
+        gv: slice.practice.row32Gv,
+        hs: slice.practice.row32Hs
+      };
+    }
+    if (c.includes('3.3.')) {
+      return {
+        ...row,
+        content: slice.practice.row33Content,
+        gv: slice.practice.row33Gv,
+        hs: slice.practice.row33Hs,
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: [],
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+    }
+    if (c.includes('3.4. Trò chơi vận động') && sgvLesson.practiceGame?.name) {
+      const pgResolved =
+        !row.contentImgUrl
+          ? resolveAccurateGameImage(sgvLesson.practiceGame.name, grade, 'tro_choi_vd', userImages, targetLesson)
+          : null;
+      return {
+        ...row,
+        content: slice.practiceGame.contentCol1,
+        gv: slice.practiceGame.gvCol3,
+        hs: slice.practiceGame.hsCol4,
+        ...(pgResolved?.url && !isSvgImageUrl(pgResolved.url)
+          ? {
+              contentImgUrl: pgResolved.url,
+              contentImgTitle: pgResolved.title,
+              contentImages: [{ id: 'img_sgv_pg_1', url: pgResolved.url, title: pgResolved.title }]
+            }
+          : {})
+      };
+    }
+    if (isFitnessRowContent(c)) {
+      return {
+        ...row,
+        content: slice.fitness.contentCol1,
+        lvd: slice.fitness.lvdCol2,
+        gv: slice.fitness.gvCol3,
+        hs: slice.fitness.hsCol4
+      };
+    }
+    if (c.includes('4. HOẠT ĐỘNG VẬN DỤNG')) {
+      return {
+        ...row,
+        content: slice.application.contentCol1,
+        gv: slice.application.gvCol3,
+        hs: slice.application.hsCol4
+      };
+    }
+    return row;
+  });
+
+  const rowsWithIntegrations =
+    typeof week === 'number' && week >= 1 && week <= 35
+      ? applyOfficialIntegrationsToLessonRows(mappedRows, grade, week, period, effectiveTitle)
+      : mappedRows;
+
+  return enforceStrict3ColumnSeparation(rowsWithIntegrations, grade);
+}
+
+/**
+ * Ensures any existing lesson plan (including Grades 2 & 4 and cached weekly plans)
+ * has an up-to-date, PPCT-partitioned `3.5. Bài tập phát triển thể lực` row synced with SGV / KNTT.
+ */
+export function ensureWeeklyFitnessRowInRows(
+  rows: LessonRow[],
+  grade: number,
+  title: string,
+  topic: string = '',
+  week?: number,
+  period?: number,
+  explicitUnitPeriodIndex?: number
+): LessonRow[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const fitnessSlice = buildWeeklyFitnessForAnyPlan({
+    grade,
+    title,
+    topic,
+    week,
+    period,
+    explicitUnitPeriodIndex
+  });
+
+  const existingIdx = rows.findIndex((r) => isFitnessRowContent(r.content || ''));
+  if (existingIdx >= 0) {
+    return rows.map((r, idx) =>
+      idx === existingIdx
+        ? {
+            ...r,
+            content: fitnessSlice.contentCol1,
+            lvd: fitnessSlice.lvdCol2,
+            gv: fitnessSlice.gvCol3,
+            hs: fitnessSlice.hsCol4,
+            ...(r.userEditedMedia
+              ? {}
+              : {
+                  contentImgUrl: undefined,
+                  contentImgTitle: undefined,
+                  contentImages: []
+                })
+          }
+        : r
+    );
+  }
+
+  const fitnessRow: LessonRow = {
+    content: fitnessSlice.contentCol1,
+    lvd: fitnessSlice.lvdCol2,
+    gv: fitnessSlice.gvCol3,
+    hs: fitnessSlice.hsCol4,
+    contentImgUrl: undefined,
+    contentImgTitle: undefined,
+    contentImages: [],
+    hsImgUrl: undefined,
+    hsImgTitle: undefined,
+    hsImages: []
+  };
+
+  const applyIdx = rows.findIndex((r) => {
+    const c = (r.content || '').toLowerCase();
+    return c.includes('4. hoạt động vận dụng') || c.includes('4.1. hồi tĩnh') || c.includes('4.1.');
+  });
+
+  if (applyIdx >= 0) {
+    return [...rows.slice(0, applyIdx), fitnessRow, ...rows.slice(applyIdx)];
+  }
+  return [...rows, fitnessRow];
+}
+
+/**
+ * Surgically inserts a specific SGV section (Mở đầu / Trò chơi khởi động / Kiến thức mới /
+ * Tổ chức luyện tập / Trò chơi vận động / Vận dụng) into the exact corresponding row of an
+ * existing lesson plan, updating Column 1 (Nội dung), Column 3 (GV), and Column 4 (HS).
+ */
+export function insertSgvSectionIntoRows(
+  rows: LessonRow[],
+  payload: {
+    target: 'warmup_game' | 'warmup_full' | 'movements' | 'practice_org' | 'practice_game' | 'application';
+    contentCol1: string;
+    gvCol3: string;
+    hsCol4: string;
+    matchedImages?: Array<{ url: string; title: string }>;
+  }
+): LessonRow[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+  const buildMediaPatch = (existingRow: LessonRow): Partial<LessonRow> => {
+    if (
+      payload.target === 'practice_org' ||
+      !payload.matchedImages ||
+      payload.matchedImages.length === 0
+    ) {
+      return {};
+    }
+    const attachments: DiagramAttachment[] = payload.matchedImages
+      .filter((m) => m.url && !isSvgImageUrl(m.url))
+      .slice(0, 3)
+      .map((m, i) => ({
+        id: `sgv_img_${Date.now()}_${i}`,
+        url: m.url,
+        title: m.title,
+        userPinned: true
+      }));
+    if (attachments.length === 0) return {};
+    return {
+      contentImgUrl: attachments[0].url,
+      contentImgTitle: attachments[0].title,
+      contentImages: attachments,
+      userClearedContentImages: false,
+      userEditedMedia: existingRow.userEditedMedia || true
+    };
+  };
+
+  let didUpdate = false;
+
+  const updated = rows.map((row) => {
+    const c = (row.content || '').toLowerCase();
+
+    if (payload.target === 'warmup_game') {
+      if (c.includes('1.3.') && c.includes('trò chơi')) {
+        didUpdate = true;
+        return {
+          ...row,
+          content: payload.contentCol1,
+          gv: payload.gvCol3,
+          hs: payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+      if (c.includes('1. hoạt động mở đầu') || c.includes('1.2. khởi động')) {
+        didUpdate = true;
+        const baseText = (row.content || '').replace(/\n?1\.3\.\s*Trò chơi[\s\S]*$/i, '').trim();
+        return {
+          ...row,
+          content: `${baseText}\n${payload.contentCol1}`,
+          gv: row.gv
+            ? `${row.gv.replace(/\n?- (?:Nêu tên|Tổ chức) trò chơi bổ trợ[\s\S]*$/i, '').trim()}\n${payload.gvCol3}`
+            : payload.gvCol3,
+          hs: row.hs
+            ? `${row.hs.replace(/\n?- (?:Tập hợp đội hình nhanh|Hào hứng tham gia trò chơi)[\s\S]*$/i, '').trim()}\n${payload.hsCol4}`
+            : payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+    }
+
+    if (payload.target === 'warmup_full') {
+      if (c.includes('1. hoạt động mở đầu') || c.includes('1.1. nhận lớp')) {
+        didUpdate = true;
+        return {
+          ...row,
+          content: payload.contentCol1,
+          gv: payload.gvCol3,
+          hs: payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+    }
+
+    if (payload.target === 'movements') {
+      if (c.includes('2. hoạt động hình thành kiến thức') || c.includes('2.1.')) {
+        didUpdate = true;
+        return {
+          ...row,
+          content: payload.contentCol1,
+          gv: payload.gvCol3,
+          hs: payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+    }
+
+    if (payload.target === 'practice_org') {
+      if (
+        (c.includes('3. hoạt động luyện tập') || c.includes('3.1.') || c.includes('3.2.')) &&
+        !c.includes('3.4. trò chơi') &&
+        !c.includes('3.5. trò chơi')
+      ) {
+        if (!didUpdate) {
+          didUpdate = true;
+          return {
+            ...row,
+            gv: payload.gvCol3,
+            hs: payload.hsCol4
+          };
+        }
+      }
+    }
+
+    if (payload.target === 'practice_game') {
+      if (
+        (c.includes('3.4.') || c.includes('3.5.') || c.includes('3.2.')) &&
+        c.includes('trò chơi')
+      ) {
+        didUpdate = true;
+        return {
+          ...row,
+          content: payload.contentCol1,
+          gv: payload.gvCol3,
+          hs: payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+    }
+
+    if (payload.target === 'application') {
+      if (c.includes('4. hoạt động vận dụng') || c.includes('4.1. hồi tĩnh') || c.includes('4.2. vận dụng')) {
+        didUpdate = true;
+        return {
+          ...row,
+          content: payload.contentCol1,
+          gv: payload.gvCol3,
+          hs: payload.hsCol4,
+          ...buildMediaPatch(row)
+        };
+      }
+    }
+
+    return row;
+  });
+
+  // Fallback by standard 7-row index if custom row headers were renamed by user
+  if (!didUpdate && updated.length >= 4) {
+    const fallbackIdx =
+      payload.target === 'warmup_game' || payload.target === 'warmup_full'
+        ? 0
+        : payload.target === 'movements'
+        ? 1
+        : payload.target === 'practice_org'
+        ? 2
+        : payload.target === 'practice_game'
+        ? Math.max(0, updated.length - 2)
+        : updated.length - 1;
+
+    updated[fallbackIdx] = {
+      ...updated[fallbackIdx],
+      ...(payload.target === 'practice_org' ? {} : { content: payload.contentCol1 }),
+      gv: payload.gvCol3,
+      hs: payload.hsCol4,
+      ...buildMediaPatch(updated[fallbackIdx])
+    };
+  }
+
+  return updated;
 }
 
 export interface LessonApplicationDetails {
@@ -2811,33 +3565,32 @@ export interface LessonApplicationDetails {
  * without fabricated specific questions, anatomy-heavy answer guides, or homework directives.
  */
 export function getLessonSpecificApplication(
-  _movementName: string = '',
+  movementName: string = '',
   _title: string = '',
   _grade: number = 1,
   _lesson?: SgkLessonFolder
 ): LessonApplicationDetails {
-  const question = 'Câu hỏi vận dụng sách giáo khoa.';
+  const question = 'Câu hỏi và bài tập vận dụng sách giáo khoa.';
   const answerGuide = '';
   const practicalHabit = '';
-  const environmentNote =
-    'Kiểm tra vệ sinh sân tập, nhặt vật sắc nhọn/nguy hiểm, thu dọn và cất dụng cụ thể dục đúng nơi quy định an toàn.';
+  const environmentNote = '';
+  const purposeLine = inferPedagogicalPurpose(movementName, 'application');
 
   const fullContentText =
-    `4.2. Vận dụng:\n` +
-    `- Câu hỏi vận dụng sách giáo khoa.\n` +
-    `- Tích hợp bảo vệ môi trường: ${environmentNote}\n` +
+    `4.2. Bài tập vận dụng:\n` +
+    `- ${question}\n` +
+    `- Mục đích: ${purposeLine}\n` +
     `4.3. Nhận xét & Xuống lớp.`;
 
   const fullGvText =
-    `- GV nêu câu hỏi vận dụng sách giáo khoa (kèm hình ảnh SGK nếu có), tổ chức cho học sinh quan sát và trả lời.\n` +
-    `- Nhận xét câu trả lời, tuyên dương các em tích cực tham gia phát biểu đúng nội dung bài học.\n` +
-    `- Giáo dục ý thức bảo vệ môi trường: nhắc nhở các em quan sát xung quanh sân tập, cùng nhau nhặt rác, cất dụng cụ gọn gàng, an toàn.\n` +
-    `- Nhận xét chung tinh thần, thái độ học tập của cả lớp và phát lệnh xuống lớp.`;
+    `- Nêu câu hỏi, bài tập vận dụng SGK; hướng dẫn liên hệ thực tế, nhận xét, đánh giá và tuyên dương.\n` +
+    `- Nhắc nhở thu dọn dụng cụ, giữ vệ sinh sân tập, lau mồ hôi, rửa tay và uống nước sau giờ tập.\n` +
+    `- Nhận xét chung giờ học và phát lệnh xuống lớp.`;
 
   const fullHsText =
-    `- Học sinh quan sát hình ảnh và lắng nghe câu hỏi vận dụng sách giáo khoa của giáo viên; tích cực xung phong trả lời câu hỏi.\n` +
-    `- Tự giác cùng các bạn dọn dẹp vệ sinh sân bãi, xếp dụng cụ thể dục đúng nơi quy định sạch sẽ.\n` +
-    `- Lắng nghe nhận xét chung của giáo viên, chào thầy/cô và xếp hàng trật tự đi về lớp học.`;
+    `- Quan sát, lắng nghe, trả lời câu hỏi và thực hành bài tập vận dụng SGK.\n` +
+    `- Thu dọn dụng cụ gọn gàng, giữ vệ sinh sân bãi; lau mồ hôi, rửa tay sạch sẽ.\n` +
+    `- Lắng nghe nhận xét, chào nghiêm túc và xếp hàng về lớp.`;
 
   return {
     question,
@@ -2856,7 +3609,7 @@ const LEGACY_VANDUNG_REGEX =
 /**
  * Sanitizes any Vận dụng (4.2) row across all grades and weeks:
  * - Removes fabricated specific questions, "Gợi ý trả lời" anatomy jargon, and "Dặn dò về nhà"
- * - Standardizes text to "- Câu hỏi vận dụng sách giáo khoa."
+ * - Keeps ONLY the application exercise & pedagogical purpose in Column 1 (zero GV/HS/housekeeping)
  * - Strictly preserves Column 1 Vận dụng images and Column 4 formation diagrams.
  */
 export function sanitizeVanDungRow(row: LessonRow): LessonRow {
@@ -2879,9 +3632,16 @@ export function sanitizeVanDungRow(row: LessonRow): LessonRow {
   const combinedCorpus = `${stripOfficialIntegrationLines(row.content || '')}\n${stripOfficialIntegrationLines(row.gv || '')}\n${stripOfficialIntegrationLines(row.hs || '')}`;
   const needsRewrite =
     LEGACY_VANDUNG_REGEX.test(combinedCorpus) ||
-    !cLower.includes('câu hỏi vận dụng sách giáo khoa');
+    (!cLower.includes('vận dụng sách giáo khoa') && !cLower.includes('bài tập vận dụng'));
 
-  if (!needsRewrite) return row;
+  if (!needsRewrite) {
+    return {
+      ...row,
+      content: sanitizeColumn1Content(row.content || ''),
+      gv: sanitizeColumn3Teacher(row.gv || ''),
+      hs: sanitizeColumn4Student(row.hs || '')
+    };
+  }
 
   const app = getLessonSpecificApplication();
   if (hasCooldownSection) {
@@ -2889,14 +3649,14 @@ export function sanitizeVanDungRow(row: LessonRow): LessonRow {
       ...row,
       content:
         `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n` +
-        `4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, rũ tay, rung đùi, lắc chân và hít thở sâu theo nhịp chậm rãi.\n` +
-        `4.2. Vận dụng:\n- Câu hỏi vận dụng sách giáo khoa.\n- Tích hợp bảo vệ môi trường: ${app.environmentNote}\n` +
+        `4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, rũ tay chân, hít thở sâu.\n- Mục đích: ${inferPedagogicalPurpose('', 'cooldown')}\n` +
+        `4.2. Bài tập vận dụng:\n- ${app.question}\n- Mục đích: ${inferPedagogicalPurpose('', 'application')}\n` +
         `4.3. Nhận xét & Xuống lớp.`,
       gv:
-        `- Điều hành toàn lớp thực hiện các động tác hồi tĩnh: cúi người rũ tay, rung thả lỏng đùi và chân, hít thở sâu để đưa cơ thể về trạng thái hồi phục ổn định sau vận động.\n` +
+        `- Điều hành thả lỏng toàn thân, rũ tay chân, hít thở sâu để hồi phục.\n` +
         `${app.fullGvText}`,
       hs:
-        `- Đội hình hồi tĩnh: Đứng giãn cách tự nhiên hoặc vòng tròn, hít thở sâu, thả lỏng toàn thân theo sự điều khiển của giáo viên.\n` +
+        `- Đội hình giãn cách/vòng tròn, thả lỏng toàn thân, hít thở sâu.\n` +
         `${app.fullHsText}`
     };
   }
@@ -2936,13 +3696,14 @@ export function sanitizePlanRowsVanDung(rows: LessonRow[], grade: number = 1): L
           content:
             `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n` +
             `4.1. Hồi tĩnh:\n` +
-            `- Thả lỏng toàn thân, cúi người rũ tay, rung đùi, lắc bắp chân và hít thở sâu theo nhịp chậm rãi để cơ thể hồi phục.`,
+            `- Thả lỏng toàn thân, cúi người rũ tay, rung đùi, lắc bắp chân và hít thở sâu theo nhịp chậm rãi.\n` +
+            `- Mục đích: ${inferPedagogicalPurpose('', 'cooldown')}`,
           gv:
-            `- Điều hành toàn lớp thực hiện các động tác hồi tĩnh: cúi người rũ mềm tay, rung thả lỏng đùi và chân, hít thở sâu để đưa cơ thể về trạng thái hồi phục ổn định sau vận động.\n` +
-            `- Nhắc học sinh thả lỏng tự nhiên, không gồng cứng cơ thể.`,
+            `- Điều hành các động tác hồi tĩnh: cúi người rũ mềm tay, rung thả lỏng đùi và chân, hít thở sâu để đưa cơ thể về trạng thái hồi phục ổn định.\n` +
+            `- Nhắc nhở thả lỏng tự nhiên, không gồng cứng cơ thể.`,
           hs:
-            `- Đội hình hồi tĩnh: Đứng giãn cách tự nhiên hoặc vòng tròn, hít thở sâu, thả lỏng toàn thân theo sự điều khiển của giáo viên.\n` +
-            `- Rũ tay, thả lỏng bắp chân nhịp nhàng, cảm nhận cơ thể hồi phục sảng khoái.`,
+            `- Đội hình hồi tĩnh: Đứng giãn cách tự nhiên hoặc vòng tròn, hít thở sâu, thả lỏng toàn thân theo nhịp.\n` +
+            `- Rũ tay, thả lỏng bắp chân nhịp nhàng để cơ thể hồi phục sảng khoái.`,
           hsImgUrl: hoiTinhDiag.svgDataUrl,
           hsImgTitle: hoiTinhDiag.name,
           hsImages: [{ id: `diag_ht_g${grade}_${idx}`, url: hoiTinhDiag.svgDataUrl, title: hoiTinhDiag.name }]
@@ -2978,7 +3739,7 @@ export function stripFabricatedGameRows(rows: LessonRow[]): LessonRow[] {
       !cLower.includes('1.1.') &&
       !cLower.includes('1.2.');
     const isDedicatedPracticeGame =
-      cLower.includes('3.5.') && !cLower.includes('3.4.');
+      !isFitnessRowContent(cLower) && cLower.includes('3.5.') && !cLower.includes('3.4.');
 
     if (isDedicatedWarmupGame || isDedicatedPracticeGame) {
       const gName = extractGameNameFromRowText(content);
@@ -3066,7 +3827,16 @@ export function createBalancedGranularLessonRows(
   week?: number,
   period?: number
 ): LessonRow[] {
-  const resolved = resolveLessonSlotAssets(grade, title, '', userImages, customWarmupGame, customPracticeGame);
+  const resolved = resolveLessonSlotAssets(
+    grade,
+    title,
+    '',
+    userImages,
+    customWarmupGame,
+    customPracticeGame,
+    week,
+    period
+  );
   const accurate = resolved.movementDetails;
   const mName = normalizeAllCapsForSentenceBody(accurate.movementName);
   const resolvedWarmup = resolved.warmupGameName;
@@ -3076,6 +3846,7 @@ export function createBalancedGranularLessonRows(
   const appDetails = getLessonSpecificApplication(mName, title, grade, resolved.effectiveLesson);
 
   const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
+  const sgvSlice = !isAssessmentLesson ? resolved.sgvPeriodSlice : undefined;
   const equipmentDesc =
     isAssessmentLesson
       ? 'Đồng hồ bấm giây, thước dây, còi, vạch xuất phát và phiếu ghi nhận kết quả kiểm tra theo tổ.'
@@ -3087,23 +3858,27 @@ export function createBalancedGranularLessonRows(
 
   const discoveryHeading = isAssessmentLesson
     ? `2. HOẠT ĐỘNG HƯỚNG DẪN TIÊU CHÍ & TỔ CHỨC KIỂM TRA, ĐÁNH GIÁ\n2.1. Phổ biến nội dung, tiêu chuẩn đánh giá & thực hành mẫu:\n${accurate.movementSteps}`
+    : sgvSlice
+    ? sgvSlice.knowledge.contentCol1
     : `2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Làm quen động tác mới:\n${accurate.movementSteps.startsWith('*') ? accurate.movementSteps : `* Học ${mName}:\n${accurate.movementSteps}`}`;
 
   const practiceRowHeading1 = isAssessmentLesson
     ? `3. HOẠT ĐỘNG THỰC HÀNH KIỂM TRA & ĐÁNH GIÁ THỂ LỰC\n3.1. Khởi động chuyên môn & thử sức đồng loạt:\n- Toàn lớp thực hiện thử ${mName} để ổn định tâm lý trước khi vào lượt kiểm tra chính thức.\n- Giáo viên lưu ý cách xuất phát, hít thở và tránh lỗi phạm quy.`
+    : sgvSlice
+    ? sgvSlice.practice.row31Content
     : `3. HOẠT ĐỘNG LUYỆN TẬP\n3.1. Tập đồng loạt cả lớp:\n- Toàn lớp thực hiện ${mName} theo nhịp hô của giáo viên (2 - 3 lần, mỗi lần 2x8 nhịp).\n- Cán sự lớp lên điều hành hô nhịp cho cả lớp cùng tập luyện.\n- Rèn luyện kỹ thuật động tác đều, dứt khoát, đúng tư thế và phối hợp ${accurate.practiceFocus}.`;
 
   const practiceRowHeading2 = isAssessmentLesson
     ? `3.2. Kiểm tra chính thức theo tổ / nhóm (Lượt 1):\n- Lần lượt từng tổ di chuyển vào khu vực kiểm tra theo hướng dẫn của GV.\n- Mỗi học sinh thực hiện 1 - 2 lượt chính thức; GV đo đạc, chấm điểm và nhận xét mức đạt chuẩn theo Thông tư 27.`
-    : `3.2. Tập luyện theo tổ / nhóm:\n- Lớp chia làm 4 tổ di chuyển về 4 khu vực quy định trên sân bãi.\n- Tổ trưởng điều khiển tổ mình ôn luyện ${mName} (2 - 3 lần).\n- Các thành viên trong tổ tự giác quan sát, đếm nhịp và sửa sai cho nhau.\n- Giúp đỡ các bạn có thể lực yếu hoặc còn lúng túng.`;
+    : sgvSlice
+    ? sgvSlice.practice.row32Content
+    : `3.2. Tập luyện theo tổ / nhóm & Trình diễn động tác:\n- Lớp chia làm 4 tổ di chuyển về 4 khu vực quy định trên sân bãi; tổ trưởng điều khiển tổ ôn luyện ${mName} (2 - 3 lần), tự giác quan sát, đếm nhịp và sửa sai cho nhau.\n- Trình diễn động tác: Sau khi luyện tập nhóm, lần lượt từng tổ lên trình diễn ${mName} trước lớp; các tổ còn lại quan sát, nhận xét và bình chọn tổ tập đều đẹp.`;
 
   const practiceRowHeading3 = isAssessmentLesson
     ? `3.3. Thực hành tự rèn luyện bổ sung & Kiểm tra lại:\n- Các bạn đã hoàn thành ngồi cổ vũ trật tự hoặc tự tập thả lỏng nhẹ theo cặp.\n- Học sinh chưa đạt hoặc muốn cải thiện thành tích được thực hiện kiểm tra bổ sung ở lượt 2.`
+    : sgvSlice
+    ? sgvSlice.practice.row33Content
     : `3.3. Tập luyện cặp đôi & cá nhân sửa sai:\n- Từng cặp hai bạn quay mặt đối diện nhau để tập luyện.\n- 1 bạn thực hiện ${mName} kết hợp tự đếm nhịp, 1 bạn quan sát nhận xét, sau đó đổi vai.\n- Tự giác hoàn thiện kỹ thuật cá nhân; khắc phục triệt để các lỗi sai đã được chỉ dẫn.`;
-
-  const practiceRowHeading4 = isAssessmentLesson
-    ? `3.4. Tổng hợp kết quả kiểm tra giữa các tổ:\n- Công bố nhanh kết quả đạt chuẩn của từng tổ theo các mức Hoàn thành tốt (HTT) và Hoàn thành (HT).\n- Tuyên dương các cá nhân có thành tích nổi bật và tinh thần vượt khó.`
-    : `3.4. Thi đua trình diễn giữa các tổ:\n- Từng tổ lên thực hiện ${mName} trước lớp (theo nhịp hô của tổ trưởng).\n- Các tổ ngồi xem quan sát, theo dõi, nhận xét và chấm điểm chéo cho nhau.`;
 
   const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
   const diagKhoiDong = getFormationDiagramForPhaseAndGrade('khoi_dong', grade);
@@ -3111,19 +3886,19 @@ export function createBalancedGranularLessonRows(
   const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade);
   const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade);
   const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade);
-  const diagCapDoi = getFormationDiagramForPhaseAndGrade('cap_doi', grade);
-  const diagThiDua = getFormationDiagramForPhaseAndGrade('thi_dua', grade);
-  const diagTroChoi = resolvedPractice ? getFormationDiagramByKeyword(resolvedPractice, 'tro_choi', grade) : diagThiDua;
+  const diagTroChoi = resolvedPractice
+    ? getFormationDiagramByKeyword(resolvedPractice, 'tro_choi', grade)
+    : getFormationDiagramForPhaseAndGrade('tro_choi', grade);
   const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
   const diagXuongLop = getFormationDiagramForPhaseAndGrade('xuong_lop', grade);
 
   const generatedRows: LessonRow[] = [
-    // 1. NHẬN LỚP
+    // 1. NHẬN LỚP (10 phút chung cho toàn bộ Hoạt động Mở đầu)
     {
-      content: `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Kiểm tra vệ sinh sân tập, trang phục, giày dép và tình trạng sức khỏe học sinh.\n- Phổ biến mục tiêu, nội dung và yêu cầu cần đạt của tiết học.`,
-      lvd: `1 - 2 phút`,
-      gv: `- GV tập trung lớp, thăm hỏi tình hình sức khỏe học sinh (nhắc em nào mệt, đau ốm báo ngay để nghỉ tập hoặc tập nhẹ); kiểm tra sân bãi sạch sẽ, trang phục giày thể thao đúng quy định.\n- Phổ biến mục tiêu, yêu cầu cần đạt của bài học một cách ngắn gọn, truyền cảm hứng và tạo tâm thế học tập hứng khởi.`,
-      hs: `- Cán sự tập hợp lớp thành 4 hàng ngang, điểm số, chỉnh đốn hàng ngũ và báo cáo sĩ số cho GV.\n- Toàn lớp đứng nghiêm trang, lắng nghe phổ biến và ghi nhớ mục tiêu tiết học.`,
+      content: `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp:\n- Kiểm tra vệ sinh sân tập, trang phục, sức khỏe HS; phổ biến mục tiêu bài học.`,
+      lvd: `10 phút`,
+      gv: `- Tập trung lớp, thăm hỏi sức khỏe HS, kiểm tra sân bãi và trang phục an toàn.\n- Phổ biến ngắn gọn mục tiêu, yêu cầu tiết học.`,
+      hs: `- Cán sự tập hợp 4 hàng ngang, báo cáo sĩ số.\n- Lắng nghe và ghi nhớ yêu cầu bài học.`,
       hsImgUrl: diagNhanLop.svgDataUrl,
       hsImgTitle: diagNhanLop.name,
       hsImages: [
@@ -3135,12 +3910,12 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 2. KHỞI ĐỘNG CHUYÊN MÔN
+    // 2. KHỞI ĐỘNG CHUYÊN MÔN (không chia phút lẻ)
     {
-      content: `1.2. Khởi động chung & chuyên môn:\n- Xoay kỹ các khớp: cổ tay, cổ chân, khớp vai, cánh tay, hông, đầu gối, ép dọc, ép ngang (thực hiện theo nhịp nhạc hoặc nhịp đếm).`,
-      lvd: `2L x 8N\n2 - 3 phút`,
-      gv: `- Hướng dẫn cán sự điều khiển lớp khởi động xoay kỹ các khớp theo nhạc hoặc nhịp hô dứt khoát.\n- GV di chuyển quan sát, nhắc nhở học sinh xoay đúng biên độ, nhịp nhàng, không làm vội vàng để phòng tránh chấn thương khớp.`,
-      hs: `- Đội hình khởi động: 4 hàng ngang so le, cự ly giãn cách 1 sải tay.\n- Toàn lớp tích cực xoay kỹ các khớp theo nhịp đếm của cán sự, động tác dứt khoát, đúng biên độ và đều đẹp.`,
+      content: `1.2. Khởi động:\n- ${resolved.sgvLesson?.warmupExercises || 'Xoay kỹ các khớp cổ tay, cổ chân, vai, hông, gối; ép dọc, ép ngang.'}`,
+      lvd: `2L x 8N`,
+      gv: `- Cho cán sự điều khiển khởi động xoay các khớp theo nhịp đếm; nhắc xoay đúng biên độ tránh chấn thương.`,
+      hs: `- Đội hình 4 hàng ngang so le, giãn cách 1 sải tay, tích cực xoay kỹ các khớp theo nhịp hô.`,
       contentImgUrl: resolved.khoiDongImg?.url,
       contentImgTitle: resolved.khoiDongImg?.title,
       contentImages: resolved.khoiDongImg?.url
@@ -3157,14 +3932,18 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 3. TRÒ CHƠI BỔ TRỢ KHỞI ĐỘNG (Chỉ thêm khi SGK có trò chơi khởi động hoặc GV tự bổ sung)
+    // 3. TRÒ CHƠI BỔ TRỢ KHỞI ĐỘNG (không chia phút lẻ)
     ...(resolvedWarmup
       ? [
           {
-            content: `1.3. Trò chơi bổ trợ khởi động: "${resolvedWarmup}":\n- Mục đích: Tạo phản xạ nhanh nhẹn, tinh thần sảng khoái và hưng phấn trước khi vào nội dung chính.\n- Luật chơi: Học sinh thực hiện nhanh theo hiệu lệnh của GV, ai làm sai sẽ thực hiện động tác phạt vui nhộn.`,
-            lvd: `2 - 3 phút\n1 - 2 lượt`,
-            gv: `- GV nêu tên trò chơi khởi động "${resolvedWarmup}", phổ biến ngắn gọn luật chơi và cách chơi.\n- Hô hiệu lệnh điều hành học sinh tham gia trò chơi tạo không khí sôi nổi, vui tươi trước khi vào phần trọng tâm.`,
-            hs: `- Học sinh chăm chú lắng nghe hướng dẫn luật chơi, hào hứng tham gia trò chơi theo khẩu lệnh của giáo viên.\n- Chấp hành nghiêm túc hiệu lệnh, di chuyển nhanh nhẹn, vui tươi, trật tự.`,
+            content:
+              resolved.sgvLesson?.warmupGame?.name &&
+              resolvedWarmup.toLowerCase() === resolved.sgvLesson.warmupGame.name.toLowerCase()
+                ? formatSgvWarmupGameLine(resolved.sgvLesson.warmupGame)
+                : `1.3. Trò chơi khởi động: "${resolvedWarmup}":\n- Tạo phản xạ nhanh nhẹn, hưng phấn trước khi vào nội dung chính.`,
+            lvd: `1 - 2 lượt`,
+            gv: `- Nêu tên, phổ biến ngắn gọn luật chơi "${resolvedWarmup}" và điều hành HS tham gia sôi nổi, an toàn.`,
+            hs: `- Lắng nghe luật chơi, hào hứng tham gia trò chơi theo hiệu lệnh GV.`,
             contentImgUrl: warmupImg?.url || undefined,
             contentImgTitle: warmupImg?.title || undefined,
             contentImages: warmupImg?.url
@@ -3183,10 +3962,10 @@ export function createBalancedGranularLessonRows(
         ]
       : []),
 
-    // 4. HÌNH THÀNH KIẾN THỨC MỚI / HƯỚNG DẪN KIỂM TRA ĐÁNH GIÁ
+    // 4. HÌNH THÀNH KIẾN THỨC MỚI (5 phút cố định)
     {
       content: discoveryHeading,
-      lvd: isAssessmentLesson ? `5 - 6 phút` : `6 - 8 phút\n2 - 3 lần`,
+      lvd: `5 phút\n2 - 3 lần`,
       gv: accurate.gvExplanation,
       hs: accurate.hsTask,
       contentImgUrl: accurate.imgUrl,
@@ -3208,12 +3987,12 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 5. LUYỆN TẬP / THỰC HÀNH KIỂM TRA 3.1
+    // 5. LUYỆN TẬP 3.1 (15 phút chung cho toàn bộ Hoạt động Luyện tập + Trò chơi)
     {
       content: practiceRowHeading1,
-      lvd: `3 - 4 phút\n2 - 3 lần\n(2x8 nhịp)`,
-      gv: `- GV đứng ở vị trí trung tâm phía trước lớp, hô nhịp to, rõ ràng, dứt khoát để cả lớp cùng thực hiện động tác đồng loạt lần 1.\n- Quan sát bao quát toàn thể học sinh, chú ý điều chỉnh nhịp đếm phù hợp với nhịp hít thở và biên độ vận động của các em.\n- Mời cán sự lớp lên điều hành hô nhịp lần 2 và 3; GV di chuyển linh hoạt dọc các hàng ngang để quan sát góc độ tay, chân và tư thế thân người của từng học sinh.\n- Nhắc nhở các lỗi sai còn tồn tại ở nhiều em; yêu cầu cả lớp giữ cự ly thẳng hàng và chú trọng ${accurate.practiceFocus}.\n- Nhận xét nhanh và biểu dương tinh thần tập luyện nghiêm túc của toàn lớp.`,
-      hs: `- Đội hình tập luyện đồng loạt: 4 hàng ngang so le, cự ly giãn cách 1 sải tay.\n- Toàn lớp tập trung cao độ, thực hiện động tác chuẩn xác, nhịp nhàng theo khẩu lệnh của GV và cán sự lớp.\n- Chú ý giữ đúng biên độ kỹ thuật và tư thế thân người, không nói chuyện riêng.\n- Chỉnh đốn tư thế theo nhắc nhở của thầy cô.`,
+      lvd: `15 phút\n2 - 3 lần`,
+      gv: `- Hô nhịp rõ ràng cho cả lớp tập đồng loạt lần 1, sau đó cho cán sự điều hành lần 2–3.\n- Di chuyển quan sát, sửa lỗi sai chung về tư thế, cự ly và ${accurate.practiceFocus}.`,
+      hs: `- Đội hình 4 hàng ngang so le, giãn cách 1 sải tay.\n- Thực hiện động tác đều, dứt khoát theo nhịp hô và tự điều chỉnh theo nhắc nhở của GV.`,
       contentImgUrl: resolved.luyenTapBySlot.dongLoat?.url,
       contentImgTitle: resolved.luyenTapBySlot.dongLoat?.title,
       contentImages: resolved.luyenTapBySlot.dongLoat?.url
@@ -3230,16 +4009,16 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 6. LUYỆN TẬP / KIỂM TRA THEO TỔ 3.2
+    // 6. LUYỆN TẬP THEO TỔ & TRÌNH DIỄN ĐỘNG TÁC 3.2 (không chia phút lẻ)
     {
       content: practiceRowHeading2,
-      lvd: isAssessmentLesson ? `8 - 10 phút\n1 - 2 lượt / HS` : `4 - 5 phút\n2 - 3 lần\n(2x8 nhịp)`,
+      lvd: isAssessmentLesson ? `1 - 2 lượt / HS` : `2 - 3 lần`,
       gv: isAssessmentLesson
-        ? `- Điều hành lần lượt từng tổ vào vị trí kiểm tra, giữ trật tự khu vực chờ.\n- Quan sát, đo đạc/chấm điểm chính xác các chỉ số đánh giá; động viên học sinh bình tĩnh thực hiện hết khả năng.`
-        : `- Phân chia rõ ràng 4 khu vực sân tập cho 4 tổ (đảm bảo khoảng cách an toàn, không vướng vật cản và đủ không gian thoáng mát).\n- Giao nhiệm vụ cụ thể cho từng tổ trưởng: hô nhịp dõng dạc, quan sát các thành viên và điều hành tổ tập luyện nghiêm túc, chú trọng rèn ${accurate.practiceFocus}.\n- GV đi lần lượt đến từng tổ, theo dõi tiến độ tập luyện; trực tiếp uốn nắn, cầm tay sửa góc độ cho những học sinh còn thực hiện chưa đúng.\n- Quan sát thể trạng của từng em, cho học sinh có biểu hiện mệt mỏi nghỉ ngơi tại chỗ.\n- Đánh giá khả năng tự quản, tinh thần hợp tác và đoàn kết của từng nhóm.`,
+        ? `- Điều hành lần lượt từng tổ vào vị trí kiểm tra, đo đạc/chấm điểm công bằng.`
+        : `- Phân chia 4 khu vực an toàn, giao tổ trưởng điều hành ôn luyện; đi từng tổ quan sát, uốn nắn lỗi sai về ${accurate.practiceFocus}.\n- Mời đại diện các tổ lên trình diễn động tác; tổ chức lớp nhận xét, tuyên dương tổ tập đều đẹp.`,
       hs: isAssessmentLesson
-        ? `- Xếp hàng ngay ngắn chờ đến lượt tổ mình vào kiểm tra.\n- Thực hiện nghiêm túc, đúng quy trình và trung thực khi kiểm tra đánh giá.`
-        : `- Đội hình tập luyện theo tổ: 4 tổ di chuyển trật tự về 4 góc sân quy định, xếp thành hàng ngang hoặc vòng tròn.\n- Học sinh chấp hành sự chỉ huy của tổ trưởng, luân phiên nhau hô nhịp để cùng luyện tập.\n- Chăm chú theo dõi tư thế của bạn bên cạnh, góp ý thân thiện giúp bạn sửa sai nhịp thở và biên độ tay.\n- Chủ động xin phép thầy cô nghỉ ngơi nếu thấy mệt trong người.`,
+        ? `- Xếp hàng ngay ngắn chờ lượt và thực hiện nghiêm túc, trung thực.`
+        : `- 4 tổ di chuyển về 4 khu vực quy định, luyện tập theo điều hành của tổ trưởng, hỗ trợ sửa sai cho bạn.\n- Từng tổ tự tin lên trình diễn động tác; tổ ngồi dưới quan sát, cổ vũ văn minh và nhận xét.`,
       contentImgUrl: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.url,
       contentImgTitle: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.title,
       contentImages: (resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg)?.url
@@ -3256,60 +4035,50 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 7. LUYỆN TẬP / KIỂM TRA BỔ SUNG 3.3
+    // 7. LUYỆN TẬP CẶP ĐÔI 3.3 (XÓA HÌNH & SƠ ĐỒ, không chia phút lẻ)
     {
       content: practiceRowHeading3,
-      lvd: isAssessmentLesson ? `3 - 4 phút\nlượt bổ sung` : `3 - 4 phút\n1 - 2 lần\nđổi vai`,
+      lvd: isAssessmentLesson ? `lượt bổ sung` : `1 - 2 lần\nđổi vai`,
       gv: isAssessmentLesson
-        ? `- Tổ chức kiểm tra bổ sung cho các học sinh có nhu cầu nâng mức thành tích hoặc chưa hoàn thành lượt 1; nhắc các em đã kiểm tra xong giữ trật tự và hít thở hồi phục.`
-        : `- Phát khẩu lệnh cho học sinh quay mặt vào nhau tạo thành từng cặp đôi đối diện, giữ cự ly tối thiểu 1.5m.\n- Hướng dẫn phương pháp kiểm tra chéo: bạn đứng ngoài quan sát kỹ xem bạn mình đã thực hiện chuẩn ${accurate.practiceFocus} hay chưa; sau đó dùng lời nói nhẹ nhàng, tích cực để góp ý cho bạn.\n- GV đi kiểm tra từng cặp đôi, khích lệ sự tự tin và tinh thần tương trợ giữa các học sinh; thị phạm trực tiếp cho các cặp còn bỡ ngỡ.\n- Cho các em đổi vai để cả hai đều được luyện tập và sửa sai; tuyên dương những cặp đôi hợp tác tốt.`,
+        ? `- Tổ chức kiểm tra bổ sung cho HS có nhu cầu nâng mức thành tích; nhắc HS khác giữ trật tự.`
+        : `- Cho HS bắt cặp đối diện, hướng dẫn quan sát chéo và sửa lỗi nhẹ nhàng về ${accurate.practiceFocus}.\n- Kiểm tra các cặp, khích lệ tinh thần hợp tác và cho đổi vai.`,
       hs: isAssessmentLesson
-        ? `- Các bạn kiểm tra lại tập trung thực hiện tốt hơn ở lượt 2; các bạn khác thả lỏng nhẹ và cổ vũ bạn.`
-        : `- Đội hình cặp đôi: Đứng đối diện nhau theo từng đôi một cách nghiêm túc.\n- Bạn A thực hiện động tác 2 lần 8 nhịp, bạn B chăm chú quan sát và góp ý chân thành về tư thế, biên độ và nhịp thở; sau đó hai bạn đổi vai cho nhau.\n- Tiếp thu ý kiến đóng góp của bạn với thái độ cầu thị, tự điều chỉnh động tác cho thuần thục, đẹp mắt.\n- Báo cáo với giáo viên khi cả hai đã thực hiện tốt.`,
-      contentImgUrl: resolved.luyenTapBySlot.capDoi?.url,
-      contentImgTitle: resolved.luyenTapBySlot.capDoi?.title,
-      contentImages: resolved.luyenTapBySlot.capDoi?.url
-        ? [{ id: 'img_lt_cd_1', url: resolved.luyenTapBySlot.capDoi.url, title: resolved.luyenTapBySlot.capDoi.title }]
-        : [],
-      hsImgUrl: diagCapDoi.svgDataUrl,
-      hsImgTitle: diagCapDoi.name,
-      hsImages: [
-        {
-          id: 'diag_7_cap_doi',
-          url: diagCapDoi.svgDataUrl,
-          title: diagCapDoi.name
-        }
-      ]
-    },
-
-    // 8. THI ĐUA / TỔNG HỢP KẾT QUẢ 3.4
-    {
-      content: practiceRowHeading4,
-      lvd: `3 - 4 phút\n1 lượt / tổ`,
-      gv: `- Tổ chức thi đua biểu diễn: Gọi lần lượt từng tổ lên trước lớp trình diễn động tác; hướng dẫn các tổ ngồi xem quan sát, cổ vũ văn minh và tham gia nhận xét công tâm.\n- GV ghi nhận ưu điểm, sửa lỗi còn tồn tại và tuyên dương tổ thực hiện đều đẹp, đúng nhịp.`,
-      hs: `- Đội hình thi đua: Ngồi theo hàng ngang quan sát tổ bạn biểu diễn, vỗ tay cổ vũ nhiệt tình và nêu nhận xét khách quan.\n- Từng tổ lên biểu diễn tự tin, thực hiện đúng động tác theo nhịp hô dứt khoát của tổ trưởng.`,
+        ? `- HS kiểm tra lại tập trung hoàn thành lượt 2; các bạn khác thả lỏng nhẹ và cổ vũ.`
+        : `- Đứng đối diện theo cặp đôi: lần lượt tập và góp ý cho bạn, sau đó đổi vai hoàn thiện động tác.`,
       contentImgUrl: undefined,
       contentImgTitle: undefined,
       contentImages: [],
-      hsImgUrl: diagThiDua.svgDataUrl,
-      hsImgTitle: diagThiDua.name,
-      hsImages: [
-        {
-          id: 'diag_8_thi_dua',
-          url: diagThiDua.svgDataUrl,
-          title: diagThiDua.name
-        }
-      ]
+      hsImgUrl: undefined,
+      hsImgTitle: undefined,
+      hsImages: []
     },
 
-    // 9. LUYỆN TẬP: 3.5. TRÒ CHƠI VẬN ĐỘNG (Chỉ thêm khi SGK có trò chơi vận động hoặc GV tự bổ sung)
+    // 8. TRÒ CHƠI VẬN ĐỘNG 3.4 (Trình diễn đã gộp gọn vào 3.2, không tách mục riêng & không chèn sơ đồ trình diễn)
     ...(resolvedPractice
       ? [
           {
-            content: `3.5. Trò chơi vận động: "${resolvedPractice}":\n- Mục đích: Phát triển tố chất nhanh nhẹn, khéo léo, sức mạnh và tinh thần đoàn kết.\n- Dụng cụ: ${equipmentDesc}\n- Luật chơi: Xuất phát đúng hiệu lệnh, di chuyển thực hiện động tác theo luật quay về tiếp sức an toàn cho bạn tiếp theo; đội nào hoàn thành trước ít lỗi phạm quy nhất sẽ đạt giải Nhất.`,
-            lvd: `4 - 5 phút\n2 - 3 lượt`,
-            gv: `- GV giới thiệu tên trò chơi vận động "${resolvedPractice}", giải thích mục đích, phổ biến luật chơi và các lỗi phạm quy.\n- Cho 1 nhóm học sinh làm mẫu thao tác tham gia trò chơi để cả lớp nắm rõ quy trình.\n- Điều hành 4 đội thi đấu chính thức 2 - 3 lượt sôi nổi; nhắc nhở học sinh giữ cự ly an toàn tuyệt đối khi tiếp sức.\n- Nhận xét tinh thần thi đấu, tuyên dương đội chiến thắng và khích lệ các đội còn lại.`,
-            hs: `- Học sinh chú ý lắng nghe GV giới thiệu tên trò chơi và phổ biến luật chơi; quan sát nhóm bạn chơi mẫu.\n- Đội hình trò chơi: 4 hàng dọc đứng sau vạch xuất phát, hướng về cọc tiêu.\n- Tham gia thi đấu hào hứng, nhanh nhẹn, đoàn kết, chấp hành nghiêm chỉnh luật chơi và tiếp sức an toàn cho bạn.\n- Cổ vũ nhiệt tình, thể hiện tinh thần thể thao trung thực, chúc mừng đội bạn khi giành chiến thắng.`,
+            content:
+              sgvSlice &&
+              resolved.sgvLesson?.practiceGame?.name &&
+              resolvedPractice.toLowerCase() === resolved.sgvLesson.practiceGame.name.toLowerCase()
+                ? sgvSlice.practiceGame.contentCol1
+                : resolved.sgvLesson?.practiceGame?.name &&
+                  resolvedPractice.toLowerCase() === resolved.sgvLesson.practiceGame.name.toLowerCase()
+                ? formatSgvPracticeGameContent(resolved.sgvLesson.practiceGame)
+                : `3.4. Trò chơi vận động: "${resolvedPractice}":\n- Mục đích: Rèn nhanh nhẹn, khéo léo, tinh thần đồng đội.\n- Dụng cụ: ${equipmentDesc}\n- Luật chơi: Xuất phát đúng hiệu lệnh, hoàn thành đúng yêu cầu và tiếp sức an toàn cho bạn.`,
+            lvd: `2 - 3 lượt`,
+            gv:
+              sgvSlice &&
+              resolved.sgvLesson?.practiceGame?.name &&
+              resolvedPractice.toLowerCase() === resolved.sgvLesson.practiceGame.name.toLowerCase()
+                ? sgvSlice.practiceGame.gvCol3
+                : `- Phổ biến nhanh tên, luật chơi "${resolvedPractice}" và cho 1 nhóm làm mẫu.\n- Điều hành các đội thi đấu an toàn, công bằng; nhận xét và tuyên dương đội thắng cuộc.`,
+            hs:
+              sgvSlice &&
+              resolved.sgvLesson?.practiceGame?.name &&
+              resolvedPractice.toLowerCase() === resolved.sgvLesson.practiceGame.name.toLowerCase()
+                ? sgvSlice.practiceGame.hsCol4
+                : `- Lắng nghe luật chơi, xếp đội hình sẵn sàng thi đấu.\n- Tham gia tích cực, trung thực, đoàn kết và cổ vũ bạn văn minh.`,
             contentImgUrl: practiceImg?.url || undefined,
             contentImgTitle: practiceImg?.title || undefined,
             contentImages: practiceImg?.url ? [{ id: 'img_tc_1', url: practiceImg.url, title: practiceImg.title }] : [],
@@ -3326,12 +4095,38 @@ export function createBalancedGranularLessonRows(
         ]
       : []),
 
-    // 10. HỒI TĨNH (HÀNG RIÊNG)
+    // 9. BÀI TẬP PHÁT TRIỂN THỂ LỰC 3.5 (Đồng bộ SGV & chia theo tiết PPCT cho cả 5 khối)
+    (() => {
+      const fitnessSlice =
+        sgvSlice?.fitness ||
+        buildWeeklyFitnessForAnyPlan({
+          grade,
+          title,
+          topic: resolved.effectiveLesson?.topicName || resolved.sgvLesson?.topic || '',
+          week,
+          period,
+          sgvLesson: resolved.sgvLesson
+        });
+      return {
+        content: fitnessSlice.contentCol1,
+        lvd: fitnessSlice.lvdCol2,
+        gv: fitnessSlice.gvCol3,
+        hs: fitnessSlice.hsCol4,
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: [],
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+    })(),
+
+    // 10. HỒI TĨNH 4.1 (5 phút chung cho toàn bộ Hoạt động Vận dụng & Hồi tĩnh)
     {
-      content: `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, cúi người rũ tay, rung đùi, lắc bắp chân và hít thở sâu theo nhịp chậm rãi để cơ thể hồi phục.`,
-      lvd: `2 - 3 phút\n1 - 2 lần`,
-      gv: `- Điều hành toàn lớp thực hiện các động tác hồi tĩnh: cúi người rũ mềm tay, rung thả lỏng đùi và chân, hít thở sâu để đưa cơ thể về trạng thái hồi phục ổn định sau vận động.\n- Nhắc học sinh thả lỏng tự nhiên, không gồng cứng cơ thể.`,
-      hs: `- Đội hình hồi tĩnh: Đứng giãn cách tự nhiên hoặc vòng tròn, hít thở sâu, thả lỏng toàn thân theo sự điều khiển của giáo viên.\n- Rũ tay, thả lỏng bắp chân nhịp nhàng, cảm nhận cơ thể hồi phục sảng khoái.`,
+      content: `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh:\n- Thả lỏng toàn thân, rũ tay chân, hít thở sâu.`,
+      lvd: `5 phút\n1 - 2 lần`,
+      gv: `- Điều hành lớp thả lỏng toàn thân, rũ tay chân, hít thở sâu để hồi phục.`,
+      hs: `- Đội hình giãn cách/vòng tròn, thả lỏng toàn thân, hít thở sâu theo hướng dẫn GV.`,
       hsImgUrl: diagHoiTinh.svgDataUrl,
       hsImgTitle: diagHoiTinh.name,
       hsImages: [
@@ -3343,10 +4138,10 @@ export function createBalancedGranularLessonRows(
       ]
     },
 
-    // 11. VẬN DỤNG, NHẬN XÉT & DẶN DÒ (HÀNG RIÊNG)
+    // 11. VẬN DỤNG, NHẬN XÉT & XUỐNG LỚP 4.2 (không chia phút lẻ)
     {
       content: appDetails.fullContentText,
-      lvd: `2 - 3 phút`,
+      lvd: `1 - 2 lần`,
       gv: appDetails.fullGvText,
       hs: appDetails.fullHsText,
       contentImgUrl: resolved.vanDungImg?.url,
@@ -3366,11 +4161,12 @@ export function createBalancedGranularLessonRows(
     }
   ];
 
-  if (typeof week === 'number' && week >= 1 && week <= 35) {
-    return applyOfficialIntegrationsToLessonRows(generatedRows, grade, week, period, title);
-  }
+  const finalRows =
+    typeof week === 'number' && week >= 1 && week <= 35
+      ? applyOfficialIntegrationsToLessonRows(generatedRows, grade, week, period, title)
+      : generatedRows;
 
-  return generatedRows;
+  return enforceStrict3ColumnSeparation(finalRows, grade);
 }
 
 /**
@@ -3419,7 +4215,9 @@ export function splitAndAlignRows1to1(
   const rowWarmupGame = findTargetRow((c) => c.includes('1.3.'));
   const rowMovement = findTargetRow((c) => c.includes('2.1.') || c.includes('2. hoạt động'));
   const rowPractice = findTargetRow((c) => c.includes('3.2.'));
-  const rowPracticeGame = findTargetRow((c) => c.includes('3.5.'));
+  const rowPracticeGame = findTargetRow(
+    (c) => !isFitnessRowContent(c) && (c.includes('3.5.') || (c.includes('3.4.') && c.includes('trò chơi')))
+  );
   const rowVanDung = findTargetRow((c) => c.includes('4.2.') && !c.includes('4.1.'));
 
   // Slot 1.2 (Khởi động chung)
@@ -3483,9 +4281,10 @@ export function splitAndAlignRows1to1(
     ]).filter((it) => isValidCarryOver(rowPractice, it.url, it.title));
   }
 
-  // Slot 3.5 (Trò chơi vận động — only if target lesson has 3.5)
+  // Slot 3.4/3.5 (Trò chơi vận động — exclude 3.5 Phát triển thể lực)
   const srcPracticeGame = rows.find((r) => {
     const c = (r.content || '').toLowerCase();
+    if (isFitnessRowContent(c)) return false;
     const isGameRow =
       c.includes('3.5.') ||
       (c.includes('trò chơi') && (c.includes('vận động') || c.includes('3.4'))) ||
@@ -3543,7 +4342,7 @@ export function generateNextWeekPlan(
   userImages: SgkImageItem[] = []
 ): AutoMatchResult {
   const detectedMovements = extractMovementNamesFromTitle(title);
-  const newRows = createBalancedGranularLessonRows(grade, title, userImages, undefined, undefined, week, lessonNum);
+  const newRows = createBalanced7LessonRows(grade, title, userImages, undefined, undefined, week, lessonNum);
 
   const matchedImages = newRows
     .map((r, idx) => ({ rowIdx: idx, col: 'content' as const, title: r.contentImgTitle || '' }))
@@ -3596,18 +4395,19 @@ export function autoScanLibraryAndAttachToRows(
       c.includes('2. hoạt động hình thành') ||
       c.includes('khám phá') ||
       c.includes('kiến thức mới');
+    const isFitnessRow = isFitnessRowContent(c);
     const isPracticeGameRow =
-      c.includes('3.5.') ||
-      (c.includes('trò chơi') && (c.includes('vận động') || c.includes('3.4')));
+      !isFitnessRow &&
+      (c.includes('3.5.') ||
+        (c.includes('trò chơi') && (c.includes('vận động') || c.includes('3.4'))));
     const isPracticeTextRow =
       !isPracticeGameRow &&
-      (c.includes('3.1.') || c.includes('3.2.') || c.includes('3.3.') || c.includes('3.4.'));
+      (isFitnessRow || c.includes('3.1.') || c.includes('3.2.') || c.includes('3.3.') || c.includes('3.4.'));
+    const hasVanDungText = c.includes('4.2.') || c.includes('4.2:') || c.includes('câu hỏi vận dụng');
     const hasCooldownText = c.includes('4.1.') || c.includes('4.1 ') || c.includes('hồi tĩnh');
-    const isGranularSecondLast = updatedRows.length >= 9 && idx === updatedRows.length - 2;
-    const isCooldownOnlyRow =
-      hasCooldownText || (isGranularSecondLast && (c.includes('4.2') || c.includes('vận dụng')));
+    const isCooldownOnlyRow = hasCooldownText && !hasVanDungText;
     const isVanDungRow =
-      !isCooldownOnlyRow && (c.includes('4.2.') || c.includes('4.2:') || c.includes('vận dụng'));
+      !isCooldownOnlyRow && (hasVanDungText || c.includes('vận dụng'));
 
     if (isIntroBlock) {
       delete row.contentImgUrl;
@@ -3708,7 +4508,30 @@ export function autoScanLibraryAndAttachToRows(
     }
 
     if (isPracticeTextRow) {
-      // Attach classified exact-lesson Luyện tập image matching each sub-slot (3.1 đồng loạt, 3.2 tổ nhóm, 3.3 cặp đôi)
+      // 3.5. Bài tập phát triển thể lực: mặc định KHÔNG tự ý chèn hình minh họa (chỉ giữ nếu GV chủ động chỉnh)
+      if (isFitnessRow) {
+        if (!row.userEditedMedia) {
+          delete row.contentImgUrl;
+          delete row.contentImgTitle;
+          row.contentImages = [];
+        }
+        return;
+      }
+
+      // 3.3. Tập luyện cặp đôi: luôn xóa toàn bộ hình ảnh & sơ đồ (trừ khi GV chủ động chỉnh)
+      if (c.includes('3.3.') || c.includes('cặp đôi')) {
+        if (!row.userEditedMedia) {
+          delete row.contentImgUrl;
+          delete row.contentImgTitle;
+          row.contentImages = [];
+          delete row.hsImgUrl;
+          delete row.hsImgTitle;
+          row.hsImages = [];
+        }
+        return;
+      }
+
+      // Attach classified exact-lesson Luyện tập image matching each sub-slot (3.1 đồng loạt, 3.2 tổ nhóm)
       // Do NOT auto-inject caNhan practice photo into 3.4. Thi đua trình diễn
       const sanitizedLt = sanitizeRowColumn1Media(row, grade, lessonTitle);
       row.contentImgUrl = sanitizedLt.contentImgUrl;
@@ -3720,8 +4543,6 @@ export function autoScanLibraryAndAttachToRows(
         ? resolved.luyenTapBySlot.dongLoat
         : c.includes('3.2.')
         ? resolved.luyenTapBySlot.toNhom || resolved.luyenTapImg
-        : c.includes('3.3.')
-        ? resolved.luyenTapBySlot.capDoi
         : c.includes('3.4.') && !isThiDuaRow
         ? resolved.luyenTapBySlot.caNhan
         : null;
@@ -3738,8 +4559,6 @@ export function autoScanLibraryAndAttachToRows(
           ? 'dong_loat'
           : c.includes('3.2.')
           ? 'to_nhom'
-          : c.includes('3.3.')
-          ? 'cap_doi'
           : 'thi_dua';
         const diag = getFormationDiagramForPhaseAndGrade(ltPhase, grade);
         row.hsImgUrl = diag.svgDataUrl;
@@ -3836,8 +4655,9 @@ export function detectFormationPhaseFromRowContent(content: string): FormationDi
   if (c.includes('3.1') || c.includes('đồng loạt')) return 'dong_loat';
   if (c.includes('3.2') || c.includes('theo tổ')) return 'to_nhom';
   if (c.includes('3.3') || c.includes('cặp đôi')) return 'cap_doi';
-  if (c.includes('3.5') || (c.includes('trò chơi') && !c.includes('khởi động'))) return 'tro_choi';
+  if (c.includes('3.5') || (c.includes('3.4') && c.includes('trò chơi'))) return 'tro_choi';
   if (c.includes('3.4') || c.includes('thi đua') || c.includes('trình diễn')) return 'thi_dua';
+  if (c.includes('trò chơi') && !c.includes('khởi động')) return 'tro_choi';
   if (c.includes('4.1') || c.includes('hồi tĩnh')) return 'hoi_tinh';
   if (c.includes('4.2') || c.includes('4.3') || c.includes('vận dụng') || c.includes('xuống lớp')) return 'xuong_lop';
   return 'dong_loat';
@@ -3876,6 +4696,55 @@ export function applyGradeDistinctFormationsToRows(
     }
 
     const phase = detectFormationPhaseFromRowContent(row.content);
+
+    // 3.3. Luyện tập cặp đôi & Phần trình diễn/thi đua sau tập nhóm: KHÔNG chèn sơ đồ đội hình để tối ưu khoảng trống
+    if (phase === 'cap_doi') {
+      return {
+        ...row,
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: [],
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+    }
+    if (phase === 'thi_dua') {
+      return {
+        ...row,
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+    }
+
+    // Respect teacher-pinned formation diagram (or explicit disable) from AssetBindingRegistry
+    const pinnedFormation = resolveBoundFormationForPhase(grade, phase);
+    if (pinnedFormation) {
+      if (pinnedFormation.disabled) {
+        return {
+          ...row,
+          hsImgUrl: undefined,
+          hsImgTitle: undefined,
+          hsImages: []
+        };
+      }
+      if (pinnedFormation.svgDataUrl) {
+        return {
+          ...row,
+          hsImgUrl: pinnedFormation.svgDataUrl,
+          hsImgTitle: pinnedFormation.diagramName,
+          hsImages: [
+            {
+              id: `diag_pin_g${grade}_${phase}`,
+              url: pinnedFormation.svgDataUrl,
+              title: pinnedFormation.diagramName
+            }
+          ]
+        };
+      }
+    }
+
     const shouldUpgrade =
       !row.hsImgUrl ||
       isLegacySharedStandardFormationUrl(row.hsImgUrl) ||
@@ -3903,4 +4772,297 @@ export function applyGradeDistinctFormationsToRows(
       ]
     };
   });
+}
+
+function stripLegacyGeneralKnowledgeLines(text: string): string {
+  if (!text) return text;
+  return text
+    .split('\n')
+    .filter(
+      (line) =>
+        !/^\s*[-•+]?\s*\(?tích hợp\s+kiến thức chung/i.test(line) &&
+        !/^\s*[-•+]?\s*mạch kiến thức chung\s*:/i.test(line)
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Normalizes any lesson plan's rows (fresh or previously saved/cached) to the user's compact standard:
+ * 1. Fixed durations ONLY at the 4 main activities (10p Mở đầu, 5p Hình thành KT, 15p Luyện tập+Trò chơi, 5p Vận dụng) — zero sub-activity minute splits.
+ * 2. Removes all images & diagrams from 3.3 (cặp đôi) unless manually edited by the teacher.
+ * 3. Strips legacy standalone "Tích hợp Kiến thức chung (Vệ sinh & Dinh dưỡng)" lines.
+ * 4. Ensures standard Col 4 formation diagrams strictly match Col 1 phase/game (no cross-grade Khối 4 leaks or mismatched obstacle tracks).
+ */
+export function normalizeLessonRowsForCompactStandard(
+  rows: LessonRow[],
+  grade: number,
+  lessonTitle: string = ''
+): LessonRow[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+  let assignedOpenMinutes = false;
+  let assignedKnowledgeMinutes = false;
+  let assignedPracticeMinutes = false;
+  let assignedApplyMinutes = false;
+
+  // Pre-pass: Fold any legacy standalone "3.4. Thi đua trình diễn..." row into 3.2 (Tập theo tổ / nhóm)
+  // because Thi đua/Trình diễn động tác is the post-group-practice presentation step, NOT a separate numbered section,
+  // and renumber "3.5. Trò chơi vận động" -> "3.4. Trò chơi vận động".
+  const foldedRows: LessonRow[] = [];
+  const idx32 = rows.findIndex((r) => {
+    const cl = (r.content || '').toLowerCase();
+    return cl.includes('3.2.') && (cl.includes('theo tổ') || cl.includes('nhóm'));
+  });
+  let mergedLegacyThiDua = false;
+
+  for (let i = 0; i < rows.length; i++) {
+    const raw = rows[i];
+    const cl = (raw.content || '').toLowerCase();
+    const isLegacyStandaloneThiDua =
+      !cl.includes('3.5.') &&
+      !cl.includes('3.2.') &&
+      !cl.includes('3.1.') &&
+      !cl.includes('3.3.') &&
+      (cl.includes('3.4. thi đua') ||
+        cl.includes('3.4. trình diễn') ||
+        (cl.includes('3.4.') && (cl.includes('thi đua') || cl.includes('trình diễn')) && !cl.includes('trò chơi')));
+
+    if (isLegacyStandaloneThiDua && idx32 !== -1 && !raw.userEditedMedia) {
+      mergedLegacyThiDua = true;
+      continue;
+    }
+    foldedRows.push(raw);
+  }
+
+  // Append concise Trình diễn bullet into 3.2 if a legacy standalone 3.4 Thi đua was folded in
+  if (mergedLegacyThiDua) {
+    const target32 = foldedRows.findIndex((r) => (r.content || '').toLowerCase().includes('3.2.'));
+    if (target32 !== -1) {
+      const r32 = foldedRows[target32];
+      if (!/trình diễn/i.test(r32.content || '')) {
+        foldedRows[target32] = {
+          ...r32,
+          content: `${(r32.content || '').trim()}\n- Trình diễn động tác: Thực hiện đúng kỹ thuật, đều nhịp và tự tin.`,
+          gv: /trình diễn/i.test(r32.gv || '')
+            ? r32.gv
+            : `${(r32.gv || '').trim()}\n- Tổ chức trình diễn động tác sau khi tập nhóm, nhận xét công tâm, đánh giá và tuyên dương.`,
+          hs: /trình diễn/i.test(r32.hs || '')
+            ? r32.hs
+            : `${(r32.hs || '').trim()}\n- Lần lượt lên trình diễn động tác tự tin; các tổ khác quan sát, cổ vũ và nhận xét.`
+        };
+      }
+    }
+  }
+
+  const hasSeparate34Row = foldedRows.some((r) => {
+    const cl = (r.content || '').toLowerCase();
+    return cl.includes('3.4.') && !cl.includes('trò chơi');
+  });
+
+  const gameRow = foldedRows.find((r) => {
+    const cl = (r.content || '').toLowerCase();
+    if (isFitnessRowContent(cl)) return false;
+    return cl.includes('3.5.') || (cl.includes('3.4.') && cl.includes('trò chơi'));
+  });
+  const practiceGameImgUrl = gameRow?.contentImgUrl || gameRow?.contentImages?.[0]?.url || '';
+
+  const standardizedRows = foldedRows.map((rawRow) => {
+    let content = stripLegacyGeneralKnowledgeLines(rawRow.content || '');
+    const gv = stripLegacyGeneralKnowledgeLines(rawRow.gv || '');
+    const hs = stripLegacyGeneralKnowledgeLines(rawRow.hs || '');
+    let c = content.toLowerCase();
+
+    // Self-heal cached 3.4 Thi đua trình diễn rows that previously received a duplicated "* Trò chơi vận động:" line & game image
+    const isRawCompete34 =
+      !c.includes('3.5.') &&
+      !c.includes('3.2.') &&
+      ((c.includes('3.4.') && (c.includes('thi đua') || c.includes('trình diễn'))) ||
+        ((c.includes('thi đua') || c.includes('trình diễn')) && !c.includes('trò chơi') && !c.includes('3.1.') && !c.includes('3.3.')));
+    let healedDuplicateGameOn34 = false;
+    if (isRawCompete34 && /trò chơi vận động\s*:/i.test(content)) {
+      const cleaned34 = content
+        .split('\n')
+        .filter((line) => !/^\s*\*?\s*trò chơi vận động\s*:/i.test(line))
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      if (cleaned34 !== content) {
+        content = cleaned34;
+        c = content.toLowerCase();
+        healedDuplicateGameOn34 = true;
+      }
+    }
+    // If a standalone Trình diễn / Thi đua row still exists (e.g. user-edited), remove its "3.4." standalone numbering
+    if (isRawCompete34 && /^3\.4\.\s*/i.test(content)) {
+      content = content.replace(/^3\.4\.\s*/i, '- ');
+      c = content.toLowerCase();
+    }
+    // Renumber "3.5. Trò chơi vận động" -> "3.4. Trò chơi vận động" when no standalone 3.4 exists
+    if (!hasSeparate34Row && /^\s*3\.5\.\s*trò chơi/i.test(content)) {
+      content = content.replace(/^(\s*)3\.5\./i, '$13.4.');
+      c = content.toLowerCase();
+    }
+
+    const isOpenMain =
+      c.includes('1. hoạt động mở đầu') ||
+      c.includes('1.1.') ||
+      (c.includes('nhận lớp') && !c.includes('2.'));
+    const isWarmupSub = !isOpenMain && (c.includes('1.2.') || (c.includes('khởi động') && !c.includes('1.3.')));
+    const isWarmupGameSub = !isOpenMain && (c.includes('1.3.') || (c.includes('trò chơi') && c.includes('khởi động')));
+    const isKnowledgeMain =
+      c.includes('2. hoạt động') ||
+      c.includes('2.1.') ||
+      c.includes('hình thành kiến thức') ||
+      c.includes('khám phá');
+    const isPracticeMain =
+      c.includes('3. hoạt động') ||
+      c.includes('3.1.') ||
+      c.includes('tập đồng loạt');
+    const isPracticeGroup = !isPracticeMain && (c.includes('3.2.') || c.includes('theo tổ'));
+    const isPracticePair = c.includes('3.3.') || c.includes('cặp đôi');
+    const isPracticeCompete =
+      !isPracticeMain &&
+      !isPracticeGroup &&
+      !isPracticePair &&
+      !c.includes('3.5.') &&
+      !c.includes('trò chơi') &&
+      (c.includes('thi đua') || c.includes('trình diễn'));
+    const isPracticeFitness = isFitnessRowContent(c);
+    const isPracticeGame =
+      !isPracticeMain &&
+      !isPracticeCompete &&
+      !isPracticeFitness &&
+      (c.includes('3.5.') ||
+        (c.includes('3.4.') && c.includes('trò chơi')) ||
+        (c.includes('trò chơi') && !c.includes('khởi động')));
+    const isApplyMain =
+      c.includes('4. hoạt động') ||
+      c.includes('4.1.') ||
+      c.includes('hồi tĩnh');
+    const isApplySub = !isApplyMain && (c.includes('4.2.') || c.includes('4.3.') || c.includes('vận dụng') || c.includes('xuống lớp'));
+
+    let nextLvd = (rawRow.lvd || '').trim();
+    if (isOpenMain && !assignedOpenMinutes) {
+      assignedOpenMinutes = true;
+      nextLvd = c.includes('1.2.') || c.includes('khởi động') ? '10 phút\n2L x 8N' : '10 phút';
+    } else if (isWarmupSub) {
+      nextLvd = '2L x 8N';
+    } else if (isWarmupGameSub) {
+      nextLvd = '1 - 2 lượt';
+    } else if (isKnowledgeMain && !assignedKnowledgeMinutes) {
+      assignedKnowledgeMinutes = true;
+      nextLvd = '5 phút\n2 - 3 lần';
+    } else if (isPracticeMain && !assignedPracticeMinutes) {
+      assignedPracticeMinutes = true;
+      nextLvd = '15 phút\n2 - 3 lần';
+    } else if (isPracticeGroup) {
+      nextLvd = '2 - 3 lần';
+    } else if (isPracticePair) {
+      nextLvd = '1 - 2 lần\nđổi vai';
+    } else if (isPracticeCompete) {
+      nextLvd = '1 lượt / tổ';
+    } else if (isPracticeGame) {
+      nextLvd = '2 - 3 lượt';
+    } else if (isPracticeFitness) {
+      nextLvd = nextLvd.includes('nghỉ') ? nextLvd.replace(/nghỉ\s*1\s*phút/gi, 'nghỉ 60s') : '2 lần\nnghỉ 60s';
+    } else if (isApplyMain && !assignedApplyMinutes) {
+      assignedApplyMinutes = true;
+      nextLvd = '5 phút\n1 - 2 lần';
+    } else if (isApplySub) {
+      nextLvd = '1 - 2 lần';
+    } else {
+      nextLvd = nextLvd.replace(/\d+\s*[-–]?\s*\d*\s*phút\s*\n?/gi, '').trim() || '1 - 2 lần';
+    }
+
+    let nextRow: LessonRow = {
+      ...rawRow,
+      content,
+      lvd: nextLvd,
+      gv,
+      hs
+    };
+
+    // Phần trình diễn/thi đua KHÔNG cần sơ đồ đội hình (và xóa ảnh trò chơi nếu từng bị trùng) để tăng khoảng trống Cột 1 & Cột 3
+    if (isPracticeCompete && !rawRow.userEditedMedia) {
+      const stripCol1 =
+        healedDuplicateGameOn34 ||
+        Boolean(
+          practiceGameImgUrl &&
+            (nextRow.contentImgUrl === practiceGameImgUrl ||
+              (nextRow.contentImages || []).some((img) => img.url === practiceGameImgUrl))
+        );
+      nextRow = {
+        ...nextRow,
+        ...(stripCol1
+          ? { contentImgUrl: undefined, contentImgTitle: undefined, contentImages: [] }
+          : {}),
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+      return nextRow;
+    }
+
+    // 3.3 Cặp đôi: delete images & diagrams unless explicitly edited by teacher
+    if (isPracticePair && !rawRow.userEditedMedia) {
+      nextRow = {
+        ...nextRow,
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: [],
+        hsImgUrl: undefined,
+        hsImgTitle: undefined,
+        hsImages: []
+      };
+      return nextRow;
+    }
+
+    // Refresh non-custom SVG formation diagrams so they strictly align 1-to-1 with Col 1 (and respect pinned formations!)
+    const hasCustomDiagram = isUserCustomDiagramRow(nextRow);
+    const hasSvgDiag =
+      !nextRow.hsImgUrl ||
+      nextRow.hsImgUrl.startsWith('data:image/svg+xml') ||
+      isLegacySharedStandardFormationUrl(nextRow.hsImgUrl);
+    if (!rawRow.userEditedMedia && !rawRow.userClearedHsImages && !hasCustomDiagram && hasSvgDiag) {
+      const phase = detectFormationPhaseFromRowContent(content);
+      const pinnedForm = resolveBoundFormationForPhase(grade, phase);
+      if (pinnedForm) {
+        if (pinnedForm.disabled) {
+          nextRow = { ...nextRow, hsImgUrl: undefined, hsImgTitle: undefined, hsImages: [] };
+        } else if (pinnedForm.svgDataUrl) {
+          nextRow = {
+            ...nextRow,
+            hsImgUrl: pinnedForm.svgDataUrl,
+            hsImgTitle: pinnedForm.diagramName,
+            hsImages: [{ id: `diag_pin_g${grade}_${phase}`, url: pinnedForm.svgDataUrl, title: pinnedForm.diagramName }]
+          };
+        }
+      } else {
+        const isWarmupGame = isWarmupGameSub || (c.includes('1.3') && c.includes('trò chơi'));
+        const matchedDiag =
+          phase === 'tro_choi' || isWarmupGame
+            ? getFormationDiagramByKeyword(content || lessonTitle, phase === 'tro_choi' ? 'tro_choi' : 'khoi_dong', grade)
+            : getFormationDiagramForPhaseAndGrade(phase, grade);
+        nextRow = {
+          ...nextRow,
+          hsImgUrl: matchedDiag.svgDataUrl,
+          hsImgTitle: matchedDiag.name,
+          hsImages: [
+            {
+              id: `diag_std_g${grade}_${phase}`,
+              url: matchedDiag.svgDataUrl,
+              title: matchedDiag.name
+            }
+          ]
+        };
+      }
+    }
+
+    return nextRow;
+  });
+
+  // Always enforce strict CV 5512 3-column pedagogical separation (Col 1 pure content+purpose, Col 3 pure GV, Col 4 pure HS)
+  return enforceStrict3ColumnSeparation(standardizedRows, grade);
 }

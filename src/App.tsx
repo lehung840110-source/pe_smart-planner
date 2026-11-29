@@ -24,6 +24,10 @@ import { AuthModal } from './components/AuthModal';
 import { LockedFeatureGate } from './components/LockedFeatureGate';
 import { GlobalFloatingTextCaseBar } from './components/TextCaseToolbar';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
+import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
+import { RelaxationLoungeModal, FloatingMiniAudioBar } from './components/RelaxationLoungeModal';
+import { motion } from 'motion/react';
 import {
   FormationDiagram,
   CUSTOM_FORMATIONS_CHANGED_EVENT,
@@ -44,8 +48,10 @@ import {
   findMatchingGameSlotsAcrossPlans,
   applyGameImageToMatchingPlans,
   extractGameNameFromRowText,
-  doGameNamesMatch
+  doGameNamesMatch,
+  ensureWeeklyFitnessRowInRows
 } from './utils/planAutoMatcher';
+import { enforceStrict3ColumnSeparation } from './utils/columnSeparationSanitizer';
 import { useAuth, PaymentProofRequest } from './contexts/AuthContext';
 import {
   defaultSchoolSettings,
@@ -58,9 +64,11 @@ import { masterPlansTuan9 } from './data/masterTemplateTuan9';
 import {
   buildMasterPlanIntegrationsFromAddress,
   applyOfficialIntegrationsToLessonRows,
-  hasActivityIntegrationMarkers
+  hasActivityIntegrationMarkers,
+  hasExplicitOfficialIntegration,
+  hasStaleFallbackIntegrationMarkers
 } from './data/integrationAddressesData';
-import { GradeLevel, SgkImageItem, ScenarioItem, SchoolSettings, LessonRow, ImageCategory, UserCustomTemplate, CustomLayoutBlueprint } from './types/gdtc';
+import { GradeLevel, SgkImageItem, ScenarioItem, SchoolSettings, LessonRow, ImageCategory, UserCustomTemplate, CustomLayoutBlueprint, WeeklyMasterScheduleRow } from './types/gdtc';
 import {
   getSavedLayoutBlueprints,
   getActiveLayoutBlueprintId,
@@ -77,6 +85,7 @@ import {
   getAppStateDB,
   setAppStateDB,
   clearImagesDB,
+  safeLocalStorageSet
 } from './utils/db';
 import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X } from 'lucide-react';
 import { EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
@@ -120,7 +129,30 @@ import {
   setCloudAutoSyncPref
 } from './services/cloudAutoSyncService';
 import { useSeoMeta } from './hooks/useSeoMeta';
-import { SemesterExportScope } from './components/SemesterBundleExportModal';
+import { SemesterBundleExportModal, SemesterExportScope } from './components/SemesterBundleExportModal';
+import { WeeklyPlanLibraryModal } from './components/WeeklyPlanLibraryModal';
+import { OerPlatformSearchModal } from './components/OerPlatformSearchModal';
+import {
+  getSavedLessonPlanColWidths,
+  getSavedWeeklyScheduleColWidths
+} from './utils/tableColumnWidths';
+import {
+  resolveWeekSlotPlan as resolveWeekSlotPlanShared,
+  resolveWeekPlansForGrade as resolveWeekPlansForGradeShared,
+  resolveFullWeekPlans as resolveFullWeekPlansShared,
+  ResolvedWeekBundle
+} from './utils/weekPlanResolver';
+import {
+  WeeklyLibraryMetaMap,
+  WeekLibraryActionKind,
+  loadWeeklyLibraryMetaDB,
+  saveWeeklyLibraryMetaDB,
+  markWeekInLibraryMeta,
+  togglePinWeekInLibraryMeta,
+  renameWeekNoteInLibraryMeta,
+  deleteSavedWeekFromStores,
+  buildWeeklyLibraryCatalog
+} from './utils/weeklyLibraryManager';
 
 export default function App() {
   const {
@@ -131,6 +163,7 @@ export default function App() {
     passwordlessSignIn,
     redeemLicenseKey,
     refreshUser,
+    recordCreatedWeek,
     adminGetPaymentRequests
   } = useAuth();
   const isGuest = !authLoading && !authUser;
@@ -334,6 +367,25 @@ export default function App() {
   // Backup & Restore Modal State
   const [isBackupRestoreOpen, setIsBackupRestoreOpen] = useState<boolean>(false);
 
+  // Weekly Lesson Plan Library & Standalone Download Modal State
+  const [weeklyLibraryMeta, setWeeklyLibraryMeta] = useState<WeeklyLibraryMetaMap>({});
+  const weeklyLibraryMetaRef = useRef<WeeklyLibraryMetaMap>({});
+  const [isWeeklyLibraryOpen, setIsWeeklyLibraryOpen] = useState<boolean>(false);
+  const [isOerSearchOpen, setIsOerSearchOpen] = useState<boolean>(false);
+  const [appBundleModalState, setAppBundleModalState] = useState<{
+    isOpen: boolean;
+    grade: GradeLevel;
+    scope: SemesterExportScope;
+    week: number;
+  }>({ isOpen: false, grade: 1, scope: 'week_1', week: 9 });
+  const recordedAccountWeeksRef = useRef<Set<string>>(new Set());
+
+  // Teacher Relaxation & Audio/Video Lounge State
+  const [relaxLoungeState, setRelaxLoungeState] = useState<{
+    isOpen: boolean;
+    tab: 'audio' | 'video' | 'break';
+  }>({ isOpen: false, tab: 'audio' });
+
   // SGK Page Jump State
   const [scanInitialGrade, setScanInitialGrade] = useState<GradeLevel | undefined>(undefined);
   const [scanInitialPage, setScanInitialPage] = useState<number | undefined>(undefined);
@@ -469,14 +521,19 @@ export default function App() {
             cleanUrlParams();
 
             if (redeemRes.success) {
+              const isWeekPurchase = redeemRes.planId === 'week_1';
               setActivationSuccessBanner({
                 email: redeemRes.user?.email || activeEmail,
-                planLabel: redeemRes.planLabel || 'Bản quyền có phí',
+                planLabel: isWeekPurchase
+                  ? 'Mua lẻ 1 Tuần (20k) · Tải xong khóa ngay, tặng 1 tuần tự tạo 0đ khi đăng nhập lại'
+                  : redeemRes.planLabel || 'Bản quyền có phí',
                 code: activateCode
               });
               setActiveTab('tab-export');
               showToast(
-                `🎉 Đã kích hoạt thành công ${redeemRes.planLabel || 'gói bản quyền'}! Tính năng tải giáo án theo gói đã được mở khóa.`
+                isWeekPurchase
+                  ? '🎉 Đã nạp +1 lượt tải Giáo án Tuần (20k)! Tải xong hệ thống khóa ngay & tặng 1 tuần tự tạo miễn phí 0 đ khi bạn đăng nhập lại.'
+                  : `🎉 Đã kích hoạt thành công ${redeemRes.planLabel || 'gói bản quyền'}! Tính năng tải giáo án theo gói đã được mở khóa.`
               );
             } else {
               showToast(`⚠️ ${redeemRes.error || 'Mã kích hoạt không hợp lệ hoặc đã được dùng cho tài khoản khác.'}`);
@@ -659,6 +716,10 @@ export default function App() {
         planVersionStoreRef.current = loadedVersionStore;
         setPlanVersionStore(loadedVersionStore);
 
+        const loadedLibraryMeta = await loadWeeklyLibraryMetaDB();
+        weeklyLibraryMetaRef.current = loadedLibraryMeta;
+        setWeeklyLibraryMeta(loadedLibraryMeta);
+
         const storedCustomTemplates = await getAppStateDB<UserCustomTemplate[]>('user_custom_templates', []);
         const safeCustomTemplates = Array.isArray(storedCustomTemplates) ? storedCustomTemplates : [];
         userCustomTemplatesRef.current = safeCustomTemplates;
@@ -720,8 +781,34 @@ export default function App() {
         setGrade(savedGrade);
         setLessonNum(savedLessonNum);
 
+        const sanitizeLoadedRowsForPlan = (
+          rows: LessonRow[],
+          g: number,
+          t: string,
+          tp: string = '',
+          w?: number,
+          p?: number
+        ): LessonRow[] => {
+          const cloned: LessonRow[] = JSON.parse(JSON.stringify(rows || []));
+          const needsIntegSync =
+            typeof w === 'number' &&
+            w >= 1 &&
+            w <= 35 &&
+            (hasExplicitOfficialIntegration(g, w, p, t)
+              ? !hasActivityIntegrationMarkers(cloned)
+              : hasStaleFallbackIntegrationMarkers(cloned));
+          const withInteg = needsIntegSync
+            ? applyOfficialIntegrationsToLessonRows(cloned, g, w!, p, t)
+            : cloned;
+          return enforceStrict3ColumnSeparation(
+            ensureWeeklyFitnessRowInRows(withInteg, g, t, tp, w, p),
+            g
+          );
+        };
+
         if (latestVer?.snapshot) {
           const snap = normalizeMasterPlan(latestVer.snapshot);
+          snap.rows = sanitizeLoadedRowsForPlan(snap.rows, snap.grade, snap.title || savedTitle, snap.topic || savedTopic, snap.week, snap.lessonNum);
           setCurrentMasterPlan(snap);
           setLessonRows(JSON.parse(JSON.stringify(snap.rows)));
           setTopic(snap.topic || savedTopic);
@@ -731,15 +818,19 @@ export default function App() {
             normalizedMap[`k${savedGrade}_t${savedLessonNum}_w${savedWeek}`] ||
             normalizedMap[`k${savedGrade}_t${savedLessonNum}`];
           if (storedMasterPlan && storedMasterPlan.grade === savedGrade && storedMasterPlan.lessonNum === savedLessonNum && storedMasterPlan.week === savedWeek) {
-            setCurrentMasterPlan(normalizeMasterPlan(storedMasterPlan));
+            const normStored = normalizeMasterPlan(storedMasterPlan);
+            normStored.rows = sanitizeLoadedRowsForPlan(normStored.rows, savedGrade, normStored.title || savedTitle, normStored.topic || savedTopic, savedWeek, savedLessonNum);
+            setCurrentMasterPlan(normStored);
           } else if (mapMatch) {
-            setCurrentMasterPlan(normalizeMasterPlan(mapMatch));
+            const normMatch = normalizeMasterPlan(mapMatch);
+            normMatch.rows = sanitizeLoadedRowsForPlan(normMatch.rows, savedGrade, normMatch.title || savedTitle, normMatch.topic || savedTopic, savedWeek, savedLessonNum);
+            setCurrentMasterPlan(normMatch);
           }
 
           if (storedRows && Array.isArray(storedRows) && storedRows.length > 0) {
-            setLessonRows(storedRows);
+            setLessonRows(sanitizeLoadedRowsForPlan(storedRows, savedGrade, savedTitle, savedTopic, savedWeek, savedLessonNum));
           } else if (mapMatch?.rows?.length) {
-            setLessonRows(JSON.parse(JSON.stringify(mapMatch.rows)));
+            setLessonRows(sanitizeLoadedRowsForPlan(mapMatch.rows, savedGrade, mapMatch.title || savedTitle, mapMatch.topic || savedTopic, savedWeek, savedLessonNum));
           }
           setTopic(savedTopic);
           setTitle(savedTitle);
@@ -827,6 +918,7 @@ export default function App() {
     gradeFormationStyles: getGradeFormationStyles(),
     planVersionStore: planVersionStoreRef.current,
     allMasterPlans: allMasterPlansRef.current,
+    weeklyLibraryMeta: weeklyLibraryMetaRef.current,
     userCustomTemplates: userCustomTemplatesRef.current,
     activeCustomTemplateId,
     activeWeek: week,
@@ -928,6 +1020,35 @@ export default function App() {
       changed = true;
     }
 
+    if (serverWs.weeklyLibraryMeta && typeof serverWs.weeklyLibraryMeta === 'object') {
+      const mergedMeta: WeeklyLibraryMetaMap = { ...weeklyLibraryMetaRef.current };
+      Object.entries(serverWs.weeklyLibraryMeta).forEach(([wKey, remoteEntry]) => {
+        const wNum = Number(wKey);
+        if (!Number.isInteger(wNum) || !remoteEntry || typeof remoteEntry !== 'object') return;
+        const r = remoteEntry as any;
+        const local = mergedMeta[wNum];
+        if (!local) {
+          mergedMeta[wNum] = r;
+        } else {
+          mergedMeta[wNum] = {
+            ...local,
+            grades: Array.from(new Set<GradeLevel>([...(local.grades || []), ...(r.grades || [])])).sort(
+              (a, b) => a - b
+            ),
+            lastAction:
+              (r.updatedAt || 0) > (local.updatedAt || 0) ? r.lastAction || local.lastAction : local.lastAction,
+            updatedAt: Math.max(local.updatedAt || 0, r.updatedAt || 0),
+            createdAt: Math.min(local.createdAt || Date.now(), r.createdAt || Date.now()),
+            customNote: local.customNote || r.customNote,
+            isPinned: Boolean(local.isPinned || r.isPinned)
+          };
+        }
+      });
+      weeklyLibraryMetaRef.current = mergedMeta;
+      setWeeklyLibraryMeta(mergedMeta);
+      await saveWeeklyLibraryMetaDB(mergedMeta);
+    }
+
     const nextAllPlans: Record<string, MasterPlanItem> = { ...allMasterPlansRef.current };
     if (serverWs.allMasterPlans && typeof serverWs.allMasterPlans === 'object') {
       Object.entries(serverWs.allMasterPlans).forEach(([k, val]) => {
@@ -951,6 +1072,19 @@ export default function App() {
     const activeVer = getPreferredVersionForPlan(planVersionStoreRef.current, week, grade, lessonNum);
     if (activeVer?.snapshot) {
       const snap = normalizeMasterPlan(activeVer.snapshot);
+      const needsSnapInteg =
+        snap.week >= 1 &&
+        snap.week <= 35 &&
+        (hasExplicitOfficialIntegration(snap.grade, snap.week, snap.lessonNum, snap.title)
+          ? !hasActivityIntegrationMarkers(snap.rows)
+          : hasStaleFallbackIntegrationMarkers(snap.rows));
+      const snapRowsWithInteg = needsSnapInteg
+        ? applyOfficialIntegrationsToLessonRows(snap.rows, snap.grade, snap.week, snap.lessonNum, snap.title)
+        : snap.rows;
+      snap.rows = enforceStrict3ColumnSeparation(
+        ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
+        snap.grade
+      );
       skipNextAutoDraftRef.current = true;
       setCurrentMasterPlan(snap);
       setLessonRows(JSON.parse(JSON.stringify(snap.rows)));
@@ -1148,6 +1282,19 @@ export default function App() {
     );
     if (activeVer?.snapshot) {
       const snap = normalizeMasterPlan(activeVer.snapshot);
+      const needsSnapInteg =
+        snap.week >= 1 &&
+        snap.week <= 35 &&
+        (hasExplicitOfficialIntegration(snap.grade, snap.week, snap.lessonNum, snap.title)
+          ? !hasActivityIntegrationMarkers(snap.rows)
+          : hasStaleFallbackIntegrationMarkers(snap.rows));
+      const snapRowsWithInteg = needsSnapInteg
+        ? applyOfficialIntegrationsToLessonRows(snap.rows, snap.grade, snap.week, snap.lessonNum, snap.title)
+        : snap.rows;
+      snap.rows = enforceStrict3ColumnSeparation(
+        ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
+        snap.grade
+      );
       skipNextAutoDraftRef.current = true;
       setCurrentMasterPlan(snap);
       setLessonRows(JSON.parse(JSON.stringify(snap.rows)));
@@ -1447,12 +1594,88 @@ export default function App() {
     }
   };
 
+  // Sync weeklyLibraryMeta & account createdWeeks silently whenever plans are generated/edited/saved
+  const updateLibraryMetaForPlans = (
+    plansToTrack: MasterPlanItem[],
+    actionKind: WeekLibraryActionKind
+  ) => {
+    if (!plansToTrack || plansToTrack.length === 0) return;
+    const gradesByWeek = new Map<number, { grades: Set<GradeLevel>; title: string }>();
+    plansToTrack.forEach((p) => {
+      const w = Number(p.week);
+      const g = Number(p.grade) as GradeLevel;
+      if (!Number.isInteger(w) || w < 1 || w > 35 || g < 1 || g > 5) return;
+      const entry = gradesByWeek.get(w) || { grades: new Set<GradeLevel>(), title: p.title || '' };
+      entry.grades.add(g);
+      if (!entry.title && p.title) entry.title = p.title;
+      gradesByWeek.set(w, entry);
+    });
+
+    if (gradesByWeek.size === 0) return;
+
+    let nextMeta = weeklyLibraryMetaRef.current;
+    gradesByWeek.forEach((info, w) => {
+      const gradeArr = Array.from(info.grades);
+      nextMeta = markWeekInLibraryMeta(nextMeta, w, gradeArr, actionKind);
+      if (authUser) {
+        const acctKey = `u_${authUser.id}_w${w}`;
+        if (!recordedAccountWeeksRef.current.has(acctKey)) {
+          recordedAccountWeeksRef.current.add(acctKey);
+          recordCreatedWeek({
+            week: w,
+            gradeLabel: gradeArr.length >= 4 ? '5 Khối (K1–K5)' : `Khối ${gradeArr.join(', ')}`,
+            title: info.title || `Giáo án Tuần ${w}`,
+            source: actionKind === 'official' ? 'weekly_library_official' : 'auto_save'
+          }).catch(() => {
+            recordedAccountWeeksRef.current.delete(acctKey);
+          });
+        }
+      }
+    });
+
+    weeklyLibraryMetaRef.current = nextMeta;
+    setWeeklyLibraryMeta(nextMeta);
+    saveWeeklyLibraryMetaDB(nextMeta).catch(() => {});
+  };
+
+  // Immediate auto-save for generated/applied plans in Tab 5 (also tracks into Weekly Library!)
+  const handleAutoSaveGeneratedPlan = (
+    rawPlan: MasterPlanItem,
+    actionKind: WeekLibraryActionKind = 'generated'
+  ) => {
+    if (!isDbLoadedRef.current || isSubscriptionExpired) return;
+    const normalized = normalizeMasterPlan(rawPlan);
+    const res = upsertDraftVersion(planVersionStoreRef.current, normalized, 'tab-generator', null);
+    if (res.changed) {
+      planVersionStoreRef.current = res.store;
+      setPlanVersionStore(res.store);
+      savePlanVersionStoreDB(res.store).catch(() => {});
+    }
+    const shortKey = `k${normalized.grade}_t${normalized.lessonNum}`;
+    const weekKey = `${shortKey}_w${normalized.week}`;
+    setAllMasterPlans((prev) => {
+      const next = { ...prev, [shortKey]: normalized, [weekKey]: normalized };
+      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
+      return next;
+    });
+    if (
+      Number(normalized.week) === Number(week) &&
+      Number(normalized.grade) === Number(grade) &&
+      Number(normalized.lessonNum) === Number(lessonNum)
+    ) {
+      setCurrentMasterPlan(normalized);
+      setAppStateDB('master_plan', normalized).catch(() => {});
+      setAppStateDB('current_lesson_rows', normalized.rows).catch(() => {});
+    }
+    updateLibraryMetaForPlans([normalized], actionKind);
+  };
+
   // Auto-save draft helper for single or multiple plans (never triggers destructive Tab 6 reset)
   const handleAutoSaveDraftPlans = (
     plansToSave: MasterPlanItem[],
     sourceTab: 'tab-generator' | 'tab-export'
   ) => {
-    if (!isDbLoadedRef.current || isAccessLocked || plansToSave.length === 0) return;
+    if (!isDbLoadedRef.current || isSubscriptionExpired || plansToSave.length === 0) return;
     let updatedStore = planVersionStoreRef.current;
     let anyChanged = false;
     const dictUpdates: Record<string, MasterPlanItem> = {};
@@ -1484,6 +1707,7 @@ export default function App() {
       setAppStateDB('master_plan', firstNorm).catch(() => {});
       setAppStateDB('current_lesson_rows', firstNorm.rows).catch(() => {});
     }
+    updateLibraryMetaForPlans(plansToSave, sourceTab === 'tab-export' ? 'edited' : 'generated');
   };
 
   const handleSaveOfficialVersion = (
@@ -1527,9 +1751,10 @@ export default function App() {
       setAppStateDB('current_lesson_rows', snap.rows).catch(() => {});
     }
 
+    updateLibraryMetaForPlans([snap], 'official');
     setVersionRefreshNonce((n) => n + 1);
     showToast(
-      `💾 Đã lưu "${res.savedVersion.label}" (Phiên bản #${res.savedVersion.versionNumber})!`
+      `💾 Đã lưu "${res.savedVersion.label}" (Phiên bản #${res.savedVersion.versionNumber}) vào Thư viện!`
     );
     return res.savedVersion;
   };
@@ -1570,6 +1795,7 @@ export default function App() {
       setAppStateDB('master_plan', normalizedMatch).catch(() => {});
       setAppStateDB('current_lesson_rows', normalizedMatch.rows).catch(() => {});
     }
+    updateLibraryMetaForPlans(plans, 'official');
     setVersionRefreshNonce((n) => n + 1);
   };
 
@@ -1581,6 +1807,19 @@ export default function App() {
     savePlanVersionStoreDB(res.store).catch(() => {});
 
     const snap = normalizeMasterPlan(res.version.snapshot);
+    const needsSnapInteg =
+      snap.week >= 1 &&
+      snap.week <= 35 &&
+      (hasExplicitOfficialIntegration(snap.grade, snap.week, snap.lessonNum, snap.title)
+        ? !hasActivityIntegrationMarkers(snap.rows)
+        : hasStaleFallbackIntegrationMarkers(snap.rows));
+    const snapRowsWithInteg = needsSnapInteg
+      ? applyOfficialIntegrationsToLessonRows(snap.rows, snap.grade, snap.week, snap.lessonNum, snap.title)
+      : snap.rows;
+    snap.rows = enforceStrict3ColumnSeparation(
+      ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
+      snap.grade
+    );
     upsertMasterPlanInDictionary(snap);
 
     if (
@@ -1706,10 +1945,19 @@ export default function App() {
           snap.integrations = { ...officialInteg };
         }
         const cleanedSnapRows = stripFabricatedGameRows(snap.rows);
-        const hydratedRows =
-          hasActivityIntegrationMarkers(cleanedSnapRows) && !shouldRefreshInteg
-            ? cleanedSnapRows
-            : applyOfficialIntegrationsToLessonRows(cleanedSnapRows, nextGrade, nextWeek, nextLessonNum, snap.title);
+        const hydratedRows = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(
+            hasActivityIntegrationMarkers(cleanedSnapRows) && !shouldRefreshInteg
+              ? cleanedSnapRows
+              : applyOfficialIntegrationsToLessonRows(cleanedSnapRows, nextGrade, nextWeek, nextLessonNum, snap.title),
+            nextGrade,
+            snap.title,
+            snap.topic,
+            nextWeek,
+            nextLessonNum
+          ),
+          nextGrade
+        );
         snap.rows = hydratedRows;
         setCurrentMasterPlan(snap);
         setTopic(snap.topic);
@@ -1731,9 +1979,19 @@ export default function App() {
           snap.integrations = { ...officialInteg, ...(snap.integrations || {}), ...officialInteg };
         }
         const cleanedSnapRows = stripFabricatedGameRows(snap.rows);
-        const hydratedRows = hasActivityIntegrationMarkers(cleanedSnapRows)
-          ? cleanedSnapRows
-          : applyOfficialIntegrationsToLessonRows(cleanedSnapRows, nextGrade, nextWeek, nextLessonNum, snap.title);
+        const hydratedRows = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(
+            hasActivityIntegrationMarkers(cleanedSnapRows)
+              ? cleanedSnapRows
+              : applyOfficialIntegrationsToLessonRows(cleanedSnapRows, nextGrade, nextWeek, nextLessonNum, snap.title),
+            nextGrade,
+            snap.title,
+            snap.topic,
+            nextWeek,
+            nextLessonNum
+          ),
+          nextGrade
+        );
         snap.rows = hydratedRows;
         setCurrentMasterPlan(snap);
         setTopic(snap.topic);
@@ -1771,7 +2029,7 @@ export default function App() {
 
   // Debounced auto-save draft for Tab 5 edits (NEVER overwrites a different week/grade/lesson slot!)
   useEffect(() => {
-    if (!isDbLoadedRef.current || isAccessLocked) return;
+    if (!isDbLoadedRef.current || isSubscriptionExpired) return;
     if (!lessonRows || lessonRows.length === 0) return;
 
     const currentKey = getPlanVersionKey(week, grade, lessonNum);
@@ -1782,7 +2040,20 @@ export default function App() {
       if (existingVer?.snapshot) {
         skipNextAutoDraftRef.current = true;
         const snap = normalizeMasterPlan(existingVer.snapshot);
-        snap.rows = stripFabricatedGameRows(snap.rows);
+        const cleanedSnapRows = stripFabricatedGameRows(snap.rows);
+        const needsSnapInteg =
+          snap.week >= 1 &&
+          snap.week <= 35 &&
+          (hasExplicitOfficialIntegration(snap.grade, snap.week, snap.lessonNum, snap.title)
+            ? !hasActivityIntegrationMarkers(cleanedSnapRows)
+            : hasStaleFallbackIntegrationMarkers(cleanedSnapRows));
+        const snapRowsWithInteg = needsSnapInteg
+          ? applyOfficialIntegrationsToLessonRows(cleanedSnapRows, snap.grade, snap.week, snap.lessonNum, snap.title)
+          : cleanedSnapRows;
+        snap.rows = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
+          snap.grade
+        );
         setCurrentMasterPlan(snap);
         setTopic(snap.topic);
         setTitle(snap.title);
@@ -1820,12 +2091,12 @@ export default function App() {
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [lessonRows, week, grade, lessonNum, topic, title, isAccessLocked]);
+  }, [lessonRows, week, grade, lessonNum, topic, title, isSubscriptionExpired]);
 
   // Flush draft immediately when closing/reloading browser tab
   useEffect(() => {
     const handleBeforeUnload = () => {
-      if (!isDbLoadedRef.current || isAccessLocked || !lessonRows || lessonRows.length === 0) return;
+      if (!isDbLoadedRef.current || isSubscriptionExpired || !lessonRows || lessonRows.length === 0) return;
       const currentKey = getPlanVersionKey(week, grade, lessonNum);
       if (loadedPlanKeyRef.current !== currentKey) return;
       const syncedPlan: MasterPlanItem = normalizeMasterPlan({
@@ -1845,7 +2116,193 @@ export default function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [lessonRows, week, grade, lessonNum, topic, title, currentMasterPlan, isAccessLocked]);
+  }, [lessonRows, week, grade, lessonNum, topic, title, currentMasterPlan, isSubscriptionExpired]);
+
+  // Shared resolvers + Weekly Library handlers (callable from anywhere without entering Tab 5 / Tab 6)
+  const resolveWeekPlansForGradeApp = (targetW: number, targetGrade: GradeLevel): ResolvedWeekBundle => {
+    return resolveWeekPlansForGradeShared(targetW, targetGrade, {
+      planVersionStore: planVersionStoreRef.current,
+      allMasterPlans: allMasterPlansRef.current,
+      images: imagesRef.current,
+      schoolSettings: schoolSettingsRef.current
+    });
+  };
+
+  const resolveFullWeekPlansApp = (
+    targetW: number,
+    grades: GradeLevel[] = [1, 2, 3, 4, 5]
+  ): ResolvedWeekBundle => {
+    return resolveFullWeekPlansShared(
+      targetW,
+      {
+        planVersionStore: planVersionStoreRef.current,
+        allMasterPlans: allMasterPlansRef.current,
+        images: imagesRef.current,
+        schoolSettings: schoolSettingsRef.current
+      },
+      grades
+    );
+  };
+
+  const savedLibraryWeeksCount = React.useMemo(() => {
+    const catalog = buildWeeklyLibraryCatalog({
+      selectedGrade: safeGradeLevel,
+      planVersionStore,
+      allMasterPlans,
+      weeklyLibraryMeta,
+      userCreatedWeeks: authUser?.createdWeeks || [],
+      userDownloadedWeeks: authUser?.downloadedWeeks || []
+    });
+    return catalog.filter((item) => item.isSavedInLibrary).length;
+  }, [
+    safeGradeLevel,
+    planVersionStore,
+    allMasterPlans,
+    weeklyLibraryMeta,
+    authUser?.createdWeeks,
+    authUser?.downloadedWeeks
+  ]);
+
+  const handleOpenWeekFromLibrary = (
+    targetWeek: number,
+    targetGrade: GradeLevel,
+    targetTab: 'tab-generator' | 'tab-export' = 'tab-export',
+    targetLessonNum?: number
+  ) => {
+    const ppct = getGradePpctInfo(targetGrade, targetWeek);
+    const resolvedLessonNum = targetLessonNum || ppct.periods[0];
+    const resolvedPlan = resolveWeekSlotPlanShared(
+      targetGrade,
+      resolvedLessonNum,
+      `k${targetGrade}_t15`,
+      {
+        week: targetWeek,
+        planVersionStore: planVersionStoreRef.current,
+        allMasterPlans: allMasterPlansRef.current,
+        images: imagesRef.current,
+        schoolSettings: schoolSettingsRef.current
+      }
+    );
+
+    loadedPlanKeyRef.current = getPlanVersionKey(targetWeek, targetGrade, resolvedLessonNum);
+    skipNextAutoDraftRef.current = true;
+    setWeek(targetWeek);
+    setGrade(targetGrade);
+    setLessonNum(resolvedLessonNum);
+    setTopic(resolvedPlan.topic);
+    setTitle(resolvedPlan.title);
+    setCurrentMasterPlan(resolvedPlan);
+    setLessonRows(JSON.parse(JSON.stringify(resolvedPlan.rows)));
+    setVersionRefreshNonce((n) => n + 1);
+    setActiveTab(targetTab);
+    showToast(
+      `📂 Đã mở giáo án Tuần ${targetWeek} · Khối ${targetGrade} (giữ nguyên toàn bộ nội dung đã lưu)!`
+    );
+  };
+
+  const handleDeleteSavedWeek = (targetWeek: number, targetGrade?: GradeLevel) => {
+    const { nextStore, nextAllMasterPlans, nextMeta, removedCount } = deleteSavedWeekFromStores({
+      store: planVersionStoreRef.current,
+      allMasterPlans: allMasterPlansRef.current,
+      weeklyLibraryMeta: weeklyLibraryMetaRef.current,
+      week: targetWeek,
+      grade: targetGrade
+    });
+
+    planVersionStoreRef.current = nextStore;
+    setPlanVersionStore(nextStore);
+    savePlanVersionStoreDB(nextStore).catch(() => {});
+
+    allMasterPlansRef.current = nextAllMasterPlans;
+    setAllMasterPlans(nextAllMasterPlans);
+    setAppStateDB('gdtc_all_master_plans', nextAllMasterPlans).catch(() => {});
+
+    weeklyLibraryMetaRef.current = nextMeta;
+    setWeeklyLibraryMeta(nextMeta);
+    saveWeeklyLibraryMetaDB(nextMeta).catch(() => {});
+
+    if (
+      Number(week) === Number(targetWeek) &&
+      (!targetGrade || Number(grade) === Number(targetGrade))
+    ) {
+      const cleanBaseline = resolveWeekSlotPlanShared(
+        grade as GradeLevel,
+        lessonNum,
+        `k${grade}_t15`,
+        {
+          week: targetWeek,
+          planVersionStore: nextStore,
+          allMasterPlans: nextAllMasterPlans,
+          images: imagesRef.current,
+          schoolSettings: schoolSettingsRef.current
+        }
+      );
+      skipNextAutoDraftRef.current = true;
+      setCurrentMasterPlan(cleanBaseline);
+      setTopic(cleanBaseline.topic);
+      setTitle(cleanBaseline.title);
+      setLessonRows(JSON.parse(JSON.stringify(cleanBaseline.rows)));
+    }
+
+    setVersionRefreshNonce((n) => n + 1);
+    showToast(
+      removedCount > 0
+        ? `🗑️ Đã xóa ${removedCount} bản lưu giáo án Tuần ${targetWeek}${targetGrade ? ` (Khối ${targetGrade})` : ''}.`
+        : `Tuần ${targetWeek} đã ở trạng thái mẫu chuẩn ban đầu.`
+    );
+  };
+
+  const handleTogglePinWeek = (targetWeek: number) => {
+    const nextMeta = togglePinWeekInLibraryMeta(weeklyLibraryMetaRef.current, targetWeek);
+    weeklyLibraryMetaRef.current = nextMeta;
+    setWeeklyLibraryMeta(nextMeta);
+    saveWeeklyLibraryMetaDB(nextMeta).catch(() => {});
+  };
+
+  const handleRenameWeekNote = (targetWeek: number, note: string) => {
+    const nextMeta = renameWeekNoteInLibraryMeta(weeklyLibraryMetaRef.current, targetWeek, note);
+    weeklyLibraryMetaRef.current = nextMeta;
+    setWeeklyLibraryMeta(nextMeta);
+    saveWeeklyLibraryMetaDB(nextMeta).catch(() => {});
+    showToast(`📝 Đã cập nhật ghi chú cho Tuần ${targetWeek} trong Thư viện.`);
+  };
+
+  const handleImportWeekJsonToLibrary = (
+    importedPlans: MasterPlanItem[],
+    scheduleRows?: WeeklyMasterScheduleRow[],
+    targetWeek?: number
+  ) => {
+    let nextStore = planVersionStoreRef.current;
+    const dictUpdates: Record<string, MasterPlanItem> = {};
+    importedPlans.forEach((rawPlan) => {
+      const normalized = normalizeMasterPlan(rawPlan);
+      const res = upsertDraftVersion(nextStore, normalized, 'tab-generator', null);
+      if (res.changed) nextStore = res.store;
+      const shortKey = `k${normalized.grade}_t${normalized.lessonNum}`;
+      dictUpdates[shortKey] = normalized;
+      dictUpdates[`${shortKey}_w${normalized.week}`] = normalized;
+    });
+
+    planVersionStoreRef.current = nextStore;
+    setPlanVersionStore(nextStore);
+    savePlanVersionStoreDB(nextStore).catch(() => {});
+
+    setAllMasterPlans((prev) => {
+      const next = { ...prev, ...dictUpdates };
+      allMasterPlansRef.current = next;
+      setAppStateDB('gdtc_all_master_plans', next).catch(() => {});
+      return next;
+    });
+
+    const w = targetWeek || importedPlans[0]?.week;
+    if (w && Array.isArray(scheduleRows) && scheduleRows.length > 0) {
+      setAppStateDB(`gdtc_schedule_w${w}`, scheduleRows).catch(() => {});
+      safeLocalStorageSet(`gdtc_schedule_w${w}`, JSON.stringify(scheduleRows));
+    }
+
+    updateLibraryMetaForPlans(importedPlans, 'imported');
+    setVersionRefreshNonce((n) => n + 1);
+  };
 
   useEffect(() => {
     if (isDbLoadedRef.current) {
@@ -1886,22 +2343,43 @@ export default function App() {
       const latestVer = getPreferredVersionForPlan(planVersionStoreRef.current, week, grade, lessonNum);
       if (latestVer?.snapshot) {
         const snap = normalizeMasterPlan(latestVer.snapshot);
-        const isUserEdited =
-          latestVer.sourceTab === 'tab-generator' ||
-          latestVer.sourceTab === 'tab-export' ||
-          latestVer.status !== 'draft';
-        const hydratedRows =
-          isUserEdited || hasActivityIntegrationMarkers(snap.rows)
-            ? snap.rows
-            : applyOfficialIntegrationsToLessonRows(snap.rows, grade, week, lessonNum, snap.title);
+        const needsTabInteg =
+          hasExplicitOfficialIntegration(grade, week, lessonNum, snap.title)
+            ? !hasActivityIntegrationMarkers(snap.rows)
+            : hasStaleFallbackIntegrationMarkers(snap.rows);
+        const baseRows = needsTabInteg
+          ? applyOfficialIntegrationsToLessonRows(snap.rows, grade, week, lessonNum, snap.title)
+          : snap.rows;
+        const hydratedRows = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(baseRows, grade, snap.title, snap.topic, week, lessonNum),
+          grade
+        );
         snap.rows = hydratedRows;
         skipNextAutoDraftRef.current = true;
         setCurrentMasterPlan(snap);
         setLessonRows(JSON.parse(JSON.stringify(hydratedRows)));
         setTitle(snap.title);
         setTopic(snap.topic);
-      } else if (!hasActivityIntegrationMarkers(lessonRows)) {
-        setLessonRows((prev) => applyOfficialIntegrationsToLessonRows(prev, grade, week, lessonNum, title));
+      } else {
+        setLessonRows((prev) => {
+          const needsPrevInteg =
+            hasExplicitOfficialIntegration(grade, week, lessonNum, title)
+              ? !hasActivityIntegrationMarkers(prev)
+              : hasStaleFallbackIntegrationMarkers(prev);
+          return enforceStrict3ColumnSeparation(
+            ensureWeeklyFitnessRowInRows(
+              needsPrevInteg
+                ? applyOfficialIntegrationsToLessonRows(prev, grade, week, lessonNum, title)
+                : prev,
+              grade,
+              title,
+              topic,
+              week,
+              lessonNum
+            ),
+            grade
+          );
+        });
       }
     }
 
@@ -2072,7 +2550,8 @@ export default function App() {
       prev.map((row) => {
         const rowGame = extractGameNameFromRowText(row.content || '');
         if (!rowGame || !doGameNamesMatch(rowGame, gameName)) return row;
-        const isCol1 = row.content.toLowerCase().includes('1.3.') || row.content.toLowerCase().includes('3.5.');
+        const cLow = (row.content || '').toLowerCase();
+        const isCol1 = cLow.includes('1.3.') || (cLow.includes('3.5.') && !cLow.includes('phát triển thể lực')) || (cLow.includes('3.4.') && cLow.includes('trò chơi'));
         if (isCol1) {
           const existing =
             row.contentImages && row.contentImages.length > 0
@@ -2479,12 +2958,15 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased font-sans">
+    <div className="min-h-screen flex flex-col season-app-shell text-slate-900 antialiased font-sans">
+      {/* Subtle Toggleable 4-Season Ambient Particle Overlay (Hidden on Print) */}
+      <SeasonalParticlesOverlay />
+
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 md:left-auto md:right-5 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center space-x-3 z-50 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-md md:max-w-sm">
+        <div className="fixed bottom-20 md:bottom-6 left-3 right-3 md:left-auto md:right-6 bg-blue-950 text-white px-4 py-3.5 rounded-2xl shadow-2xl flex items-center space-x-3 z-50 border border-blue-700/60 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-md md:max-w-sm">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span className="text-xs font-medium leading-snug">{toastMessage}</span>
+          <span className="text-sm font-semibold leading-snug">{toastMessage}</span>
         </div>
       )}
 
@@ -2543,13 +3025,17 @@ export default function App() {
         isGuest={isAccessLocked}
         onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
         activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
+        onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
+        onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+        onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+        savedWeeksCount={savedLibraryWeeksCount}
         showToast={showToast}
       />
 
       {/* Live Admin Notification Bar when teachers have uploaded bank transfer receipts */}
       {authUser?.planTier === 'admin_lifetime' && pendingAdminPayments.length > 0 && (
         <div className="bg-amber-500 text-slate-950 border-b border-amber-600 no-print">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-bold">
               <Sparkles className="w-4 h-4 text-slate-900 shrink-0" />
               <span>
@@ -2570,7 +3056,7 @@ export default function App() {
       {/* Celebratory 1-Click Activation Success Banner */}
       {activationSuccessBanner && (
         <div className="bg-emerald-600 text-white border-b border-emerald-700 no-print">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0 mt-0.5 sm:mt-0" />
               <div className="leading-snug">
@@ -2611,7 +3097,7 @@ export default function App() {
       {/* Guest Banner: 1-Semester (120-Day) Passwordless Full Free Community Access */}
       {isGuest && (
         <div className="bg-gradient-to-r from-emerald-50 via-sky-50 to-blue-50 border-b border-emerald-200 no-print">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2 text-slate-700">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10.5px] shrink-0 mt-0.5 sm:mt-0">
                 <Sparkles className="w-3 h-3" />
@@ -2651,7 +3137,7 @@ export default function App() {
       {/* Gentle 7-Day Pre-Expiry Reminder Banner */}
       {isTrialExpiringSoon && authUser && (
         <div className="bg-gradient-to-r from-amber-50 via-orange-50/70 to-blue-50 border-b border-amber-200 no-print">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2 text-slate-800">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white font-bold text-[10.5px] shrink-0">
                 <Clock className="w-3 h-3" />
@@ -2676,7 +3162,7 @@ export default function App() {
       {/* Expired Trial -> Friendly Basic Mode Banner */}
       {isSubscriptionExpired && authUser && (
         <div className="bg-gradient-to-r from-amber-50 via-rose-50/70 to-orange-50 border-b border-amber-300 no-print">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2 text-slate-800">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10.5px] shrink-0 mt-0.5 sm:mt-0">
                 <Lock className="w-3 h-3" />
@@ -2699,7 +3185,22 @@ export default function App() {
       )}
 
       {/* Main Body View */}
-      <main className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
+      <main className="relative z-20 flex-grow max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
+        {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
+        <SeasonalHeroBanner
+          currentWeek={week}
+          onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
+          onQuickActionGenerator={() => handleTabChange('tab-generator')}
+          showToast={showToast}
+        />
+
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0.4, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="flex-1 flex flex-col"
+        >
         {activeTab === 'tab-scan' && (
           isAccessLocked ? (
             <LockedFeatureGate
@@ -2904,6 +3405,8 @@ export default function App() {
             onSwitchToExport={handleSwitchToExportFromGenerator}
             onSwitchToMasterTemplate={() => handleTabChange('tab-extract')}
             onNavigateToScan={handleNavigateToScanFromLesson}
+            onAutoSaveGeneratedPlan={handleAutoSaveGeneratedPlan}
+            onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             showToast={showToast}
             onOpenImport={() =>
               isAccessLocked ? requireAuth('Nạp & phân tích đa nhiệm file Giáo án mới') : setIsImportModalOpen(true)
@@ -3009,6 +3512,8 @@ export default function App() {
             activeLayoutBlueprint={activeLayoutBlueprint}
             onClearActiveLayoutBlueprint={() => handleActivateLayoutBlueprint(null)}
             onNavigateToTemplateLab={() => handleTabChange('tab-template-lab')}
+            onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+            onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
             semesterBundleTrigger={semesterBundleTrigger}
           />
         )}
@@ -3069,6 +3574,9 @@ export default function App() {
             onOpenGradeTextbook={(targetGrade) => {
               handleNavigateToScanFromLesson(targetGrade);
             }}
+            onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+            onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+            savedWeeksCount={savedLibraryWeeksCount}
             showToast={showToast}
             isGuest={isAccessLocked}
             liveStats={{
@@ -3090,6 +3598,7 @@ export default function App() {
             showToast={showToast}
           />
         )}
+        </motion.div>
       </main>
 
       {/* Modals */}
@@ -3475,6 +3984,89 @@ export default function App() {
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />
       <OfflineIndicator />
+
+      {/* Global Standalone Weekly Lesson Plan Library & Direct Downloader */}
+      <WeeklyPlanLibraryModal
+        isOpen={isWeeklyLibraryOpen}
+        onClose={() => setIsWeeklyLibraryOpen(false)}
+        initialGrade={safeGradeLevel}
+        currentWeek={week}
+        schoolSettings={schoolSettings}
+        planVersionStore={planVersionStore}
+        allMasterPlans={allMasterPlans}
+        weeklyLibraryMeta={weeklyLibraryMeta}
+        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+        resolveFullWeekPlans={resolveFullWeekPlansApp}
+        lessonPlanColWidths={getSavedLessonPlanColWidths()}
+        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+        layoutBlueprint={activeLayoutBlueprint}
+        onOpenWeekInApp={handleOpenWeekFromLibrary}
+        onDeleteSavedWeek={handleDeleteSavedWeek}
+        onTogglePinWeek={handleTogglePinWeek}
+        onRenameWeekNote={handleRenameWeekNote}
+        onImportWeekJson={handleImportWeekJsonToLibrary}
+        onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+          setAppBundleModalState({
+            isOpen: true,
+            grade: targetGrade,
+            scope: targetScope,
+            week: targetWeek
+          });
+        }}
+        onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+        onOpenOerSearch={() => setIsOerSearchOpen(true)}
+        showToast={showToast}
+      />
+
+      {/* Search Open Educational Platforms allowing Free / Login-Only Upload */}
+      <OerPlatformSearchModal
+        isOpen={isOerSearchOpen}
+        onClose={() => setIsOerSearchOpen(false)}
+        currentWeek={week}
+        currentGrade={safeGradeLevel}
+        schoolSettings={schoolSettings}
+        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+        resolveFullWeekPlans={resolveFullWeekPlansApp}
+        lessonPlanColWidths={getSavedLessonPlanColWidths()}
+        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+        layoutBlueprint={activeLayoutBlueprint}
+        onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+          setAppBundleModalState({
+            isOpen: true,
+            grade: targetGrade,
+            scope: targetScope,
+            week: targetWeek
+          });
+        }}
+        onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+        showToast={showToast}
+      />
+
+      {/* Standalone Semester / Week Unlock & Bundle Download Modal (callable directly from Weekly Library) */}
+      <SemesterBundleExportModal
+        isOpen={appBundleModalState.isOpen}
+        onClose={() => setAppBundleModalState((prev) => ({ ...prev, isOpen: false }))}
+        initialGrade={appBundleModalState.grade}
+        initialScope={appBundleModalState.scope}
+        currentWeek={appBundleModalState.week}
+        schoolSettings={schoolSettings}
+        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+        lessonPlanColWidths={getSavedLessonPlanColWidths()}
+        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+        layoutBlueprint={activeLayoutBlueprint}
+        showToast={showToast}
+      />
+
+      {/* Teacher Relaxation & Audio/Video Lounge Modal + Floating Mini Audio Player */}
+      <RelaxationLoungeModal
+        isOpen={relaxLoungeState.isOpen}
+        initialTab={relaxLoungeState.tab}
+        onClose={() => setRelaxLoungeState((prev) => ({ ...prev, isOpen: false }))}
+        showToast={showToast}
+      />
+      <FloatingMiniAudioBar
+        onOpenLounge={() => setRelaxLoungeState({ isOpen: true, tab: 'audio' })}
+      />
     </div>
   );
 }

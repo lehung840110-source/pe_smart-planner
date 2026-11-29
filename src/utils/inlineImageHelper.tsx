@@ -319,7 +319,7 @@ interface RichTextWithImagesProps {
 export const RichTextWithImages: React.FC<RichTextWithImagesProps> = ({
   text,
   imageHeight = 90,
-  showCaptions = true,
+  showCaptions = false,
   isEditMode = false,
   onRemoveImage,
   className = ''
@@ -372,7 +372,7 @@ export const RichTextWithImages: React.FC<RichTextWithImagesProps> = ({
             </div>
 
             {showCaptions && seg.title && (
-              <p className="text-[10px] text-slate-600 italic font-medium mt-1 truncate" title={seg.title}>
+              <p className="text-[10px] text-slate-600 italic font-medium mt-1 truncate no-print" title={seg.title}>
                 {seg.title}
               </p>
             )}

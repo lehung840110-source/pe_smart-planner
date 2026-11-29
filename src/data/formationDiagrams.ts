@@ -664,50 +664,43 @@ export function createFormationSvg(
     `;
   }
 
-  // Tùy biến hình nền theo kiểu sân: Sân Cỏ Xanh, Sàn Gỗ Nhà Thi Đấu, hoặc Chuẩn Sư Phạm Nền Trắng
+  // Strip bottom explanatory caption text inside SVG so diagrams stay compact without redundant notes
+  const compactContent = content
+    .replace(/<text[^>]*\by="(?:19[5-9]|20[0-9]|21[0-5])"[^>]*>[\s\S]*?<\/text>/gi, '')
+    .replace(/ & /g, ' &amp; ')
+    .replace(/&(?!(amp|lt|gt|quot|apos);)/g, '&amp;');
+
+  // Tùy biến hình nền theo kiểu sân (gọn gàng, bỏ thanh tiêu đề trên và chú thích dưới để tối ưu không gian)
   let backgroundLayers = '';
-  let titleColor = '#1e293b';
-  let subtitleColor = '#64748b';
 
   if (theme === 'turf') {
-    titleColor = '#ffffff';
-    subtitleColor = '#bbf7d0';
     backgroundLayers = `
-      <!-- Sân cỏ thể thao chuyên nghiệp với sọc cắt cỏ 3D -->
-      <rect width="320" height="215" rx="10" fill="#15803d"/>
-      <rect x="0" y="0" width="320" height="215" rx="10" fill="url(#turfPattern)" opacity="0.18"/>
-      <!-- Vạch kẻ sân thi đấu thể dục màu trắng chuẩn quốc gia -->
-      <rect x="12" y="32" width="296" height="170" rx="4" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-opacity="0.8"/>
-      <line x1="160" y1="32" x2="160" y2="202" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.7"/>
-      <circle cx="160" cy="117" r="28" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.7"/>
-      <!-- Header bar mờ -->
-      <rect x="0" y="0" width="320" height="28" rx="9" fill="#0f172a" fill-opacity="0.35"/>
-      <line x1="0" y1="28" x2="320" y2="28" stroke="#ffffff" stroke-width="1" stroke-opacity="0.2"/>
+      <rect x="0" y="24" width="320" height="166" rx="8" fill="#15803d"/>
+      <rect x="0" y="24" width="320" height="166" rx="8" fill="url(#turfPattern)" opacity="0.18"/>
+      <rect x="10" y="30" width="300" height="154" rx="4" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.8"/>
+      <line x1="160" y1="30" x2="160" y2="184" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.7"/>
+      <circle cx="160" cy="107" r="26" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.7"/>
     `;
   } else if (theme === 'court') {
-    titleColor = '#ffffff';
-    subtitleColor = '#fef08a';
     backgroundLayers = `
-      <!-- Sàn gỗ nhà thi đấu cao cấp (Gymnasium Parquet) -->
-      <rect width="320" height="215" rx="10" fill="#9a3412"/>
-      <rect x="0" y="0" width="320" height="215" rx="10" fill="url(#woodGrad)"/>
-      <rect x="12" y="32" width="296" height="170" rx="4" fill="none" stroke="#fef08a" stroke-width="1.8" stroke-opacity="0.85"/>
-      <line x1="160" y1="32" x2="160" y2="202" stroke="#fef08a" stroke-width="1.5" stroke-opacity="0.75"/>
-      <circle cx="160" cy="117" r="28" fill="none" stroke="#fef08a" stroke-width="1.5" stroke-opacity="0.75"/>
-      <rect x="0" y="0" width="320" height="28" rx="9" fill="#0f172a" fill-opacity="0.4"/>
-      <line x1="0" y1="28" x2="320" y2="28" stroke="#fef08a" stroke-width="1" stroke-opacity="0.3"/>
+      <rect x="0" y="24" width="320" height="166" rx="8" fill="#9a3412"/>
+      <rect x="0" y="24" width="320" height="166" rx="8" fill="url(#woodGrad)"/>
+      <rect x="10" y="30" width="300" height="154" rx="4" fill="none" stroke="#fef08a" stroke-width="1.6" stroke-opacity="0.85"/>
+      <line x1="160" y1="30" x2="160" y2="184" stroke="#fef08a" stroke-width="1.4" stroke-opacity="0.75"/>
+      <circle cx="160" cy="107" r="26" fill="none" stroke="#fef08a" stroke-width="1.4" stroke-opacity="0.75"/>
     `;
   } else {
-    // Chuẩn Sư Phạm CV 5512 (Clean White)
     backgroundLayers = `
-      <rect width="320" height="215" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-      <rect x="0" y="0" width="320" height="26" rx="9" fill="#f8fafc"/>
-      <line x1="0" y1="26" x2="320" y2="26" stroke="#e2e8f0" stroke-width="1"/>
+      <rect x="1" y="25" width="318" height="164" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
     `;
   }
 
+  // Keep title/subtitle parameters referenced cleanly without drawing text banners
+  void title;
+  void subtitle;
+
   const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="320" height="215" viewBox="0 0 320 215">
+    <svg xmlns="http://www.w3.org/2000/svg" width="320" height="166" viewBox="0 24 320 166">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
@@ -718,28 +711,22 @@ export function createFormationSvg(
         <marker id="arrow-orange" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="#ea580c"/>
         </marker>
-        
         <pattern id="turfPattern" width="40" height="40" patternUnits="userSpaceOnUse">
           <rect width="20" height="40" fill="#000000" fill-opacity="0.08"/>
           <rect x="20" width="20" height="40" fill="#ffffff" fill-opacity="0.05"/>
         </pattern>
-
         <linearGradient id="woodGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stop-color="#b45309" stop-opacity="0.95"/>
           <stop offset="50%" stop-color="#d97706" stop-opacity="0.9"/>
           <stop offset="100%" stop-color="#92400e" stop-opacity="0.95"/>
         </linearGradient>
-
         <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
-          <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.25"/>
+          <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.22"/>
         </filter>
       </defs>
-      
       ${backgroundLayers}
-      <text x="12" y="18" font-family="sans-serif" font-size="10.5" font-weight="bold" fill="${titleColor}">${escXml(title)}</text>
-      <text x="308" y="18" font-family="sans-serif" font-size="9" font-weight="600" fill="${subtitleColor}" text-anchor="end">${escXml(subtitle)}</text>
       <g filter="url(#shadow)">
-        ${content.replace(/ & /g, ' &amp; ').replace(/&(?!(amp|lt|gt|quot|apos);)/g, '&amp;')}
+        ${compactContent}
       </g>
     </svg>
   `.trim();
@@ -2132,39 +2119,44 @@ export function getFormationDiagramForPhaseAndGrade(
     if (byKeyword) return byKeyword;
   }
 
+  // Strictly match each pedagogical phase to its exact textbook formation (zero cross-grade or mismatched diagrams)
+  if (phase === 'nhan_lop') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_nhan_lop') || standardFormationDiagrams[0];
+  }
+  if (phase === 'khoi_dong') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_khoi_dong') || standardFormationDiagrams[1];
+  }
+  if (phase === 'tap_mau') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_tap_mau') || standardFormationDiagrams[2];
+  }
+  if (phase === 'dong_loat') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_dong_loat') || standardFormationDiagrams[3];
+  }
+  if (phase === 'to_nhom') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_to_nhom') || standardFormationDiagrams[4];
+  }
+  if (phase === 'cap_doi') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_cap_doi') || standardFormationDiagrams[5];
+  }
+  if (phase === 'thi_dua') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_thi_dua') || standardFormationDiagrams[6];
+  }
+  if (phase === 'hoi_tinh') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_hoi_tinh') || standardFormationDiagrams[15];
+  }
+  if (phase === 'xuong_lop') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_xuong_lop') || standardFormationDiagrams[0];
+  }
+  if (phase === 'tro_choi') {
+    return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
+  }
+
   const g = ([1, 2, 3, 4, 5] as const).includes(grade as 1 | 2 | 3 | 4 | 5)
     ? (grade as 1 | 2 | 3 | 4 | 5)
     : undefined;
-  if (!g) {
-    return standardFormationDiagrams.find((f) => f.phase === phase) || standardFormationDiagrams[0];
-  }
-
-  const styles = getGradeFormationStyles();
-  const chosenStyle = styles[g];
-
-  let prefix: 'k1' | 'k2' | 'k3' | 'k4' | 'k5' = `k${g}` as 'k1' | 'k2' | 'k3' | 'k4' | 'k5';
-  if (chosenStyle === 'k1_truc_quan') prefix = 'k1';
-  else if (chosenStyle === 'k2_nhip_nhang') prefix = 'k2';
-  else if (chosenStyle === 'k3_chuan_muc') prefix = 'k3';
-  else if (chosenStyle === 'k4_linh_hoat') prefix = 'k4';
-  else if (chosenStyle === 'k5_tu_quan') prefix = 'k5';
-  else if (chosenStyle === 'vong_tron_linh_hoat') prefix = 'k1';
-  else if (chosenStyle === 'hang_ngang_2') {
-    if (phase === 'dong_loat') return standardFormationDiagrams.find((f) => f.id === 'f_p_2_hang_ngang') || standardFormationDiagrams[3];
-    if (phase === 'xuong_lop') return standardFormationDiagrams.find((f) => f.id === 'f_p_2_hang_doc') || standardFormationDiagrams[0];
-    prefix = 'k2';
-  }
-
-  const mappedId = `f_${prefix}_${phase}`;
-  const exact = standardFormationDiagrams.find((f) => f.id === mappedId);
-  if (exact) return exact;
-
-  // Grade-distinct fallback for tro_choi when no named game keyword matched
-  if (phase === 'tro_choi') {
-    if (prefix === 'k1') return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_vong_tron') || standardFormationDiagrams[14];
-    if (prefix === 'k2' || prefix === 'k4') return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-    if (prefix === 'k5') return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_vong_tron') || standardFormationDiagrams[14];
+  if (g) {
+    const exact = standardFormationDiagrams.find((f) => f.id === `f_k${g}_${phase}`);
+    if (exact) return exact;
   }
 
   return standardFormationDiagrams.find((f) => f.phase === phase) || standardFormationDiagrams[0];
@@ -2267,15 +2259,33 @@ export function getFormationDiagramByKeyword(text: string, defaultPhase?: string
     return standardFormationDiagrams.find((f) => f.id === 'f_the_duc_voi_gay') || standardFormationDiagrams[13];
   }
 
-  // 8. Trò chơi chung / hiệu lệnh / vòng tròn -> diversify by grade if provided!
-  if (lower.includes('trò chơi') || lower.includes('vòng tròn') || lower.includes('làm theo hiệu lệnh') || lower.includes('kết bạn') || lower.includes('chui qua hầm') || lower.includes('tìm người chỉ huy')) {
-    if (grade === 1) {
-      return standardFormationDiagrams.find((f) => f.id === 'f_k1_khoi_dong') || standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_vong_tron') || standardFormationDiagrams[14];
-    }
-    if (grade === 2 || grade === 4 || grade === 5) {
-      return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-    }
+  // 8. Trò chơi vòng tròn vs trò chơi tiếp sức / chạy vượt chướng ngại vật (match strictly by game name!)
+  if (
+    lower.includes('dung dăng') ||
+    lower.includes('vòng tròn') ||
+    lower.includes('kết bạn') ||
+    lower.includes('làm theo hiệu lệnh') ||
+    lower.includes('tìm người chỉ huy') ||
+    lower.includes('chuyền bóng vòng tròn') ||
+    lower.includes('chim về tổ')
+  ) {
     return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_vong_tron') || standardFormationDiagrams[14];
+  }
+  if (
+    lower.includes('tiếp sức') ||
+    lower.includes('chướng ngại vật') ||
+    lower.includes('chân tay khéo') ||
+    lower.includes('chạy đổi chỗ') ||
+    lower.includes('nhảy ô') ||
+    lower.includes('vượt rào') ||
+    lower.includes('chui qua hầm')
+  ) {
+    return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
+  }
+  if (lower.includes('trò chơi')) {
+    return grade === 1
+      ? standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_vong_tron') || standardFormationDiagrams[14]
+      : standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
   }
 
   // 9. Cặp đôi

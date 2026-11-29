@@ -16,6 +16,7 @@ import {
   localPushWorkspace,
   localPasswordlessAuth,
   localRedeemLicenseKey,
+  localConsumeWeekDownload,
   localAdminGetSubscriptions,
   localAdminCreateLicenseKey,
   localAdminExtendUser
@@ -40,10 +41,38 @@ export interface AuthUser {
   paidUntil?: number;
   paidPlanId?: SubscriptionPlanId;
   paidPlanLabel?: string;
+  weekDownloadQuota?: number;
+  unlockedWeeks?: number[];
   planTier?: PlanTier;
   activeUntil?: number | null;
   daysRemaining?: number;
   hasFullAccess?: boolean;
+  weeklyPaidCredits?: number;
+  freeCreatedWeekCredits?: number;
+  pendingBonusAfterRelogin?: number;
+  createdWeeks?: number[];
+  downloadedWeeks?: number[];
+}
+
+export type LessonActivityAction =
+  | 'created'
+  | 'downloaded_paid_week'
+  | 'downloaded_free_bonus'
+  | 'downloaded_plan';
+
+export interface LessonActivityRecord {
+  id: string;
+  userId?: string;
+  email: string;
+  fullName?: string;
+  week: number;
+  gradeLabel: string;
+  title: string;
+  source?: string;
+  action: LessonActivityAction;
+  createdAt: number;
+  notifiedEmailSent?: boolean;
+  notifiedEmailSentAt?: number;
 }
 
 export interface LicenseKeyRecord {
@@ -105,7 +134,12 @@ interface AuthContextValue {
     email: string,
     password: string,
     rememberMe?: boolean
-  ) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
+  ) => Promise<{
+    success: boolean;
+    error?: string;
+    user?: AuthUser;
+    unlockedBonusAfterRelogin?: boolean;
+  }>;
   register: (params: {
     email: string;
     password: string;
@@ -163,6 +197,7 @@ interface AuthContextValue {
   }) => Promise<{
     success: boolean;
     isNewUser?: boolean;
+    unlockedBonusAfterRelogin?: boolean;
     error?: string;
     user?: AuthUser;
     registrationNotification?: RegistrationNotificationItem;
@@ -173,6 +208,14 @@ interface AuthContextValue {
     planId?: SubscriptionPlanId;
     planLabel?: string;
     durationDays?: number;
+    user?: AuthUser;
+    error?: string;
+  }>;
+  consumeWeekDownload: (week: number) => Promise<{
+    success: boolean;
+    allowed: boolean;
+    alreadyUnlocked?: boolean;
+    newlyLockedWeek?: number;
     user?: AuthUser;
     error?: string;
   }>;
@@ -215,6 +258,40 @@ interface AuthContextValue {
     email: string;
     durationDays: number;
   }) => Promise<{ success: boolean; user?: AuthUser; error?: string }>;
+  getMyLessonHistory: () => Promise<{
+    success: boolean;
+    activities?: LessonActivityRecord[];
+    error?: string;
+  }>;
+  adminGetLessonHistory: () => Promise<{
+    success: boolean;
+    activities?: LessonActivityRecord[];
+    error?: string;
+  }>;
+  adminMarkLessonHistoryEmailed: (id: string) => Promise<{ success: boolean; error?: string }>;
+  recordCreatedWeek: (params: {
+    week: number;
+    gradeLabel: string;
+    title: string;
+    source?: string;
+  }) => Promise<{
+    success: boolean;
+    activity?: LessonActivityRecord;
+    user?: AuthUser;
+    error?: string;
+  }>;
+  consumeWeeklyDownload: (params: {
+    week: number;
+    gradeLabel: string;
+    title: string;
+    source?: string;
+  }) => Promise<{
+    success: boolean;
+    action?: LessonActivityAction;
+    activity?: LessonActivityRecord;
+    user?: AuthUser;
+    error?: string;
+  }>;
   refreshUser: () => Promise<void>;
   pullWorkspace: () => Promise<any | null>;
   pushWorkspace: (workspace: any) => Promise<boolean>;
@@ -246,10 +323,88 @@ export interface PaymentProofRequest {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const TOKEN_STORAGE_KEY = 'gdtc_auth_token_v1';
 const REMEMBERED_ACCOUNTS_KEY = 'gdtc_remembered_accounts_v1';
+const LESSON_HISTORY_STORAGE_KEY = 'gdtc_lesson_activity_history_v1';
+const USER_WEEKLY_STATE_KEY = 'gdtc_user_weekly_state_v1';
 
 // In-memory mirrors prevent login failure in iOS Private Mode, strict mobile WebViews, or full localStorage
 let inMemoryToken: string | null = null;
 let inMemoryRemembered: RememberedAccount[] | null = null;
+
+function readLocalLessonHistory(): LessonActivityRecord[] {
+  try {
+    const raw = localStorage.getItem(LESSON_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalLessonHistory(records: LessonActivityRecord[]) {
+  try {
+    safeLocalStorageSet(LESSON_HISTORY_STORAGE_KEY, JSON.stringify(records.slice(0, 300)));
+  } catch {}
+}
+
+interface LocalUserWeeklyMeta {
+  createdWeeks: number[];
+  downloadedWeeks: number[];
+  weeklyPaidCredits: number;
+  freeCreatedWeekCredits: number;
+  pendingBonusAfterRelogin: number;
+}
+
+function readLocalUserWeeklyMeta(email?: string | null): LocalUserWeeklyMeta {
+  const empty: LocalUserWeeklyMeta = {
+    createdWeeks: [],
+    downloadedWeeks: [],
+    weeklyPaidCredits: 0,
+    freeCreatedWeekCredits: 0,
+    pendingBonusAfterRelogin: 0
+  };
+  if (!email) return empty;
+  try {
+    const raw = localStorage.getItem(USER_WEEKLY_STATE_KEY);
+    if (!raw) return empty;
+    const map = JSON.parse(raw);
+    const entry = map?.[email.toLowerCase()];
+    if (!entry || typeof entry !== 'object') return empty;
+    return {
+      createdWeeks: Array.isArray(entry.createdWeeks) ? entry.createdWeeks : [],
+      downloadedWeeks: Array.isArray(entry.downloadedWeeks) ? entry.downloadedWeeks : [],
+      weeklyPaidCredits: Number(entry.weeklyPaidCredits) || 0,
+      freeCreatedWeekCredits: Number(entry.freeCreatedWeekCredits) || 0,
+      pendingBonusAfterRelogin: Number(entry.pendingBonusAfterRelogin) || 0
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function saveLocalUserWeeklyMeta(email: string, meta: LocalUserWeeklyMeta) {
+  try {
+    const raw = localStorage.getItem(USER_WEEKLY_STATE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[email.toLowerCase()] = meta;
+    safeLocalStorageSet(USER_WEEKLY_STATE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function enrichUserWithWeeklyMeta(u: AuthUser | null): AuthUser | null {
+  if (!u) return null;
+  const localMeta = readLocalUserWeeklyMeta(u.email);
+  const createdWeeks = Array.from(new Set([...(u.createdWeeks || []), ...localMeta.createdWeeks])).sort((a, b) => a - b);
+  const downloadedWeeks = Array.from(new Set([...(u.downloadedWeeks || []), ...localMeta.downloadedWeeks])).sort((a, b) => a - b);
+  return {
+    ...u,
+    createdWeeks,
+    downloadedWeeks,
+    weeklyPaidCredits: u.weeklyPaidCredits ?? localMeta.weeklyPaidCredits,
+    freeCreatedWeekCredits: u.freeCreatedWeekCredits ?? localMeta.freeCreatedWeekCredits,
+    pendingBonusAfterRelogin: u.pendingBonusAfterRelogin ?? localMeta.pendingBonusAfterRelogin
+  };
+}
 
 function sanitizeEmailInput(raw: string): string {
   return String(raw || '')
@@ -1004,6 +1159,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [authHeaders, getActiveToken]
   );
 
+  const consumeWeekDownload = useCallback(
+    async (week: number) => {
+      const activeToken = getActiveToken();
+      if (isLocalSessionToken(activeToken)) {
+        const localRes = localConsumeWeekDownload(activeToken, week);
+        if (localRes.user) setUser(localRes.user);
+        return localRes;
+      }
+
+      const apiRes = await tryBackendJson('/api/subscription/consume-week', {
+        method: 'POST',
+        headers: authHeaders(activeToken),
+        credentials: 'include',
+        body: JSON.stringify({ week })
+      });
+
+      if (apiRes.unavailable) {
+        const localRes = localConsumeWeekDownload(activeToken, week);
+        if (localRes.user) setUser(localRes.user);
+        return localRes;
+      }
+
+      const data = apiRes.data;
+      if (data?.user) setUser(data.user);
+      if (!apiRes.ok || !data?.allowed) {
+        return {
+          success: false,
+          allowed: false,
+          user: data?.user,
+          error: data?.error || 'Không thể mở khóa tải tuần này.'
+        };
+      }
+      return {
+        success: true,
+        allowed: true,
+        alreadyUnlocked: Boolean(data.alreadyUnlocked),
+        newlyLockedWeek: data.newlyLockedWeek,
+        user: data.user
+      };
+    },
+    [authHeaders, getActiveToken]
+  );
+
   const adminGetSubscriptions = useCallback(async () => {
     const activeToken = getActiveToken();
     if (isLocalSessionToken(activeToken)) {
@@ -1208,12 +1406,204 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [authHeaders, getActiveToken]
   );
 
+  const getMyLessonHistory = useCallback(async () => {
+    const activeToken = getActiveToken();
+    const userEmail = user?.email?.toLowerCase();
+    if (!userEmail) return { success: true, activities: [] as LessonActivityRecord[] };
+
+    if (activeToken && !isLocalSessionToken(activeToken)) {
+      const apiRes = await tryBackendJson<{ success?: boolean; activities?: LessonActivityRecord[] }>(
+        '/api/lesson-history/mine',
+        {
+          method: 'GET',
+          headers: authHeaders(activeToken),
+          credentials: 'include'
+        }
+      );
+      if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success && Array.isArray(apiRes.data.activities)) {
+        return { success: true, activities: apiRes.data.activities };
+      }
+    }
+
+    const local = readLocalLessonHistory()
+      .filter((item) => item.email.toLowerCase() === userEmail)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return { success: true, activities: local };
+  }, [authHeaders, getActiveToken, user?.email]);
+
+  const adminGetLessonHistory = useCallback(async () => {
+    const activeToken = getActiveToken();
+    if (activeToken && !isLocalSessionToken(activeToken)) {
+      const apiRes = await tryBackendJson<{ success?: boolean; activities?: LessonActivityRecord[] }>(
+        '/api/admin/lesson-history',
+        {
+          method: 'GET',
+          headers: authHeaders(activeToken),
+          credentials: 'include'
+        }
+      );
+      if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success && Array.isArray(apiRes.data.activities)) {
+        return { success: true, activities: apiRes.data.activities };
+      }
+    }
+
+    const local = readLocalLessonHistory().sort((a, b) => b.createdAt - a.createdAt);
+    return { success: true, activities: local };
+  }, [authHeaders, getActiveToken]);
+
+  const adminMarkLessonHistoryEmailed = useCallback(
+    async (id: string) => {
+      const activeToken = getActiveToken();
+      if (activeToken && !isLocalSessionToken(activeToken)) {
+        const apiRes = await tryBackendJson(`/api/admin/lesson-history/${encodeURIComponent(id)}/mark-emailed`, {
+          method: 'POST',
+          headers: authHeaders(activeToken),
+          credentials: 'include'
+        });
+        if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success) {
+          return { success: true };
+        }
+      }
+
+      const records = readLocalLessonHistory();
+      const updated = records.map((r) =>
+        r.id === id ? { ...r, notifiedEmailSent: true, notifiedEmailSentAt: Date.now() } : r
+      );
+      saveLocalLessonHistory(updated);
+      return { success: true };
+    },
+    [authHeaders, getActiveToken]
+  );
+
+  const recordCreatedWeek = useCallback(
+    async (params: { week: number; gradeLabel: string; title: string; source?: string }) => {
+      if (!user) {
+        return { success: false, error: 'Vui lòng đăng nhập để lưu lịch sử tạo giáo án tuần.' };
+      }
+      const activeToken = getActiveToken();
+      if (activeToken && !isLocalSessionToken(activeToken)) {
+        const apiRes = await tryBackendJson('/api/lesson-history/record-created', {
+          method: 'POST',
+          headers: authHeaders(activeToken),
+          credentials: 'include',
+          body: JSON.stringify(params)
+        });
+        if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success) {
+          if (apiRes.data.user) setUser(enrichUserWithWeeklyMeta(apiRes.data.user));
+          return {
+            success: true,
+            activity: apiRes.data.activity as LessonActivityRecord | undefined,
+            user: apiRes.data.user as AuthUser | undefined
+          };
+        }
+      }
+
+      const activity: LessonActivityRecord = {
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'app',
+        action: 'created',
+        createdAt: Date.now()
+      };
+      saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
+
+      const meta = readLocalUserWeeklyMeta(user.email);
+      const nextCreated = Array.from(new Set([...(user.createdWeeks || []), ...meta.createdWeeks, params.week])).sort(
+        (a, b) => a - b
+      );
+      saveLocalUserWeeklyMeta(user.email, { ...meta, createdWeeks: nextCreated });
+      const nextUser: AuthUser = { ...user, createdWeeks: nextCreated };
+      setUser(nextUser);
+      return { success: true, activity, user: nextUser };
+    },
+    [authHeaders, getActiveToken, user]
+  );
+
+  const consumeWeeklyDownload = useCallback(
+    async (params: { week: number; gradeLabel: string; title: string; source?: string }) => {
+      if (!user) {
+        return { success: false, error: 'Vui lòng đăng nhập trước khi tải giáo án tuần.' };
+      }
+
+      const quotaRes = await consumeWeekDownload(params.week);
+      if (!quotaRes.allowed && user.planTier !== 'admin_lifetime') {
+        const meta = readLocalUserWeeklyMeta(user.email);
+        const freeCredits = user.freeCreatedWeekCredits ?? meta.freeCreatedWeekCredits;
+        const createdSet = new Set([...(user.createdWeeks || []), ...meta.createdWeeks]);
+        if (freeCredits > 0 && createdSet.has(params.week)) {
+          const nextFree = Math.max(0, freeCredits - 1);
+          const nextDownloaded = Array.from(
+            new Set([...(user.downloadedWeeks || []), ...meta.downloadedWeeks, params.week])
+          ).sort((a, b) => a - b);
+          saveLocalUserWeeklyMeta(user.email, {
+            ...meta,
+            freeCreatedWeekCredits: nextFree,
+            downloadedWeeks: nextDownloaded
+          });
+          const activity: LessonActivityRecord = {
+            id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            userId: user.id,
+            email: user.email,
+            fullName: user.fullName,
+            week: params.week,
+            gradeLabel: params.gradeLabel,
+            title: params.title,
+            source: params.source || 'weekly_library',
+            action: 'downloaded_free_bonus',
+            createdAt: Date.now()
+          };
+          saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
+          const nextUser: AuthUser = {
+            ...user,
+            freeCreatedWeekCredits: nextFree,
+            downloadedWeeks: nextDownloaded
+          };
+          setUser(nextUser);
+          return { success: true, action: 'downloaded_free_bonus' as LessonActivityAction, activity, user: nextUser };
+        }
+        return { success: false, error: quotaRes.error || 'Tính năng tải giáo án tuần đang bị khóa.' };
+      }
+
+      const isSingleWeekPaid = user.planTier === 'paid' && (user.paidPlanId || 'week_1') === 'week_1';
+      const resolvedAction: LessonActivityAction = isSingleWeekPaid ? 'downloaded_paid_week' : 'downloaded_plan';
+      const activity: LessonActivityRecord = {
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'weekly_library',
+        action: resolvedAction,
+        createdAt: Date.now()
+      };
+      saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
+
+      const meta = readLocalUserWeeklyMeta(user.email);
+      const nextDownloaded = Array.from(
+        new Set([...(user.downloadedWeeks || []), ...meta.downloadedWeeks, params.week])
+      ).sort((a, b) => a - b);
+      saveLocalUserWeeklyMeta(user.email, { ...meta, downloadedWeeks: nextDownloaded });
+      const baseUser = quotaRes.user || user;
+      const nextUser: AuthUser = { ...baseUser, downloadedWeeks: nextDownloaded };
+      setUser(nextUser);
+      return { success: true, action: resolvedAction, activity, user: nextUser };
+    },
+    [consumeWeekDownload, user]
+  );
+
   const refreshUser = useCallback(async () => {
     const activeToken = getActiveToken();
     if (!activeToken) return;
     if (isLocalSessionToken(activeToken)) {
       const localRes = localGetMe(activeToken);
-      if (localRes.authenticated && localRes.user) setUser(localRes.user);
+      if (localRes.authenticated && localRes.user) setUser(enrichUserWithWeeklyMeta(localRes.user));
       return;
     }
     const apiRes = await tryBackendJson<{ authenticated?: boolean; user?: AuthUser | null }>('/api/auth/me', {
@@ -1222,7 +1612,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       credentials: 'include'
     });
     if (!apiRes.unavailable && apiRes.data?.authenticated && apiRes.data?.user) {
-      setUser(apiRes.data.user);
+      setUser(enrichUserWithWeeklyMeta(apiRes.data.user));
     }
   }, [authHeaders, getActiveToken]);
 
@@ -1240,6 +1630,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         passwordlessSignIn,
         redeemLicenseKey,
+        consumeWeekDownload,
         submitPaymentProof,
         getMyPaymentRequests,
         adminGetPaymentRequests,
@@ -1248,6 +1639,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         adminGetSubscriptions,
         adminCreateLicenseKey,
         adminExtendUser,
+        getMyLessonHistory,
+        adminGetLessonHistory,
+        adminMarkLessonHistoryEmailed,
+        recordCreatedWeek,
+        consumeWeeklyDownload,
         refreshUser,
         logout,
         findAccount,

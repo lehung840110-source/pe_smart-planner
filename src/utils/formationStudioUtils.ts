@@ -933,46 +933,37 @@ export function renderFormationSvgString(
   subtitle: string = 'Chuẩn GDPT 2018'
 ): string {
   let bgHtml = '';
-  let titleColor = '#1e293b';
-  let subtitleColor = '#64748b';
+  void title;
+  void subtitle;
 
   if (theme === 'turf') {
-    titleColor = '#ffffff';
-    subtitleColor = '#bbf7d0';
     bgHtml = `
-      <rect width="640" height="430" rx="16" fill="#15803d"/>
-      <rect x="0" y="0" width="640" height="430" rx="16" fill="url(#turfPattern2)" opacity="0.22"/>
-      <rect x="24" y="60" width="592" height="346" rx="8" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-opacity="0.85"/>
-      <line x1="320" y1="60" x2="320" y2="406" stroke="#ffffff" stroke-width="2.2" stroke-opacity="0.75"/>
-      <circle cx="320" cy="233" r="56" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-opacity="0.75"/>
-      <circle cx="320" cy="233" r="4" fill="#ffffff" stroke-opacity="0.9"/>
-      <rect x="0" y="0" width="640" height="52" rx="15" fill="#0f172a" fill-opacity="0.45"/>
-      <line x1="0" y1="52" x2="640" y2="52" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.25"/>
+      <rect x="0" y="52" width="640" height="314" rx="12" fill="#15803d"/>
+      <rect x="0" y="52" width="640" height="314" rx="12" fill="url(#turfPattern2)" opacity="0.22"/>
+      <rect x="20" y="62" width="600" height="294" rx="8" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-opacity="0.85"/>
+      <line x1="320" y1="62" x2="320" y2="356" stroke="#ffffff" stroke-width="2" stroke-opacity="0.75"/>
+      <circle cx="320" cy="209" r="52" fill="none" stroke="#ffffff" stroke-width="2" stroke-opacity="0.75"/>
+      <circle cx="320" cy="209" r="4" fill="#ffffff" stroke-opacity="0.9"/>
     `;
   } else if (theme === 'court') {
-    titleColor = '#ffffff';
-    subtitleColor = '#fef08a';
     bgHtml = `
-      <rect width="640" height="430" rx="16" fill="#9a3412"/>
-      <rect x="0" y="0" width="640" height="430" rx="16" fill="url(#woodGrad2)"/>
-      <rect x="24" y="60" width="592" height="346" rx="8" fill="none" stroke="#fef08a" stroke-width="2.8" stroke-opacity="0.85"/>
-      <line x1="320" y1="60" x2="320" y2="406" stroke="#fef08a" stroke-width="2.2" stroke-opacity="0.75"/>
-      <circle cx="320" cy="233" r="56" fill="none" stroke="#fef08a" stroke-width="2.2" stroke-opacity="0.75"/>
-      <circle cx="320" cy="233" r="4" fill="#fef08a"/>
-      <rect x="0" y="0" width="640" height="52" rx="15" fill="#0f172a" fill-opacity="0.48"/>
-      <line x1="0" y1="52" x2="640" y2="52" stroke="#fef08a" stroke-width="1.5" stroke-opacity="0.3"/>
+      <rect x="0" y="52" width="640" height="314" rx="12" fill="#9a3412"/>
+      <rect x="0" y="52" width="640" height="314" rx="12" fill="url(#woodGrad2)"/>
+      <rect x="20" y="62" width="600" height="294" rx="8" fill="none" stroke="#fef08a" stroke-width="2.4" stroke-opacity="0.85"/>
+      <line x1="320" y1="62" x2="320" y2="356" stroke="#fef08a" stroke-width="2" stroke-opacity="0.75"/>
+      <circle cx="320" cy="209" r="52" fill="none" stroke="#fef08a" stroke-width="2" stroke-opacity="0.75"/>
+      <circle cx="320" cy="209" r="4" fill="#fef08a"/>
     `;
   } else {
-    // Sư phạm CV 5512 (Clean White)
     bgHtml = `
-      <rect width="640" height="430" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
-      <rect x="0" y="0" width="640" height="48" rx="15" fill="#f8fafc"/>
-      <line x1="0" y1="48" x2="640" y2="48" stroke="#e2e8f0" stroke-width="1.5"/>
-      <rect x="24" y="66" width="592" height="340" rx="8" fill="#fbfcfe" stroke="#e2e8f0" stroke-width="1.2" stroke-dasharray="6,4"/>
+      <rect x="2" y="54" width="636" height="310" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.8"/>
     `;
   }
 
-  const elementsSvg = elements
+  // Filter out bottom explanatory caption text elements (y >= 358) so embedded diagrams stay clean & compact
+  const filteredElements = elements.filter((el) => !(el.type === 'text' && el.y >= 358));
+
+  const elementsSvg = filteredElements
     .map((el) => {
       switch (el.type) {
         case 'gv': {
@@ -1421,7 +1412,7 @@ export function renderFormationSvgString(
     .join('\n');
 
   const fullSvg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="640" height="430" viewBox="0 0 640 430">
+    <svg xmlns="http://www.w3.org/2000/svg" width="640" height="314" viewBox="0 52 640 314">
       <defs>
         <marker id="arrowMarker" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="#16a34a"/>
@@ -1445,11 +1436,6 @@ export function renderFormationSvgString(
 
       ${bgHtml}
 
-      <!-- Header Title & Subtitle -->
-      <text x="24" y="32" font-family="sans-serif" font-size="15" font-weight="bold" fill="${titleColor}">${escXml(title)}</text>
-      <text x="616" y="32" font-family="sans-serif" font-size="12.5" font-weight="600" fill="${subtitleColor}" text-anchor="end">${escXml(subtitle)}</text>
-
-      <!-- Elements -->
       ${elementsSvg}
     </svg>
   `.trim();

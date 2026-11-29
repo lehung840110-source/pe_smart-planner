@@ -1,0 +1,311 @@
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { ambientSoundEngine, SoundTrackId } from '../utils/ambientSoundEngine';
+import bannerXuanImg from '../assets/images/banner_season_xuan_1795863532077.jpg';
+import bannerHaImg from '../assets/images/banner_season_ha_1795863532356.jpg';
+import bannerThuImg from '../assets/images/banner_season_thu_1795863533105.jpg';
+import bannerDongImg from '../assets/images/banner_season_dong_1795863534556.jpg';
+
+export type SeasonThemeId = 'xuan' | 'ha' | 'thu' | 'dong';
+export type UiScaleMode = 'normal' | 'large';
+
+export interface SeasonThemeMeta {
+  id: SeasonThemeId;
+  shortLabel: string;
+  name: string;
+  tagline: string;
+  heroTitle: string;
+  heroDescription: string;
+  quote: string;
+  bannerImage: string;
+  recommendedTrack: SoundTrackId;
+  swatchPrimary: string;
+  swatchSecondary: string;
+  swatchAccent: string;
+  swatchSurface: string;
+  metaThemeColor: string;
+}
+
+export const SEASON_THEMES: SeasonThemeMeta[] = [
+  {
+    id: 'xuan',
+    shortLabel: 'Xuân',
+    name: 'Xuân Khởi Sắc',
+    tagline: 'Xanh ngọc sức sống · Sáng rõ, tươi mới, giàu năng lượng',
+    heroTitle: 'Xuân Khởi Sắc · Khơi Nguồn Năng Lực Vận Động',
+    heroDescription:
+      'Sân trường xanh mát cùng giáo án GDTC chuẩn GDPT 2018 tự động phân tích động tác, phẩm chất và phân hóa 3 mức độ cho từng học sinh.',
+    quote: 'Một tiết thể dục vui khỏe gieo mầm tự tin và sức bền cho cả tuần học tập.',
+    bannerImage: bannerXuanImg,
+    recommendedTrack: 'xuan_flute',
+    swatchPrimary: '#047857',
+    swatchSecondary: '#0F766E',
+    swatchAccent: '#E11D48',
+    swatchSurface: '#ECFDF5',
+    metaThemeColor: '#047857',
+  },
+  {
+    id: 'ha',
+    shortLabel: 'Hạ',
+    name: 'Hạ Năng Động',
+    tagline: 'Xanh biển thể thao · Sắc nét, khỏe khoắn chuẩn sân trường',
+    heroTitle: 'Hạ Năng Động · Bứt Phá Trò Chơi & Thể Lực',
+    heroDescription:
+      'Kết hợp sinh động kho 308+ hình ảnh SGK, sơ đồ đội hình chuẩn 5 khối và chuỗi trò chơi vận động gắn liền giao tiếp – hợp tác.',
+    quote: 'Mỗi động tác đúng kỹ thuật là một bước trưởng thành trong ý thức rèn luyện của trẻ.',
+    bannerImage: bannerHaImg,
+    recommendedTrack: 'ha_waves',
+    swatchPrimary: '#0369A1',
+    swatchSecondary: '#1D4ED8',
+    swatchAccent: '#D97706',
+    swatchSurface: '#EFF6FF',
+    metaThemeColor: '#0369A1',
+  },
+  {
+    id: 'thu',
+    shortLabel: 'Thu',
+    name: 'Thu Khai Trường',
+    tagline: 'Hổ phách ấm áp · Dịu mắt, trang trọng khi soạn bài buổi tối',
+    heroTitle: 'Thu Khai Trường · Chuẩn Mực & Tận Tâm Từng Tiết Dạy',
+    heroDescription:
+      'Tông màu ấm áp dịu mắt giúp thầy cô thoải mái rà soát PPCT 35 tuần, tùy chỉnh giáo án thông minh và xuất Word in A4 chỉ với một chạm.',
+    quote: 'Người thầy tận tâm không chỉ dạy động tác đẹp, mà giúp học sinh yêu việc rèn luyện mỗi ngày.',
+    bannerImage: bannerThuImg,
+    recommendedTrack: 'thu_rain',
+    swatchPrimary: '#C2410C',
+    swatchSecondary: '#9F1239',
+    swatchAccent: '#B45309',
+    swatchSurface: '#FFF7ED',
+    metaThemeColor: '#C2410C',
+  },
+  {
+    id: 'dong',
+    shortLabel: 'Đông',
+    name: 'Đông Tinh Khiết',
+    tagline: 'Chàm Bắc Âu · Tương phản sâu, chuẩn trình chiếu & dự giờ',
+    heroTitle: 'Đông Tinh Khiết · Sắc Sảo, Hiện Đại & Chuyên Nghiệp',
+    heroDescription:
+      'Không gian học thuật tinh gọn với độ tương phản sâu, tối ưu khi trình chiếu chuyên đề, dự giờ thao giảng và quản lý kho học liệu số.',
+    quote: 'Kỷ luật nhẹ nhàng, động viên kịp thời — chìa khóa mở ra niềm vui vận động của học sinh.',
+    bannerImage: bannerDongImg,
+    recommendedTrack: 'dong_piano',
+    swatchPrimary: '#3730A3',
+    swatchSecondary: '#1E293B',
+    swatchAccent: '#0284C7',
+    swatchSurface: '#EEF2FF',
+    metaThemeColor: '#3730A3',
+  },
+];
+
+const SEASON_STORAGE_KEY = 'pe_smartplan_season_theme';
+const UI_SCALE_STORAGE_KEY = 'pe_smartplan_ui_scale';
+const EFFECTS_STORAGE_KEY = 'pe_smartplan_season_effects';
+const BANNER_COLLAPSED_KEY = 'pe_smartplan_hero_banner_collapsed';
+
+interface SeasonThemeContextValue {
+  season: SeasonThemeId;
+  seasonMeta: SeasonThemeMeta;
+  setSeason: (next: SeasonThemeId) => void;
+  cycleSeason: () => SeasonThemeMeta;
+  uiScale: UiScaleMode;
+  setUiScale: (next: UiScaleMode) => void;
+  toggleUiScale: () => UiScaleMode;
+  effectsEnabled: boolean;
+  setEffectsEnabled: (next: boolean) => void;
+  toggleEffects: () => boolean;
+  bannerCollapsed: boolean;
+  setBannerCollapsed: (next: boolean) => void;
+  toggleBannerCollapsed: () => boolean;
+  activeSoundTrack: SoundTrackId | null;
+  soundVolume: number;
+  playSoundTrack: (track: SoundTrackId) => void;
+  stopSoundTrack: () => void;
+  setSoundVolume: (vol: number) => void;
+}
+
+const SeasonThemeContext = createContext<SeasonThemeContextValue | null>(null);
+
+function readInitialSeason(): SeasonThemeId {
+  if (typeof window === 'undefined') return 'xuan';
+  try {
+    const saved = window.localStorage.getItem(SEASON_STORAGE_KEY);
+    if (saved === 'xuan' || saved === 'ha' || saved === 'thu' || saved === 'dong') {
+      return saved;
+    }
+    const attr = document.documentElement.dataset.season;
+    if (attr === 'xuan' || attr === 'ha' || attr === 'thu' || attr === 'dong') {
+      return attr;
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return 'xuan';
+}
+
+function readInitialUiScale(): UiScaleMode {
+  if (typeof window === 'undefined') return 'normal';
+  try {
+    const saved = window.localStorage.getItem(UI_SCALE_STORAGE_KEY);
+    if (saved === 'large' || saved === 'normal') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'normal';
+}
+
+function readInitialBool(key: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore
+  }
+  return fallback;
+}
+
+export const SeasonThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [season, setSeasonState] = useState<SeasonThemeId>(readInitialSeason);
+  const [uiScale, setUiScaleState] = useState<UiScaleMode>(readInitialUiScale);
+  const [effectsEnabled, setEffectsEnabledState] = useState<boolean>(() =>
+    readInitialBool(EFFECTS_STORAGE_KEY, true)
+  );
+  const [bannerCollapsed, setBannerCollapsedState] = useState<boolean>(() =>
+    readInitialBool(BANNER_COLLAPSED_KEY, false)
+  );
+  const [activeSoundTrack, setActiveSoundTrack] = useState<SoundTrackId | null>(null);
+  const [soundVolume, setSoundVolumeState] = useState<number>(() => ambientSoundEngine.getVolume());
+
+  const seasonMeta = SEASON_THEMES.find((t) => t.id === season) || SEASON_THEMES[0];
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.season = season;
+    try {
+      window.localStorage.setItem(SEASON_STORAGE_KEY, season);
+    } catch {
+      // Ignore
+    }
+    const metaTag = document.querySelector('meta[name="theme-color"]');
+    if (metaTag) {
+      metaTag.setAttribute('content', seasonMeta.metaThemeColor);
+    }
+  }, [season, seasonMeta.metaThemeColor]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.uiScale = uiScale;
+    try {
+      window.localStorage.setItem(UI_SCALE_STORAGE_KEY, uiScale);
+    } catch {
+      // Ignore
+    }
+  }, [uiScale]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EFFECTS_STORAGE_KEY, String(effectsEnabled));
+    } catch {
+      // Ignore
+    }
+  }, [effectsEnabled]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(BANNER_COLLAPSED_KEY, String(bannerCollapsed));
+    } catch {
+      // Ignore
+    }
+  }, [bannerCollapsed]);
+
+  const setSeason = useCallback((next: SeasonThemeId) => {
+    setSeasonState(next);
+  }, []);
+
+  const cycleSeason = useCallback(() => {
+    const idx = SEASON_THEMES.findIndex((t) => t.id === season);
+    const nextMeta = SEASON_THEMES[(idx + 1) % SEASON_THEMES.length];
+    setSeasonState(nextMeta.id);
+    return nextMeta;
+  }, [season]);
+
+  const setUiScale = useCallback((next: UiScaleMode) => {
+    setUiScaleState(next);
+  }, []);
+
+  const toggleUiScale = useCallback(() => {
+    const next: UiScaleMode = uiScale === 'normal' ? 'large' : 'normal';
+    setUiScaleState(next);
+    return next;
+  }, [uiScale]);
+
+  const setEffectsEnabled = useCallback((next: boolean) => {
+    setEffectsEnabledState(next);
+  }, []);
+
+  const toggleEffects = useCallback(() => {
+    const next = !effectsEnabled;
+    setEffectsEnabledState(next);
+    return next;
+  }, [effectsEnabled]);
+
+  const setBannerCollapsed = useCallback((next: boolean) => {
+    setBannerCollapsedState(next);
+  }, []);
+
+  const toggleBannerCollapsed = useCallback(() => {
+    const next = !bannerCollapsed;
+    setBannerCollapsedState(next);
+    return next;
+  }, [bannerCollapsed]);
+
+  const playSoundTrack = useCallback((track: SoundTrackId) => {
+    ambientSoundEngine.play(track);
+    setActiveSoundTrack(track);
+  }, []);
+
+  const stopSoundTrack = useCallback(() => {
+    ambientSoundEngine.stop();
+    setActiveSoundTrack(null);
+  }, []);
+
+  const setSoundVolume = useCallback((vol: number) => {
+    ambientSoundEngine.setVolume(vol);
+    setSoundVolumeState(ambientSoundEngine.getVolume());
+  }, []);
+
+  return (
+    <SeasonThemeContext.Provider
+      value={{
+        season,
+        seasonMeta,
+        setSeason,
+        cycleSeason,
+        uiScale,
+        setUiScale,
+        toggleUiScale,
+        effectsEnabled,
+        setEffectsEnabled,
+        toggleEffects,
+        bannerCollapsed,
+        setBannerCollapsed,
+        toggleBannerCollapsed,
+        activeSoundTrack,
+        soundVolume,
+        playSoundTrack,
+        stopSoundTrack,
+        setSoundVolume,
+      }}
+    >
+      {children}
+    </SeasonThemeContext.Provider>
+  );
+};
+
+export function useSeasonTheme(): SeasonThemeContextValue {
+  const ctx = useContext(SeasonThemeContext);
+  if (!ctx) {
+    throw new Error('useSeasonTheme must be used inside SeasonThemeProvider');
+  }
+  return ctx;
+}
