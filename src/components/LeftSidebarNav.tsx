@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
+import { AdminUsageStatsWidget } from './AdminUsageStatsWidget';
 
 interface LeftSidebarNavProps {
   activeTab: string;
@@ -25,6 +26,7 @@ interface LeftSidebarNavProps {
   imageCount: number;
   isGuest?: boolean;
   authUser?: AuthUser | null;
+  authToken?: string | null;
   onOpenAuth?: () => void;
   onOpenAuthMode?: (mode: 'login' | 'register') => void;
   activeLayoutBlueprintName?: string | null;
@@ -44,6 +46,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
   imageCount,
   isGuest = false,
   authUser = null,
+  authToken = null,
   onOpenAuth,
   onOpenAuthMode,
   activeLayoutBlueprintName = null,
@@ -158,46 +161,54 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
           )}
         </div>
       )}
-    </nav>
-  );
 
-  const renderQuickFooter = (isMobile: boolean) => (
-    <div className="p-2.5 border-t border-[var(--season-border)] bg-slate-50/70 space-y-1.5 shrink-0">
-      {onOpenWeeklyLibrary && (
-        <button
-          type="button"
-          onClick={() => {
-            if (isMobile) onCloseMobile();
-            onOpenWeeklyLibrary();
-          }}
-          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <FolderArchive className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="truncate">Thư viện Giáo án</span>
-          </span>
-          {savedWeeksCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold tabular-nums shrink-0">
-              {savedWeeksCount}
-            </span>
+      {/* Quick Footer Actions (Thư viện Giáo án & Tìm nơi up giáo án mở) */}
+      {(onOpenWeeklyLibrary || onOpenOerPlatformSearch) && (
+        <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5">
+          {onOpenWeeklyLibrary && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) onCloseMobile();
+                onOpenWeeklyLibrary();
+              }}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <FolderArchive className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate">Thư viện Giáo án</span>
+              </span>
+              {savedWeeksCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold tabular-nums shrink-0">
+                  {savedWeeksCount}
+                </span>
+              )}
+            </button>
           )}
-        </button>
+
+          {onOpenOerPlatformSearch && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) onCloseMobile();
+                onOpenOerPlatformSearch();
+              }}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-200 bg-white hover:bg-blue-50 text-blue-900 text-xs font-bold flex items-center gap-2 transition cursor-pointer"
+            >
+              <Compass className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="truncate">Tìm nơi up giáo án mở</span>
+            </button>
+          )}
+        </div>
       )}
 
-      {onOpenOerPlatformSearch && (
-        <button
-          type="button"
-          onClick={() => {
-            if (isMobile) onCloseMobile();
-            onOpenOerPlatformSearch();
-          }}
-          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-200 bg-white hover:bg-blue-50 text-blue-900 text-xs font-bold flex items-center gap-2 transition cursor-pointer"
-        >
-          <Compass className="w-4 h-4 text-blue-600 shrink-0" />
-          <span className="truncate">Tìm nơi up giáo án mở</span>
-        </button>
-      )}
-    </div>
+      {/* Admin-only Usage Stats & Active Accounts (below Thư viện Giáo án & Đăng nhập) */}
+      <AdminUsageStatsWidget
+        authUser={authUser}
+        authToken={authToken}
+        activeTab={activeTab}
+      />
+    </nav>
   );
 
   return (
@@ -227,7 +238,6 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
           </div>
 
           {renderNavList(false)}
-          {renderQuickFooter(false)}
         </aside>
       ) : (
         /* Option 2 Collapsed State: Completely hidden sidebar + sleek edge arrow button to reopen */
@@ -262,7 +272,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
       {/* Mobile Slide-In Left Vertical Drawer */}
       {isMobileOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex no-print"
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex no-print"
           onClick={onCloseMobile}
         >
           <aside
@@ -296,7 +306,6 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
             </div>
 
             {renderNavList(true)}
-            {renderQuickFooter(true)}
           </aside>
         </div>
       )}

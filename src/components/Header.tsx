@@ -112,7 +112,26 @@ export const Header: React.FC<HeaderProps> = ({
     useSeasonTheme();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [isAppearanceStripOpen, setIsAppearanceStripOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('pe_smartplan_header_appearance_open') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleAppearanceStrip = () => {
+    setIsAppearanceStripOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('pe_smartplan_header_appearance_open', String(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isToolsMenuOpen) return;
@@ -417,96 +436,151 @@ export const Header: React.FC<HeaderProps> = ({
                     PE SmartPlan <span className="text-blue-600">2.0</span>
                   </h1>
                   <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
-                    Giáo án GDTC Tiểu học · GDPT 2018 · {seasonMeta.name}
+                    Giáo án GDTC Tiểu học · GDPT 2018
                   </p>
                 </div>
               </button>
             </div>
 
-            {/* Zone 2: Prominent 4-Season Theme Switcher (Xuân · Hạ · Thu · Đông) + Text Clarity Toggle */}
-            <div className="flex items-center gap-2 shrink-0">
-              <div
-                role="group"
-                aria-label="Chọn giao diện 4 mùa Xuân Hạ Thu Đông"
-                className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--season-surface-soft)] border border-[var(--season-border)]"
-              >
-                {SEASON_THEMES.map((item) => {
-                  const SeasonIcon = SEASON_ICON_MAP[item.id];
-                  const isActive = season === item.id;
-                  return (
+            {/* Zone 2: Flexible Arrow-Toggled Theme Switcher (Xuân · Hạ · Thu · Đông), Font Size & Relax Lounge */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isAppearanceStripOpen ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Chọn giao diện 4 mùa Xuân Hạ Thu Đông"
+                    className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--season-surface-soft)] border border-[var(--season-border)]"
+                  >
+                    {SEASON_THEMES.map((item) => {
+                      const SeasonIcon = SEASON_ICON_MAP[item.id];
+                      const isActive = season === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectSeason(item.id)}
+                          aria-pressed={isActive}
+                          title={item.shortLabel}
+                          style={
+                            isActive
+                              ? { backgroundColor: item.swatchPrimary, color: '#ffffff' }
+                              : undefined
+                          }
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                            isActive
+                              ? 'shadow-sm'
+                              : 'text-slate-700 hover:bg-white/90 hover:text-slate-950'
+                          }`}
+                        >
+                          <SeasonIcon
+                            className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`}
+                          />
+                          <span>{item.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleScale}
+                    aria-pressed={uiScale === 'large'}
+                    title={
+                      uiScale === 'large'
+                        ? 'Đang bật Cỡ chữ To rõ — Bấm để về cỡ chữ Chuẩn'
+                        : 'Bật Cỡ chữ To rõ hơn trên toàn bộ ứng dụng'
+                    }
+                    className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      uiScale === 'large'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-slate-950'
+                    }`}
+                  >
+                    <Type className="w-4 h-4 shrink-0" />
+                    <span className="hidden 2xl:inline">{uiScale === 'large' ? 'Chữ To' : 'Cỡ chữ'}</span>
+                  </button>
+
+                  {onOpenRelaxLounge && (
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => handleSelectSeason(item.id)}
-                      aria-pressed={isActive}
-                      title={`${item.name} — ${item.tagline}`}
-                      style={
-                        isActive
-                          ? { backgroundColor: item.swatchPrimary, color: '#ffffff' }
-                          : undefined
-                      }
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                        isActive
-                          ? 'shadow-sm'
-                          : 'text-slate-700 hover:bg-white/90 hover:text-slate-950'
+                      onClick={() => onOpenRelaxLounge('audio')}
+                      title="Mở Góc Thư Giãn Giáo Viên: Âm thanh 4 mùa, Video, Thở sâu & Giãn cơ 60 giây"
+                      className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                        activeSoundTrack
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-blue-800'
                       }`}
                     >
-                      <SeasonIcon
-                        className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`}
-                      />
-                      <span>{item.shortLabel}</span>
+                      {activeSoundTrack ? (
+                        <span className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+                          <span className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar" />
+                          <span
+                            className="w-0.5 h-2.5 bg-white rounded-full audio-eq-bar"
+                            style={{ animationDelay: '0.2s' }}
+                          />
+                          <span
+                            className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar"
+                            style={{ animationDelay: '0.4s' }}
+                          />
+                        </span>
+                      ) : (
+                        <Music2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      )}
+                      <span className="hidden xl:inline">Thư giãn</span>
                     </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleToggleScale}
-                aria-pressed={uiScale === 'large'}
-                title={
-                  uiScale === 'large'
-                    ? 'Đang bật Cỡ chữ To rõ — Bấm để về cỡ chữ Chuẩn'
-                    : 'Bật Cỡ chữ To rõ hơn trên toàn bộ ứng dụng'
-                }
-                className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                  uiScale === 'large'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                    : 'bg-white text-slate-700 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-slate-950'
-                }`}
-              >
-                <Type className="w-4 h-4 shrink-0" />
-                <span className="hidden 2xl:inline">{uiScale === 'large' ? 'Chữ To' : 'Cỡ chữ'}</span>
-              </button>
-
-              {onOpenRelaxLounge && (
-                <button
-                  type="button"
-                  onClick={() => onOpenRelaxLounge('audio')}
-                  title="Mở Góc Thư Giãn Giáo Viên: Âm thanh 4 mùa, Video, Thở sâu & Giãn cơ 60 giây"
-                  className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeSoundTrack
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-blue-800'
-                  }`}
-                >
-                  {activeSoundTrack ? (
-                    <span className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
-                      <span className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar" />
-                      <span
-                        className="w-0.5 h-2.5 bg-white rounded-full audio-eq-bar"
-                        style={{ animationDelay: '0.2s' }}
-                      />
-                      <span
-                        className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar"
-                        style={{ animationDelay: '0.4s' }}
-                      />
-                    </span>
-                  ) : (
-                    <Music2 className="w-4 h-4 text-blue-600 shrink-0" />
                   )}
-                  <span className="hidden xl:inline">Thư giãn</span>
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleAppearanceStrip}
+                    aria-expanded={true}
+                    aria-label="Thu gọn các nút chủ đề và thư giãn"
+                    title="Ẩn bớt nút chủ đề, cỡ chữ & thư giãn"
+                    className="min-h-[40px] min-w-[34px] px-2 rounded-xl border border-[var(--season-border)] bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </>
+              ) : (
+                <div className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--season-surface-soft)] border border-[var(--season-border)]">
+                  <button
+                    type="button"
+                    onClick={handleCycleSeasonMobile}
+                    style={{ backgroundColor: seasonMeta.swatchPrimary, color: '#ffffff' }}
+                    title={`Chủ đề ${seasonMeta.shortLabel} — Bấm để đổi nhanh`}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
+                  >
+                    <ActiveSeasonIcon className="w-3.5 h-3.5 text-white shrink-0" />
+                    <span>{seasonMeta.shortLabel}</span>
+                  </button>
+
+                  {onOpenRelaxLounge && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenRelaxLounge('audio')}
+                      title="Mở Góc Thư Giãn & Âm Thanh"
+                      className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                        activeSoundTrack
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'bg-white text-slate-700 hover:text-blue-800 border border-[var(--season-border)]'
+                      }`}
+                    >
+                      <Music2 className={`w-3.5 h-3.5 shrink-0 ${activeSoundTrack ? 'text-white' : 'text-blue-600'}`} />
+                      <span className="hidden lg:inline">Thư giãn</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={toggleAppearanceStrip}
+                    aria-expanded={false}
+                    aria-label="Mở rộng nút chọn chủ đề, cỡ chữ và thư giãn"
+                    title="Bấm mũi tên để mở rộng Chủ đề 4 mùa & Cỡ chữ"
+                    className="min-h-[36px] min-w-[32px] px-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-[var(--season-border)] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
               )}
             </div>
 

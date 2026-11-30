@@ -27,6 +27,7 @@ import { GlobalFloatingTextCaseBar } from './components/TextCaseToolbar';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
+import { AppFooterBanner } from './components/AppFooterBanner';
 import { RelaxationLoungeModal, FloatingMiniAudioBar } from './components/RelaxationLoungeModal';
 import {
   FormationDiagram,
@@ -153,10 +154,12 @@ import {
   deleteSavedWeekFromStores,
   buildWeeklyLibraryCatalog
 } from './utils/weeklyLibraryManager';
+import { consumeNewVisitFlag, pingUsageSession } from './services/usageStatsService';
 
 export default function App() {
   const {
     user: authUser,
+    token: authToken,
     isLoading: authLoading,
     pullWorkspace,
     pushWorkspace,
@@ -187,6 +190,51 @@ export default function App() {
     }
   });
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+  const initialVisitSentRef = useRef<boolean>(false);
+  const pendingServerVisitRef = useRef<boolean>(false);
+
+  // Offline-safe lightweight visit & active-presence heartbeat (never blocks UI or offline mode)
+  useEffect(() => {
+    if (authLoading) return;
+    if (!initialVisitSentRef.current) {
+      initialVisitSentRef.current = true;
+      if (consumeNewVisitFlag()) {
+        pendingServerVisitRef.current = true;
+      }
+    }
+
+    const sendPing = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const shouldCountVisit = pendingServerVisitRef.current;
+      pingUsageSession({
+        token: authToken,
+        activeTab,
+        isNewVisit: shouldCountVisit
+      })
+        .then((ok) => {
+          if (ok && shouldCountVisit) {
+            pendingServerVisitRef.current = false;
+          }
+        })
+        .catch(() => {});
+    };
+
+    const initTimer = window.setTimeout(sendPing, 400);
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sendPing();
+      }
+    }, 60_000);
+
+    const handleOnline = () => sendPing();
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(heartbeatId);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [authLoading, authUser?.id, authToken, activeTab]);
 
   const toggleLeftSidebar = () => {
     setIsLeftSidebarOpen((prev) => {
@@ -3233,6 +3281,7 @@ export default function App() {
           imageCount={images.length}
           isGuest={isAccessLocked}
           authUser={authUser}
+          authToken={authToken}
           onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
           onOpenAuthMode={(mode) => openAuthModal(isSubscriptionExpired ? 'billing' : mode, null)}
           activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
@@ -3248,6 +3297,8 @@ export default function App() {
           onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
           onQuickActionGenerator={() => handleTabChange('tab-generator')}
           showToast={showToast}
+          authUser={authUser}
+          authToken={authToken}
         />
 
         <div key={activeTab} className="flex-1 flex flex-col">
@@ -3649,6 +3700,17 @@ export default function App() {
           />
         )}
         </div>
+
+        <AppFooterBanner
+          authUser={authUser}
+          schoolSettings={schoolSettings}
+          currentWeek={week}
+          imageCount={images.length}
+          savedWeeksCount={savedLibraryWeeksCount}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+          onSelectTab={handleTabChange}
+        />
         </main>
       </div>
 

@@ -25,6 +25,19 @@ export interface SeasonThemeMeta {
   metaThemeColor: string;
 }
 
+export interface HeroBannerSlide {
+  id: string;
+  kind: 'season' | 'sport';
+  seasonId: SeasonThemeId;
+  shortLabel: string;
+  alt: string;
+  bannerImage: string;
+  objectPosition: string;
+  recommendedTrack: SoundTrackId;
+  swatchPrimary: string;
+  swatchSecondary: string;
+}
+
 export const SEASON_THEMES: SeasonThemeMeta[] = [
   {
     id: 'xuan',
@@ -94,6 +107,21 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     swatchSurface: '#EEF2FF',
     metaThemeColor: '#3730A3',
   },
+];
+
+export const HERO_BANNER_SLIDES: HeroBannerSlide[] = [
+  ...SEASON_THEMES.map((t) => ({
+    id: t.id,
+    kind: 'season' as const,
+    seasonId: t.id,
+    shortLabel: t.shortLabel,
+    alt: `Minh họa sân trường GDTC tiểu học ${t.shortLabel}`,
+    bannerImage: t.bannerImage,
+    objectPosition: 'object-center',
+    recommendedTrack: t.recommendedTrack,
+    swatchPrimary: t.swatchPrimary,
+    swatchSecondary: t.swatchSecondary,
+  })),
 ];
 
 const SEASON_STORAGE_KEY = 'pe_smartplan_season_theme';

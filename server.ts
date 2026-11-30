@@ -2359,6 +2359,8 @@ const RECOVERY_CODES_FILE = path.join(DATA_DIR, 'recovery_codes.json');
 const REG_NOTIFICATIONS_FILE = path.join(DATA_DIR, 'registration_notifications.json');
 const LICENSE_KEYS_FILE = path.join(DATA_DIR, 'license_keys.json');
 const PAYMENT_REQUESTS_FILE = path.join(DATA_DIR, 'payment_requests.json');
+const USAGE_ANALYTICS_FILE = path.join(DATA_DIR, 'usage_analytics.json');
+const BANNER_CONFIG_FILE = path.join(DATA_DIR, 'banner_config.json');
 const ADMIN_NOTIFICATION_EMAIL = 'lehung840110@gmail.com';
 const TRIAL_DURATION_DAYS = 120;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -2455,6 +2457,118 @@ function ensureAuthStorage() {
   if (!fs.existsSync(REG_NOTIFICATIONS_FILE)) fs.writeFileSync(REG_NOTIFICATIONS_FILE, '[]', 'utf8');
   if (!fs.existsSync(LICENSE_KEYS_FILE)) fs.writeFileSync(LICENSE_KEYS_FILE, '[]', 'utf8');
   if (!fs.existsSync(PAYMENT_REQUESTS_FILE)) fs.writeFileSync(PAYMENT_REQUESTS_FILE, '[]', 'utf8');
+  if (!fs.existsSync(USAGE_ANALYTICS_FILE)) {
+    fs.writeFileSync(
+      USAGE_ANALYTICS_FILE,
+      JSON.stringify({ totalVisits: 0, dailyVisits: {}, uniqueVisitors: {}, sessions: {}, updatedAt: Date.now() }, null, 2),
+      'utf8'
+    );
+  }
+}
+
+interface ActiveSessionPresence {
+  sessionKey: string;
+  clientId: string;
+  isGuest: boolean;
+  userId?: string;
+  email?: string;
+  fullName?: string;
+  schoolName?: string;
+  role?: 'teacher' | 'admin';
+  deviceType: 'mobile' | 'desktop';
+  activeTab: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  visitsCount: number;
+}
+
+interface UsageAnalyticsStore {
+  totalVisits: number;
+  dailyVisits: Record<string, number>;
+  uniqueVisitors: Record<string, number>;
+  sessions: Record<string, ActiveSessionPresence>;
+  updatedAt: number;
+}
+
+let usageAnalyticsCache: UsageAnalyticsStore | null = null;
+const recentVisitCooldownByClient = new Map<string, number>();
+
+function getVietnamDayKey(ts: number = Date.now()): string {
+  const vnTime = new Date(ts + 7 * 60 * 60 * 1000);
+  const y = vnTime.getUTCFullYear();
+  const m = String(vnTime.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vnTime.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function readUsageAnalytics(): UsageAnalyticsStore {
+  if (usageAnalyticsCache) return usageAnalyticsCache;
+  ensureAuthStorage();
+  try {
+    const raw = fs.readFileSync(USAGE_ANALYTICS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    usageAnalyticsCache = {
+      totalVisits: Number.isFinite(Number(parsed?.totalVisits)) ? Math.max(0, Number(parsed.totalVisits)) : 0,
+      dailyVisits: parsed?.dailyVisits && typeof parsed.dailyVisits === 'object' ? parsed.dailyVisits : {},
+      uniqueVisitors: parsed?.uniqueVisitors && typeof parsed.uniqueVisitors === 'object' ? parsed.uniqueVisitors : {},
+      sessions: parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+      updatedAt: Number(parsed?.updatedAt) || Date.now()
+    };
+  } catch {
+    usageAnalyticsCache = {
+      totalVisits: 0,
+      dailyVisits: {},
+      uniqueVisitors: {},
+      sessions: {},
+      updatedAt: Date.now()
+    };
+  }
+  return usageAnalyticsCache;
+}
+
+function writeUsageAnalytics(store: UsageAnalyticsStore) {
+  ensureAuthStorage();
+  // Prune dailyVisits to most recent 90 days
+  const dayKeys = Object.keys(store.dailyVisits).sort();
+  if (dayKeys.length > 90) {
+    for (const oldKey of dayKeys.slice(0, dayKeys.length - 90)) {
+      delete store.dailyVisits[oldKey];
+    }
+  }
+  // Cap uniqueVisitors to 2000 most recent devices
+  const visitorEntries = Object.entries(store.uniqueVisitors);
+  if (visitorEntries.length > 2000) {
+    visitorEntries.sort((a, b) => b[1] - a[1]);
+    store.uniqueVisitors = Object.fromEntries(visitorEntries.slice(0, 2000));
+  }
+  // Cap sessions to 500 most recent entries
+  const sessionEntries = Object.entries(store.sessions);
+  if (sessionEntries.length > 500) {
+    sessionEntries.sort((a, b) => (b[1]?.lastSeenAt || 0) - (a[1]?.lastSeenAt || 0));
+    store.sessions = Object.fromEntries(sessionEntries.slice(0, 500));
+  }
+  store.updatedAt = Date.now();
+  usageAnalyticsCache = store;
+  try {
+    const tmpFile = `${USAGE_ANALYTICS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmpFile, USAGE_ANALYTICS_FILE);
+  } catch (err) {
+    console.warn('Could not persist usage analytics:', err);
+  }
+}
+
+function markUserPresenceOffline(userId?: string | null) {
+  if (!userId) return;
+  const store = readUsageAnalytics();
+  const key = `user:${userId}`;
+  if (store.sessions[key]) {
+    store.sessions[key] = {
+      ...store.sessions[key],
+      lastSeenAt: Math.min(store.sessions[key].lastSeenAt, Date.now() - 10 * 60 * 1000)
+    };
+    writeUsageAnalytics(store);
+  }
 }
 
 function readPaymentRequests(): StoredPaymentProofRequest[] {
@@ -3269,6 +3383,10 @@ app.post('/api/auth/notifications/:id/confirm', (req: Request, res: Response) =>
 });
 
 app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  if (authUser) {
+    markUserPresenceOffline(authUser.id);
+  }
   const secureAttrs = isHttpsRequest(req) ? '; SameSite=None; Secure' : '; SameSite=Lax';
   res.setHeader('Set-Cookie', `gdtc_session=; Path=/; HttpOnly${secureAttrs}; Max-Age=0`);
   return res.json({ success: true });
@@ -3580,6 +3698,445 @@ app.post('/api/admin/extend-user', (req: Request, res: Response) => {
   return res.json({
     success: true,
     user: toPublicUser(users[idx])
+  });
+});
+
+// Lightweight session visit & active-presence heartbeat (never exposes other users' data)
+app.post('/api/analytics/ping', (req: Request, res: Response) => {
+  const rawClientId = String(req.body?.clientId || '').trim();
+  const clientId = /^[a-zA-Z0-9_-]{4,64}$/.test(rawClientId)
+    ? rawClientId
+    : `anon_${crypto.randomBytes(6).toString('hex')}`;
+  const deviceType: 'mobile' | 'desktop' = req.body?.deviceType === 'mobile' ? 'mobile' : 'desktop';
+  const rawTab = String(req.body?.activeTab || '').trim().slice(0, 48);
+  const activeTab = /^[a-zA-Z0-9_-]+$/.test(rawTab) ? rawTab : 'tab-generator';
+  const isNewVisit = Boolean(req.body?.isNewVisit);
+
+  // Always derive account identity strictly from server-verified auth token (never trust client body)
+  const authUser = authenticateRequest(req);
+  const now = Date.now();
+  const store = readUsageAnalytics();
+
+  let countedVisit = false;
+  if (isNewVisit) {
+    const lastVisitTs = recentVisitCooldownByClient.get(clientId) || 0;
+    if (now - lastVisitTs > 30_000) {
+      recentVisitCooldownByClient.set(clientId, now);
+      if (recentVisitCooldownByClient.size > 2000) {
+        for (const [cid, ts] of recentVisitCooldownByClient.entries()) {
+          if (now - ts > 120_000) recentVisitCooldownByClient.delete(cid);
+        }
+      }
+      store.totalVisits += 1;
+      const dayKey = getVietnamDayKey(now);
+      store.dailyVisits[dayKey] = (store.dailyVisits[dayKey] || 0) + 1;
+      countedVisit = true;
+    }
+  }
+
+  store.uniqueVisitors[clientId] = now;
+
+  if (authUser) {
+    const userKey = `user:${authUser.id}`;
+    const guestKey = `guest:${clientId}`;
+    if (store.sessions[guestKey]) {
+      delete store.sessions[guestKey];
+    }
+    const existing = store.sessions[userKey];
+    store.sessions[userKey] = {
+      sessionKey: userKey,
+      clientId,
+      isGuest: false,
+      userId: authUser.id,
+      email: authUser.email,
+      fullName: authUser.fullName,
+      schoolName: authUser.schoolName,
+      role: authUser.email === ADMIN_NOTIFICATION_EMAIL ? 'admin' : authUser.role,
+      deviceType,
+      activeTab,
+      firstSeenAt: existing?.firstSeenAt || now,
+      lastSeenAt: now,
+      visitsCount: (existing?.visitsCount || 0) + (countedVisit ? 1 : existing ? 0 : 1)
+    };
+  } else {
+    const guestKey = `guest:${clientId}`;
+    const existing = store.sessions[guestKey];
+    store.sessions[guestKey] = {
+      sessionKey: guestKey,
+      clientId,
+      isGuest: true,
+      deviceType,
+      activeTab,
+      firstSeenAt: existing?.firstSeenAt || now,
+      lastSeenAt: now,
+      visitsCount: (existing?.visitsCount || 0) + (countedVisit ? 1 : existing ? 0 : 1)
+    };
+  }
+
+  writeUsageAnalytics(store);
+
+  return res.json({
+    success: true,
+    recorded: true
+  });
+});
+
+// Admin-only usage statistics: total visits, online accounts & recent accounts
+app.get('/api/admin/usage-stats', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const isAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền xem thống kê truy cập.'
+    });
+  }
+
+  const now = Date.now();
+  const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+  const store = readUsageAnalytics();
+  const todayKey = getVietnamDayKey(now);
+  const todayVisits = store.dailyVisits[todayKey] || 0;
+
+  // Compute 7-day rolling visit series (Vietnam timezone UTC+7, oldest -> today)
+  const last7DaysSeries: Array<{ dateKey: string; label: string; visits: number }> = [];
+  const last7DayKeysSet = new Set<string>();
+  let last7DaysVisits = 0;
+  for (let i = 6; i >= 0; i--) {
+    const ts = now - i * DAY_MS;
+    const dateKey = getVietnamDayKey(ts);
+    const [, mm, dd] = dateKey.split('-');
+    const visits = Math.max(0, Number(store.dailyVisits[dateKey]) || 0);
+    last7DayKeysSet.add(dateKey);
+    last7DaysVisits += visits;
+    last7DaysSeries.push({
+      dateKey,
+      label: `${dd}/${mm}`,
+      visits
+    });
+  }
+
+  const allSessions = Object.values(store.sessions);
+  const onlineGuestsCount = allSessions.filter(
+    (s) => s.isGuest && now - (s.lastSeenAt || 0) <= ONLINE_WINDOW_MS
+  ).length;
+
+  const sessionByEmail = new Map<string, ActiveSessionPresence>();
+  for (const s of allSessions) {
+    if (!s.isGuest && s.email) {
+      const emailKey = s.email.toLowerCase();
+      const prev = sessionByEmail.get(emailKey);
+      if (!prev || (s.lastSeenAt || 0) > (prev.lastSeenAt || 0)) {
+        sessionByEmail.set(emailKey, s);
+      }
+    }
+  }
+
+  const storedUsers = readUsersList();
+  const mergedMap = new Map<
+    string,
+    {
+      id: string;
+      email: string;
+      fullName: string;
+      schoolName: string;
+      role: 'teacher' | 'admin';
+      deviceType: 'mobile' | 'desktop';
+      activeTab: string;
+      lastSeenAt: number;
+      createdAt: number;
+      visitsCount: number;
+      isOnline: boolean;
+    }
+  >();
+
+  for (const u of storedUsers) {
+    const emailKey = u.email.toLowerCase();
+    const sess = sessionByEmail.get(emailKey);
+    const lastSeenAt = Math.max(sess?.lastSeenAt || 0, u.lastLoginAt || u.createdAt || 0);
+    const isOnline = Boolean(sess && now - sess.lastSeenAt <= ONLINE_WINDOW_MS);
+    mergedMap.set(emailKey, {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      schoolName: u.schoolName || '',
+      role: u.email === ADMIN_NOTIFICATION_EMAIL ? 'admin' : u.role,
+      deviceType: sess?.deviceType || 'desktop',
+      activeTab: sess?.activeTab || '',
+      lastSeenAt,
+      createdAt: u.createdAt || lastSeenAt,
+      visitsCount: sess?.visitsCount || 1,
+      isOnline
+    });
+  }
+
+  for (const [emailKey, sess] of sessionByEmail.entries()) {
+    if (!mergedMap.has(emailKey)) {
+      const isOnline = now - sess.lastSeenAt <= ONLINE_WINDOW_MS;
+      mergedMap.set(emailKey, {
+        id: sess.userId || sess.sessionKey,
+        email: sess.email || emailKey,
+        fullName: sess.fullName || emailKey.split('@')[0],
+        schoolName: sess.schoolName || '',
+        role: sess.role || 'teacher',
+        deviceType: sess.deviceType,
+        activeTab: sess.activeTab,
+        lastSeenAt: sess.lastSeenAt,
+        createdAt: sess.firstSeenAt,
+        visitsCount: sess.visitsCount || 1,
+        isOnline
+      });
+    }
+  }
+
+  const allAccounts = Array.from(mergedMap.values()).sort((a, b) => {
+    if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+    return (b.lastSeenAt || 0) - (a.lastSeenAt || 0);
+  });
+
+  const activeAccounts = allAccounts.filter((a) => a.isOnline);
+  const loggedInTodayCount = allAccounts.filter(
+    (a) => a.isOnline || (a.lastSeenAt > 0 && getVietnamDayKey(a.lastSeenAt) === todayKey)
+  ).length;
+  const loggedIn7DaysCount = allAccounts.filter(
+    (a) => a.isOnline || (a.lastSeenAt > 0 && last7DayKeysSet.has(getVietnamDayKey(a.lastSeenAt)))
+  ).length;
+
+  return res.json({
+    success: true,
+    stats: {
+      totalVisits: store.totalVisits,
+      todayVisits,
+      last7DaysVisits,
+      last7DaysSeries,
+      uniqueDevices: Object.keys(store.uniqueVisitors).length,
+      onlineAccountsCount: activeAccounts.length,
+      onlineGuestsCount,
+      totalRegisteredAccounts: allAccounts.length,
+      totalLoggedInAccounts: allAccounts.length,
+      loggedInTodayCount,
+      loggedIn7DaysCount,
+      activeAccounts: activeAccounts.slice(0, 100),
+      recentAccounts: allAccounts.slice(0, 100),
+      serverTime: now
+    }
+  });
+});
+
+type StoredBannerMediaType = 'image' | 'gif' | 'video';
+
+interface StoredCustomBannerSlide {
+  id: string;
+  label: string;
+  imageUrl: string;
+  mediaType: StoredBannerMediaType;
+}
+
+interface StoredBannerConfig {
+  widthPercent: number;
+  heightDesktop: number;
+  heightMobile: number;
+  footerHeightDesktop: number;
+  footerHeightMobile: number;
+  objectFit: 'cover' | 'contain';
+  objectPosition: 'top' | 'center' | 'bottom';
+  displayMode: 'custom_only' | 'merge_default';
+  hiddenDefaultIds: string[];
+  showInFooter: boolean;
+  footerCaption: string;
+  customSlides: StoredCustomBannerSlide[];
+  updatedAt: number;
+}
+
+const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
+  widthPercent: 100,
+  heightDesktop: 280,
+  heightMobile: 232,
+  footerHeightDesktop: 176,
+  footerHeightMobile: 136,
+  objectFit: 'cover',
+  objectPosition: 'center',
+  displayMode: 'merge_default',
+  hiddenDefaultIds: [],
+  showInFooter: true,
+  footerCaption: '',
+  customSlides: [],
+  updatedAt: 0
+};
+
+const VALID_DEFAULT_BANNER_IDS = new Set(['xuan', 'ha', 'thu', 'dong']);
+
+let bannerConfigCache: StoredBannerConfig | null = null;
+
+function inferBannerMediaType(url: string, declared?: any): StoredBannerMediaType {
+  const lower = url.trim().toLowerCase();
+  if (lower.startsWith('data:video/')) return 'video';
+  if (lower.startsWith('data:image/gif')) return 'gif';
+  if (lower.startsWith('data:image/')) return 'image';
+  if (declared === 'video' || declared === 'gif' || declared === 'image') return declared;
+  if (/\.(mp4|webm)(\?|#|$)/i.test(lower)) return 'video';
+  if (/\.gif(\?|#|$)/i.test(lower)) return 'gif';
+  return 'image';
+}
+
+function isSafeBannerImageUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  // Safe static raster images (strictly excludes svg+xml)
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 2_800_000;
+  }
+  // Safe animated GIFs
+  if (/^data:image\/gif;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 8_500_000;
+  }
+  // Safe short looping videos (~5s MP4/WebM)
+  if (/^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 16_000_000;
+  }
+  // Safe HTTPS external media URLs
+  if (trimmed.length <= 1024) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function sanitizeBannerConfig(raw: any): StoredBannerConfig {
+  const clampInt = (val: any, min: number, max: number, fallback: number): number => {
+    const num = Math.round(Number(val));
+    if (!Number.isFinite(num)) return fallback;
+    return Math.min(max, Math.max(min, num));
+  };
+
+  const objectFit: 'cover' | 'contain' = raw?.objectFit === 'contain' ? 'contain' : 'cover';
+  const objectPosition: 'top' | 'center' | 'bottom' =
+    raw?.objectPosition === 'top' || raw?.objectPosition === 'bottom' ? raw.objectPosition : 'center';
+  const displayMode: 'custom_only' | 'merge_default' =
+    raw?.displayMode === 'custom_only' ? 'custom_only' : 'merge_default';
+
+  const rawHidden = Array.isArray(raw?.hiddenDefaultIds) ? raw.hiddenDefaultIds : [];
+  const hiddenDefaultIds = Array.from(
+    new Set(
+      rawHidden
+        .map((id: any) => String(id || '').trim().toLowerCase())
+        .filter((id: string) => VALID_DEFAULT_BANNER_IDS.has(id))
+    )
+  ) as string[];
+
+  const showInFooter = raw?.showInFooter === undefined ? true : Boolean(raw.showInFooter);
+  const footerCaption = String(raw?.footerCaption || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 140);
+
+  const rawSlides = Array.isArray(raw?.customSlides) ? raw.customSlides : [];
+  const customSlides: StoredCustomBannerSlide[] = [];
+  for (let i = 0; i < rawSlides.length && customSlides.length < 8; i++) {
+    const item = rawSlides[i];
+    if (!item || typeof item !== 'object') continue;
+    const imageUrl = String(item.imageUrl || '').trim();
+    if (!isSafeBannerImageUrl(imageUrl)) continue;
+    const rawId = String(item.id || '').trim();
+    const id = /^[a-zA-Z0-9_-]{3,48}$/.test(rawId)
+      ? rawId
+      : `custom_slide_${Date.now()}_${i}`;
+    const label = String(item.label || `Banner ${customSlides.length + 1}`)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 60) || `Banner ${customSlides.length + 1}`;
+    const mediaType = inferBannerMediaType(imageUrl, item.mediaType);
+    customSlides.push({ id, label, imageUrl, mediaType });
+  }
+
+  return {
+    widthPercent: clampInt(raw?.widthPercent, 40, 100, DEFAULT_STORED_BANNER_CONFIG.widthPercent),
+    heightDesktop: clampInt(raw?.heightDesktop, 140, 560, DEFAULT_STORED_BANNER_CONFIG.heightDesktop),
+    heightMobile: clampInt(raw?.heightMobile, 120, 420, DEFAULT_STORED_BANNER_CONFIG.heightMobile),
+    footerHeightDesktop: clampInt(
+      raw?.footerHeightDesktop,
+      100,
+      360,
+      DEFAULT_STORED_BANNER_CONFIG.footerHeightDesktop
+    ),
+    footerHeightMobile: clampInt(
+      raw?.footerHeightMobile,
+      90,
+      260,
+      DEFAULT_STORED_BANNER_CONFIG.footerHeightMobile
+    ),
+    objectFit,
+    objectPosition,
+    displayMode,
+    hiddenDefaultIds,
+    showInFooter,
+    footerCaption,
+    customSlides,
+    updatedAt: Number(raw?.updatedAt) || Date.now()
+  };
+}
+
+function readBannerConfig(): StoredBannerConfig {
+  if (bannerConfigCache) return bannerConfigCache;
+  ensureAuthStorage();
+  try {
+    if (!fs.existsSync(BANNER_CONFIG_FILE)) {
+      bannerConfigCache = { ...DEFAULT_STORED_BANNER_CONFIG };
+      return bannerConfigCache;
+    }
+    const raw = fs.readFileSync(BANNER_CONFIG_FILE, 'utf8');
+    bannerConfigCache = sanitizeBannerConfig(JSON.parse(raw));
+  } catch {
+    bannerConfigCache = { ...DEFAULT_STORED_BANNER_CONFIG };
+  }
+  return bannerConfigCache;
+}
+
+function writeBannerConfig(config: StoredBannerConfig) {
+  ensureAuthStorage();
+  const clean = sanitizeBannerConfig({ ...config, updatedAt: Date.now() });
+  bannerConfigCache = clean;
+  try {
+    const tmpFile = `${BANNER_CONFIG_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(clean, null, 2), 'utf8');
+    fs.renameSync(tmpFile, BANNER_CONFIG_FILE);
+  } catch (err) {
+    console.warn('Could not persist banner config:', err);
+  }
+  return clean;
+}
+
+// Public read for banner layout & custom images/GIFs/videos
+app.get('/api/banner-config', (_req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    config: readBannerConfig()
+  });
+});
+
+// Admin-only update for banner media, hidden default slides & width/height settings
+app.put('/api/admin/banner-config', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const isAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền tùy chỉnh ảnh và kích thước banner.'
+    });
+  }
+
+  const saved = writeBannerConfig(req.body?.config ?? req.body);
+  return res.json({
+    success: true,
+    config: saved
   });
 });
 
