@@ -71,6 +71,7 @@ import {
 } from '../data/formationDiagrams';
 import { getAssetBindingRegistry, mergeAssetBindingRegistry } from '../utils/assetBindingRegistry';
 import { sortLibraryImages, LibrarySortMode } from '../utils/libraryImageOrder';
+import type { RepoSyncState } from '../services/sharedLibrarySyncService';
 
 interface TabImageLibraryProps {
   images: SgkImageItem[];
@@ -81,6 +82,9 @@ interface TabImageLibraryProps {
   onOpenCloudSync?: () => void;
   cloudSyncConnected?: boolean;
   cloudSyncing?: boolean;
+  isAdminOwner?: boolean;
+  repoSyncState?: RepoSyncState;
+  onPublishLibraryToRepo?: () => void;
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
@@ -434,6 +438,9 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   onOpenCloudSync,
   cloudSyncConnected = false,
   cloudSyncing = false,
+  isAdminOwner = false,
+  repoSyncState,
+  onPublishLibraryToRepo,
   isGuest = false,
   onRequireAuth,
   showToast,
@@ -1648,7 +1655,56 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {isAdminOwner && onPublishLibraryToRepo && repoSyncState && repoSyncState.phase !== 'vercel_synced' && (
+              <button
+                type="button"
+                onClick={onPublishLibraryToRepo}
+                disabled={repoSyncState.phase === 'syncing' || repoSyncState.phase === 'checking'}
+                title="Tự động lưu toàn bộ ảnh vào thư mục dự án (/public/sgk-library/) để khi đẩy GitHub → Vercel hiển thị đủ 100% ảnh"
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer disabled:opacity-75 ${
+                  repoSyncState.phase === 'synced'
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : repoSyncState.phase === 'error'
+                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                      : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
+                }`}
+              >
+                {repoSyncState.phase === 'syncing' || repoSyncState.phase === 'checking' ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>
+                      {repoSyncState.progressTotal > 0
+                        ? `Đang lưu Vercel (${repoSyncState.progressCurrent}/${repoSyncState.progressTotal})...`
+                        : 'Đang đồng bộ Vercel...'}
+                    </span>
+                  </>
+                ) : repoSyncState.phase === 'synced' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Đã lưu {repoSyncState.publishedCount} ảnh · Sẵn sàng Vercel</span>
+                  </>
+                ) : repoSyncState.phase === 'error' ? (
+                  <>
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>Thử đồng bộ Vercel lại</span>
+                  </>
+                ) : (
+                  <>
+                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    <span>Lưu đồng bộ Vercel</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {repoSyncState?.phase === 'vercel_synced' && (
+              <span className="min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Đã đồng bộ Vercel ({images.length} ảnh)</span>
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1680,6 +1736,38 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Live Vercel Auto-Sync Progress Banner (shown while uploading images to /public/sgk-library/) */}
+        {isAdminOwner && repoSyncState && (repoSyncState.phase === 'syncing' || repoSyncState.phase === 'error') && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              repoSyncState.phase === 'error'
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-sky-50 border-sky-200 text-sky-900'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {repoSyncState.phase === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 text-sky-600 animate-spin shrink-0" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              )}
+              <span className="font-semibold truncate">
+                {repoSyncState.message || 'Đang đồng bộ ảnh vào dự án để đẩy lên Vercel...'}
+              </span>
+            </div>
+            {repoSyncState.phase === 'syncing' && repoSyncState.progressTotal > 0 && (
+              <div className="w-full sm:w-44 h-2 bg-sky-100 rounded-full overflow-hidden shrink-0">
+                <div
+                  className="h-full bg-sky-600 transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.round((repoSyncState.progressCurrent / repoSyncState.progressTotal) * 100))}%`
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Grade Quick Filter Tabs */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">

@@ -4209,6 +4209,415 @@ app.put('/api/admin/banner-config', (req: Request, res: Response) => {
 });
 
 // ============================================================
+// SHARED SGK IMAGE LIBRARY -> STATIC PROJECT REPO PUBLISHER
+// Persists Admin's full image library into /public/sgk-library/
+// so GitHub -> Vercel deploys carry 100% of images automatically
+// ============================================================
+const PUBLIC_SGK_LIB_DIR = path.resolve(__dirname, 'public', 'sgk-library');
+const PUBLIC_SGK_LIB_FILES_DIR = path.resolve(PUBLIC_SGK_LIB_DIR, 'files');
+const PUBLIC_SGK_LIB_CATALOG = path.resolve(PUBLIC_SGK_LIB_DIR, 'catalog.json');
+
+const SAFE_FILE_KEY_RE = /^[a-zA-Z0-9_-]{3,80}$/;
+const SAFE_STATIC_FILE_URL_RE = /^\/sgk-library\/files\/([a-zA-Z0-9_-]{3,80}\.(png|jpg|webp|gif))$/;
+const ALLOWED_RASTER_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
+const MAX_SINGLE_SGK_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB max per image
+const MAX_UPLOAD_BATCH_ITEMS = 20;
+const MAX_CATALOG_IMAGES = 1500;
+
+function ensurePublicSgkLibraryDirs() {
+  if (!fs.existsSync(PUBLIC_SGK_LIB_DIR)) {
+    fs.mkdirSync(PUBLIC_SGK_LIB_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(PUBLIC_SGK_LIB_FILES_DIR)) {
+    fs.mkdirSync(PUBLIC_SGK_LIB_FILES_DIR, { recursive: true });
+  }
+}
+
+function isPathInsideDir(baseDir: string, targetPath: string): boolean {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path.sep);
+}
+
+function detectRasterMagicExt(buf: Buffer, declaredMime: string): 'png' | 'jpg' | 'webp' | 'gif' | null {
+  if (buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'jpg';
+  }
+  // GIF: GIF87a / GIF89a
+  if (
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'gif';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'webp';
+  }
+  void declaredMime;
+  return null;
+}
+
+function listExistingSharedLibraryFiles(): Record<string, string> {
+  ensurePublicSgkLibraryDirs();
+  const map: Record<string, string> = {};
+  try {
+    const entries = fs.readdirSync(PUBLIC_SGK_LIB_FILES_DIR);
+    for (const name of entries) {
+      const match = name.match(/^([a-zA-Z0-9_-]{3,80})\.(png|jpg|webp|gif)$/);
+      if (match) {
+        map[match[1]] = `/sgk-library/files/${name}`;
+      }
+    }
+  } catch {}
+  return map;
+}
+
+function readPublishedCatalogSummary(): {
+  count: number;
+  fingerprint: string;
+  updatedAt: number;
+} {
+  try {
+    if (!fs.existsSync(PUBLIC_SGK_LIB_CATALOG)) {
+      return { count: 0, fingerprint: '', updatedAt: 0 };
+    }
+    const raw = fs.readFileSync(PUBLIC_SGK_LIB_CATALOG, 'utf8');
+    const parsed = JSON.parse(raw);
+    const imagesArr = Array.isArray(parsed?.images) ? parsed.images : [];
+    return {
+      count: imagesArr.length,
+      fingerprint: typeof parsed?.fingerprint === 'string' ? parsed.fingerprint : '',
+      updatedAt: Number(parsed?.updatedAt) || 0
+    };
+  } catch {
+    return { count: 0, fingerprint: '', updatedAt: 0 };
+  }
+}
+
+function isSafeCatalogImageUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (trimmed.length === 0 || trimmed.length > 2 * 1024 * 1024) return false;
+  if (SAFE_STATIC_FILE_URL_RE.test(trimmed)) return true;
+  if (trimmed.startsWith('/assets/') && !trimmed.includes('..') && !trimmed.includes('\\')) {
+    return true;
+  }
+  if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) return true;
+  if (ALLOWED_RASTER_DATA_URL_RE.test(trimmed)) return true;
+  if (trimmed.startsWith('data:image/svg+xml')) {
+    // Allow built-in vector formation diagrams only when free of active script/event vectors
+    const decoded = (() => {
+      try {
+        if (trimmed.includes(';base64,')) {
+          return Buffer.from(trimmed.split(';base64,')[1] || '', 'base64').toString('utf8');
+        }
+        return decodeURIComponent(trimmed.split(',')[1] || '');
+      } catch {
+        return trimmed;
+      }
+    })();
+    if (/<script\b|javascript:|on[a-z]+\s*=|<foreignObject\b/i.test(decoded)) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function sanitizeCatalogImageItem(raw: any): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 120) : '';
+  const imgUrl = typeof raw.imgUrl === 'string' ? raw.imgUrl.trim() : '';
+  if (!id || !isSafeCatalogImageUrl(imgUrl)) return null;
+
+  const allowedFolders = new Set([
+    'kyThuat',
+    'luyenTap',
+    'vanDung',
+    'khoiDong',
+    'troChoi',
+    'troChoiKhoiDong'
+  ]);
+  const allowedCategories = new Set([
+    'dong_tac',
+    'tap_luyen',
+    'tro_choi',
+    'van_dung',
+    'khoi_dong',
+    'tro_choi_khoi_dong'
+  ]);
+
+  const item: Record<string, unknown> = {
+    id,
+    title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 260) : 'Ảnh SGK GDTC',
+    grade: typeof raw.grade === 'string' && /^[1-5]$/.test(raw.grade.trim()) ? raw.grade.trim() : '1',
+    category: allowedCategories.has(raw.category) ? raw.category : 'dong_tac',
+    imgUrl,
+    caption: typeof raw.caption === 'string' ? raw.caption.trim().slice(0, 1000) : '',
+    selected: false
+  };
+
+  if (typeof raw.topicId === 'string' && raw.topicId.trim()) {
+    item.topicId = raw.topicId.trim().slice(0, 120);
+  }
+  if (typeof raw.topicTitle === 'string' && raw.topicTitle.trim()) {
+    item.topicTitle = raw.topicTitle.trim().slice(0, 220);
+  }
+  if (typeof raw.lessonId === 'string' && raw.lessonId.trim()) {
+    item.lessonId = raw.lessonId.trim().slice(0, 120);
+  }
+  if (typeof raw.lessonTitle === 'string' && raw.lessonTitle.trim()) {
+    item.lessonTitle = raw.lessonTitle.trim().slice(0, 260);
+  }
+  if (typeof raw.folder === 'string' && allowedFolders.has(raw.folder)) {
+    item.folder = raw.folder;
+  }
+  if (typeof raw.page === 'number' && Number.isFinite(raw.page) && raw.page >= 0 && raw.page <= 500) {
+    item.page = Math.round(raw.page);
+  }
+  if (typeof raw.sortOrder === 'number' && Number.isFinite(raw.sortOrder)) {
+    item.sortOrder = Math.round(raw.sortOrder);
+  }
+  if (Array.isArray(raw.matchKeywords)) {
+    const cleanKeywords = raw.matchKeywords
+      .filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0)
+      .map((k: string) => k.trim().slice(0, 80))
+      .slice(0, 30);
+    if (cleanKeywords.length > 0) {
+      item.matchKeywords = cleanKeywords;
+    }
+  }
+  if (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)) {
+    item.createdAt = Math.round(raw.createdAt);
+  }
+  if (typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)) {
+    item.updatedAt = Math.round(raw.updatedAt);
+  }
+
+  return item;
+}
+
+// Read-only status endpoint used by the client to detect writable AI Studio workspace vs Vercel static CDN
+app.get('/api/shared-library/status', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const summary = readPublishedCatalogSummary();
+  const existingFilesByKey = listExistingSharedLibraryFiles();
+  return res.json({
+    available: true,
+    count: summary.count,
+    fingerprint: summary.fingerprint,
+    updatedAt: summary.updatedAt,
+    existingFilesByKey
+  });
+});
+
+// Admin-only batch upload of raster images into /public/sgk-library/files/
+app.post('/api/admin/shared-library/upload-batch', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const isAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền lưu kho ảnh dùng chung vào dự án.'
+    });
+  }
+
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (items.length === 0) {
+    return res.json({ success: true, savedUrls: {}, savedCount: 0 });
+  }
+  if (items.length > MAX_UPLOAD_BATCH_ITEMS) {
+    return res.status(400).json({
+      success: false,
+      error: `Mỗi lượt chỉ cho phép tải tối đa ${MAX_UPLOAD_BATCH_ITEMS} ảnh.`
+    });
+  }
+
+  ensurePublicSgkLibraryDirs();
+  const savedUrls: Record<string, string> = {};
+  let savedCount = 0;
+
+  for (const entry of items) {
+    const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+    const fileKey = typeof entry?.fileKey === 'string' ? entry.fileKey.trim() : '';
+    const dataUrl = typeof entry?.dataUrl === 'string' ? entry.dataUrl.trim() : '';
+
+    if (!id || !SAFE_FILE_KEY_RE.test(fileKey)) continue;
+    const match = dataUrl.match(ALLOWED_RASTER_DATA_URL_RE);
+    if (!match) continue;
+
+    const declaredMime = match[1].toLowerCase();
+    const base64Payload = match[2].replace(/\s+/g, '');
+    const buffer = Buffer.from(base64Payload, 'base64');
+    if (buffer.length < 12 || buffer.length > MAX_SINGLE_SGK_IMAGE_BYTES) continue;
+
+    const verifiedExt = detectRasterMagicExt(buffer, declaredMime);
+    if (!verifiedExt) continue;
+
+    const fileName = `${fileKey}.${verifiedExt}`;
+    const destPath = path.resolve(PUBLIC_SGK_LIB_FILES_DIR, fileName);
+    if (!isPathInsideDir(PUBLIC_SGK_LIB_FILES_DIR, destPath)) continue;
+
+    try {
+      if (!fs.existsSync(destPath)) {
+        const tmpPath = `${destPath}.tmp`;
+        fs.writeFileSync(tmpPath, buffer);
+        fs.renameSync(tmpPath, destPath);
+      }
+      savedUrls[id] = `/sgk-library/files/${fileName}`;
+      savedCount++;
+    } catch (err) {
+      console.warn('Could not write shared library image:', fileName, err);
+    }
+  }
+
+  return res.json({
+    success: true,
+    savedUrls,
+    savedCount
+  });
+});
+
+// Admin-only atomic commit of /public/sgk-library/catalog.json + safe orphan file cleanup
+app.post('/api/admin/shared-library/commit', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const isAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền cập nhật danh mục kho ảnh Vercel.'
+    });
+  }
+
+  const rawImages = Array.isArray(req.body?.images) ? req.body.images : null;
+  if (!rawImages) {
+    return res.status(400).json({
+      success: false,
+      error: 'Danh sách ảnh không hợp lệ.'
+    });
+  }
+  if (rawImages.length > MAX_CATALOG_IMAGES) {
+    return res.status(400).json({
+      success: false,
+      error: `Thư viện vượt quá giới hạn tối đa ${MAX_CATALOG_IMAGES} ảnh.`
+    });
+  }
+
+  ensurePublicSgkLibraryDirs();
+
+  const seenIds = new Set<string>();
+  const sanitizedImages: Record<string, unknown>[] = [];
+  const referencedFileNames = new Set<string>();
+
+  for (const raw of rawImages) {
+    const clean = sanitizeCatalogImageItem(raw);
+    if (!clean) continue;
+    const cleanId = clean.id as string;
+    if (seenIds.has(cleanId)) continue;
+    seenIds.add(cleanId);
+    sanitizedImages.push(clean);
+
+    const urlStr = clean.imgUrl as string;
+    const fileMatch = urlStr.match(SAFE_STATIC_FILE_URL_RE);
+    if (fileMatch) {
+      referencedFileNames.add(fileMatch[1]);
+    }
+  }
+
+  const removedDefaultIds = Array.isArray(req.body?.removedDefaultIds)
+    ? req.body.removedDefaultIds
+        .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map((x: string) => x.trim().slice(0, 120))
+        .slice(0, 500)
+    : [];
+
+  const fingerprint =
+    typeof req.body?.fingerprint === 'string'
+      ? req.body.fingerprint.trim().slice(0, 120)
+      : '';
+
+  const updatedAt = Date.now();
+  const payload = {
+    version: 1,
+    updatedAt,
+    fingerprint,
+    totalCount: sanitizedImages.length,
+    removedDefaultIds,
+    images: sanitizedImages
+  };
+
+  try {
+    const tmpCatalog = `${PUBLIC_SGK_LIB_CATALOG}.tmp`;
+    fs.writeFileSync(tmpCatalog, JSON.stringify(payload, null, 2), 'utf8');
+    fs.renameSync(tmpCatalog, PUBLIC_SGK_LIB_CATALOG);
+  } catch (err) {
+    console.error('Failed to commit shared library catalog:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Không thể ghi tệp danh mục kho ảnh vào thư mục dự án.'
+    });
+  }
+
+  // Safely prune orphaned image files no longer referenced by catalog.json
+  let prunedCount = 0;
+  try {
+    const existingFiles = fs.readdirSync(PUBLIC_SGK_LIB_FILES_DIR);
+    for (const name of existingFiles) {
+      if (referencedFileNames.has(name)) continue;
+      if (!/^[a-zA-Z0-9_-]{3,80}\.(png|jpg|webp|gif)(\.tmp)?$/.test(name)) continue;
+      const target = path.resolve(PUBLIC_SGK_LIB_FILES_DIR, name);
+      if (isPathInsideDir(PUBLIC_SGK_LIB_FILES_DIR, target)) {
+        try {
+          fs.unlinkSync(target);
+          prunedCount++;
+        } catch {}
+      }
+    }
+  } catch {}
+
+  return res.json({
+    success: true,
+    count: sanitizedImages.length,
+    updatedAt,
+    fingerprint,
+    prunedCount
+  });
+});
+
+// ============================================================
 // SUPER ADMIN LIVE APP CONFIG (Zero-Code Control Center)
 // ============================================================
 const APP_CONFIG_FILE = path.join(DATA_DIR, 'app-config.json');
@@ -5482,6 +5891,21 @@ export class ErrorOverlay extends BaseErrorOverlay {}
       })
     );
 
+    // Serve synced SGK library catalog (always fresh) & static image files (immutable edge cache)
+    app.use(
+      '/sgk-library',
+      express.static(PUBLIC_SGK_LIB_DIR, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'catalog.json') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -5490,10 +5914,19 @@ export class ErrorOverlay extends BaseErrorOverlay {}
         etag: true,
         setHeaders: (res, filePath) => {
           const base = path.basename(filePath);
-          if (base === 'index.html' || base === 'sw.js' || base === 'registerSW.js' || base === 'manifest.webmanifest') {
-            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`) && !filePath.includes(`${path.sep}aistudio${path.sep}`)) {
-            // Vite content-hashed JS/CSS chunks can be cached aggressively
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest' ||
+            base === 'catalog.json'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (
+            filePath.includes(`${path.sep}sgk-library${path.sep}files${path.sep}`) ||
+            (filePath.includes(`${path.sep}assets${path.sep}`) && !filePath.includes(`${path.sep}aistudio${path.sep}`))
+          ) {
+            // Content-hashed JS/CSS chunks & content-hashed SGK image binaries cache aggressively
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else {
             res.setHeader('Cache-Control', 'public, max-age=604800');

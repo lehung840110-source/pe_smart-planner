@@ -158,6 +158,15 @@ import {
 } from './utils/weeklyLibraryManager';
 import { consumeNewVisitFlag, pingUsageSession } from './services/usageStatsService';
 import { useAppConfig } from './contexts/AppConfigContext';
+import {
+  fetchPublishedSharedLibrary,
+  mergePublishedLibraryWithLocal,
+  publishImagesToProjectRepo,
+  getSharedLibraryRepoStatus,
+  computeLibraryFingerprint,
+  computeRemovedDefaultIds,
+  RepoSyncState
+} from './services/sharedLibrarySyncService';
 
 export default function App() {
   const {
@@ -488,6 +497,22 @@ export default function App() {
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const isDbLoadedRef = useRef<boolean>(false);
+  const [dbReadyNonce, setDbReadyNonce] = useState<number>(0);
+
+  // Automatic Vercel Shared Library Sync State (saves Admin's full library into /public/sgk-library/ & hydrates on Vercel)
+  const [repoSyncState, setRepoSyncState] = useState<RepoSyncState>({
+    phase: 'idle',
+    publishedCount: 0,
+    totalCount: 0,
+    uploadedCount: 0,
+    progressCurrent: 0,
+    progressTotal: 0,
+    lastPublishedAt: 0
+  });
+  const repoSyncInFlightRef = useRef<boolean>(false);
+  const lastPublishedFpRef = useRef<string>('');
+  const publishedCatalogCountRef = useRef<number>(0);
+  const repoSyncHostCheckedRef = useRef<boolean>(false);
 
   // Dynamic SEO metadata (title, description, canonical, OpenGraph) synced with current tab, grade & week
   const safeGradeLevel: GradeLevel = (grade >= 1 && grade <= 5 ? grade : 1) as GradeLevel;
@@ -716,12 +741,24 @@ export default function App() {
   const skipNextAutoDraftRef = useRef<boolean>(false);
   const [versionRefreshNonce, setVersionRefreshNonce] = useState<number>(0);
 
-  // 1. Initial Load from IndexedDB (with legacy localStorage migration)
+  // 1. Initial Load from IndexedDB + Automatic Hydration from /sgk-library/catalog.json (Vercel CDN)
   useEffect(() => {
     async function loadIndexedDB() {
       try {
-        const storedImages = await getAllImagesDB();
+        const [storedImages, publishedCatalog] = await Promise.all([
+          getAllImagesDB(),
+          fetchPublishedSharedLibrary()
+        ]);
+
+        if (publishedCatalog && publishedCatalog.totalCount > 0) {
+          publishedCatalogCountRef.current = publishedCatalog.totalCount;
+        }
+
+        let localBaseImages: SgkImageItem[] = [];
+        let hadStoredImages = false;
+
         if (storedImages && storedImages.length > 0) {
+          hadStoredImages = true;
           // Auto-heal legacy mislabeled default entries in IndexedDB without touching teacher-cropped images
           const legacyFakeIds = new Set([
             'img_sgk_k3_tc_kd_chui_ham',
@@ -732,7 +769,7 @@ export default function App() {
             'img_sgk_k5_chuyen_gay'
           ]);
           const triangleRealDiagram = standardFormationDiagrams.find(f => f.id === 'f_tro_choi_tam_giac')?.svgDataUrl;
-          const sanitized = storedImages
+          localBaseImages = storedImages
             .filter((img: SgkImageItem) => !legacyFakeIds.has(img.id))
             .map((img: SgkImageItem) => {
               if (
@@ -761,23 +798,31 @@ export default function App() {
               }
               return img;
             });
-          // Merge any missing default images if not in user's library
-          const existingIds = new Set(sanitized.map((i: SgkImageItem) => i.id));
-          const merged = [...sanitized];
-          defaultSgkImages.forEach((def) => {
-            if (!existingIds.has(def.id)) {
-              merged.push(def);
-            }
-          });
-          setImages(merged);
-          await saveImagesDB(merged);
         } else {
           // Check if user had old localStorage items
           const legacy = localStorage.getItem('gdtc_sgk_images');
-          const initial = legacy ? JSON.parse(legacy) : defaultSgkImages;
-          setImages(initial);
-          await saveImagesDB(initial);
-          localStorage.removeItem('gdtc_sgk_images'); // Free up localStorage quota
+          if (legacy) {
+            try {
+              const parsed = JSON.parse(legacy);
+              if (Array.isArray(parsed)) localBaseImages = parsed;
+            } catch {}
+            localStorage.removeItem('gdtc_sgk_images'); // Free up localStorage quota
+          }
+        }
+
+        const { mergedImages, changed, addedCount } = mergePublishedLibraryWithLocal(
+          localBaseImages,
+          publishedCatalog,
+          defaultSgkImages
+        );
+
+        imagesRef.current = mergedImages;
+        setImages(mergedImages);
+        if (!hadStoredImages || changed) {
+          await saveImagesDB(mergedImages);
+        }
+        if (hadStoredImages && publishedCatalog && publishedCatalog.totalCount > 0 && addedCount > 0) {
+          showToast(`✨ Đã tự động đồng bộ thêm ${addedCount} ảnh SGK mới từ hệ thống (${mergedImages.length} ảnh).`);
         }
 
         const storedScenarios = await getAllScenariosDB();
@@ -925,6 +970,7 @@ export default function App() {
         console.warn('IndexedDB initialization notice:', err);
       } finally {
         isDbLoadedRef.current = true;
+        setDbReadyNonce((n) => n + 1);
       }
     }
 
@@ -939,6 +985,157 @@ export default function App() {
     }, 450);
     return () => window.clearTimeout(t);
   }, [images]);
+
+  // 2b. Automatic Vercel Shared Library Sync (saves Admin's full library into /public/sgk-library/ in AI Studio)
+  const handlePublishLibraryToRepo = useCallback(
+    async (opts?: { force?: boolean; notifyToast?: boolean }) => {
+      if (repoSyncInFlightRef.current) return;
+      const currentImages = imagesRef.current;
+      if (!currentImages || currentImages.length === 0) return;
+
+      if (!isAdminOwner || !authToken) {
+        return;
+      }
+
+      repoSyncInFlightRef.current = true;
+      setRepoSyncState((prev) => ({
+        ...prev,
+        phase: 'checking',
+        totalCount: currentImages.length,
+        message: 'Đang kiểm tra kho ảnh đồng bộ Vercel...'
+      }));
+
+      try {
+        const result = await publishImagesToProjectRepo(
+          currentImages,
+          defaultSgkImages,
+          authToken,
+          ({ current, total, uploadedCount }) => {
+            setRepoSyncState((prev) => ({
+              ...prev,
+              phase: 'syncing',
+              totalCount: currentImages.length,
+              uploadedCount,
+              progressCurrent: current,
+              progressTotal: total,
+              message:
+                total > 0
+                  ? `Đang tự động lưu ảnh vào kho Vercel (${current}/${total})...`
+                  : 'Đang cập nhật danh mục kho ảnh Vercel...'
+            }));
+          },
+          { force: Boolean(opts?.force) }
+        );
+
+        if (!result.supported) {
+          // Running on Vercel static deployment (no Express write disk) -> read-only CDN synced mode
+          setRepoSyncState({
+            phase: 'vercel_synced',
+            publishedCount: publishedCatalogCountRef.current || currentImages.length,
+            totalCount: currentImages.length,
+            uploadedCount: 0,
+            progressCurrent: 0,
+            progressTotal: 0,
+            lastPublishedAt: Date.now(),
+            message: `Đang sử dụng kho ảnh đã đồng bộ trên Vercel (${currentImages.length} ảnh)`
+          });
+          if (opts?.notifyToast) {
+            showToast(
+              `ℹ️ Đang chạy trên Vercel (${currentImages.length} ảnh). Mọi ảnh mới lưu ở AI Studio sẽ tự động đồng bộ sau khi đẩy GitHub.`
+            );
+          }
+          return;
+        }
+
+        if (result.error) {
+          setRepoSyncState((prev) => ({
+            ...prev,
+            phase: 'error',
+            totalCount: currentImages.length,
+            message: result.error
+          }));
+          if (opts?.notifyToast) {
+            showToast(`⚠️ Chưa thể đồng bộ kho ảnh Vercel: ${result.error}`);
+          }
+          return;
+        }
+
+        lastPublishedFpRef.current = result.fingerprint;
+        publishedCatalogCountRef.current = result.syncedCount;
+        setRepoSyncState({
+          phase: 'synced',
+          publishedCount: result.syncedCount,
+          totalCount: currentImages.length,
+          uploadedCount: result.uploadedCount,
+          progressCurrent: result.uploadedCount,
+          progressTotal: result.uploadedCount,
+          lastPublishedAt: result.updatedAt,
+          message: `Đã lưu tự động ${result.syncedCount} ảnh sẵn sàng đẩy GitHub → Vercel`
+        });
+
+        if (opts?.notifyToast || (!result.alreadySynced && result.uploadedCount > 0)) {
+          showToast(
+            result.alreadySynced
+              ? `✅ Kho ảnh (${result.syncedCount} ảnh) đã đồng bộ sẵn sàng đẩy lên Vercel!`
+              : `✅ Đã tự động lưu ${result.syncedCount} ảnh (${result.uploadedCount} tệp mới) vào dự án — sẵn sàng đẩy GitHub → Vercel!`
+          );
+        }
+      } catch (err: any) {
+        const msg = err?.message || 'Lỗi kết nối máy chủ lưu kho ảnh.';
+        setRepoSyncState((prev) => ({
+          ...prev,
+          phase: 'error',
+          totalCount: currentImages.length,
+          message: msg
+        }));
+        if (opts?.notifyToast) {
+          showToast(`⚠️ ${msg}`);
+        }
+      } finally {
+        repoSyncInFlightRef.current = false;
+      }
+    },
+    [isAdminOwner, authToken]
+  );
+
+  // Auto-trigger background save whenever Admin opens AI Studio or adds/edits/deletes images
+  useEffect(() => {
+    if (dbReadyNonce === 0 || !isDbLoadedRef.current) return;
+
+    if (!isAdminOwner || !authToken) {
+      if (!repoSyncHostCheckedRef.current) {
+        repoSyncHostCheckedRef.current = true;
+        getSharedLibraryRepoStatus().then((status) => {
+          if (!status) {
+            setRepoSyncState({
+              phase: 'vercel_synced',
+              publishedCount: publishedCatalogCountRef.current || imagesRef.current.length,
+              totalCount: imagesRef.current.length,
+              uploadedCount: 0,
+              progressCurrent: 0,
+              progressTotal: 0,
+              lastPublishedAt: Date.now()
+            });
+          }
+        });
+      }
+      return;
+    }
+
+    if (images.length === 0) return;
+
+    const removedDefaults = computeRemovedDefaultIds(images, defaultSgkImages);
+    const nextFp = computeLibraryFingerprint(images, removedDefaults);
+    if (lastPublishedFpRef.current === nextFp && repoSyncState.phase === 'synced') {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      handlePublishLibraryToRepo({ force: false, notifyToast: false });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [images, isAdminOwner, authToken, dbReadyNonce, handlePublishLibraryToRepo]);
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
@@ -3576,6 +3773,9 @@ export default function App() {
             onOpenCloudSync={() => setIsBackupRestoreOpen(true)}
             cloudSyncConnected={Boolean(cloudGoogleUser && cloudSessionConsented)}
             cloudSyncing={cloudSyncStatus.phase === 'syncing'}
+            isAdminOwner={isAdminOwner}
+            repoSyncState={repoSyncState}
+            onPublishLibraryToRepo={() => handlePublishLibraryToRepo({ force: true, notifyToast: true })}
             showToast={showToast}
             isGuest={isAccessLocked}
             onRequireAuth={(feature) => requireAuth(feature)}

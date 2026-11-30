@@ -54,9 +54,38 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['assets/aistudio/**'],
-          navigateFallbackDenylist: [/^\/api\//],
+          globIgnores: ['assets/aistudio/**', 'sgk-library/**'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) => url.pathname === '/sgk-library/catalog.json',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'smartplan-sgk-catalog-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith('/sgk-library/files/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'smartplan-sgk-library-files-cache',
+                expiration: {
+                  maxEntries: 800,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
