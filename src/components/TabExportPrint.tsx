@@ -291,24 +291,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   const scheduleCols = useResizableTableColumns('weeklySchedule');
   const lessonCols = useResizableTableColumns('lessonPlan');
 
-  // Right floating + draggable tools panel (1-click show/hide like Left Sidebar) & collapsible view/grade strip
-  const [isRightToolsOpen, setIsRightToolsOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('gdtc_tab6_right_tools_open');
-      if (saved !== null) return saved === 'true';
-      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
-    } catch {
-      return true;
-    }
-  });
+  // Right floating + draggable tools panel (hidden by default; auto-tucked on right edge) & collapsible view/grade strip
+  const [isRightToolsOpen, setIsRightToolsOpen] = useState<boolean>(false);
 
   const setRightToolsOpen = (next: boolean) => {
     setIsRightToolsOpen(next);
-    try {
-      localStorage.setItem('gdtc_tab6_right_tools_open', String(next));
-    } catch {
-      // ignore storage errors
-    }
   };
 
   const toggleRightTools = () => setRightToolsOpen(!isRightToolsOpen);

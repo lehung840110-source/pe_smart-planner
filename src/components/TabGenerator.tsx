@@ -301,23 +301,10 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
 
   const [justSavedFeedback, setJustSavedFeedback] = useState<boolean>(false);
 
-  const [isNavPanelOpen, setIsNavPanelOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('gdtc_tab5_nav_open');
-      if (saved !== null) return saved === 'true';
-      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : false;
-    } catch {
-      return false;
-    }
-  });
+  const [isNavPanelOpen, setIsNavPanelOpen] = useState<boolean>(false);
 
   const setNavPanelOpen = (next: boolean) => {
     setIsNavPanelOpen(next);
-    try {
-      localStorage.setItem('gdtc_tab5_nav_open', String(next));
-    } catch {
-      // ignore storage errors
-    }
   };
 
   const toggleNavPanel = () => setNavPanelOpen(!isNavPanelOpen);

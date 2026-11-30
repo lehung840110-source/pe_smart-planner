@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,6 +7,7 @@ import {
   FolderArchive,
   Compass,
   LogIn,
+  Pin,
   UserPlus,
   UserCheck,
   X
@@ -56,19 +57,30 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
 }) => {
   const navTabs = getWorkspaceNavTabs(imageCount);
   const activeMeta = navTabs.find((t) => t.id === activeTab) || navTabs[4];
+  const [isDesktopPinned, setIsDesktopPinned] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!isMobileOpen) return;
+    if (!isMobileOpen && !isDesktopOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseMobile();
+      if (e.key === 'Escape') {
+        if (isMobileOpen) onCloseMobile();
+        else if (isDesktopOpen && !isDesktopPinned) onToggleDesktop();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isMobileOpen, onCloseMobile]);
+  }, [isMobileOpen, isDesktopOpen, isDesktopPinned, onCloseMobile, onToggleDesktop]);
 
   const handleMobileTabClick = (tabId: string) => {
     onSelectTab(tabId);
     onCloseMobile();
+  };
+
+  const handleDesktopTabClick = (tabId: string) => {
+    onSelectTab(tabId);
+    if (!isDesktopPinned && isDesktopOpen) {
+      onToggleDesktop();
+    }
   };
 
   const renderNavList = (isMobile: boolean) => (
@@ -81,7 +93,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
           <button
             key={tab.id}
             type="button"
-            onClick={() => (isMobile ? handleMobileTabClick(tab.id) : onSelectTab(tab.id))}
+            onClick={() => (isMobile ? handleMobileTabClick(tab.id) : handleDesktopTabClick(tab.id))}
             title={tab.fullTitle}
             className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-[13px] font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
               isActive
@@ -213,58 +225,90 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
 
   return (
     <>
-      {/* Desktop Left Vertical Sidebar (Option 2: completely hidden when closed, leaving only arrow toggle) */}
+      {/* Desktop Left Vertical Sidebar (Auto-hidden by default; slide-over overlay unless explicitly pinned) */}
       {isDesktopOpen ? (
-        <aside
-          aria-label="Menu dọc bên trái"
-          className="hidden md:flex flex-col w-[248px] shrink-0 sticky top-[72px] h-[calc(100dvh-72px)] bg-white/95 backdrop-blur-sm border-r border-[var(--season-border)] z-20 no-print"
-        >
-          <div className="px-3.5 py-3 border-b border-[var(--season-border)] flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục 9 Phân Hệ</p>
-              <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                Đang chọn: Bước {activeMeta.step} · {activeMeta.shortLabel}
-              </p>
-            </div>
-            <button
-              type="button"
+        <>
+          {!isDesktopPinned && (
+            <div
+              className="hidden md:block fixed inset-0 top-[72px] z-30 bg-slate-900/15 backdrop-blur-[1px] no-print"
               onClick={onToggleDesktop}
-              title="Ẩn hoàn toàn menu bên trái để mở rộng trang giáo án"
-              aria-label="Ẩn menu bên trái"
-              className="w-8 h-8 rounded-lg border border-[var(--season-border)] bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 flex items-center justify-center shrink-0 transition cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          </div>
+              aria-hidden="true"
+            />
+          )}
+          <aside
+            aria-label="Menu dọc bên trái"
+            className={
+              isDesktopPinned
+                ? 'hidden md:flex flex-col w-[248px] shrink-0 sticky top-[72px] h-[calc(100dvh-72px)] bg-white/95 backdrop-blur-sm border-r border-[var(--season-border)] z-20 no-print'
+                : 'hidden md:flex flex-col fixed left-0 top-[72px] bottom-0 w-[260px] bg-white/98 backdrop-blur-md border-r border-[var(--season-border-strong)] shadow-2xl z-40 no-print'
+            }
+          >
+            <div className="px-3 py-3 border-b border-[var(--season-border)] flex items-center justify-between gap-1.5 shrink-0">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục 9 Phân Hệ</p>
+                <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                  Bước {activeMeta.step} · {activeMeta.shortLabel}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDesktopPinned((prev) => !prev)}
+                  title={isDesktopPinned ? 'Bỏ ghim để menu tự ẩn khi bấm ra ngoài' : 'Ghim cố định menu bên trái'}
+                  aria-label={isDesktopPinned ? 'Bỏ ghim menu trái' : 'Ghim menu trái'}
+                  aria-pressed={isDesktopPinned}
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition cursor-pointer ${
+                    isDesktopPinned
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-white border-[var(--season-border)] text-slate-500 hover:bg-blue-50 hover:text-blue-700'
+                  }`}
+                >
+                  <Pin className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDesktopPinned(false);
+                    onToggleDesktop();
+                  }}
+                  title="Thu gọn menu vào sát cạnh trái"
+                  aria-label="Ẩn menu bên trái"
+                  className="w-7 h-7 rounded-lg border border-[var(--season-border)] bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 flex items-center justify-center transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
-          {renderNavList(false)}
-        </aside>
+            {renderNavList(false)}
+          </aside>
+        </>
       ) : (
-        /* Option 2 Collapsed State: Completely hidden sidebar + sleek edge arrow button to reopen */
+        /* Auto-Tucked Collapsed Edge Handle: sleekly recessed into left edge until hovered */
         <button
           type="button"
           onClick={onToggleDesktop}
           title={`Mở menu dọc bên trái (đang ở Bước ${activeMeta.step}: ${activeMeta.shortLabel})`}
           aria-label="Mở menu dọc bên trái"
-          className="hidden md:flex fixed left-0 top-[104px] z-30 no-print bg-white/95 hover:bg-blue-600 text-slate-700 hover:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-1.5 py-3 flex-col items-center gap-1 transition-colors cursor-pointer group"
+          className="hidden md:flex fixed left-0 top-[112px] z-30 no-print bg-white/90 hover:bg-blue-600 text-slate-700 hover:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 -translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
         >
-          <ChevronRight className="w-4 h-4 text-blue-600 group-hover:text-white shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
           <span className="text-[10px] font-extrabold tabular-nums leading-none">
             {activeMeta.step}/9
           </span>
         </button>
       )}
 
-      {/* Mobile Left Edge Arrow Handle when drawer is closed */}
+      {/* Mobile Left Edge Arrow Handle when drawer is closed (compact & translucent so it never obscures content) */}
       {!isMobileOpen && (
         <button
           type="button"
           onClick={onOpenMobile}
           title="Mở menu dọc bên trái (9 phân hệ)"
           aria-label="Mở menu dọc bên trái"
-          className="md:hidden fixed left-0 top-[76px] z-30 no-print bg-white/95 active:bg-blue-600 text-slate-800 active:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-1.5 py-2.5 flex items-center gap-0.5"
+          className="md:hidden fixed left-0 top-[76px] z-30 no-print bg-white/80 active:bg-blue-600 text-slate-700 active:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-sm px-1 py-2 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
         >
-          <ChevronRight className="w-4 h-4 text-blue-600 shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           <span className="text-[10px] font-extrabold tabular-nums">{activeMeta.step}</span>
         </button>
       )}

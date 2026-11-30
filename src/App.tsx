@@ -181,14 +181,7 @@ export default function App() {
       authUser.daysRemaining <= EXPIRY_WARNING_DAYS
   );
   const [activeTab, setActiveTab] = useState<string>('tab-generator');
-  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('gdtc_left_sidebar_open');
-      return saved === null ? true : saved === 'true';
-    } catch {
-      return true;
-    }
-  });
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const initialVisitSentRef = useRef<boolean>(false);
   const pendingServerVisitRef = useRef<boolean>(false);
@@ -237,15 +230,7 @@ export default function App() {
   }, [authLoading, authUser?.id, authToken, activeTab]);
 
   const toggleLeftSidebar = () => {
-    setIsLeftSidebarOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('gdtc_left_sidebar_open', String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    setIsLeftSidebarOpen((prev) => !prev);
   };
 
   const [semesterBundleTrigger, setSemesterBundleTrigger] = useState<{

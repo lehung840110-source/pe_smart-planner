@@ -103,7 +103,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
   savedWeeksCount = 0,
-  isLeftSidebarOpen = true,
+  isLeftSidebarOpen = false,
   onToggleLeftSidebar,
   onOpenMobileSidebar,
   showToast,

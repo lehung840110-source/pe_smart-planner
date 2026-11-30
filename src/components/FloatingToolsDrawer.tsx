@@ -33,28 +33,14 @@ interface FloatingPos {
   y: number;
 }
 
-export function useFloatingToolsOpenState(storageKey: string, defaultDesktopOpen = false): [boolean, (next: boolean) => void, () => void] {
-  const [isOpen, setIsOpenState] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved !== null) return saved === 'true';
-      if (!defaultDesktopOpen) return false;
-      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : false;
-    } catch {
-      return false;
-    }
-  });
+export function useFloatingToolsOpenState(_storageKey: string, _defaultDesktopOpen = false): [boolean, (next: boolean) => void, () => void] {
+  const [isOpen, setIsOpenState] = useState<boolean>(false);
 
   const setIsOpen = (next: boolean) => {
     setIsOpenState(next);
-    try {
-      localStorage.setItem(storageKey, String(next));
-    } catch {
-      // ignore storage errors
-    }
   };
 
-  const toggle = () => setIsOpen(!isOpen);
+  const toggle = () => setIsOpenState((prev) => !prev);
 
   return [isOpen, setIsOpen, toggle];
 }
@@ -87,6 +73,7 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
     return null;
   });
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isPinned, setIsPinned] = useState<boolean>(false);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dragMetaRef = useRef<{
@@ -99,13 +86,26 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && typeof window !== 'undefined' && window.innerWidth < 768) {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
+    const onPointerDownOutside = (e: MouseEvent) => {
+      if (isPinned || isDragging) return;
+      if (typeof window !== 'undefined' && window.innerWidth < 768) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('[aria-expanded="true"], [role="dialog"]')) return;
+      onClose();
+    };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    document.addEventListener('mousedown', onPointerDownOutside);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDownOutside);
+    };
+  }, [isOpen, isPinned, isDragging, onClose]);
 
   const persistPos = (next: FloatingPos | null) => {
     setFloatingPos(next);
@@ -197,7 +197,7 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
 
   const uiContent = (
     <>
-      {/* 1. COLLAPSED RIGHT-EDGE ARROW TAB (1-Click Open, Always reachable while scrolling) */}
+      {/* 1. AUTO-TUCKED RIGHT-EDGE HANDLE (Recessed into right edge until hovered, 1-Click Open) */}
       {!isOpen && (
         <>
           <button
@@ -205,10 +205,10 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
             onClick={onToggleOpen}
             title={`Mở ${title} (kéo rê tự do, ẩn/hiện 1 chạm)`}
             aria-label={`Hiện ${title}`}
-            className="hidden md:flex fixed right-0 top-[148px] z-40 no-print bg-white/95 hover:bg-blue-600 text-slate-800 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-2xl shadow-lg px-2 py-3 flex-col items-center gap-1.5 transition-colors cursor-pointer group"
+            className="hidden md:flex fixed right-0 top-[148px] z-30 no-print bg-white/90 hover:bg-blue-600 text-slate-700 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
           >
-            <ChevronLeft className="w-4 h-4 text-blue-600 group-hover:text-white shrink-0" />
-            <IconComponent className="w-4 h-4 text-amber-600 group-hover:text-white shrink-0" />
+            <ChevronLeft className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
+            <IconComponent className="w-3.5 h-3.5 text-amber-600 group-hover:text-white shrink-0" />
             <span className="text-[10px] font-extrabold leading-tight text-center whitespace-nowrap">
               {badgeText || edgeLabel}
             </span>
@@ -219,12 +219,12 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
             onClick={onToggleOpen}
             title={`Mở ${title}`}
             aria-label={`Hiện ${title}`}
-            className="md:hidden fixed right-0 top-[76px] z-40 no-print min-h-[42px] bg-white/95 active:bg-blue-600 text-slate-800 active:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-2 py-2 flex items-center gap-1"
+            className="md:hidden fixed right-0 top-[76px] z-30 no-print min-h-[36px] bg-white/80 active:bg-blue-600 text-slate-700 active:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-sm px-1.5 py-1.5 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
           >
-            <ChevronLeft className="w-4 h-4 text-blue-600 shrink-0" />
+            <ChevronLeft className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <IconComponent className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             {badgeText && (
-              <span className="text-[10.5px] font-extrabold tabular-nums whitespace-nowrap">
+              <span className="text-[10px] font-extrabold tabular-nums whitespace-nowrap">
                 {badgeText}
               </span>
             )}
@@ -286,14 +286,31 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
                   title="Neo gọn lại sát cạnh phải màn hình"
                   className="px-2 py-1 rounded-lg border border-slate-300 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <Pin className="w-3 h-3" />
                   <span>Neo phải</span>
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => setIsPinned((prev) => !prev)}
+                title={isPinned ? 'Bỏ ghim để bảng tự ẩn khi bấm ra ngoài' : 'Ghim giữ bảng công cụ mở cố định'}
+                aria-label={isPinned ? `Bỏ ghim ${title}` : `Ghim ${title}`}
+                aria-pressed={isPinned}
+                className={`px-1.5 py-1 rounded-lg border text-[10.5px] font-bold flex items-center gap-0.5 cursor-pointer transition ${
+                  isPinned
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-[var(--season-border)] text-slate-600 hover:bg-blue-50 hover:text-blue-700'
+                }`}
+              >
+                <Pin className="w-3 h-3" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPinned(false);
+                  onClose();
+                }}
                 title="Thu gọn sang cạnh phải (1 chạm)"
                 aria-label={`Ẩn ${title}`}
                 className="px-2 py-1 rounded-lg border border-[var(--season-border)] bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 text-[10.5px] font-bold flex items-center gap-0.5 cursor-pointer"
