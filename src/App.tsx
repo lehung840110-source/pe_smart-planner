@@ -1,34 +1,15 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useTransition, lazy, Suspense } from 'react';
 import { Header } from './components/Header';
 import { LeftSidebarNav } from './components/LeftSidebarNav';
-import { TabScan } from './components/TabScan';
-import { TabImageLibrary } from './components/TabImageLibrary';
-import { TabExtractSample } from './components/TabExtractSample';
-import { TabScenarioLibrary } from './components/TabScenarioLibrary';
 import { TabGenerator } from './components/TabGenerator';
-import { TabExportPrint } from './components/TabExportPrint';
-import { TabTemplateLab } from './components/TabTemplateLab';
-import { TabIntro } from './components/TabIntro';
-import { TabFeedback } from './components/TabFeedback';
-import { SettingsModal } from './components/SettingsModal';
-import { SelectCellModal } from './components/SelectCellModal';
-import { ScenarioModal } from './components/ScenarioModal';
-import { VisionAnalysisModal, VisionAnalysisResult } from './components/VisionAnalysisModal';
-import { ImportLessonModal } from './components/ImportLessonModal';
-import { SmartCleanModal } from './components/SmartCleanModal';
-import { FormationStudioModal } from './components/FormationStudioModal';
-import { LovableImageStudioModal } from './components/LovableImageStudioModal';
-import { SelectFormationModal } from './components/SelectFormationModal';
-import { GoogleDriveModal } from './components/GoogleDriveModal';
-import { BackupRestoreModal } from './components/BackupRestoreModal';
-import { AuthModal } from './components/AuthModal';
+import type { VisionAnalysisResult } from './components/VisionAnalysisModal';
 import { LockedFeatureGate } from './components/LockedFeatureGate';
 import { GlobalFloatingTextCaseBar } from './components/TextCaseToolbar';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
 import { AppFooterBanner } from './components/AppFooterBanner';
-import { RelaxationLoungeModal, FloatingMiniAudioBar } from './components/RelaxationLoungeModal';
+import { FloatingMiniAudioBar } from './components/FloatingMiniAudioBar';
 import {
   FormationDiagram,
   CUSTOM_FORMATIONS_CHANGED_EVENT,
@@ -43,8 +24,37 @@ import {
   mergeCustomFormationsIntoStorage,
   standardFormationDiagrams
 } from './data/formationDiagrams';
-import { ParsedLessonFileResult, parseLessonFile, customTemplateToMasterPlan } from './utils/documentParser';
-import { exportWordDocument, buildWordExportPackage } from './utils/exportUtils';
+import { ParsedLessonFileResult, customTemplateToMasterPlan } from './utils/documentParser';
+
+// Lazy-loaded heavy tabs (keeps initial JS bundle lean & fast on mobile + desktop)
+const loadTabExportPrint = () => import('./components/TabExportPrint');
+const loadTabImageLibrary = () => import('./components/TabImageLibrary');
+const TabScan = lazy(() => import('./components/TabScan').then((m) => ({ default: m.TabScan })));
+const TabImageLibrary = lazy(() => loadTabImageLibrary().then((m) => ({ default: m.TabImageLibrary })));
+const TabExtractSample = lazy(() => import('./components/TabExtractSample').then((m) => ({ default: m.TabExtractSample })));
+const TabScenarioLibrary = lazy(() => import('./components/TabScenarioLibrary').then((m) => ({ default: m.TabScenarioLibrary })));
+const TabExportPrint = lazy(() => loadTabExportPrint().then((m) => ({ default: m.TabExportPrint })));
+const TabTemplateLab = lazy(() => import('./components/TabTemplateLab').then((m) => ({ default: m.TabTemplateLab })));
+const TabIntro = lazy(() => import('./components/TabIntro').then((m) => ({ default: m.TabIntro })));
+const TabFeedback = lazy(() => import('./components/TabFeedback').then((m) => ({ default: m.TabFeedback })));
+
+// Lazy-loaded modals (never downloaded or mounted until actually opened)
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const SelectCellModal = lazy(() => import('./components/SelectCellModal').then((m) => ({ default: m.SelectCellModal })));
+const ScenarioModal = lazy(() => import('./components/ScenarioModal').then((m) => ({ default: m.ScenarioModal })));
+const VisionAnalysisModal = lazy(() => import('./components/VisionAnalysisModal').then((m) => ({ default: m.VisionAnalysisModal })));
+const ImportLessonModal = lazy(() => import('./components/ImportLessonModal').then((m) => ({ default: m.ImportLessonModal })));
+const SmartCleanModal = lazy(() => import('./components/SmartCleanModal').then((m) => ({ default: m.SmartCleanModal })));
+const FormationStudioModal = lazy(() => import('./components/FormationStudioModal').then((m) => ({ default: m.FormationStudioModal })));
+const LovableImageStudioModal = lazy(() => import('./components/LovableImageStudioModal').then((m) => ({ default: m.LovableImageStudioModal })));
+const SelectFormationModal = lazy(() => import('./components/SelectFormationModal').then((m) => ({ default: m.SelectFormationModal })));
+const GoogleDriveModal = lazy(() => import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal })));
+const BackupRestoreModal = lazy(() => import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
+const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const SemesterBundleExportModal = lazy(() => import('./components/SemesterBundleExportModal').then((m) => ({ default: m.SemesterBundleExportModal })));
+const WeeklyPlanLibraryModal = lazy(() => import('./components/WeeklyPlanLibraryModal').then((m) => ({ default: m.WeeklyPlanLibraryModal })));
+const OerPlatformSearchModal = lazy(() => import('./components/OerPlatformSearchModal').then((m) => ({ default: m.OerPlatformSearchModal })));
+const RelaxationLoungeModal = lazy(() => import('./components/RelaxationLoungeModal').then((m) => ({ default: m.RelaxationLoungeModal })));
 import {
   findMatchingGameSlotsAcrossPlans,
   applyGameImageToMatchingPlans,
@@ -109,13 +119,7 @@ import { getGradePpctInfo } from './utils/academicCalendar';
 import { getPpctPeriodItem } from './data/defaultPpctData';
 import { cleanLessonTitleForHeader } from './utils/curriculumAuditSync';
 import { createBalancedGranularLessonRows, stripFabricatedGameRows } from './utils/planAutoMatcher';
-import { User as FirebaseGoogleUser } from 'firebase/auth';
-import {
-  initAuth,
-  googleSignIn,
-  logoutGoogle,
-  getCachedAccessTokenSync
-} from './services/googleAuth';
+import type { User as FirebaseGoogleUser } from 'firebase/auth';
 import {
   getSgkTreeOverrides,
   saveSgkTreeLessonOverride,
@@ -130,9 +134,7 @@ import {
   setCloudAutoSyncPref
 } from './services/cloudAutoSyncService';
 import { useSeoMeta } from './hooks/useSeoMeta';
-import { SemesterBundleExportModal, SemesterExportScope } from './components/SemesterBundleExportModal';
-import { WeeklyPlanLibraryModal } from './components/WeeklyPlanLibraryModal';
-import { OerPlatformSearchModal } from './components/OerPlatformSearchModal';
+import type { SemesterExportScope } from './components/SemesterBundleExportModal';
 import {
   getSavedLessonPlanColWidths,
   getSavedWeeklyScheduleColWidths
@@ -184,8 +186,32 @@ export default function App() {
       authUser.daysRemaining <= EXPIRY_WARNING_DAYS
   );
   const [activeTab, setActiveTab] = useState<string>('tab-generator');
+  const [visualTab, setVisualTab] = useState<string>('tab-generator');
+  const [isTabPending, startTabTransition] = useTransition();
+  const googleAuthModRef = useRef<typeof import('./services/googleAuth') | null>(null);
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  // Keep instant highlight tab synced whenever activeTab changes programmatically
+  useEffect(() => {
+    setVisualTab(activeTab);
+  }, [activeTab]);
+
+  // Idle-prefetch the 2 most-used tabs after first paint so switching feels 0ms instant
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prefetch = () => {
+      loadTabExportPrint().catch(() => {});
+      loadTabImageLibrary().catch(() => {});
+    };
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(prefetch, { timeout: 2500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 1600);
+    return () => window.clearTimeout(timer);
+  }, []);
   const initialVisitSentRef = useRef<boolean>(false);
   const pendingServerVisitRef = useRef<boolean>(false);
 
@@ -1241,24 +1267,38 @@ export default function App() {
   const lastFocusCheckRef = useRef<number>(0);
   const [sgkOverridesNonce, setSgkOverridesNonce] = useState<number>(0);
 
-  // Monitor Firebase Google Auth session (in-memory OAuth token only per Workspace guidelines)
+  // Monitor Firebase Google Auth session lazily after first paint (removes Firebase SDK from critical startup path)
   useEffect(() => {
-    const unsubscribe = initAuth(
-      (gUser) => {
-        setCloudGoogleUser(gUser);
-      },
-      () => {
-        setCloudGoogleUser(null);
-        setCloudSessionConsented(false);
-        if (getCloudAutoSyncPref()) {
-          setCloudSyncStatus((prev) => ({
-            ...prev,
-            phase: 'needs_reconnect'
-          }));
-        }
-      }
-    );
-    return () => unsubscribe();
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    const initTimer = window.setTimeout(() => {
+      import('./services/googleAuth')
+        .then((mod) => {
+          if (cancelled) return;
+          googleAuthModRef.current = mod;
+          unsubscribe = mod.initAuth(
+            (gUser) => {
+              setCloudGoogleUser(gUser);
+            },
+            () => {
+              setCloudGoogleUser(null);
+              setCloudSessionConsented(false);
+              if (getCloudAutoSyncPref()) {
+                setCloudSyncStatus((prev) => ({
+                  ...prev,
+                  phase: 'needs_reconnect'
+                }));
+              }
+            }
+          );
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      unsubscribe?.();
+    };
   }, []);
 
   // Track SGK curriculum tree edits AND custom formation library edits so they auto-sync too
@@ -1396,7 +1436,9 @@ export default function App() {
 
     try {
       // Check cached token synchronously so googleSignIn() runs directly inside the click gesture
-      let token = getCachedAccessTokenSync();
+      const authMod = googleAuthModRef.current || (await import('./services/googleAuth'));
+      googleAuthModRef.current = authMod;
+      let token = authMod.getCachedAccessTokenSync();
       if (!token) {
         if (!opts?.interactiveSignIn) {
           setCloudSyncStatus((prev) => ({
@@ -1406,7 +1448,7 @@ export default function App() {
           }));
           return false;
         }
-        const signInRes = await googleSignIn();
+        const signInRes = await authMod.googleSignIn();
         if (!signInRes) {
           // User closed the Google sign-in popup before completing
           setCloudSyncStatus((prev) => ({
@@ -1529,7 +1571,9 @@ export default function App() {
 
   const handleDisconnectCloudSync = async () => {
     try {
-      await logoutGoogle();
+      const authMod = googleAuthModRef.current || (await import('./services/googleAuth'));
+      googleAuthModRef.current = authMod;
+      await authMod.logoutGoogle();
     } catch {
       // ignore sign-out error
     }
@@ -2379,79 +2423,100 @@ export default function App() {
   }, [week, grade, lessonNum, topic, title]);
 
   const handleTabChange = (nextTab: string) => {
-    if (activeTab === 'tab-generator' && nextTab !== 'tab-generator' && lessonRows.length > 0) {
-      const key = `k${grade}_t${lessonNum}`;
-      const sameContext =
-        Number(currentMasterPlan.grade) === Number(grade) &&
-        Number(currentMasterPlan.week) === Number(week);
-      const resolvedIntegrations =
-        sameContext && currentMasterPlan.integrations?.addressLabel && currentMasterPlan.integrations?.addressContent
-          ? currentMasterPlan.integrations
-          : buildMasterPlanIntegrationsFromAddress(grade, week, lessonNum, title);
-      const syncedPlan: MasterPlanItem = normalizeMasterPlan({
-        ...currentMasterPlan,
-        id: `plan_${key}_w${week}`,
-        grade: grade as GradeLevel,
-        week,
-        lessonNum,
-        topic,
-        title,
-        integrations: resolvedIntegrations,
-        rows: JSON.parse(JSON.stringify(lessonRows))
-      });
-      setCurrentMasterPlan(syncedPlan);
-      handleAutoSaveDraftPlans([syncedPlan], 'tab-generator');
+    if (nextTab === activeTab) {
+      setVisualTab(nextTab);
+      return;
     }
 
-    if (nextTab === 'tab-generator') {
-      const latestVer = getPreferredVersionForPlan(planVersionStoreRef.current, week, grade, lessonNum);
-      if (latestVer?.snapshot) {
-        const snap = normalizeMasterPlan(latestVer.snapshot);
-        const needsTabInteg =
-          hasExplicitOfficialIntegration(grade, week, lessonNum, snap.title)
-            ? !hasActivityIntegrationMarkers(snap.rows)
-            : hasStaleFallbackIntegrationMarkers(snap.rows);
-        const baseRows = needsTabInteg
-          ? applyOfficialIntegrationsToLessonRows(snap.rows, grade, week, lessonNum, snap.title)
-          : snap.rows;
-        const hydratedRows = enforceStrict3ColumnSeparation(
-          ensureWeeklyFitnessRowInRows(baseRows, grade, snap.title, snap.topic, week, lessonNum),
-          grade
-        );
-        snap.rows = hydratedRows;
-        skipNextAutoDraftRef.current = true;
-        setCurrentMasterPlan(snap);
-        setLessonRows(JSON.parse(JSON.stringify(hydratedRows)));
-        setTitle(snap.title);
-        setTopic(snap.topic);
-      } else {
-        setLessonRows((prev) => {
-          const needsPrevInteg =
-            hasExplicitOfficialIntegration(grade, week, lessonNum, title)
-              ? !hasActivityIntegrationMarkers(prev)
-              : hasStaleFallbackIntegrationMarkers(prev);
-          return enforceStrict3ColumnSeparation(
-            ensureWeeklyFitnessRowInRows(
-              needsPrevInteg
-                ? applyOfficialIntegrationsToLessonRows(prev, grade, week, lessonNum, title)
-                : prev,
-              grade,
-              title,
-              topic,
-              week,
-              lessonNum
-            ),
+    // 1. Instant visual feedback on the tapped button (<16ms on mobile & desktop)
+    setVisualTab(nextTab);
+
+    // 2. Capture & defer heavy draft persistence so it never freezes the button click frame
+    if (activeTab === 'tab-generator' && nextTab !== 'tab-generator' && lessonRows.length > 0) {
+      const snapshotRows = lessonRows;
+      const snapshotPlan = currentMasterPlan;
+      const snapGrade = grade;
+      const snapWeek = week;
+      const snapLessonNum = lessonNum;
+      const snapTopic = topic;
+      const snapTitle = title;
+      window.setTimeout(() => {
+        const key = `k${snapGrade}_t${snapLessonNum}`;
+        const sameContext =
+          Number(snapshotPlan.grade) === Number(snapGrade) &&
+          Number(snapshotPlan.week) === Number(snapWeek);
+        const resolvedIntegrations =
+          sameContext && snapshotPlan.integrations?.addressLabel && snapshotPlan.integrations?.addressContent
+            ? snapshotPlan.integrations
+            : buildMasterPlanIntegrationsFromAddress(snapGrade, snapWeek, snapLessonNum, snapTitle);
+        const syncedPlan: MasterPlanItem = normalizeMasterPlan({
+          ...snapshotPlan,
+          id: `plan_${key}_w${snapWeek}`,
+          grade: snapGrade as GradeLevel,
+          week: snapWeek,
+          lessonNum: snapLessonNum,
+          topic: snapTopic,
+          title: snapTitle,
+          integrations: resolvedIntegrations,
+          rows: JSON.parse(JSON.stringify(snapshotRows))
+        });
+        setCurrentMasterPlan(syncedPlan);
+        handleAutoSaveDraftPlans([syncedPlan], 'tab-generator');
+      }, 0);
+    }
+
+    // 3. Switch tab inside React 19 concurrent transition so UI stays responsive while rendering heavy tabs
+    startTabTransition(() => {
+      if (nextTab === 'tab-generator') {
+        const latestVer = getPreferredVersionForPlan(planVersionStoreRef.current, week, grade, lessonNum);
+        if (latestVer?.snapshot) {
+          const snap = normalizeMasterPlan(latestVer.snapshot);
+          const needsTabInteg =
+            hasExplicitOfficialIntegration(grade, week, lessonNum, snap.title)
+              ? !hasActivityIntegrationMarkers(snap.rows)
+              : hasStaleFallbackIntegrationMarkers(snap.rows);
+          const baseRows = needsTabInteg
+            ? applyOfficialIntegrationsToLessonRows(snap.rows, grade, week, lessonNum, snap.title)
+            : snap.rows;
+          const hydratedRows = enforceStrict3ColumnSeparation(
+            ensureWeeklyFitnessRowInRows(baseRows, grade, snap.title, snap.topic, week, lessonNum),
             grade
           );
-        });
+          snap.rows = hydratedRows;
+          skipNextAutoDraftRef.current = true;
+          setCurrentMasterPlan(snap);
+          setLessonRows(JSON.parse(JSON.stringify(hydratedRows)));
+          setTitle(snap.title);
+          setTopic(snap.topic);
+        } else {
+          setLessonRows((prev) => {
+            const needsPrevInteg =
+              hasExplicitOfficialIntegration(grade, week, lessonNum, title)
+                ? !hasActivityIntegrationMarkers(prev)
+                : hasStaleFallbackIntegrationMarkers(prev);
+            return enforceStrict3ColumnSeparation(
+              ensureWeeklyFitnessRowInRows(
+                needsPrevInteg
+                  ? applyOfficialIntegrationsToLessonRows(prev, grade, week, lessonNum, title)
+                  : prev,
+                grade,
+                title,
+                topic,
+                week,
+                lessonNum
+              ),
+              grade
+            );
+          });
+        }
       }
-    }
 
-    if (nextTab === 'tab-export') {
-      setVersionRefreshNonce((n) => n + 1);
-    }
+      if (nextTab === 'tab-export') {
+        setVersionRefreshNonce((n) => n + 1);
+      }
 
-    setActiveTab(nextTab);
+      setActiveTab(nextTab);
+    });
   };
 
   const handleSwitchToExportFromGenerator = () => {
@@ -3054,7 +3119,7 @@ export default function App() {
 
       {/* Main Top Header */}
       <Header
-        activeTab={activeTab}
+        activeTab={visualTab}
         setActiveTab={handleTabChange}
         imageCount={images.length}
         schoolSettings={schoolSettings}
@@ -3335,7 +3400,7 @@ export default function App() {
       {/* Main Body View with Collapsible Left Vertical Navigation */}
       <div className="flex-1 flex w-full relative">
         <LeftSidebarNav
-          activeTab={activeTab}
+          activeTab={visualTab}
           onSelectTab={handleTabChange}
           isDesktopOpen={isLeftSidebarOpen}
           onToggleDesktop={toggleLeftSidebar}
@@ -3355,6 +3420,13 @@ export default function App() {
         />
 
         <main className="relative z-20 flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
+          {/* Instant subtle progress bar while switching heavy tabs */}
+          {isTabPending && (
+            <div className="fixed top-0 left-0 right-0 z-[70] h-1 bg-blue-100/70 overflow-hidden pointer-events-none no-print">
+              <div className="h-full w-1/2 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 animate-pulse rounded-r-full" />
+            </div>
+          )}
+
           {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
           <SeasonalHeroBanner
           currentWeek={week}
@@ -3365,7 +3437,18 @@ export default function App() {
           authToken={authToken}
         />
 
-        <div key={activeTab} className="flex-1 flex flex-col">
+        <div key={activeTab} className={`flex-1 flex flex-col transition-opacity duration-150 ${isTabPending ? 'opacity-85' : 'opacity-100'}`}>
+        <Suspense
+          fallback={
+            <div className="flex-1 flex flex-col items-center justify-center py-16 px-4 text-center">
+              <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mb-3 shadow-2xs">
+                <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+              </div>
+              <p className="text-sm font-bold text-slate-800">Đang mở phân hệ...</p>
+              <p className="text-xs text-slate-500 mt-0.5">Tối ưu tốc độ cho máy tính &amp; điện thoại</p>
+            </div>
+          }
+        >
         {activeTab === 'tab-scan' && (
           isAccessLocked ? (
             <LockedFeatureGate
@@ -3763,6 +3846,7 @@ export default function App() {
             showToast={showToast}
           />
         )}
+        </Suspense>
         </div>
 
         <AppFooterBanner
@@ -3778,469 +3862,498 @@ export default function App() {
         </main>
       </div>
 
-      {/* Modals */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={schoolSettings}
-        onSave={(newSettings) => {
-          setSchoolSettings(newSettings);
-          showToast('Đã lưu thông tin nhà trường và giáo viên!');
-        }}
-      />
+      {/* Lazy-mounted Modals: only downloaded & mounted when actually opened */}
+      <Suspense fallback={null}>
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            settings={schoolSettings}
+            onSave={(newSettings) => {
+              setSchoolSettings(newSettings);
+              showToast('Đã lưu thông tin nhà trường và giáo viên!');
+            }}
+          />
+        )}
 
-      <SelectCellModal
-        isOpen={isSelectCellModalOpen}
-        onClose={() => {
-          setIsSelectCellModalOpen(false);
-          setImageToAttach(null);
-        }}
-        imageItem={imageToAttach}
-        lessonRows={lessonRows}
-        onConfirm={handleConfirmAttachImage}
-        getMatchingMultiGradeTargets={getMatchingMultiGradeGameTargets}
-        onConfirmAllMatchingGrades={handleConfirmAttachImageForAllMatchingGrades}
-      />
+        {isSelectCellModalOpen && (
+          <SelectCellModal
+            isOpen={isSelectCellModalOpen}
+            onClose={() => {
+              setIsSelectCellModalOpen(false);
+              setImageToAttach(null);
+            }}
+            imageItem={imageToAttach}
+            lessonRows={lessonRows}
+            onConfirm={handleConfirmAttachImage}
+            getMatchingMultiGradeTargets={getMatchingMultiGradeGameTargets}
+            onConfirmAllMatchingGrades={handleConfirmAttachImageForAllMatchingGrades}
+          />
+        )}
 
-      <ScenarioModal
-        isOpen={isScenarioModalOpen}
-        onClose={() => {
-          setIsScenarioModalOpen(false);
-          setScenarioToEdit(null);
-        }}
-        scenarioToEdit={scenarioToEdit}
-        onSave={handleSaveScenario}
-      />
+        {isScenarioModalOpen && (
+          <ScenarioModal
+            isOpen={isScenarioModalOpen}
+            onClose={() => {
+              setIsScenarioModalOpen(false);
+              setScenarioToEdit(null);
+            }}
+            scenarioToEdit={scenarioToEdit}
+            onSave={handleSaveScenario}
+          />
+        )}
 
-      <VisionAnalysisModal
-        isOpen={isVisionModalOpen}
-        onClose={() => {
-          setIsVisionModalOpen(false);
-          setVisionImage(null);
-          setVisionResult(null);
-        }}
-        imageItem={visionImage}
-        analysis={visionResult}
-        lessonRows={lessonRows}
-        onApplyToLesson={handleApplyVisionToLesson}
-      />
+        {isVisionModalOpen && (
+          <VisionAnalysisModal
+            isOpen={isVisionModalOpen}
+            onClose={() => {
+              setIsVisionModalOpen(false);
+              setVisionImage(null);
+              setVisionResult(null);
+            }}
+            imageItem={visionImage}
+            analysis={visionResult}
+            lessonRows={lessonRows}
+            onApplyToLesson={handleApplyVisionToLesson}
+          />
+        )}
 
-      <ImportLessonModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onSaveUserTemplate={handleSaveUserTemplate}
-        showToast={showToast}
-      />
+        {isImportModalOpen && (
+          <ImportLessonModal
+            isOpen={isImportModalOpen}
+            onClose={() => setIsImportModalOpen(false)}
+            onSaveUserTemplate={handleSaveUserTemplate}
+            showToast={showToast}
+          />
+        )}
 
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setAuthGateReason(null);
-        }}
-        initialMode={authModalMode}
-        gateReason={authGateReason}
-        defaultSchoolName={schoolSettings.schoolName}
-        defaultTeacherName={schoolSettings.teacherName}
-        onAuthSuccess={async (mode) => {
-          setAuthGateReason(null);
-          hasPulledInitialWorkspaceRef.current = true;
-          try {
-            if (mode === 'register') {
-              await pushWorkspace(buildWorkspaceSnapshot());
-              showToast('☁️ Đã tạo tài khoản và sao lưu dữ liệu làm việc hiện tại lên tài khoản!');
-            } else {
-              const ws = await pullWorkspace();
-              if (ws && (ws.planVersionStore || ws.userCustomTemplates?.length || ws.allMasterPlans)) {
-                await mergeAndApplyServerWorkspace(ws);
-                showToast('☁️ Đã đồng bộ các phiên bản giáo án & mẫu người dùng từ tài khoản!');
+        {isAuthModalOpen && (
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              setAuthGateReason(null);
+            }}
+            initialMode={authModalMode}
+            gateReason={authGateReason}
+            defaultSchoolName={schoolSettings.schoolName}
+            defaultTeacherName={schoolSettings.teacherName}
+            onAuthSuccess={async (mode) => {
+              setAuthGateReason(null);
+              hasPulledInitialWorkspaceRef.current = true;
+              try {
+                if (mode === 'register') {
+                  await pushWorkspace(buildWorkspaceSnapshot());
+                  showToast('☁️ Đã tạo tài khoản và sao lưu dữ liệu làm việc hiện tại lên tài khoản!');
+                } else {
+                  const ws = await pullWorkspace();
+                  if (ws && (ws.planVersionStore || ws.userCustomTemplates?.length || ws.allMasterPlans)) {
+                    await mergeAndApplyServerWorkspace(ws);
+                    showToast('☁️ Đã đồng bộ các phiên bản giáo án & mẫu người dùng từ tài khoản!');
+                  } else {
+                    await pushWorkspace(buildWorkspaceSnapshot());
+                  }
+                }
+              } catch {
+                // Do not break login flow if background workspace sync fails on mobile
+              }
+            }}
+            onManualSyncUp={async () => {
+              const ok = await pushWorkspace(buildWorkspaceSnapshot());
+              if (ok) {
+                showToast('☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!');
               } else {
-                await pushWorkspace(buildWorkspaceSnapshot());
+                showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
               }
-            }
-          } catch {
-            // Do not break login flow if background workspace sync fails on mobile
-          }
-        }}
-        onManualSyncUp={async () => {
-          const ok = await pushWorkspace(buildWorkspaceSnapshot());
-          if (ok) {
-            showToast('☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!');
-          } else {
-            showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
-          }
-        }}
-        showToast={showToast}
-      />
+            }}
+            showToast={showToast}
+          />
+        )}
 
-      <SmartCleanModal
-        isOpen={isSmartCleanOpen}
-        onClose={() => {
-          setIsSmartCleanOpen(false);
-          setCleanImageTarget(null);
-        }}
-        imageItem={cleanImageTarget}
-        onSaveCleanedImage={handleSaveCleanedImage}
-        onSaveAsNewImage={handleImageExtracted}
-        showToast={showToast}
-      />
+        {isSmartCleanOpen && (
+          <SmartCleanModal
+            isOpen={isSmartCleanOpen}
+            onClose={() => {
+              setIsSmartCleanOpen(false);
+              setCleanImageTarget(null);
+            }}
+            imageItem={cleanImageTarget}
+            onSaveCleanedImage={handleSaveCleanedImage}
+            onSaveAsNewImage={handleImageExtracted}
+            showToast={showToast}
+          />
+        )}
 
-      {/* Global Formation Studio Modal */}
-      {isGlobalStudioOpen && (
-        <FormationStudioModal
-          isOpen={isGlobalStudioOpen}
-          onClose={() => setIsGlobalStudioOpen(false)}
-          targetRowIndex={2}
-          libraryImages={images}
-          grade={grade}
-          onApplyFormationToRow={(rowIdx, customFormation) => {
-            setLessonRows((prev) => {
-              const updated = [...prev];
-              if (updated[rowIdx]) {
-                updated[rowIdx] = {
-                  ...updated[rowIdx],
-                  hsImgUrl: customFormation.svgDataUrl,
-                  hsImgTitle: customFormation.name,
-                  hsImages: [
-                    ...(updated[rowIdx].hsImages || []),
-                    {
-                      id: `diag_${Date.now()}`,
-                      url: customFormation.svgDataUrl,
-                      title: customFormation.name,
-                      userPinned: true
-                    }
-                  ],
-                  userEditedMedia: true,
-                  userClearedHsImages: false
-                };
-              }
-              return updated;
-            });
-            saveCustomFormationToStorage(customFormation);
-            setIsGlobalStudioOpen(false);
-            setActiveTab('tab-generator');
-            showToast(`✨ Đã gắn sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
-          }}
-          onSaveToLibrary={(customFormation) => {
-            saveCustomFormationToStorage(customFormation);
-            showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện!`);
-          }}
-        />
-      )}
-
-      {/* Integrated Lovable Image Studio Modal */}
-      <LovableImageStudioModal
-        isOpen={isLovableStudioOpen}
-        onClose={() => setIsLovableStudioOpen(false)}
-        defaultGrade={String(grade)}
-        images={images}
-        onSaveToLibrary={(newImg) => {
-          handleImageExtracted(newImg);
-        }}
-        onSaveAndAttachToLesson={(newImg) => {
-          handleImageExtracted(newImg);
-          handleOpenSelectCellModal(newImg);
-        }}
-        showToast={showToast}
-      />
-
-      {/* Global Formation Library Modal */}
-      {isGlobalFormationLibraryOpen && (
-        <SelectFormationModal
-          isOpen={isGlobalFormationLibraryOpen}
-          onClose={() => setIsGlobalFormationLibraryOpen(false)}
-          targetRowIndex={2}
-          grade={grade}
-          libraryImages={images}
-          onSelectFormation={(rowIdx, formation) => {
-            setLessonRows((prev) => {
-              const updated = [...prev];
-              if (updated[rowIdx]) {
-                updated[rowIdx] = {
-                  ...updated[rowIdx],
-                  hsImgUrl: formation.svgDataUrl,
-                  hsImgTitle: formation.name,
-                  hsImages: [
-                    ...(updated[rowIdx].hsImages || []),
-                    {
-                      id: `diag_${Date.now()}`,
-                      url: formation.svgDataUrl,
-                      title: formation.name,
-                      userPinned: true
-                    }
-                  ],
-                  userEditedMedia: true,
-                  userClearedHsImages: false
-                };
-              }
-              return updated;
-            });
-            saveCustomFormationToStorage(formation);
-            setIsGlobalFormationLibraryOpen(false);
-            setActiveTab('tab-generator');
-            showToast(`✨ Đã chèn sơ đồ "${formation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
-          }}
-        />
-      )}
-
-      {/* Google Drive Integration Modal */}
-      {isGoogleDriveOpen && (
-        <GoogleDriveModal
-          isOpen={isGoogleDriveOpen}
-          onClose={() => {
-            setIsGoogleDriveOpen(false);
-            setGoogleDriveBundle(null);
-          }}
-          onOpenAutoSyncCenter={() => {
-            setIsGoogleDriveOpen(false);
-            setIsBackupRestoreOpen(true);
-          }}
-          totalLibraryImages={images.length}
-          currentPlanData={{
-            week: googleDriveBundle?.week ?? week,
-            title: googleDriveBundle?.title ?? title,
-            generateGoogleDocHtml: async () => {
-              const targetPlans: MasterPlanItem[] =
-                googleDriveBundle && googleDriveBundle.plans.length > 0
-                  ? googleDriveBundle.plans
-                  : [
+        {/* Global Formation Studio Modal */}
+        {isGlobalStudioOpen && (
+          <FormationStudioModal
+            isOpen={isGlobalStudioOpen}
+            onClose={() => setIsGlobalStudioOpen(false)}
+            targetRowIndex={2}
+            libraryImages={images}
+            grade={grade}
+            onApplyFormationToRow={(rowIdx, customFormation) => {
+              setLessonRows((prev) => {
+                const updated = [...prev];
+                if (updated[rowIdx]) {
+                  updated[rowIdx] = {
+                    ...updated[rowIdx],
+                    hsImgUrl: customFormation.svgDataUrl,
+                    hsImgTitle: customFormation.name,
+                    hsImages: [
+                      ...(updated[rowIdx].hsImages || []),
                       {
-                        ...currentMasterPlan,
-                        grade,
-                        week,
-                        lessonNum,
-                        topic,
-                        title,
-                        rows: lessonRows
+                        id: `diag_${Date.now()}`,
+                        url: customFormation.svgDataUrl,
+                        title: customFormation.name,
+                        userPinned: true
                       }
-                    ];
-              const targetWeek = googleDriveBundle?.week ?? week;
-              const pkg = await buildWordExportPackage({
-                plans: targetPlans,
-                scheduleRows: googleDriveBundle?.scheduleRows,
-                settings: googleDriveBundle?.settings ?? schoolSettings,
-                week: targetWeek,
-                includeSchedule: Boolean(googleDriveBundle?.includeSchedule),
-                approvalDate: googleDriveBundle?.approvalDate,
-                dateRange: googleDriveBundle?.dateRange,
-                format: 'docx',
-                filename: `KHBD_GDTC_Tuan_${targetWeek}.docx`,
-                layoutBlueprint: activeLayoutBlueprint || null
+                    ],
+                    userEditedMedia: true,
+                    userClearedHsImages: false
+                  };
+                }
+                return updated;
               });
-              return pkg.html;
-            },
-            generateDocxBlob: async () => {
-              const targetPlans: MasterPlanItem[] =
-                googleDriveBundle && googleDriveBundle.plans.length > 0
-                  ? googleDriveBundle.plans
-                  : [
-                      {
-                        ...currentMasterPlan,
-                        grade,
-                        week,
-                        lessonNum,
-                        topic,
-                        title,
-                        rows: lessonRows
-                      }
-                    ];
-              const targetWeek = googleDriveBundle?.week ?? week;
-              const pkg = await buildWordExportPackage({
-                plans: targetPlans,
-                scheduleRows: googleDriveBundle?.scheduleRows,
-                settings: googleDriveBundle?.settings ?? schoolSettings,
-                week: targetWeek,
-                includeSchedule: Boolean(googleDriveBundle?.includeSchedule),
-                approvalDate: googleDriveBundle?.approvalDate,
-                dateRange: googleDriveBundle?.dateRange,
-                format: 'docx',
-                filename: `KHBD_GDTC_Tuan_${targetWeek}.docx`,
-                layoutBlueprint: activeLayoutBlueprint || null
-              });
-              return pkg.docxBlob;
-            },
-            generateJsonBlob: () => {
-              const fullData = {
-                week: googleDriveBundle?.week ?? week,
-                grade,
-                lessonNum,
-                topic,
-                title: googleDriveBundle?.title ?? title,
-                schoolSettings: googleDriveBundle?.settings ?? schoolSettings,
-                currentMasterPlan,
-                lessonRows,
-                mergedBundlePlans: googleDriveBundle?.plans,
-                mergedBundleSchedule: googleDriveBundle?.scheduleRows,
-                exportedAt: new Date().toISOString()
-              };
-              return new Blob([JSON.stringify(fullData, null, 2)], {
-                type: 'application/json'
-              });
-            }
-          }}
-          onImportFileContent={async (file: File) => {
-            try {
-              const parsed = await parseLessonFile(file);
-              if (parsed && parsed.rows && parsed.rows.length > 0) {
-                if (parsed.week) setWeek(parsed.week);
-                if (parsed.grade) setGrade(parsed.grade);
-                if (parsed.topic) setTopic(parsed.topic);
-                if (parsed.title) setTitle(parsed.title);
-                setLessonRows(parsed.rows);
-                showToast(`Đã nạp thành công giáo án "${file.name}" từ Google Drive!`);
-                setActiveTab('tab-generator');
-                setIsGoogleDriveOpen(false);
-              } else {
-                showToast(`Không thể đọc cấu trúc giáo án từ "${file.name}". Vui lòng kiểm tra lại định dạng.`);
-              }
-            } catch (err: any) {
-              console.error(err);
-              showToast(`Lỗi khi nạp file từ Drive: ${err?.message || err}`);
-            }
-          }}
-        />
-      )}
+              saveCustomFormationToStorage(customFormation);
+              setIsGlobalStudioOpen(false);
+              setActiveTab('tab-generator');
+              showToast(`✨ Đã gắn sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+            }}
+            onSaveToLibrary={(customFormation) => {
+              saveCustomFormationToStorage(customFormation);
+              showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện!`);
+            }}
+          />
+        )}
 
-      {/* Backup and Restore Modal */}
-      {isBackupRestoreOpen && (
-        <BackupRestoreModal
-          isOpen={isBackupRestoreOpen}
-          onClose={() => setIsBackupRestoreOpen(false)}
-          images={images}
-          scenarios={scenarios}
-          schoolSettings={schoolSettings}
-          allMasterPlans={allMasterPlans}
-          currentMasterPlan={currentMasterPlan}
-          lessonRows={lessonRows}
-          planVersionStore={planVersionStore}
-          userCustomTemplates={userCustomTemplates}
-          activeCustomTemplateId={activeCustomTemplateId}
-          activeWeek={week}
-          activeGrade={grade}
-          activeLessonNum={lessonNum}
-          activeTopic={topic}
-          activeTitle={title}
-          cloudGoogleUser={cloudGoogleUser}
-          cloudAutoSyncEnabled={cloudAutoSyncEnabled}
-          cloudSessionConsented={cloudSessionConsented}
-          cloudSyncStatus={cloudSyncStatus}
-          onRunCloudSync={(options) => runTwoWayCloudSync(options)}
-          onToggleCloudAutoSync={handleToggleCloudAutoSync}
-          onDisconnectCloudSync={handleDisconnectCloudSync}
-          onRestoreSuccess={(data) => {
-            if (data.images) setImages(data.images);
-            if (data.scenarios) setScenarios(data.scenarios);
-            if (data.schoolSettings) setSchoolSettings(data.schoolSettings);
-            if (data.allMasterPlans) setAllMasterPlans(data.allMasterPlans);
-            if (data.currentMasterPlan) setCurrentMasterPlan(data.currentMasterPlan);
-            if (data.lessonRows) setLessonRows(data.lessonRows);
-            if (data.planVersionStore) {
-              planVersionStoreRef.current = data.planVersionStore;
-              setPlanVersionStore(data.planVersionStore);
-            }
-            if (data.userCustomTemplates) {
-              userCustomTemplatesRef.current = data.userCustomTemplates;
-              setUserCustomTemplates(data.userCustomTemplates);
-            }
-            if (data.activeCustomTemplateId !== undefined) {
-              setActiveCustomTemplateId(data.activeCustomTemplateId);
-            }
-            if (data.activeWeek) setWeek(data.activeWeek);
-            if (data.activeGrade) setGrade(data.activeGrade);
-            if (data.activeLessonNum) setLessonNum(data.activeLessonNum);
-            if (data.activeTopic) setTopic(data.activeTopic);
-            if (data.activeTitle) setTitle(data.activeTitle);
-            setVersionRefreshNonce((n) => n + 1);
-            setCustomFormationsNonce((n) => n + 1);
-          }}
-          onPruneOldVersions={handlePrunePlanVersions}
-          showToast={showToast}
-        />
-      )}
+        {/* Integrated Lovable Image Studio Modal */}
+        {isLovableStudioOpen && (
+          <LovableImageStudioModal
+            isOpen={isLovableStudioOpen}
+            onClose={() => setIsLovableStudioOpen(false)}
+            defaultGrade={String(grade)}
+            images={images}
+            onSaveToLibrary={(newImg) => {
+              handleImageExtracted(newImg);
+            }}
+            onSaveAndAttachToLesson={(newImg) => {
+              handleImageExtracted(newImg);
+              handleOpenSelectCellModal(newImg);
+            }}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Global Formation Library Modal */}
+        {isGlobalFormationLibraryOpen && (
+          <SelectFormationModal
+            isOpen={isGlobalFormationLibraryOpen}
+            onClose={() => setIsGlobalFormationLibraryOpen(false)}
+            targetRowIndex={2}
+            grade={grade}
+            libraryImages={images}
+            onSelectFormation={(rowIdx, formation) => {
+              setLessonRows((prev) => {
+                const updated = [...prev];
+                if (updated[rowIdx]) {
+                  updated[rowIdx] = {
+                    ...updated[rowIdx],
+                    hsImgUrl: formation.svgDataUrl,
+                    hsImgTitle: formation.name,
+                    hsImages: [
+                      ...(updated[rowIdx].hsImages || []),
+                      {
+                        id: `diag_${Date.now()}`,
+                        url: formation.svgDataUrl,
+                        title: formation.name,
+                        userPinned: true
+                      }
+                    ],
+                    userEditedMedia: true,
+                    userClearedHsImages: false
+                  };
+                }
+                return updated;
+              });
+              saveCustomFormationToStorage(formation);
+              setIsGlobalFormationLibraryOpen(false);
+              setActiveTab('tab-generator');
+              showToast(`✨ Đã chèn sơ đồ "${formation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+            }}
+          />
+        )}
+
+        {/* Google Drive Integration Modal */}
+        {isGoogleDriveOpen && (
+          <GoogleDriveModal
+            isOpen={isGoogleDriveOpen}
+            onClose={() => {
+              setIsGoogleDriveOpen(false);
+              setGoogleDriveBundle(null);
+            }}
+            onOpenAutoSyncCenter={() => {
+              setIsGoogleDriveOpen(false);
+              setIsBackupRestoreOpen(true);
+            }}
+            totalLibraryImages={images.length}
+            currentPlanData={{
+              week: googleDriveBundle?.week ?? week,
+              title: googleDriveBundle?.title ?? title,
+              generateGoogleDocHtml: async () => {
+                const { buildWordExportPackage } = await import('./utils/exportUtils');
+                const targetPlans: MasterPlanItem[] =
+                  googleDriveBundle && googleDriveBundle.plans.length > 0
+                    ? googleDriveBundle.plans
+                    : [
+                        {
+                          ...currentMasterPlan,
+                          grade,
+                          week,
+                          lessonNum,
+                          topic,
+                          title,
+                          rows: lessonRows
+                        }
+                      ];
+                const targetWeek = googleDriveBundle?.week ?? week;
+                const pkg = await buildWordExportPackage({
+                  plans: targetPlans,
+                  scheduleRows: googleDriveBundle?.scheduleRows,
+                  settings: googleDriveBundle?.settings ?? schoolSettings,
+                  week: targetWeek,
+                  includeSchedule: Boolean(googleDriveBundle?.includeSchedule),
+                  approvalDate: googleDriveBundle?.approvalDate,
+                  dateRange: googleDriveBundle?.dateRange,
+                  format: 'docx',
+                  filename: `KHBD_GDTC_Tuan_${targetWeek}.docx`,
+                  layoutBlueprint: activeLayoutBlueprint || null
+                });
+                return pkg.html;
+              },
+              generateDocxBlob: async () => {
+                const { buildWordExportPackage } = await import('./utils/exportUtils');
+                const targetPlans: MasterPlanItem[] =
+                  googleDriveBundle && googleDriveBundle.plans.length > 0
+                    ? googleDriveBundle.plans
+                    : [
+                        {
+                          ...currentMasterPlan,
+                          grade,
+                          week,
+                          lessonNum,
+                          topic,
+                          title,
+                          rows: lessonRows
+                        }
+                      ];
+                const targetWeek = googleDriveBundle?.week ?? week;
+                const pkg = await buildWordExportPackage({
+                  plans: targetPlans,
+                  scheduleRows: googleDriveBundle?.scheduleRows,
+                  settings: googleDriveBundle?.settings ?? schoolSettings,
+                  week: targetWeek,
+                  includeSchedule: Boolean(googleDriveBundle?.includeSchedule),
+                  approvalDate: googleDriveBundle?.approvalDate,
+                  dateRange: googleDriveBundle?.dateRange,
+                  format: 'docx',
+                  filename: `KHBD_GDTC_Tuan_${targetWeek}.docx`,
+                  layoutBlueprint: activeLayoutBlueprint || null
+                });
+                return pkg.docxBlob;
+              },
+              generateJsonBlob: () => {
+                const fullData = {
+                  week: googleDriveBundle?.week ?? week,
+                  grade,
+                  lessonNum,
+                  topic,
+                  title: googleDriveBundle?.title ?? title,
+                  schoolSettings: googleDriveBundle?.settings ?? schoolSettings,
+                  currentMasterPlan,
+                  lessonRows,
+                  mergedBundlePlans: googleDriveBundle?.plans,
+                  mergedBundleSchedule: googleDriveBundle?.scheduleRows,
+                  exportedAt: new Date().toISOString()
+                };
+                return new Blob([JSON.stringify(fullData, null, 2)], {
+                  type: 'application/json'
+                });
+              }
+            }}
+            onImportFileContent={async (file: File) => {
+              try {
+                const { parseLessonFile } = await import('./utils/documentParser');
+                const parsed = await parseLessonFile(file);
+                if (parsed && parsed.rows && parsed.rows.length > 0) {
+                  if (parsed.week) setWeek(parsed.week);
+                  if (parsed.grade) setGrade(parsed.grade);
+                  if (parsed.topic) setTopic(parsed.topic);
+                  if (parsed.title) setTitle(parsed.title);
+                  setLessonRows(parsed.rows);
+                  showToast(`Đã nạp thành công giáo án "${file.name}" từ Google Drive!`);
+                  setActiveTab('tab-generator');
+                  setIsGoogleDriveOpen(false);
+                } else {
+                  showToast(`Không thể đọc cấu trúc giáo án từ "${file.name}". Vui lòng kiểm tra lại định dạng.`);
+                }
+              } catch (err: any) {
+                console.error(err);
+                showToast(`Lỗi khi nạp file từ Drive: ${err?.message || err}`);
+              }
+            }}
+          />
+        )}
+
+        {/* Backup and Restore Modal */}
+        {isBackupRestoreOpen && (
+          <BackupRestoreModal
+            isOpen={isBackupRestoreOpen}
+            onClose={() => setIsBackupRestoreOpen(false)}
+            images={images}
+            scenarios={scenarios}
+            schoolSettings={schoolSettings}
+            allMasterPlans={allMasterPlans}
+            currentMasterPlan={currentMasterPlan}
+            lessonRows={lessonRows}
+            planVersionStore={planVersionStore}
+            userCustomTemplates={userCustomTemplates}
+            activeCustomTemplateId={activeCustomTemplateId}
+            activeWeek={week}
+            activeGrade={grade}
+            activeLessonNum={lessonNum}
+            activeTopic={topic}
+            activeTitle={title}
+            cloudGoogleUser={cloudGoogleUser}
+            cloudAutoSyncEnabled={cloudAutoSyncEnabled}
+            cloudSessionConsented={cloudSessionConsented}
+            cloudSyncStatus={cloudSyncStatus}
+            onRunCloudSync={(options) => runTwoWayCloudSync(options)}
+            onToggleCloudAutoSync={handleToggleCloudAutoSync}
+            onDisconnectCloudSync={handleDisconnectCloudSync}
+            onRestoreSuccess={(data) => {
+              if (data.images) setImages(data.images);
+              if (data.scenarios) setScenarios(data.scenarios);
+              if (data.schoolSettings) setSchoolSettings(data.schoolSettings);
+              if (data.allMasterPlans) setAllMasterPlans(data.allMasterPlans);
+              if (data.currentMasterPlan) setCurrentMasterPlan(data.currentMasterPlan);
+              if (data.lessonRows) setLessonRows(data.lessonRows);
+              if (data.planVersionStore) {
+                planVersionStoreRef.current = data.planVersionStore;
+                setPlanVersionStore(data.planVersionStore);
+              }
+              if (data.userCustomTemplates) {
+                userCustomTemplatesRef.current = data.userCustomTemplates;
+                setUserCustomTemplates(data.userCustomTemplates);
+              }
+              if (data.activeCustomTemplateId !== undefined) {
+                setActiveCustomTemplateId(data.activeCustomTemplateId);
+              }
+              if (data.activeWeek) setWeek(data.activeWeek);
+              if (data.activeGrade) setGrade(data.activeGrade);
+              if (data.activeLessonNum) setLessonNum(data.activeLessonNum);
+              if (data.activeTopic) setTopic(data.activeTopic);
+              if (data.activeTitle) setTitle(data.activeTitle);
+              setVersionRefreshNonce((n) => n + 1);
+              setCustomFormationsNonce((n) => n + 1);
+            }}
+            onPruneOldVersions={handlePrunePlanVersions}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Global Standalone Weekly Lesson Plan Library & Direct Downloader */}
+        {isWeeklyLibraryOpen && (
+          <WeeklyPlanLibraryModal
+            isOpen={isWeeklyLibraryOpen}
+            onClose={() => setIsWeeklyLibraryOpen(false)}
+            initialGrade={safeGradeLevel}
+            currentWeek={week}
+            schoolSettings={schoolSettings}
+            planVersionStore={planVersionStore}
+            allMasterPlans={allMasterPlans}
+            weeklyLibraryMeta={weeklyLibraryMeta}
+            resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+            resolveFullWeekPlans={resolveFullWeekPlansApp}
+            lessonPlanColWidths={getSavedLessonPlanColWidths()}
+            scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+            layoutBlueprint={activeLayoutBlueprint}
+            onOpenWeekInApp={handleOpenWeekFromLibrary}
+            onDeleteSavedWeek={handleDeleteSavedWeek}
+            onTogglePinWeek={handleTogglePinWeek}
+            onRenameWeekNote={handleRenameWeekNote}
+            onImportWeekJson={handleImportWeekJsonToLibrary}
+            onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+              setAppBundleModalState({
+                isOpen: true,
+                grade: targetGrade,
+                scope: targetScope,
+                week: targetWeek
+              });
+            }}
+            onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+            onOpenOerSearch={() => setIsOerSearchOpen(true)}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Search Open Educational Platforms allowing Free / Login-Only Upload */}
+        {isOerSearchOpen && (
+          <OerPlatformSearchModal
+            isOpen={isOerSearchOpen}
+            onClose={() => setIsOerSearchOpen(false)}
+            currentWeek={week}
+            currentGrade={safeGradeLevel}
+            schoolSettings={schoolSettings}
+            resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+            resolveFullWeekPlans={resolveFullWeekPlansApp}
+            lessonPlanColWidths={getSavedLessonPlanColWidths()}
+            scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+            layoutBlueprint={activeLayoutBlueprint}
+            onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+              setAppBundleModalState({
+                isOpen: true,
+                grade: targetGrade,
+                scope: targetScope,
+                week: targetWeek
+              });
+            }}
+            onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Standalone Semester / Week Unlock & Bundle Download Modal (callable directly from Weekly Library) */}
+        {appBundleModalState.isOpen && (
+          <SemesterBundleExportModal
+            isOpen={appBundleModalState.isOpen}
+            onClose={() => setAppBundleModalState((prev) => ({ ...prev, isOpen: false }))}
+            initialGrade={appBundleModalState.grade}
+            initialScope={appBundleModalState.scope}
+            currentWeek={appBundleModalState.week}
+            schoolSettings={schoolSettings}
+            resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+            lessonPlanColWidths={getSavedLessonPlanColWidths()}
+            scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+            layoutBlueprint={activeLayoutBlueprint}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Teacher Relaxation & Audio/Video Lounge Modal */}
+        {relaxLoungeState.isOpen && (
+          <RelaxationLoungeModal
+            isOpen={relaxLoungeState.isOpen}
+            initialTab={relaxLoungeState.tab}
+            onClose={() => setRelaxLoungeState((prev) => ({ ...prev, isOpen: false }))}
+            showToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />
       <OfflineIndicator />
-
-      {/* Global Standalone Weekly Lesson Plan Library & Direct Downloader */}
-      <WeeklyPlanLibraryModal
-        isOpen={isWeeklyLibraryOpen}
-        onClose={() => setIsWeeklyLibraryOpen(false)}
-        initialGrade={safeGradeLevel}
-        currentWeek={week}
-        schoolSettings={schoolSettings}
-        planVersionStore={planVersionStore}
-        allMasterPlans={allMasterPlans}
-        weeklyLibraryMeta={weeklyLibraryMeta}
-        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
-        resolveFullWeekPlans={resolveFullWeekPlansApp}
-        lessonPlanColWidths={getSavedLessonPlanColWidths()}
-        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
-        layoutBlueprint={activeLayoutBlueprint}
-        onOpenWeekInApp={handleOpenWeekFromLibrary}
-        onDeleteSavedWeek={handleDeleteSavedWeek}
-        onTogglePinWeek={handleTogglePinWeek}
-        onRenameWeekNote={handleRenameWeekNote}
-        onImportWeekJson={handleImportWeekJsonToLibrary}
-        onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
-          setAppBundleModalState({
-            isOpen: true,
-            grade: targetGrade,
-            scope: targetScope,
-            week: targetWeek
-          });
-        }}
-        onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
-        onOpenOerSearch={() => setIsOerSearchOpen(true)}
-        showToast={showToast}
-      />
-
-      {/* Search Open Educational Platforms allowing Free / Login-Only Upload */}
-      <OerPlatformSearchModal
-        isOpen={isOerSearchOpen}
-        onClose={() => setIsOerSearchOpen(false)}
-        currentWeek={week}
-        currentGrade={safeGradeLevel}
-        schoolSettings={schoolSettings}
-        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
-        resolveFullWeekPlans={resolveFullWeekPlansApp}
-        lessonPlanColWidths={getSavedLessonPlanColWidths()}
-        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
-        layoutBlueprint={activeLayoutBlueprint}
-        onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
-          setAppBundleModalState({
-            isOpen: true,
-            grade: targetGrade,
-            scope: targetScope,
-            week: targetWeek
-          });
-        }}
-        onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
-        showToast={showToast}
-      />
-
-      {/* Standalone Semester / Week Unlock & Bundle Download Modal (callable directly from Weekly Library) */}
-      <SemesterBundleExportModal
-        isOpen={appBundleModalState.isOpen}
-        onClose={() => setAppBundleModalState((prev) => ({ ...prev, isOpen: false }))}
-        initialGrade={appBundleModalState.grade}
-        initialScope={appBundleModalState.scope}
-        currentWeek={appBundleModalState.week}
-        schoolSettings={schoolSettings}
-        resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
-        lessonPlanColWidths={getSavedLessonPlanColWidths()}
-        scheduleColWidths={getSavedWeeklyScheduleColWidths()}
-        layoutBlueprint={activeLayoutBlueprint}
-        showToast={showToast}
-      />
-
-      {/* Teacher Relaxation & Audio/Video Lounge Modal + Floating Mini Audio Player */}
-      <RelaxationLoungeModal
-        isOpen={relaxLoungeState.isOpen}
-        initialTab={relaxLoungeState.tab}
-        onClose={() => setRelaxLoungeState((prev) => ({ ...prev, isOpen: false }))}
-        showToast={showToast}
-      />
       <FloatingMiniAudioBar
         onOpenLounge={() => setRelaxLoungeState({ isOpen: true, tab: 'audio' })}
       />

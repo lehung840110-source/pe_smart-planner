@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   X,
   UserCheck,
@@ -70,7 +70,9 @@ import {
   getShortPaidPlanBadge
 } from '../utils/subscriptionPlans';
 import { DonationSupportCard } from './DonationSupportCard';
-import { AdminSuperControlPanel } from './AdminSuperControlPanel';
+const AdminSuperControlPanel = lazy(() =>
+  import('./AdminSuperControlPanel').then((m) => ({ default: m.AdminSuperControlPanel }))
+);
 import { adminManageUserAccount } from '../services/appConfigService';
 
 interface AuthModalProps {
@@ -1496,15 +1498,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {loggedInTab === 'admin' && isAdminOwner && (
                 <div className="space-y-4">
                   {/* Supreme Zero-Code App Control Center */}
-                  <AdminSuperControlPanel
-                    authToken={token}
-                    onOpenBannerCustomizer={() => {
-                      onClose();
-                      if (typeof window !== 'undefined') {
-                        window.dispatchEvent(new CustomEvent('gdtc_open_banner_customizer'));
-                      }
-                    }}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs font-bold text-indigo-700 flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Đang mở Trung tâm Quản trị Tối cao...</span>
+                      </div>
+                    }
+                  >
+                    <AdminSuperControlPanel
+                      authToken={token}
+                      onOpenBannerCustomizer={() => {
+                        onClose();
+                        if (typeof window !== 'undefined') {
+                          window.dispatchEvent(new CustomEvent('gdtc_open_banner_customizer'));
+                        }
+                      }}
+                    />
+                  </Suspense>
 
                   {/* Payment Proof Approval Queue -> Auto Generate Key + 1-Click Activation Link + Auto Email */}
                   <div className="border-2 border-emerald-200 rounded-xl p-3.5 space-y-2.5 bg-emerald-50/40">

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   Sparkles,
   Wand2,
@@ -37,7 +37,9 @@ import {
 } from 'lucide-react';
 import { GradeLevel, LessonRow, ScenarioItem, SgkImageItem, DiagramAttachment, UserCustomTemplate, SubFolderType } from '../types/gdtc';
 import { MasterPlanItem, nextWeeksSyllabusPresets, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
-import { PlanVersionHistoryModal } from './PlanVersionHistoryModal';
+const PlanVersionHistoryModal = lazy(() =>
+  import('./PlanVersionHistoryModal').then((m) => ({ default: m.PlanVersionHistoryModal }))
+);
 import { Tab5FloatingNavigator } from './Tab5FloatingNavigator';
 import { TextCaseButtons } from './TextCaseToolbar';
 import { WeekLibraryActionKind } from '../utils/weeklyLibraryManager';
@@ -90,12 +92,22 @@ import {
   sanitizeInlineImageTagsInText,
   registerInlineImage
 } from '../utils/inlineImageHelper';
-import { SelectFormationModal } from './SelectFormationModal';
-import { SelectMovementImageModal } from './SelectMovementImageModal';
-import { ImageClassificationCategory } from './ClassifiedImagePickerModal';
-import { FormationStudioModal } from './FormationStudioModal';
-import { AssetBindingManagerModal } from './AssetBindingManagerModal';
-import { SgvGuideModal } from './SgvGuideModal';
+import type { ImageClassificationCategory } from './ClassifiedImagePickerModal';
+const SelectFormationModal = lazy(() =>
+  import('./SelectFormationModal').then((m) => ({ default: m.SelectFormationModal }))
+);
+const SelectMovementImageModal = lazy(() =>
+  import('./SelectMovementImageModal').then((m) => ({ default: m.SelectMovementImageModal }))
+);
+const FormationStudioModal = lazy(() =>
+  import('./FormationStudioModal').then((m) => ({ default: m.FormationStudioModal }))
+);
+const AssetBindingManagerModal = lazy(() =>
+  import('./AssetBindingManagerModal').then((m) => ({ default: m.AssetBindingManagerModal }))
+);
+const SgvGuideModal = lazy(() =>
+  import('./SgvGuideModal').then((m) => ({ default: m.SgvGuideModal }))
+);
 import { findOfficialSgvLesson, SgvLessonUnit, SGV_LESSONS_UPDATED_EVENT } from '../data/sgvOfficialData';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveSlotMissingImageNotice } from '../utils/imageProvenance';
@@ -3433,129 +3445,135 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </div>
       </div>
 
-      {/* Select Formation Modal (Dùng cho cả inline con trỏ và đính kèm cột) */}
-      {(targetRowForFormation !== null || targetColAttachment?.type === 'formation' || targetInlinePicker?.type === 'formation') && (
-        <SelectFormationModal
-          isOpen={true}
-          onClose={() => {
-            setTargetRowForFormation(null);
-            setTargetColAttachment(null);
-            setTargetInlinePicker(null);
-          }}
-          targetRowIndex={targetRowForFormation ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0}
-          grade={grade}
-          libraryImages={images}
-          onSelectFormation={onConfirmFormationSelection}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* Select Formation Modal (Dùng cho cả inline con trỏ và đính kèm cột) */}
+        {(targetRowForFormation !== null || targetColAttachment?.type === 'formation' || targetInlinePicker?.type === 'formation') && (
+          <SelectFormationModal
+            isOpen={true}
+            onClose={() => {
+              setTargetRowForFormation(null);
+              setTargetColAttachment(null);
+              setTargetInlinePicker(null);
+            }}
+            targetRowIndex={targetRowForFormation ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0}
+            grade={grade}
+            libraryImages={images}
+            onSelectFormation={onConfirmFormationSelection}
+          />
+        )}
 
-      {/* Select Movement Image Modal (Dùng cho cả inline con trỏ và đính kèm cột) */}
-      {(targetRowForImage !== null || targetColAttachment?.type === 'image' || targetInlinePicker?.type === 'image') && (
-        <SelectMovementImageModal
-          isOpen={true}
-          onClose={() => {
-            setTargetRowForImage(null);
-            setTargetColAttachment(null);
-            setTargetInlinePicker(null);
-          }}
-          targetRowIndex={targetRowForImage ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0}
-          userImages={images}
-          grade={grade}
-          lessonTitle={title}
-          lessonTopic={topic}
-          initialCategory={targetColAttachment?.initialCategory || 'all'}
-          initialSearchQuery={targetColAttachment?.initialSearchQuery || ''}
-          suggestedKeywords={targetColAttachment?.suggestedKeywords || []}
-          gameName={targetColAttachment?.gameName}
-          onSelectImage={onConfirmImageSelection}
-        />
-      )}
+        {/* Select Movement Image Modal (Dùng cho cả inline con trỏ và đính kèm cột) */}
+        {(targetRowForImage !== null || targetColAttachment?.type === 'image' || targetInlinePicker?.type === 'image') && (
+          <SelectMovementImageModal
+            isOpen={true}
+            onClose={() => {
+              setTargetRowForImage(null);
+              setTargetColAttachment(null);
+              setTargetInlinePicker(null);
+            }}
+            targetRowIndex={targetRowForImage ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0}
+            userImages={images}
+            grade={grade}
+            lessonTitle={title}
+            lessonTopic={topic}
+            initialCategory={targetColAttachment?.initialCategory || 'all'}
+            initialSearchQuery={targetColAttachment?.initialSearchQuery || ''}
+            suggestedKeywords={targetColAttachment?.suggestedKeywords || []}
+            gameName={targetColAttachment?.gameName}
+            onSelectImage={onConfirmImageSelection}
+          />
+        )}
 
-      {/* Formation Studio Modal */}
-      {targetRowForStudio !== null && (
-        <FormationStudioModal
-          isOpen={true}
-          onClose={() => setTargetRowForStudio(null)}
-          targetRowIndex={targetRowForStudio}
-          initialFormation={studioInitialDiagram}
-          libraryImages={images}
-          grade={grade}
-          onApplyFormationToRow={(rowIdx, customFormation) => {
-            handleSelectFormation(rowIdx, customFormation);
-            saveCustomFormationToStorage(customFormation);
-            setTargetRowForStudio(null);
-            showToast(`✨ Đã áp dụng sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
-          }}
-          onSaveToLibrary={(customFormation) => {
-            saveCustomFormationToStorage(customFormation);
-            showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện đội hình!`);
-          }}
-        />
-      )}
+        {/* Formation Studio Modal */}
+        {targetRowForStudio !== null && (
+          <FormationStudioModal
+            isOpen={true}
+            onClose={() => setTargetRowForStudio(null)}
+            targetRowIndex={targetRowForStudio}
+            initialFormation={studioInitialDiagram}
+            libraryImages={images}
+            grade={grade}
+            onApplyFormationToRow={(rowIdx, customFormation) => {
+              handleSelectFormation(rowIdx, customFormation);
+              saveCustomFormationToStorage(customFormation);
+              setTargetRowForStudio(null);
+              showToast(`✨ Đã áp dụng sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+            }}
+            onSaveToLibrary={(customFormation) => {
+              saveCustomFormationToStorage(customFormation);
+              showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện đội hình!`);
+            }}
+          />
+        )}
 
-      {/* Version History & Draft Resume Modal */}
-      {isVersionModalOpen && planVersionStore && onSaveOfficialVersion && onLoadPlanVersion && onToggleBestVersion && onDeletePlanVersion && (
-        <PlanVersionHistoryModal
-          isOpen={isVersionModalOpen}
-          onClose={() => setIsVersionModalOpen(false)}
-          store={planVersionStore}
-          initialTargetKey={activePlanKey}
-          targets={[
-            {
-              week,
-              grade: grade as GradeLevel,
-              lessonNum,
-              title,
-              currentPlan: currentPlanSnapshot,
-              defaultBaselinePlan: {
-                ...currentPlanSnapshot,
-                rows: createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum)
+        {/* Version History & Draft Resume Modal */}
+        {isVersionModalOpen && planVersionStore && onSaveOfficialVersion && onLoadPlanVersion && onToggleBestVersion && onDeletePlanVersion && (
+          <PlanVersionHistoryModal
+            isOpen={isVersionModalOpen}
+            onClose={() => setIsVersionModalOpen(false)}
+            store={planVersionStore}
+            initialTargetKey={activePlanKey}
+            targets={[
+              {
+                week,
+                grade: grade as GradeLevel,
+                lessonNum,
+                title,
+                currentPlan: currentPlanSnapshot,
+                defaultBaselinePlan: {
+                  ...currentPlanSnapshot,
+                  rows: createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum)
+                }
               }
+            ]}
+            onSaveNewVersion={(plan, customLabel, markAsBest, baseline, forceNew) =>
+              onSaveOfficialVersion(plan, customLabel, markAsBest, baseline, forceNew ?? true)
             }
-          ]}
-          onSaveNewVersion={(plan, customLabel, markAsBest, baseline, forceNew) =>
-            onSaveOfficialVersion(plan, customLabel, markAsBest, baseline, forceNew ?? true)
-          }
-          onLoadVersion={onLoadPlanVersion}
-          onToggleBest={onToggleBestVersion}
-          onDeleteVersion={onDeletePlanVersion}
-          onPruneOldVersions={onPruneOldVersions}
-          onResetToDefaultBaseline={(target) => {
-            if (target.defaultBaselinePlan) {
-              setLessonRows(JSON.parse(JSON.stringify(target.defaultBaselinePlan.rows)));
-              showToast('Đã khôi phục nội dung về bản chuẩn gốc (lịch sử các bản đã sửa vẫn được giữ nguyên).');
-            }
-          }}
-        />
-      )}
+            onLoadVersion={onLoadPlanVersion}
+            onToggleBest={onToggleBestVersion}
+            onDeleteVersion={onDeletePlanVersion}
+            onPruneOldVersions={onPruneOldVersions}
+            onResetToDefaultBaseline={(target) => {
+              if (target.defaultBaselinePlan) {
+                setLessonRows(JSON.parse(JSON.stringify(target.defaultBaselinePlan.rows)));
+                showToast('Đã khôi phục nội dung về bản chuẩn gốc (lịch sử các bản đã sửa vẫn được giữ nguyên).');
+              }
+            }}
+          />
+        )}
 
-      {/* Asset Binding Manager Modal */}
-      <AssetBindingManagerModal
-        isOpen={isBindingManagerOpen}
-        onClose={() => setIsBindingManagerOpen(false)}
-        images={images}
-        initialGrade={grade as GradeLevel}
-        showToast={showToast}
-      />
+        {/* Asset Binding Manager Modal */}
+        {isBindingManagerOpen && (
+          <AssetBindingManagerModal
+            isOpen={isBindingManagerOpen}
+            onClose={() => setIsBindingManagerOpen(false)}
+            images={images}
+            initialGrade={grade as GradeLevel}
+            showToast={showToast}
+          />
+        )}
 
-      {/* Sách Giáo Viên (SGV) Guide & PDF Extractor Modal */}
-      <SgvGuideModal
-        isOpen={isSgvModalOpen}
-        onClose={() => setIsSgvModalOpen(false)}
-        activeGrade={grade}
-        activeWeek={week}
-        activeLessonNum={lessonNum}
-        activeTitle={title}
-        activeTopic={topic}
-        images={images}
-        onApplySgvLesson={handleApplySgvLessonToCurrent}
-        onInsertSgvSection={(payload: SgvInsertPayload) => {
-          setLessonRows((prev) => insertSgvSectionIntoRows(prev, payload));
-          showToast(
-            `✓ Đã chèn ${payload.targetLabel} (${payload.lesson.title}) vào Giáo án Lớp ${grade} · Tuần ${week}!`
-          );
-        }}
-      />
+        {/* Sách Giáo Viên (SGV) Guide & PDF Extractor Modal */}
+        {isSgvModalOpen && (
+          <SgvGuideModal
+            isOpen={isSgvModalOpen}
+            onClose={() => setIsSgvModalOpen(false)}
+            activeGrade={grade}
+            activeWeek={week}
+            activeLessonNum={lessonNum}
+            activeTitle={title}
+            activeTopic={topic}
+            images={images}
+            onApplySgvLesson={handleApplySgvLessonToCurrent}
+            onInsertSgvSection={(payload: SgvInsertPayload) => {
+              setLessonRows((prev) => insertSgvSectionIntoRows(prev, payload));
+              showToast(
+                `✓ Đã chèn ${payload.targetLabel} (${payload.lesson.title}) vào Giáo án Lớp ${grade} · Tuần ${week}!`
+              );
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

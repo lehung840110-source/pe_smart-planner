@@ -1,4 +1,3 @@
-import mammoth from 'mammoth';
 import {
   BlueprintAnalysisDiagnostic,
   BlueprintColumnMode,
@@ -642,6 +641,8 @@ export async function analyzeLessonLayoutFile(
   if (lowerName.endsWith('.docx')) {
     sourceType = 'docx';
     try {
+      const mammothMod: any = await import('mammoth');
+      const mammoth = mammothMod.default || mammothMod;
       const res = await mammoth.convertToHtml({ arrayBuffer: rawArrayBuffer.slice(0) });
       html = res.value || null;
     } catch {

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import JSZip from 'jszip';
 import {
   Download,
   MonitorDown,
@@ -126,6 +125,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const handleDownloadWindowsKit = async () => {
     try {
       setIsDownloadingKit(true);
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const folder = zip.folder('desktop');
       folder?.file('Start-SmartPlan-Offline.bat', START_BAT_CONTENT);

@@ -11,33 +11,42 @@ interface ParticleSpec {
   driftPx: number;
 }
 
-export const SeasonalParticlesOverlay: React.FC = () => {
+export const SeasonalParticlesOverlay: React.FC = React.memo(() => {
   const { season, effectsEnabled } = useSeasonTheme();
 
-  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+  const shouldSkipParticles = useMemo(() => {
+    if (typeof window === 'undefined') return true;
+    if (window.innerWidth < 768) return true;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return true;
+    }
+    return false;
+  }, []);
 
   const particles = useMemo<ParticleSpec[]>(() => {
-    const count = isCompactViewport ? 4 : 12;
+    if (shouldSkipParticles) return [];
+    const count = 8;
     return Array.from({ length: count }, (_, idx) => {
       const seed = (idx * 37 + 13) % 100;
       return {
         id: idx,
-        leftPercent: 4 + ((idx * (isCompactViewport ? 22 : 7.8) + (seed % 5)) % 92),
+        leftPercent: 6 + ((idx * 11.2 + (seed % 5)) % 88),
         topPercent: 12 + ((idx * 17) % 72),
-        size: 11 + (idx % 4) * 3.5,
-        durationSec: 12 + (idx % 5) * 3.2,
-        delaySec: -(idx * 1.45),
-        driftPx: (idx % 2 === 0 ? 1 : -1) * (18 + (idx % 4) * 10),
+        size: 11 + (idx % 4) * 3,
+        durationSec: 13 + (idx % 5) * 3,
+        delaySec: -(idx * 1.6),
+        driftPx: (idx % 2 === 0 ? 1 : -1) * (16 + (idx % 4) * 8),
       };
     });
-  }, [isCompactViewport]);
+  }, [shouldSkipParticles]);
 
-  if (!effectsEnabled) return null;
+  if (!effectsEnabled || shouldSkipParticles) return null;
 
   return (
     <div
       aria-hidden="true"
       className="fixed inset-0 z-10 pointer-events-none overflow-hidden no-print select-none"
+      style={{ contain: 'strict' }}
     >
       {particles.map((p) => {
         if (season === 'ha') {
@@ -131,4 +140,5 @@ export const SeasonalParticlesOverlay: React.FC = () => {
       })}
     </div>
   );
-};
+});
+SeasonalParticlesOverlay.displayName = 'SeasonalParticlesOverlay';

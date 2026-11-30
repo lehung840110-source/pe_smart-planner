@@ -1,5 +1,3 @@
-import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
 import { LessonRow, UserCustomTemplate, DiagramAttachment } from '../types/gdtc';
 import { MasterPlanItem, normalizeMasterPlan } from '../data/masterTemplateTuan8';
 
@@ -148,6 +146,8 @@ async function parseJsonLessonFile(file: File): Promise<ParsedLessonFileResult> 
 
 async function parseDocxLessonFile(file: File): Promise<ParsedLessonFileResult> {
   const arrayBuffer = await file.arrayBuffer();
+  const mammothMod: any = await import('mammoth');
+  const mammoth = mammothMod.default || mammothMod;
   const result = await mammoth.convertToHtml({ arrayBuffer });
   return extractFullLessonTemplateFromHtml(result.value, file.name, 'docx');
 }
@@ -483,6 +483,8 @@ async function parsePdfLessonFile(
   file: File,
   onProgress?: (label: string, percent: number) => void
 ): Promise<ParsedLessonFileResult> {
+  onProgress?.(`Đang nạp bộ đọc PDF...`, 5);
+  const pdfjsLib = await import('pdfjs-dist');
   if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
     try {
       const workerMod: any = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');

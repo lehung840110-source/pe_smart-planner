@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { SgkImageItem, WeeklyMasterScheduleRow, SchoolSettings, CustomLayoutBlueprint } from '../types/gdtc';
 import { MasterPlanItem } from '../data/masterTemplateTuan8';
 import { cleanTopicForDisplay, cleanLessonTitleForHeader } from './curriculumAuditSync';
@@ -154,6 +153,7 @@ export async function downloadZipOfImages(
   const filename = opts.filename || 'Thu_Vien_Anh_SoDo_SGK_GDTC.zip';
   const gradeFilter = opts.gradeFilter || 'all';
 
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const usedPaths = new Set<string>();
   const manifestImages: LibraryZipManifestImageEntry[] = [];
@@ -1221,6 +1221,7 @@ export async function buildWordExportPackage(
   `;
 
   // 5. Build OpenXML .docx Blob (using inline base64 HTML chunk)
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
 
   zip.file(

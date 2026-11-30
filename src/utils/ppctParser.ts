@@ -1,4 +1,3 @@
-import mammoth from 'mammoth';
 import { GradeLevel, PpctItem, PpctAuditResult, WeeklyMasterScheduleRow } from '../types/gdtc';
 import { WeeklyIntegrationThemes } from './academicCalendar';
 
@@ -13,6 +12,8 @@ export async function parsePpctFile(file: File, targetGrade?: GradeLevel): Promi
 
   if (fileName.endsWith('.docx')) {
     const arrayBuffer = await file.arrayBuffer();
+    const mammothMod: any = await import('mammoth');
+    const mammoth = mammothMod.default || mammothMod;
     const result = await mammoth.convertToHtml({ arrayBuffer });
     content = result.value;
   } else {

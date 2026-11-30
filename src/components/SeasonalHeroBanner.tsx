@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronLeft,
@@ -37,7 +37,9 @@ import {
   fetchServerBannerConfig,
   saveAdminBannerConfig
 } from '../services/bannerConfigService';
-import { AdminBannerCustomizerModal } from './AdminBannerCustomizerModal';
+const AdminBannerCustomizerModal = lazy(() =>
+  import('./AdminBannerCustomizerModal').then((m) => ({ default: m.AdminBannerCustomizerModal }))
+);
 
 interface SeasonalHeroBannerProps {
   currentWeek: number;
@@ -266,12 +268,16 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             <span>Thêm ảnh / GIF / Video Banner</span>
           </button>
         </div>
-        <AdminBannerCustomizerModal
-          isOpen={isCustomizerOpen}
-          onClose={() => setIsCustomizerOpen(false)}
-          initialConfig={bannerConfig}
-          onSave={handleSaveBannerConfig}
-        />
+        {isCustomizerOpen && (
+          <Suspense fallback={null}>
+            <AdminBannerCustomizerModal
+              isOpen={isCustomizerOpen}
+              onClose={() => setIsCustomizerOpen(false)}
+              initialConfig={bannerConfig}
+              onSave={handleSaveBannerConfig}
+            />
+          </Suspense>
+        )}
       </>
     );
   }
@@ -329,13 +335,15 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
           </div>
         </div>
 
-        {isAdmin && (
-          <AdminBannerCustomizerModal
-            isOpen={isCustomizerOpen}
-            onClose={() => setIsCustomizerOpen(false)}
-            initialConfig={bannerConfig}
-            onSave={handleSaveBannerConfig}
-          />
+        {isAdmin && isCustomizerOpen && (
+          <Suspense fallback={null}>
+            <AdminBannerCustomizerModal
+              isOpen={isCustomizerOpen}
+              onClose={() => setIsCustomizerOpen(false)}
+              initialConfig={bannerConfig}
+              onSave={handleSaveBannerConfig}
+            />
+          </Suspense>
         )}
       </>
     );
@@ -623,13 +631,15 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
         </div>
       </section>
 
-      {isAdmin && (
-        <AdminBannerCustomizerModal
-          isOpen={isCustomizerOpen}
-          onClose={() => setIsCustomizerOpen(false)}
-          initialConfig={bannerConfig}
-          onSave={handleSaveBannerConfig}
-        />
+      {isAdmin && isCustomizerOpen && (
+        <Suspense fallback={null}>
+          <AdminBannerCustomizerModal
+            isOpen={isCustomizerOpen}
+            onClose={() => setIsCustomizerOpen(false)}
+            initialConfig={bannerConfig}
+            onSave={handleSaveBannerConfig}
+          />
+        </Suspense>
       )}
     </>
   );

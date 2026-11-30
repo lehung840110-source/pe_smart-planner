@@ -8,6 +8,7 @@ import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.js';
 import fs from 'fs';
 import http from 'http';
 import crypto from 'crypto';
+import compression from 'compression';
 
 dotenv.config();
 
@@ -70,6 +71,12 @@ app.get('/favicon.ico', (_req: Request, res: Response) => {
   );
 });
 
+app.use(
+  compression({
+    threshold: 1024,
+    level: 6,
+  })
+);
 app.use(express.json({ limit: '25mb' }));
 
 // Initialize Gemini SDK if key exists
@@ -5466,11 +5473,37 @@ export class ErrorOverlay extends BaseErrorOverlay {}
       });
     }
 
+    // Serve public media assets with browser caching so banners & SGK images never re-download on repeat visits
+    app.use(
+      '/assets',
+      express.static(path.resolve(__dirname, 'public', 'assets'), {
+        maxAge: '7d',
+        etag: true,
+      })
+    );
+
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      express.static(distDir, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'index.html' || base === 'sw.js' || base === 'registerSW.js' || base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`) && !filePath.includes(`${path.sep}aistudio${path.sep}`)) {
+            // Vite content-hashed JS/CSS chunks can be cached aggressively
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=604800');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
 

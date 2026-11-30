@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   Printer,
   FileDown,
@@ -41,9 +41,8 @@ import {
   ChevronUp,
   Wrench
 } from 'lucide-react';
-import { SemesterBundleExportModal, SemesterExportScope } from './SemesterBundleExportModal';
+import type { SemesterExportScope } from './SemesterBundleExportModal';
 import { RightFloatingToolsPanel } from './RightFloatingToolsPanel';
-import { SgvGuideModal } from './SgvGuideModal';
 import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -53,8 +52,13 @@ import {
   getWeekQuotaStatus
 } from '../utils/subscriptionPlans';
 import { useAppConfig } from '../contexts/AppConfigContext';
-import mammoth from 'mammoth';
 import { LessonRow, SchoolSettings, SgkImageItem, WeeklyMasterScheduleRow, DiagramAttachment, PpctItem, UserCustomTemplate, GradeLevel, CustomLayoutBlueprint } from '../types/gdtc';
+const SemesterBundleExportModal = lazy(() =>
+  import('./SemesterBundleExportModal').then((m) => ({ default: m.SemesterBundleExportModal }))
+);
+const SgvGuideModal = lazy(() =>
+  import('./SgvGuideModal').then((m) => ({ default: m.SgvGuideModal }))
+);
 import {
   COLUMN_MODE_SPECS,
   extractRowAttachments,
@@ -104,9 +108,16 @@ import {
   getDefaultWeeklySchedule,
   parseUploadedWeeklyPlanTable
 } from '../utils/academicCalendar';
-import { SelectFormationModal } from './SelectFormationModal';
-import { ClassifiedImagePickerModal, ImageClassificationCategory } from './ClassifiedImagePickerModal';
-import { PpctManagerModal } from './PpctManagerModal';
+import type { ImageClassificationCategory } from './ClassifiedImagePickerModal';
+const SelectFormationModal = lazy(() =>
+  import('./SelectFormationModal').then((m) => ({ default: m.SelectFormationModal }))
+);
+const ClassifiedImagePickerModal = lazy(() =>
+  import('./ClassifiedImagePickerModal').then((m) => ({ default: m.ClassifiedImagePickerModal }))
+);
+const PpctManagerModal = lazy(() =>
+  import('./PpctManagerModal').then((m) => ({ default: m.PpctManagerModal }))
+);
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { useResizableTableColumns } from '../utils/tableColumnWidths';
 import { ColumnResizeHandle, ColumnWidthToolbar } from './ResizableColumnControls';
@@ -153,7 +164,9 @@ import {
   getCurriculumRule,
   AuditReport
 } from '../utils/curriculumAuditSync';
-import { PlanVersionHistoryModal } from './PlanVersionHistoryModal';
+const PlanVersionHistoryModal = lazy(() =>
+  import('./PlanVersionHistoryModal').then((m) => ({ default: m.PlanVersionHistoryModal }))
+);
 import {
   LessonPlanVersion,
   PlanVersionStore,
@@ -859,6 +872,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       if (fileName.endsWith('.docx')) {
         const arrayBuffer = await file.arrayBuffer();
+        const mammothMod: any = await import('mammoth');
+        const mammoth = mammothMod.default || mammothMod;
         const result = await mammoth.convertToHtml({ arrayBuffer });
         content = result.value;
       } else {
@@ -5364,28 +5379,30 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       {/* Multi-diagram Formation Picker Modal */}
       {isFormationPickerOpen && formationTarget && (
-        <SelectFormationModal
-          isOpen={true}
-          onClose={() => {
-            setIsFormationPickerOpen(false);
-            setFormationTarget(null);
-          }}
-          targetRowIndex={formationTarget.rowIndex}
-          grade={plansByGrade.find((p) => p.id === formationTarget.planId)?.grade}
-          libraryImages={images}
-          onSelectFormation={(rowIdx, diag) => {
-            handleAddDiagramToRow(
-              formationTarget.planId,
-              formationTarget.rowIndex,
-              diag,
-              formationTarget.col,
-              formationTarget.cursorStart,
-              formationTarget.cursorEnd
-            );
-            setIsFormationPickerOpen(false);
-            setFormationTarget(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <SelectFormationModal
+            isOpen={true}
+            onClose={() => {
+              setIsFormationPickerOpen(false);
+              setFormationTarget(null);
+            }}
+            targetRowIndex={formationTarget.rowIndex}
+            grade={plansByGrade.find((p) => p.id === formationTarget.planId)?.grade}
+            libraryImages={images}
+            onSelectFormation={(rowIdx, diag) => {
+              handleAddDiagramToRow(
+                formationTarget.planId,
+                formationTarget.rowIndex,
+                diag,
+                formationTarget.col,
+                formationTarget.cursorStart,
+                formationTarget.cursorEnd
+              );
+              setIsFormationPickerOpen(false);
+              setFormationTarget(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Per-Grade Formation Style Customizer Modal (Khối 1 · Khối 3 · Khối 5) */}
@@ -5645,19 +5662,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       {/* PPCT Manager & Pacing Audit Modal */}
       {isPpctManagerOpen && (
-        <PpctManagerModal
-          isOpen={isPpctManagerOpen}
-          onClose={() => setIsPpctManagerOpen(false)}
-          ppctList={ppctList}
-          onUpdatePpctList={(updated) => {
-            setPpctList(updated);
-            saveStoredPpctData(updated);
-          }}
-          currentWeek={selectedWeek}
-          weeklyScheduleRows={weeklyScheduleRows}
-          onSyncScheduleWithPpct={handleSyncScheduleWithPpct}
-          showToast={showToast}
-        />
+        <Suspense fallback={null}>
+          <PpctManagerModal
+            isOpen={isPpctManagerOpen}
+            onClose={() => setIsPpctManagerOpen(false)}
+            ppctList={ppctList}
+            onUpdatePpctList={(updated) => {
+              setPpctList(updated);
+              saveStoredPpctData(updated);
+            }}
+            currentWeek={selectedWeek}
+            weeklyScheduleRows={weeklyScheduleRows}
+            onSyncScheduleWithPpct={handleSyncScheduleWithPpct}
+            showToast={showToast}
+          />
+        </Suspense>
       )}
 
       {/* Curriculum Audit & SGK Synchronization Modal (Khối 1 - Khối 3 - Khối 5) */}
@@ -5849,7 +5868,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       {/* Classified Movement & Game Image Picker */}
       {pickerOpen && pickerTarget && (
-        <ClassifiedImagePickerModal
+        <Suspense fallback={null}>
+          <ClassifiedImagePickerModal
           isOpen={pickerOpen}
           onClose={() => {
             setPickerOpen(false);
@@ -5882,11 +5902,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           onSelectImage={handleAttachImage}
           onSelectImageForAllMatchingGrades={handleAttachImageForMatchingGrades}
         />
+        </Suspense>
       )}
 
       {/* Version History & Draft Recovery Modal */}
       {isVersionModalOpen && (
-        <PlanVersionHistoryModal
+        <Suspense fallback={null}>
+          <PlanVersionHistoryModal
           isOpen={isVersionModalOpen}
           onClose={() => setIsVersionModalOpen(false)}
           store={planVersionStore}
@@ -5944,24 +5966,31 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             );
           }}
         />
+        </Suspense>
       )}
 
-      <SemesterBundleExportModal
-        isOpen={isSemesterBundleOpen}
-        onClose={() => setIsSemesterBundleOpen(false)}
-        initialGrade={semesterBundleGrade}
-        initialScope={semesterBundleScope}
-        currentWeek={selectedWeek}
-        schoolSettings={localSettings}
-        resolveWeekPlansForGrade={resolveWeekPlansForGrade}
-        lessonPlanColWidths={lessonCols.widths}
-        scheduleColWidths={scheduleCols.widths}
-        imageMaxHeightPt={Math.max(82, Math.min(120, Math.round(imageHeight * 0.85)))}
-        layoutBlueprint={activeLayoutBlueprint || null}
-        showToast={showToast}
-      />
+      {isSemesterBundleOpen && (
+        <Suspense fallback={null}>
+          <SemesterBundleExportModal
+            isOpen={isSemesterBundleOpen}
+            onClose={() => setIsSemesterBundleOpen(false)}
+            initialGrade={semesterBundleGrade}
+            initialScope={semesterBundleScope}
+            currentWeek={selectedWeek}
+            schoolSettings={localSettings}
+            resolveWeekPlansForGrade={resolveWeekPlansForGrade}
+            lessonPlanColWidths={lessonCols.widths}
+            scheduleColWidths={scheduleCols.widths}
+            imageMaxHeightPt={Math.max(82, Math.min(120, Math.round(imageHeight * 0.85)))}
+            layoutBlueprint={activeLayoutBlueprint || null}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
 
-      <SgvGuideModal
+      {isSgvModalOpen && (
+        <Suspense fallback={null}>
+          <SgvGuideModal
         isOpen={isSgvModalOpen}
         onClose={() => setIsSgvModalOpen(false)}
         activeGrade={
@@ -6045,6 +6074,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           );
         }}
       />
+        </Suspense>
+      )}
     </div>
   );
 };
