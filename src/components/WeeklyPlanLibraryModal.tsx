@@ -38,6 +38,7 @@ import { MasterPlanItem, normalizeMasterPlan } from '../data/masterTemplateTuan8
 import { WeeklyIntegrationThemes } from '../utils/academicCalendar';
 import { buildWordExportPackage } from '../utils/exportUtils';
 import { useAuth, LessonActivityRecord } from '../contexts/AuthContext';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import {
   DOWNLOAD_PRICING,
   SEMESTER_DURATION_WEEKS,
@@ -99,10 +100,12 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 const STATUS_BADGE_META: Record<
@@ -163,6 +166,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
     getMyLessonHistory,
     refreshUser
   } = useAuth();
+  const { appConfig } = useAppConfig();
 
   const [activeTab, setActiveTab] = useState<'library' | 'history'>('library');
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(initialGrade);
@@ -264,6 +268,12 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
   if (!isOpen) return null;
 
   const isFullPlan = hasActiveFullPlan(user);
+  const isFreeExperienceOpen = Boolean(
+    user &&
+      (appConfig.allowFreeAllWeeksDownload ||
+        appConfig.allowFreeCurrentWeekDownload ||
+        appConfig.allowFreeConsecutiveWeeksDownload)
+  );
   const paidCredits = user?.weeklyPaidCredits || 0;
   const pendingBonus = user?.pendingBonusAfterRelogin || 0;
   const freeBonusCredits = user?.freeCreatedWeekCredits || 0;
@@ -318,7 +328,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
       return;
     }
 
-    const access = getWeeklyDownloadAccess(user, week);
+    const access = getWeeklyDownloadAccess(user, week, appConfig);
     if (access === 'locked') {
       onOpenPaymentModal(targetGrade, 'week_1', week);
       return;
@@ -596,6 +606,13 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
                     : `Đang dùng ${user?.paidPlanLabel || getShortPaidPlanBadge(user?.paidPlanId)} (còn ${user?.daysRemaining ?? 0} ngày) · Tải trực tiếp miễn phí 0 đ toàn thư viện`}
                 </span>
               </span>
+            ) : isFreeExperienceOpen ? (
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Đã mở khóa Trải nghiệm Miễn phí · Bấm tải trực tiếp file Word (.DOCX) về máy tính &amp; điện thoại, không yêu cầu quét mã hay nhập mã
+                </span>
+              </span>
             ) : paidCredits > 0 ? (
               <span className="inline-flex items-center gap-1.5 font-bold text-blue-900">
                 <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
@@ -784,7 +801,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-200 bg-white">
                 {filteredWeeks.map((item) => {
-                  const access = getWeeklyDownloadAccess(user, item.week);
+                  const access = getWeeklyDownloadAccess(user, item.week, appConfig);
                   const isCurrent = item.week === currentWeek;
                   const isExpanded = expandedWeek === item.week;
                   const isCreating = creatingWeek === item.week;
@@ -794,6 +811,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
                   const canDirectDownload =
                     access === 'admin' ||
                     access === 'plan_unlimited' ||
+                    access === 'free_experience' ||
                     access === 'paid_credit' ||
                     access === 'free_created_bonus';
                   const fullDeleteKey = `week_${item.week}`;
@@ -1311,7 +1329,17 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            {!isFullPlan && (
+            {appConfig.allowFreeConsecutiveWeeksDownload && user && (
+              <button
+                type="button"
+                onClick={() => onOpenPaymentModal(selectedGrade, 'weeks_4', currentWeek)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 transition tabular-nums"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Tạo &amp; Tải {appConfig.freeConsecutiveWeeksCount} Tuần Miễn Phí (0 đ)</span>
+              </button>
+            )}
+            {!isFullPlan && !isFreeExperienceOpen && (
               <>
                 <button
                   type="button"

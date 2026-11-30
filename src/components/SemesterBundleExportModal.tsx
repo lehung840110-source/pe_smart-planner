@@ -777,10 +777,12 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
   const handleStartExport = async () => {
@@ -979,10 +981,12 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold leading-tight truncate">
-                Mở Khóa &amp; Tải Giáo Án GDTC
+                {canDownloadCurrentSelection ? 'Tải Trực Tiếp Giáo Án GDTC' : 'Mở Khóa & Tải Giáo Án GDTC'}
               </h3>
               <p className="text-[11px] text-sky-100 truncate">
-                20k/tuần · 360k/học kỳ · 700k/cả năm · Đã kích hoạt tải miễn phí 100%
+                {canDownloadCurrentSelection
+                  ? 'Đã mở khóa tải trực tiếp về máy tính & điện thoại — Không cần quét mã hay nhập mã kích hoạt'
+                  : '20k/tuần · 360k/học kỳ · 700k/cả năm · Đã kích hoạt tải miễn phí 100%'}
               </p>
             </div>
           </div>
@@ -1015,11 +1019,11 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
               )}
               <span className="font-semibold leading-snug">
                 {isAdmin ? (
-                  <>Quản trị viên · Đã mở khóa tải toàn bộ các gói</>
+                  <>Quản trị viên · Đã mở khóa tải trực tiếp toàn bộ các gói</>
                 ) : isFreeExperienceUnlocked(scope) ? (
                   <>
-                    <strong>🎉 Đang mở trải nghiệm Miễn phí (0 đ)</strong> cho gói{' '}
-                    <strong>{scopeMeta.label}</strong> — Do Quản trị viên kích hoạt tặng thầy/cô trải nghiệm!
+                    <strong>🎉 Đã mở khóa Trải nghiệm Miễn phí (0 đ)</strong> cho gói{' '}
+                    <strong>{scopeMeta.label}</strong> — Tải trực tiếp về điện thoại &amp; máy tính, không cần quét mã hay nhập mã!
                   </>
                 ) : isPaidActive ? (
                   canDownloadCurrentSelection ? (
@@ -1056,14 +1060,36 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                 )}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowPaymentPanel((v) => !v)}
-              className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-[11px] flex items-center gap-1 shrink-0 transition"
-            >
-              <QrCode className="w-3.5 h-3.5 text-blue-600" />
-              <span>{showPaymentPanel ? 'Ẩn QR & Nhập mã' : 'Mở QR & Nhập mã'}</span>
-            </button>
+            {!canDownloadCurrentSelection && (
+              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                {user && (appConfig.allowFreeConsecutiveWeeksDownload || appConfig.allowFreeCurrentWeekDownload) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setScope(appConfig.allowFreeConsecutiveWeeksDownload ? 'weeks_4' : 'week_1')
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      Tải miễn phí{' '}
+                      {appConfig.allowFreeConsecutiveWeeksDownload
+                        ? `${consecutiveWeeksCount} tuần`
+                        : '1 tuần'}{' '}
+                      (0 đ)
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentPanel((v) => !v)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-[11px] flex items-center gap-1 shrink-0 transition"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-blue-600" />
+                  <span>{showPaymentPanel ? 'Ẩn QR & Nhập mã' : 'Mở QR & Nhập mã'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Live Activation / Pending Request Notice */}
@@ -1366,8 +1392,8 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
             </label>
           )}
 
-          {/* 4. COMPACT VIETQR + UPLOAD RECEIPT IMAGE + ENTER CODE PANEL */}
-          {showPaymentPanel && (
+          {/* 4. COMPACT VIETQR + UPLOAD RECEIPT IMAGE + ENTER CODE PANEL (NEVER shown when already unlocked) */}
+          {!canDownloadCurrentSelection && showPaymentPanel && (
             <div
               ref={paymentSectionRef}
               className="rounded-2xl border-2 border-blue-200 bg-slate-50/80 p-3.5 space-y-3"

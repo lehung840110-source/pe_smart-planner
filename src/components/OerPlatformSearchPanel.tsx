@@ -32,6 +32,7 @@ import {
 import { buildWordExportPackage } from '../utils/exportUtils';
 import { ResolvedWeekBundle } from '../utils/weekPlanResolver';
 import { useAuth } from '../contexts/AuthContext';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { getWeeklyDownloadAccess } from '../utils/subscriptionPlans';
 import type { SemesterExportScope } from './SemesterBundleExportModal';
 
@@ -114,6 +115,7 @@ export const OerPlatformSearchPanel: React.FC<OerPlatformSearchPanelProps> = ({
   showToast
 }) => {
   const { user, consumeWeeklyDownload } = useAuth();
+  const { appConfig } = useAppConfig();
 
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -264,7 +266,7 @@ export const OerPlatformSearchPanel: React.FC<OerPlatformSearchPanelProps> = ({
       onOpenAccountModal('Đăng nhập để tải file Word (.DOCX) chuẩn bị đưa lên hệ thống học liệu');
       return;
     }
-    const access = getWeeklyDownloadAccess(user, prepWeek);
+    const access = getWeeklyDownloadAccess(user, prepWeek, appConfig);
     if (access === 'locked') {
       onOpenPaymentModal(prepGrade, 'week_1', prepWeek);
       return;
@@ -410,10 +412,11 @@ export const OerPlatformSearchPanel: React.FC<OerPlatformSearchPanelProps> = ({
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const wordAccess = user ? getWeeklyDownloadAccess(user, prepWeek) : 'needs_login';
+  const wordAccess = user ? getWeeklyDownloadAccess(user, prepWeek, appConfig) : 'needs_login';
   const canDownloadDocxDirectly =
     wordAccess === 'admin' ||
     wordAccess === 'plan_unlimited' ||
+    wordAccess === 'free_experience' ||
     wordAccess === 'paid_credit' ||
     wordAccess === 'free_created_bonus';
 

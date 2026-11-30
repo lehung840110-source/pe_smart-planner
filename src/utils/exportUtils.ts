@@ -26,6 +26,7 @@ import {
 import { FormationDiagram, GradeFormationStyleMap } from '../data/formationDiagrams';
 import { AssetBindingRegistry } from './assetBindingRegistry';
 import { SgkTreeLessonOverride } from '../data/sgkCurriculumTree';
+import { buildNativeOpenXmlDocxBlob } from './nativeDocxBuilder';
 
 export interface LibraryZipManifestImageEntry extends Omit<SgkImageItem, 'imgUrl' | 'selected'> {
   filePath?: string;
@@ -265,10 +266,12 @@ export async function downloadZipOfImages(
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 
   return {
     imageCount: manifestImages.length,
@@ -282,10 +285,12 @@ export function downloadJsonFile(data: any, filename = 'Thu_Vien_Hinh_Anh_SGK.js
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 export interface ProcessedWordImage {
@@ -303,79 +308,195 @@ function ptToWordPx(pt: number): number {
   return Math.max(1, Math.round((pt * 96) / 72));
 }
 
-export function convertSvgOrImageToPngBase64(
+function normalizeSvgMarkupForCanvas(svgText: string): string {
+  let markup = (svgText || '').trim();
+  if (!markup.startsWith('<svg')) return markup;
+  if (!/xmlns=/.test(markup.slice(0, 260))) {
+    markup = markup.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  const openTagMatch = markup.match(/^<svg\b[^>]*>/i);
+  if (openTagMatch) {
+    const openTag = openTagMatch[0];
+    const hasWidth = /\bwidth\s*=/i.test(openTag);
+    const hasHeight = /\bheight\s*=/i.test(openTag);
+    if (!hasWidth || !hasHeight) {
+      const vbMatch = openTag.match(/viewBox\s*=\s*["']\s*[\d.\-]+\s+[\d.\-]+\s+([\d.]+)\s+([\d.]+)\s*["']/i);
+      const vbW = vbMatch ? Math.max(100, Math.round(parseFloat(vbMatch[1]))) : 320;
+      const vbH = vbMatch ? Math.max(80, Math.round(parseFloat(vbMatch[2]))) : 210;
+      const injectAttrs = `${hasWidth ? '' : ` width="${vbW}"`}${hasHeight ? '' : ` height="${vbH}"`}`;
+      markup = openTag.replace(/>$/, `${injectAttrs}>`) + markup.slice(openTag.length);
+    }
+  }
+  return markup;
+}
+
+function decodeSvgDataUrl(src: string): string | null {
+  const trimmed = src.trim();
+  if (trimmed.startsWith('<svg')) {
+    return normalizeSvgMarkupForCanvas(trimmed);
+  }
+  if (!/^data:image\/svg\+xml/i.test(trimmed)) return null;
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = trimmed.slice(0, commaIdx).toLowerCase();
+  const payload = trimmed.slice(commaIdx + 1);
+  try {
+    if (header.includes(';base64')) {
+      const bin = atob(payload.replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const decoded = new TextDecoder('utf-8').decode(bytes);
+      return normalizeSvgMarkupForCanvas(decoded);
+    }
+    return normalizeSvgMarkupForCanvas(decodeURIComponent(payload));
+  } catch {
+    return normalizeSvgMarkupForCanvas(payload);
+  }
+}
+
+function rasterizeImageElement(
+  img: HTMLImageElement,
+  maxWidthPt: number,
+  maxHeightPt: number
+): ProcessedWordImage | null {
+  const naturalW = img.naturalWidth || img.width || 0;
+  const naturalH = img.naturalHeight || img.height || 0;
+  if (!naturalW || !naturalH) return null;
+
+  let widthPt = maxWidthPt;
+  let heightPt = Math.round((naturalH / naturalW) * widthPt);
+  if (heightPt > maxHeightPt) {
+    heightPt = maxHeightPt;
+    widthPt = Math.round((naturalW / naturalH) * heightPt);
+  }
+
+  const canvasW = Math.max(640, Math.min(naturalW * 2, 1000));
+  const canvasH = Math.max(1, Math.round((naturalH / naturalW) * canvasW));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+  ctx.drawImage(img, 0, 0, canvasW, canvasH);
+
+  const pngBase64 = canvas.toDataURL('image/png');
+  return { pngBase64, widthPt, heightPt };
+}
+
+function loadImageToPng(
+  urlToLoad: string,
+  maxWidthPt: number,
+  maxHeightPt: number,
+  useCors: boolean
+): Promise<ProcessedWordImage | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (useCors) img.crossOrigin = 'anonymous';
+    let settled = false;
+    const finish = (val: ProcessedWordImage | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    img.onload = () => {
+      try {
+        finish(rasterizeImageElement(img, maxWidthPt, maxHeightPt));
+      } catch {
+        finish(null);
+      }
+    };
+    img.onerror = () => finish(null);
+    img.src = urlToLoad;
+  });
+}
+
+export async function convertSvgOrImageToPngBase64(
   src?: string,
   maxWidthPt = 152,
   maxHeightPt = 122
 ): Promise<ProcessedWordImage> {
-  return new Promise((resolve) => {
-    if (!src || typeof src !== 'string') {
-      resolve({ pngBase64: '', widthPt: 0, heightPt: 0 });
-      return;
-    }
+  if (!src || typeof src !== 'string' || !src.trim()) {
+    return { pngBase64: '', widthPt: 0, heightPt: 0 };
+  }
+  const trimmed = src.trim();
+  const fallbackH = Math.min(maxHeightPt, Math.round(maxWidthPt * 0.65));
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-
-    const timer = setTimeout(() => {
-      resolve({ pngBase64: src, widthPt: maxWidthPt, heightPt: Math.min(maxHeightPt, Math.round(maxWidthPt * 0.65)) });
-    }, 4000);
-
-    img.onload = () => {
-      clearTimeout(timer);
-      try {
-        const naturalW = img.naturalWidth || img.width || 600;
-        const naturalH = img.naturalHeight || img.height || 400;
-
-        // Calculate proportional display dimensions in points (pt) matching teacher's tuned A4 Word/PDF layout
-        let widthPt = maxWidthPt;
-        let heightPt = Math.round((naturalH / naturalW) * widthPt);
-
-        // Constrain height for tall/square images while preserving exact aspect ratio
-        if (heightPt > maxHeightPt) {
-          heightPt = maxHeightPt;
-          widthPt = Math.round((naturalW / naturalH) * heightPt);
-        }
-
-        // High-DPI canvas resolution (640-1000px wide) so ~5.5cm Word images print razor-sharp
-        const canvasW = Math.max(640, Math.min(naturalW * 2, 1000));
-        const canvasH = Math.round((naturalH / naturalW) * canvasW) || 400;
-
-        const canvas = document.createElement('canvas');
-        canvas.width = canvasW;
-        canvas.height = canvasH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve({ pngBase64: src, widthPt, heightPt });
-          return;
-        }
-
-        // Fill solid white background so transparency prints clean in MS Word
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvasW, canvasH);
-        ctx.drawImage(img, 0, 0, canvasW, canvasH);
-
-        const pngBase64 = canvas.toDataURL('image/png');
-        resolve({ pngBase64, widthPt, heightPt });
-      } catch (err) {
-        console.warn('Canvas rasterization error:', err);
-        resolve({ pngBase64: src, widthPt: maxWidthPt, heightPt: Math.min(maxHeightPt, Math.round(maxWidthPt * 0.65)) });
+  // 1. SVG markup or data:image/svg+xml -> Blob URL -> HiDPI PNG
+  const svgMarkup = decodeSvgDataUrl(trimmed);
+  if (svgMarkup) {
+    const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const res = await loadImageToPng(objUrl, maxWidthPt, maxHeightPt, false);
+      if (res && res.pngBase64.startsWith('data:image/png;base64,')) {
+        return res;
       }
-    };
-
-    img.onerror = () => {
-      clearTimeout(timer);
-      resolve({ pngBase64: src, widthPt: maxWidthPt, heightPt: maxHeightPt });
-    };
-
-    if (src.trim().startsWith('<svg')) {
-      const blob = new Blob([src], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      img.src = url;
-    } else {
-      img.src = src;
+    } finally {
+      URL.revokeObjectURL(objUrl);
     }
-  });
+    // Second fallback via UTF-8 base64 SVG data URI
+    try {
+      const bytes = new TextEncoder().encode(svgMarkup);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64Svg = `data:image/svg+xml;base64,${btoa(bin)}`;
+      const res2 = await loadImageToPng(b64Svg, maxWidthPt, maxHeightPt, false);
+      if (res2 && res2.pngBase64.startsWith('data:image/png;base64,')) {
+        return res2;
+      }
+    } catch {
+      // ignore
+    }
+    return { pngBase64: '', widthPt: 0, heightPt: 0 };
+  }
+
+  // 2. Raster data URL (png/jpeg/webp/gif) -> draw to white-bg PNG canvas
+  if (trimmed.startsWith('data:image/')) {
+    const res = await loadImageToPng(trimmed, maxWidthPt, maxHeightPt, false);
+    if (res && res.pngBase64.startsWith('data:image/png;base64,')) {
+      return res;
+    }
+    if (/^data:image\/(png|jpeg|jpg);base64,/i.test(trimmed)) {
+      return { pngBase64: trimmed, widthPt: maxWidthPt, heightPt: fallbackH };
+    }
+    return { pngBase64: '', widthPt: 0, heightPt: 0 };
+  }
+
+  // 3. Relative path (/assets/...) or HTTP(S) URL -> fetch blob -> rasterize to PNG
+  const direct = await loadImageToPng(trimmed, maxWidthPt, maxHeightPt, true);
+  if (direct && direct.pngBase64.startsWith('data:image/png;base64,')) {
+    return direct;
+  }
+
+  try {
+    const resp = await fetch(trimmed);
+    if (resp.ok) {
+      const blob = await resp.blob();
+      if (blob.type.includes('svg')) {
+        const text = await blob.text();
+        return convertSvgOrImageToPngBase64(text, maxWidthPt, maxHeightPt);
+      }
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        const res = await loadImageToPng(objUrl, maxWidthPt, maxHeightPt, false);
+        if (res && res.pngBase64.startsWith('data:image/png;base64,')) {
+          return res;
+        }
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
+  } catch {
+    // ignore fetch error
+  }
+
+  return { pngBase64: '', widthPt: 0, heightPt: 0 };
 }
 
 function escapeHtml(text?: string): string {
@@ -1117,21 +1238,25 @@ export async function buildWordExportPackage(
     const middleTitle = sigConfig?.middleTitle || 'TỔ TRƯỞNG CHUYÊN MÔN';
     const rightTitle = sigConfig?.rightTitle || 'GIÁO VIÊN SOẠN';
 
+    const principalName = (settings.approverPrincipal ?? '').trim();
+    const headName = (settings.approverHead ?? '').trim();
+    const teacherName = (settings.teacherName ?? '').trim();
+
     const sigColumns: Array<{ title: string; name: string; width: string }> =
       sigCount === 1
         ? [
             { title: '', name: '', width: '55%' },
-            { title: rightTitle, name: settings.teacherName || 'Lê Quốc Hưng', width: '45%' }
+            { title: rightTitle, name: teacherName, width: '45%' }
           ]
         : sigCount === 2
         ? [
-            { title: leftTitle, name: settings.approverPrincipal || settings.approverHead || 'Võ Thị Thuận', width: '50%' },
-            { title: rightTitle, name: settings.teacherName || 'Lê Quốc Hưng', width: '50%' }
+            { title: leftTitle, name: principalName || headName, width: '50%' },
+            { title: rightTitle, name: teacherName, width: '50%' }
           ]
         : [
-            { title: leftTitle, name: settings.approverPrincipal || 'Võ Thị Thuận', width: '33%' },
-            { title: middleTitle, name: settings.approverHead || 'Bùi Ngọc Lâm', width: '33%' },
-            { title: rightTitle, name: settings.teacherName || 'Lê Quốc Hưng', width: '34%' }
+            { title: leftTitle, name: principalName, width: '33%' },
+            { title: middleTitle, name: headName, width: '33%' },
+            { title: rightTitle, name: teacherName, width: '34%' }
           ];
 
     bodyContent += `
@@ -1220,54 +1345,7 @@ export async function buildWordExportPackage(
     </html>
   `;
 
-  // 5. Build OpenXML .docx Blob (using inline base64 HTML chunk)
-  const { default: JSZip } = await import('jszip');
-  const zip = new JSZip();
-
-  zip.file(
-    '[Content_Types].xml',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Default Extension="htm" ContentType="text/html"/>
-  <Default Extension="html" ContentType="text/html"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>`
-  );
-
-  zip.file(
-    '_rels/.rels',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`
-  );
-
-  zip.file(
-    'word/document.xml',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <w:body>
-    <w:altChunk r:id="htmlChunk"/>
-    <w:sectPr>
-      <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="964" w:right="567" w:bottom="964" w:left="1248" w:header="708" w:footer="708"/>
-    </w:sectPr>
-  </w:body>
-</w:document>`
-  );
-
-  zip.file(
-    'word/_rels/document.xml.rels',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="htmlChunk" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk.htm"/>
-</Relationships>`
-  );
-
-  // Ensure inline base64 HTML is always available for DOCX and Google Docs conversion
+  // Ensure inline base64 HTML is always available for Google Docs conversion
   let inlineHtml = wordHtml;
   if (!isDocx) {
     for (const imgItem of embeddedImages) {
@@ -1275,10 +1353,24 @@ export async function buildWordExportPackage(
     }
   }
 
-  zip.file('word/afchunk.htm', '\ufeff' + inlineHtml);
-  const docxBlob = await zip.generateAsync({
-    type: 'blob',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  // 5. Build TRUE Native OpenXML .docx Blob (embeds binary PNG images inside word/media/ so
+  // Microsoft Word 2007/2010/2013/2016/2019/365, WPS, LibreOffice, Android & iOS display 100% of images)
+  const docxBlob = await buildNativeOpenXmlDocxBlob({
+    processedPlans,
+    scheduleRows,
+    settings,
+    week,
+    includeSchedule,
+    approvalDate,
+    customDateRange: customDateRangeOption,
+    resolvedLessonColWidths,
+    resolvedScheduleColWidths,
+    activeBlueprint,
+    bpWidths,
+    bpHeaders,
+    col1ImgMaxW,
+    col3ImgMaxW,
+    col4DiagMaxW
   });
 
   // 6. Build MHTML .doc Blob
@@ -1339,10 +1431,12 @@ export async function exportCleanWordDocxFromData(options: ExportWordDataOptions
   const link = document.createElement('a');
   link.href = url;
   link.download = targetName;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /**
@@ -1430,8 +1524,10 @@ export function exportWordDocument(elementId: string, filename = 'Giao_An_GDTC.d
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Check, School, User, Award } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Check, School, Award } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 
 interface SettingsModalProps {
@@ -17,11 +17,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [form, setForm] = useState<SchoolSettings>(settings);
 
+  useEffect(() => {
+    if (isOpen) {
+      setForm({
+        schoolName: settings.schoolName ?? '',
+        departmentName: settings.departmentName ?? '',
+        schoolYear: settings.schoolYear ?? '',
+        teacherName: settings.teacherName ?? '',
+        approverPrincipal: settings.approverPrincipal ?? '',
+        approverHead: settings.approverHead ?? '',
+      });
+    }
+  }, [isOpen, settings]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(form);
+    onSave({
+      schoolName: form.schoolName.trim(),
+      departmentName: form.departmentName.trim(),
+      schoolYear: form.schoolYear.trim(),
+      teacherName: form.teacherName.trim(),
+      approverPrincipal: form.approverPrincipal.trim(),
+      approverHead: form.approverHead.trim(),
+    });
     onClose();
   };
 
@@ -31,23 +51,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
           <div className="flex items-center gap-2">
             <School className="w-5 h-5 text-blue-600" />
-            <h3 className="font-bold text-slate-900 text-base">Cài Đặt Thông Tin Đơn Vị & Giáo Viên</h3>
+            <h3 className="font-bold text-slate-900 text-base">Cài Đặt Thông Tin Đơn Vị &amp; Giáo Viên</h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Tên Đơn Vị / Trường Học</label>
+            <label className="block font-semibold text-slate-700 mb-1">Tên Đơn Vị / Cơ Quan / Trường Học</label>
             <input
               type="text"
               value={form.schoolName}
               onChange={(e) => setForm({ ...form, schoolName: e.target.value })}
               className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-              placeholder="VD: TRƯỜNG TIỂU HỌC NGHĨA HIỆP"
-              required
+              placeholder="Nhập tên trường / cơ quan (hoặc để trống)"
             />
           </div>
 
@@ -59,8 +78,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={form.departmentName}
                 onChange={(e) => setForm({ ...form, departmentName: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                placeholder="VD: TỔ TIỂU HỌC"
-                required
+                placeholder="VD: TỔ CHUYÊN MÔN"
               />
             </div>
             <div>
@@ -71,46 +89,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setForm({ ...form, schoolYear: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
                 placeholder="VD: 2026 - 2027"
-                required
               />
             </div>
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Họ & Tên Giáo Viên Giảng Dạy</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block font-semibold text-slate-700">Họ &amp; Tên Giáo Viên Soạn</label>
+              {form.teacherName && (
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, teacherName: '' })}
+                  className="text-[11px] text-rose-600 hover:underline font-semibold"
+                >
+                  Xóa tên
+                </button>
+              )}
+            </div>
             <input
               type="text"
               value={form.teacherName}
               onChange={(e) => setForm({ ...form, teacherName: e.target.value })}
               className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none font-semibold text-blue-900"
-              placeholder="VD: LÊ QUỐC HƯNG"
-              required
+              placeholder="Nhập họ tên giáo viên (hoặc để trống)"
             />
           </div>
 
           <div className="pt-2 border-t border-slate-100">
             <p className="font-semibold text-slate-800 mb-2 flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-amber-500" /> Cán Bộ Duyệt Giáo Án
+              <Award className="w-4 h-4 text-amber-500" /> Cán Bộ Duyệt Giáo Án (có thể xóa trống nếu tự ký tay)
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-600 mb-1">Ban Giám Hiệu duyệt</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-slate-600">Ban Giám Hiệu / P.Hiệu trưởng</label>
+                  {form.approverPrincipal && (
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, approverPrincipal: '' })}
+                      className="text-[10.5px] text-rose-600 hover:underline font-semibold"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={form.approverPrincipal}
                   onChange={(e) => setForm({ ...form, approverPrincipal: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                  placeholder="VD: Võ Thị Thuận"
+                  placeholder="Để trống nếu không in tên"
                 />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">Tổ Trưởng duyệt</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-slate-600">Tổ Trưởng Chuyên Môn</label>
+                  {form.approverHead && (
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, approverHead: '' })}
+                      className="text-[10.5px] text-rose-600 hover:underline font-semibold"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={form.approverHead}
                   onChange={(e) => setForm({ ...form, approverHead: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                  placeholder="VD: Bùi Ngọc Lâm"
+                  placeholder="Để trống nếu không in tên"
                 />
               </div>
             </div>

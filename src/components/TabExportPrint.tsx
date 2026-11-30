@@ -583,20 +583,28 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   const [isExportingWord, setIsExportingWord] = useState(false);
   const [isSgvModalOpen, setIsSgvModalOpen] = useState(false);
 
-  // Local editable administrative settings
+  // Local editable administrative settings (never overwrite empty strings with hardcoded names)
   const [localSettings, setLocalSettings] = useState<SchoolSettings>({
     ...schoolSettings,
-    approverPrincipal: schoolSettings.approverPrincipal || 'Võ Thị Thuận',
-    approverHead: schoolSettings.approverHead || 'Bùi Ngọc Lâm'
+    approverPrincipal: schoolSettings.approverPrincipal ?? '',
+    approverHead: schoolSettings.approverHead ?? ''
   });
 
   useEffect(() => {
     setLocalSettings({
       ...schoolSettings,
-      approverPrincipal: schoolSettings.approverPrincipal || 'Võ Thị Thuận',
-      approverHead: schoolSettings.approverHead || 'Bùi Ngọc Lâm'
+      approverPrincipal: schoolSettings.approverPrincipal ?? '',
+      approverHead: schoolSettings.approverHead ?? ''
     });
   }, [schoolSettings]);
+
+  const updateEditableSchoolSettings = (patch: Partial<SchoolSettings>) => {
+    setLocalSettings((prev) => {
+      const next: SchoolSettings = { ...prev, ...patch };
+      onUpdateSchoolSettings?.(next);
+      return next;
+    });
+  };
 
   // Weekly integration theme (supports dynamic extraction from uploaded weekly plan)
   const weeklyThemes: WeeklyIntegrationThemes =
@@ -2264,7 +2272,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
   // Print & Word Export Handlers
   const handlePrint = async () => {
-    if (isGuest && onRequireAuth) {
+    const isFreeExperienceDownload =
+      appConfig.allowFreeAllWeeksDownload ||
+      appConfig.allowFreeCurrentWeekDownload ||
+      appConfig.allowFreeConsecutiveWeeksDownload;
+    if ((!authUser || (isGuest && !isFreeExperienceDownload)) && onRequireAuth) {
       onRequireAuth('Lưu PDF / In giáo án A4');
       return;
     }
@@ -2277,7 +2289,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       openDownloadUnlockModal('Lưu PDF / In A4', 'week_1');
       return;
     }
-    const quotaRes = await consumeWeekDownload(selectedWeek);
+    const quotaRes = isFreeExperienceDownload
+      ? { allowed: true as const, newlyLockedWeek: undefined as number | undefined }
+      : await consumeWeekDownload(selectedWeek);
     if (!quotaRes.allowed) {
       showToast(`🔒 ${quotaRes.error || 'Gói 1 Tuần đã hết lượt tải tuần này.'}`);
       openDownloadUnlockModal('Lưu PDF / In A4', 'week_1');
@@ -2344,7 +2358,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   };
 
   const handleExportWord = async (forceJoint = false, format: 'doc' | 'docx' = 'doc') => {
-    if (isGuest && onRequireAuth) {
+    const isFreeCurrentWeekOpen =
+      appConfig.allowFreeAllWeeksDownload ||
+      appConfig.allowFreeCurrentWeekDownload ||
+      appConfig.allowFreeConsecutiveWeeksDownload;
+    if ((!authUser || (isGuest && !isFreeCurrentWeekOpen)) && onRequireAuth) {
       onRequireAuth(`Xuất & tải về file Word (.${format.toUpperCase()})`);
       return;
     }
@@ -2360,8 +2378,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       );
       return;
     }
-    const isFreeCurrentWeekOpen =
-      appConfig.allowFreeAllWeeksDownload || appConfig.allowFreeCurrentWeekDownload;
     const quotaRes = isFreeCurrentWeekOpen
       ? { allowed: true as const, newlyLockedWeek: undefined as number | undefined }
       : await consumeWeekDownload(selectedWeek);
@@ -2558,7 +2574,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         bundleGradesShortLabel={bundleGradesShortLabel}
         isExportingWord={isExportingWord}
         isPaidDownloadUnlocked={isPaidDownloadUnlocked}
-        isSemesterDownloadUnlocked={isSemesterDownloadUnlocked}
+        isSemesterDownloadUnlocked={isSemesterDownloadUnlocked || isConsecutiveWeeksFreeUnlocked}
         isGuest={isGuest}
         auditOverallScore={auditReport.overallScore}
         auditAllPassed={auditReport.allPassed}
@@ -2617,7 +2633,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         onNavigateToTemplateLab={onNavigateToTemplateLab}
         onClearActiveLayoutBlueprint={onClearActiveLayoutBlueprint}
         onOpenSemesterBundle={() => {
-          if (isGuest && onRequireAuth) {
+          const isFreeBundleOpen =
+            appConfig.allowFreeAllWeeksDownload ||
+            appConfig.allowFreeConsecutiveWeeksDownload ||
+            appConfig.allowFreeCurrentWeekDownload;
+          if ((!authUser || (isGuest && !isFreeBundleOpen)) && onRequireAuth) {
             onRequireAuth('Tải trọn bộ giáo án theo từng khối, Học kỳ I / Học kỳ II & Giáo án tích hợp năm học');
             return;
           }
@@ -2634,7 +2654,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               ? 5
               : safeInitialGrade;
           setSemesterBundleGrade(activeGradeFromView);
-          setSemesterBundleScope(selectedWeek <= 18 ? 'hk1' : 'hk2');
+          const defaultScope: SemesterExportScope = isSemesterDownloadUnlocked
+            ? selectedWeek <= 18
+              ? 'hk1'
+              : 'hk2'
+            : appConfig.allowFreeConsecutiveWeeksDownload
+            ? 'weeks_4'
+            : appConfig.allowFreeCurrentWeekDownload
+            ? 'week_1'
+            : selectedWeek <= 18
+            ? 'hk1'
+            : 'hk2';
+          setSemesterBundleScope(defaultScope);
           setIsSemesterBundleOpen(true);
         }}
         onOpenGoogleDrive={
@@ -2921,11 +2952,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               <div>
-                <label className="text-[10px] font-bold text-slate-600 block mb-1">TÊN TRƯỜNG:</label>
+                <label className="text-[10px] font-bold text-slate-600 block mb-1">TÊN TRƯỜNG / CƠ QUAN:</label>
                 <input
                   type="text"
-                  value={localSettings.schoolName}
-                  onChange={(e) => setLocalSettings({ ...localSettings, schoolName: e.target.value })}
+                  value={localSettings.schoolName ?? ''}
+                  onChange={(e) => updateEditableSchoolSettings({ schoolName: e.target.value })}
+                  placeholder="Nhập tên trường / cơ quan"
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -2934,7 +2966,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 <input
                   type="text"
                   value={localSettings.departmentName}
-                  onChange={(e) => setLocalSettings({ ...localSettings, departmentName: e.target.value })}
+                  onChange={(e) => updateEditableSchoolSettings({ departmentName: e.target.value })}
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -2942,8 +2974,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 <label className="text-[10px] font-bold text-slate-600 block mb-1">GIÁO VIÊN SOẠN:</label>
                 <input
                   type="text"
-                  value={localSettings.teacherName}
-                  onChange={(e) => setLocalSettings({ ...localSettings, teacherName: e.target.value })}
+                  value={localSettings.teacherName ?? ''}
+                  onChange={(e) => updateEditableSchoolSettings({ teacherName: e.target.value })}
+                  placeholder="Nhập họ tên giáo viên (hoặc để trống)"
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -2951,8 +2984,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 <label className="text-[10px] font-bold text-slate-600 block mb-1">NĂM HỌC:</label>
                 <input
                   type="text"
-                  value={localSettings.schoolYear}
-                  onChange={(e) => setLocalSettings({ ...localSettings, schoolYear: e.target.value })}
+                  value={localSettings.schoolYear ?? ''}
+                  onChange={(e) => updateEditableSchoolSettings({ schoolYear: e.target.value })}
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -2960,12 +2993,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-blue-200">
               <div>
-                <label className="text-[10px] font-bold text-blue-900 block mb-1">BGH DUYỆT (HỌ TÊN):</label>
+                <label className="text-[10px] font-bold text-blue-900 block mb-1">BGH / P.HIỆU TRƯỞNG DUYỆT:</label>
                 <input
                   type="text"
-                  value={localSettings.approverPrincipal || ''}
-                  onChange={(e) => setLocalSettings({ ...localSettings, approverPrincipal: e.target.value })}
-                  placeholder="Võ Thị Thuận"
+                  value={localSettings.approverPrincipal ?? ''}
+                  onChange={(e) => updateEditableSchoolSettings({ approverPrincipal: e.target.value })}
+                  placeholder="Để trống nếu không ghi tên"
                   className="w-full bg-white border border-blue-300 rounded p-1.5 text-xs font-bold text-slate-800"
                 />
               </div>
@@ -2973,9 +3006,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 <label className="text-[10px] font-bold text-slate-600 block mb-1">TỔ TRƯỞNG CHUYÊN MÔN:</label>
                 <input
                   type="text"
-                  value={localSettings.approverHead || ''}
-                  onChange={(e) => setLocalSettings({ ...localSettings, approverHead: e.target.value })}
-                  placeholder="Bùi Ngọc Lâm"
+                  value={localSettings.approverHead ?? ''}
+                  onChange={(e) => updateEditableSchoolSettings({ approverHead: e.target.value })}
+                  placeholder="Để trống nếu không ghi tên"
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -2985,7 +3018,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   type="text"
                   value={customApprovalDate}
                   onChange={(e) => setCustomApprovalDate(e.target.value)}
-                  placeholder="Vệ Giang, ngày 06 tháng 11 năm 2026"
+                  placeholder="VD: Ngày ... tháng ... năm ..."
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
               </div>
@@ -5284,12 +5317,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                       {isEditMode ? (
                         <input
                           type="text"
-                          value={localSettings.teacherName || 'Lê Quốc Hưng'}
-                          onChange={(e) => setLocalSettings({ ...localSettings, teacherName: e.target.value })}
+                          value={localSettings.teacherName ?? ''}
+                          onChange={(e) => updateEditableSchoolSettings({ teacherName: e.target.value })}
+                          placeholder="Để trống nếu không ghi tên"
                           className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                         />
                       ) : (
-                        <p className="font-bold text-slate-900 text-xs">{localSettings.teacherName || 'Lê Quốc Hưng'}</p>
+                        <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.teacherName || ''}</p>
                       )}
                     </div>
                   </div>
@@ -5304,12 +5338,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                       {isEditMode ? (
                         <input
                           type="text"
-                          value={localSettings.approverPrincipal || 'Võ Thị Thuận'}
-                          onChange={(e) => setLocalSettings({ ...localSettings, approverPrincipal: e.target.value })}
+                          value={localSettings.approverPrincipal ?? ''}
+                          onChange={(e) => updateEditableSchoolSettings({ approverPrincipal: e.target.value })}
+                          placeholder="Để trống nếu không ghi tên"
                           className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                         />
                       ) : (
-                        <p className="font-bold text-slate-900 text-xs">{localSettings.approverPrincipal || 'Võ Thị Thuận'}</p>
+                        <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.approverPrincipal || ''}</p>
                       )}
                     </div>
                     <div className="space-y-16">
@@ -5317,12 +5352,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                       {isEditMode ? (
                         <input
                           type="text"
-                          value={localSettings.teacherName || 'Lê Quốc Hưng'}
-                          onChange={(e) => setLocalSettings({ ...localSettings, teacherName: e.target.value })}
+                          value={localSettings.teacherName ?? ''}
+                          onChange={(e) => updateEditableSchoolSettings({ teacherName: e.target.value })}
+                          placeholder="Để trống nếu không ghi tên"
                           className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                         />
                       ) : (
-                        <p className="font-bold text-slate-900 text-xs">{localSettings.teacherName || 'Lê Quốc Hưng'}</p>
+                        <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.teacherName || ''}</p>
                       )}
                     </div>
                   </div>
@@ -5336,12 +5372,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                     {isEditMode ? (
                       <input
                         type="text"
-                        value={localSettings.approverPrincipal || 'Võ Thị Thuận'}
-                        onChange={(e) => setLocalSettings({ ...localSettings, approverPrincipal: e.target.value })}
+                        value={localSettings.approverPrincipal ?? ''}
+                        onChange={(e) => updateEditableSchoolSettings({ approverPrincipal: e.target.value })}
+                        placeholder="Để trống nếu không ghi tên"
                         className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                       />
                     ) : (
-                      <p className="font-bold text-slate-900 text-xs">{localSettings.approverPrincipal || 'Võ Thị Thuận'}</p>
+                      <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.approverPrincipal || ''}</p>
                     )}
                   </div>
                   <div className="space-y-16">
@@ -5349,12 +5386,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                     {isEditMode ? (
                       <input
                         type="text"
-                        value={localSettings.approverHead || 'Bùi Ngọc Lâm'}
-                        onChange={(e) => setLocalSettings({ ...localSettings, approverHead: e.target.value })}
+                        value={localSettings.approverHead ?? ''}
+                        onChange={(e) => updateEditableSchoolSettings({ approverHead: e.target.value })}
+                        placeholder="Để trống nếu không ghi tên"
                         className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                       />
                     ) : (
-                      <p className="font-bold text-slate-900 text-xs">{localSettings.approverHead || 'Bùi Ngọc Lâm'}</p>
+                      <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.approverHead || ''}</p>
                     )}
                   </div>
                   <div className="space-y-16">
@@ -5362,12 +5400,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                     {isEditMode ? (
                       <input
                         type="text"
-                        value={localSettings.teacherName || 'Lê Quốc Hưng'}
-                        onChange={(e) => setLocalSettings({ ...localSettings, teacherName: e.target.value })}
+                        value={localSettings.teacherName ?? ''}
+                        onChange={(e) => updateEditableSchoolSettings({ teacherName: e.target.value })}
+                        placeholder="Để trống nếu không ghi tên"
                         className="w-full text-center p-1 border border-blue-300 rounded font-bold text-xs"
                       />
                     ) : (
-                      <p className="font-bold text-slate-900 text-xs">{localSettings.teacherName || 'Lê Quốc Hưng'}</p>
+                      <p className="font-bold text-slate-900 text-xs min-h-[1rem]">{localSettings.teacherName || ''}</p>
                     )}
                   </div>
                 </div>

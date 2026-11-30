@@ -1,4 +1,5 @@
 import { getAppStateDB, setAppStateDB, safeLocalStorageSet } from './db';
+import { loadCachedAppConfig } from '../services/appConfigService';
 import type {
   AuthUser,
   FoundAccountHint,
@@ -931,6 +932,14 @@ export function localConsumeWeekDownload(
 
   const pub = toPublicUser(users[idx]);
   if (pub.planTier === 'admin_lifetime') {
+    return { success: true, allowed: true, user: pub };
+  }
+  const cachedCfg = loadCachedAppConfig();
+  if (
+    cachedCfg.allowFreeAllWeeksDownload ||
+    cachedCfg.allowFreeCurrentWeekDownload ||
+    cachedCfg.allowFreeConsecutiveWeeksDownload
+  ) {
     return { success: true, allowed: true, user: pub };
   }
   if (pub.planTier !== 'paid' || pub.hasFullAccess === false) {

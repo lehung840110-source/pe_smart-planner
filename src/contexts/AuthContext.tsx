@@ -22,6 +22,7 @@ import {
   localAdminExtendUser
 } from '../utils/localAuthFallback';
 import type { PlanTier, SubscriptionPlanId } from '../utils/subscriptionPlans';
+import { loadCachedAppConfig } from '../services/appConfigService';
 import { logoutGoogle, consumeGoogleRedirectResult } from '../services/googleAuth';
 import { safeLocalStorageSet } from '../utils/db';
 
@@ -1161,6 +1162,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const consumeWeekDownload = useCallback(
     async (week: number) => {
+      const cachedCfg = loadCachedAppConfig();
+      if (
+        user &&
+        (cachedCfg.allowFreeAllWeeksDownload ||
+          cachedCfg.allowFreeCurrentWeekDownload ||
+          cachedCfg.allowFreeConsecutiveWeeksDownload)
+      ) {
+        return {
+          success: true,
+          allowed: true,
+          user
+        };
+      }
+
       const activeToken = getActiveToken();
       if (isLocalSessionToken(activeToken)) {
         const localRes = localConsumeWeekDownload(activeToken, week);
@@ -1199,7 +1214,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user: data.user
       };
     },
-    [authHeaders, getActiveToken]
+    [authHeaders, getActiveToken, user]
   );
 
   const adminGetSubscriptions = useCallback(async () => {

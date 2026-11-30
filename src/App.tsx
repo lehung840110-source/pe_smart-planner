@@ -791,7 +791,9 @@ export default function App() {
         }
 
         const storedSettings = await getAppStateDB('school_settings', defaultSchoolSettings);
-        setSchoolSettings(storedSettings);
+        if (!schoolSettingsSyncedByAuthRef.current) {
+          setSchoolSettings(storedSettings);
+        }
 
         // Hydrate all custom formations & grade formation presets from IndexedDB mirror
         await hydrateCustomFormationsFromDB();
@@ -998,6 +1000,7 @@ export default function App() {
   }, [allMasterPlans]);
 
   const schoolSettingsRef = useRef<SchoolSettings>(schoolSettings);
+  const schoolSettingsSyncedByAuthRef = useRef<boolean>(false);
   useEffect(() => {
     schoolSettingsRef.current = schoolSettings;
   }, [schoolSettings]);
@@ -1060,9 +1063,35 @@ export default function App() {
     }
 
     if (serverWs.schoolSettings && typeof serverWs.schoolSettings === 'object') {
-      const mergedSettings = { ...schoolSettingsRef.current, ...serverWs.schoolSettings };
+      const mergedSettings: SchoolSettings = {
+        ...schoolSettingsRef.current,
+        ...serverWs.schoolSettings
+      };
+      if (authUser && authUser.planTier !== 'admin_lifetime') {
+        const isDefaultAuthorName = /^(lê quốc hưng|le quoc hung)$/i.test((mergedSettings.teacherName || '').trim());
+        const isDefaultDemoSchool = /nghĩa hiệp|nghia hiep/i.test((mergedSettings.schoolName || '').trim());
+        if ((!mergedSettings.teacherName || isDefaultAuthorName) && authUser.fullName?.trim()) {
+          mergedSettings.teacherName = authUser.fullName.trim();
+        }
+        if ((!mergedSettings.schoolName || isDefaultDemoSchool) && authUser.schoolName?.trim()) {
+          mergedSettings.schoolName = authUser.schoolName.trim();
+        } else if (isDefaultDemoSchool && !authUser.schoolName?.trim()) {
+          mergedSettings.schoolName = '';
+        }
+        if (/^(võ thị thuận|vo thi thuan)$/i.test((mergedSettings.approverPrincipal || '').trim())) {
+          mergedSettings.approverPrincipal = '';
+        }
+        if (/^(bùi ngọc lâm|bui ngoc lam)$/i.test((mergedSettings.approverHead || '').trim())) {
+          mergedSettings.approverHead = '';
+        }
+      }
+      schoolSettingsSyncedByAuthRef.current = true;
+      schoolSettingsRef.current = mergedSettings;
       setSchoolSettings(mergedSettings);
       await setAppStateDB('school_settings', mergedSettings);
+      if (authUser?.id) {
+        await setAppStateDB('school_settings_owner_id', authUser.id);
+      }
     }
 
     if (Array.isArray(serverWs.userCustomTemplates) && serverWs.userCustomTemplates.length > 0) {
@@ -1194,21 +1223,68 @@ export default function App() {
     return changed;
   };
 
-  const hasPulledInitialWorkspaceRef = useRef<boolean>(false);
+  const lastPulledUserIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!authUser) {
-      hasPulledInitialWorkspaceRef.current = false;
+      lastPulledUserIdRef.current = null;
       return;
     }
-    if (hasPulledInitialWorkspaceRef.current) return;
-    hasPulledInitialWorkspaceRef.current = true;
+    if (lastPulledUserIdRef.current === authUser.id) return;
+    lastPulledUserIdRef.current = authUser.id;
 
-    pullWorkspace().then(async (ws) => {
-      if (ws && (ws.planVersionStore || ws.userCustomTemplates?.length || ws.allMasterPlans)) {
-        await mergeAndApplyServerWorkspace(ws);
+    let cancelled = false;
+    (async () => {
+      const isDefaultAdmin = authUser.planTier === 'admin_lifetime';
+      const storedOwnerId = await getAppStateDB<string>('school_settings_owner_id', '');
+      const storedLocalSettings = await getAppStateDB<SchoolSettings>('school_settings', defaultSchoolSettings);
+
+      const isTemplateAuthor = /^(lê quốc hưng|le quoc hung)$/i.test((storedLocalSettings?.teacherName || '').trim());
+      const isTemplateSchool = /nghĩa hiệp|nghia hiep/i.test((storedLocalSettings?.schoolName || '').trim());
+      const isDifferentAccount = Boolean(storedOwnerId && storedOwnerId !== authUser.id);
+      const shouldApplyAccountProfile =
+        !isDefaultAdmin && (isDifferentAccount || !storedOwnerId || isTemplateAuthor || isTemplateSchool);
+
+      const accountFullName = (authUser.fullName || authUser.email?.split('@')[0] || '').trim();
+      const accountSchoolName = (authUser.schoolName || '').trim();
+
+      if (!cancelled && shouldApplyAccountProfile) {
+        const nextForUser: SchoolSettings = {
+          schoolName: accountSchoolName,
+          departmentName: isDifferentAccount || isTemplateSchool ? 'TỔ CHUYÊN MÔN' : (storedLocalSettings?.departmentName || 'TỔ CHUYÊN MÔN'),
+          schoolYear: storedLocalSettings?.schoolYear || defaultSchoolSettings.schoolYear,
+          teacherName: accountFullName,
+          approverPrincipal:
+            isDifferentAccount || /^(võ thị thuận|vo thi thuan)$/i.test((storedLocalSettings?.approverPrincipal || '').trim())
+              ? ''
+              : (storedLocalSettings?.approverPrincipal ?? ''),
+          approverHead:
+            isDifferentAccount || /^(bùi ngọc lâm|bui ngoc lam)$/i.test((storedLocalSettings?.approverHead || '').trim())
+              ? ''
+              : (storedLocalSettings?.approverHead ?? '')
+        };
+        schoolSettingsSyncedByAuthRef.current = true;
+        schoolSettingsRef.current = nextForUser;
+        setSchoolSettings(nextForUser);
+        await setAppStateDB('school_settings', nextForUser);
+        await setAppStateDB('school_settings_owner_id', authUser.id);
+      } else if (!cancelled && !storedOwnerId) {
+        await setAppStateDB('school_settings_owner_id', authUser.id);
       }
-    }).catch(() => {});
-  }, [authUser?.id]);
+
+      try {
+        const ws = await pullWorkspace();
+        if (!cancelled && ws && (ws.planVersionStore || ws.userCustomTemplates?.length || ws.allMasterPlans || ws.schoolSettings)) {
+          await mergeAndApplyServerWorkspace(ws);
+        }
+      } catch {
+        // ignore pull failure
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.id, authUser?.fullName, authUser?.schoolName]);
 
   const [customFormationsNonce, setCustomFormationsNonce] = useState<number>(0);
 
@@ -3936,26 +4012,15 @@ export default function App() {
             }}
             initialMode={authModalMode}
             gateReason={authGateReason}
-            defaultSchoolName={schoolSettings.schoolName}
-            defaultTeacherName={schoolSettings.teacherName}
+            defaultSchoolName={isGuest ? '' : schoolSettings.schoolName}
+            defaultTeacherName={isGuest ? '' : schoolSettings.teacherName}
             onAuthSuccess={async (mode) => {
               setAuthGateReason(null);
-              hasPulledInitialWorkspaceRef.current = true;
-              try {
-                if (mode === 'register') {
-                  await pushWorkspace(buildWorkspaceSnapshot());
-                  showToast('☁️ Đã tạo tài khoản và sao lưu dữ liệu làm việc hiện tại lên tài khoản!');
-                } else {
-                  const ws = await pullWorkspace();
-                  if (ws && (ws.planVersionStore || ws.userCustomTemplates?.length || ws.allMasterPlans)) {
-                    await mergeAndApplyServerWorkspace(ws);
-                    showToast('☁️ Đã đồng bộ các phiên bản giáo án & mẫu người dùng từ tài khoản!');
-                  } else {
-                    await pushWorkspace(buildWorkspaceSnapshot());
-                  }
-                }
-              } catch {
-                // Do not break login flow if background workspace sync fails on mobile
+              lastPulledUserIdRef.current = null;
+              if (mode === 'register') {
+                showToast('☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!');
+              } else {
+                showToast('☁️ Đã đăng nhập và đồng bộ thông tin giáo viên & dữ liệu từ tài khoản!');
               }
             }}
             onManualSyncUp={async () => {

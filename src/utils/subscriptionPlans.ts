@@ -321,7 +321,11 @@ export function canDownloadWeeklyPlan(
   week?: number,
   freeFlags?: FreeExperienceUnlockFlags
 ): boolean {
-  if (freeFlags?.allowFreeAllWeeksDownload || freeFlags?.allowFreeCurrentWeekDownload) {
+  if (
+    freeFlags?.allowFreeAllWeeksDownload ||
+    freeFlags?.allowFreeCurrentWeekDownload ||
+    freeFlags?.allowFreeConsecutiveWeeksDownload
+  ) {
     return true;
   }
   if (!user) return false;
@@ -349,7 +353,12 @@ export function canDownloadScopeByPlan(
   freeFlags?: FreeExperienceUnlockFlags
 ): boolean {
   if (freeFlags?.allowFreeAllWeeksDownload) return true;
-  if (scope === 'week_1' && freeFlags?.allowFreeCurrentWeekDownload) return true;
+  if (
+    scope === 'week_1' &&
+    (freeFlags?.allowFreeCurrentWeekDownload || freeFlags?.allowFreeConsecutiveWeeksDownload)
+  ) {
+    return true;
+  }
   if (scope === 'weeks_4' && freeFlags?.allowFreeConsecutiveWeeksDownload) return true;
   if (!user) return false;
   if (user.planTier === 'admin_lifetime') return true;
@@ -370,6 +379,7 @@ export function canDownloadScopeByPlan(
 export type WeeklyDownloadAccessMode =
   | 'admin'
   | 'plan_unlimited'
+  | 'free_experience'
   | 'paid_credit'
   | 'free_created_bonus'
   | 'needs_create_week'
@@ -408,11 +418,21 @@ export function getWeeklyDownloadAccess(
       }
     | null
     | undefined,
-  week: number
+  week: number,
+  freeFlags?: FreeExperienceUnlockFlags
 ): WeeklyDownloadAccessMode {
   if (!user) return 'locked';
   if (user.planTier === 'admin_lifetime') return 'admin';
   if (hasActiveFullPlan(user)) return 'plan_unlimited';
+
+  // Direct device download when Admin has enabled Free Experience unlock
+  if (
+    freeFlags?.allowFreeAllWeeksDownload ||
+    freeFlags?.allowFreeCurrentWeekDownload ||
+    freeFlags?.allowFreeConsecutiveWeeksDownload
+  ) {
+    return 'free_experience';
+  }
 
   if ((user.weeklyPaidCredits || 0) > 0) {
     return 'paid_credit';
