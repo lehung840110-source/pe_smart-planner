@@ -106,7 +106,8 @@ import {
   WeeklyIntegrationThemes,
   defaultWeek9Schedule,
   getDefaultWeeklySchedule,
-  parseUploadedWeeklyPlanTable
+  parseUploadedWeeklyPlanTable,
+  stripLocationFromApprovalDate
 } from '../utils/academicCalendar';
 import type { ImageClassificationCategory } from './ClassifiedImagePickerModal';
 const SelectFormationModal = lazy(() =>
@@ -342,7 +343,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     selectedWeek === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : weekInfo.dateRangeText
   );
   const [customApprovalDate, setCustomApprovalDate] = useState<string>(
-    selectedWeek === 9 ? 'Vệ Giang, ngày 06 tháng 11 năm 2026' : weekInfo.approvalDateText
+    selectedWeek === 9 ? 'Ngày 06 tháng 11 năm 2026' : weekInfo.approvalDateText
   );
 
   // 2. Official 7-Column Master Timetable Schedule for Page 1 with local persistence
@@ -1004,7 +1005,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         try {
           const parsed = JSON.parse(savedDates);
           if (parsed.dateRange) resolvedDateRange = parsed.dateRange;
-          if (parsed.approvalDate) resolvedApprovalDate = parsed.approvalDate;
+          if (parsed.approvalDate) resolvedApprovalDate = stripLocationFromApprovalDate(parsed.approvalDate);
         } catch (e) {
           console.error(e);
         }
@@ -1012,14 +1013,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         const updated = getWeekDateInfo(selectedWeek);
         if (selectedWeek === 9) {
           resolvedDateRange = 'Từ ngày 02-06 tháng 11 năm 2026';
-          resolvedApprovalDate = 'Vệ Giang, ngày 06 tháng 11 năm 2026';
+          resolvedApprovalDate = 'Ngày 06 tháng 11 năm 2026';
         } else {
           resolvedDateRange = updated.dateRangeText;
           resolvedApprovalDate = updated.approvalDateText;
         }
       }
       setCustomDateRange(resolvedDateRange);
-      setCustomApprovalDate(resolvedApprovalDate);
+      setCustomApprovalDate(stripLocationFromApprovalDate(resolvedApprovalDate));
 
       try {
         const savedSchedule = localStorage.getItem(`gdtc_schedule_w${selectedWeek}`);
@@ -5357,7 +5358,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         {displayedPlans.length > 0 && (!activeLayoutBlueprint || activeLayoutBlueprint.signatureBlock.enabled !== false) && (
           <div className="mt-10 pt-6 border-t-2 border-slate-300 break-inside-avoid">
             <div className="text-right text-slate-700 italic mb-4 text-xs">
-              {customApprovalDate}
+              {stripLocationFromApprovalDate(customApprovalDate)}
             </div>
 
             {(() => {
@@ -5718,7 +5719,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                     setWeeklyScheduleRows(defaultWeek9Schedule);
                     setSelectedWeek(9);
                     setCustomDateRange('Từ ngày 02-06 tháng 11 năm 2026');
-                    setCustomApprovalDate('Vệ Giang, ngày 06 tháng 11 năm 2026');
+                    setCustomApprovalDate('Ngày 06 tháng 11 năm 2026');
                     setIsUploadPlanModalOpen(false);
                     showToast('Đã áp dụng mẫu kế hoạch Tuần 9 chuẩn của trường!');
                   }}

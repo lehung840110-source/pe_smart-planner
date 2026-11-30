@@ -40,7 +40,9 @@ import {
   Tablet,
   Download,
   Globe,
-  Cloud
+  Cloud,
+  Phone,
+  MessageSquare
 } from 'lucide-react';
 import {
   useAuth,
@@ -67,6 +69,8 @@ import {
   buildRegistrationNotificationEmail,
   buildActivationSuccessEmailToUser,
   buildWeeklyCreationNoticeEmailToUser,
+  buildFreeQuotaNoticeEmailToUser,
+  buildFreeQuotaNoticePlainText,
   buildGmailWebComposeUrl,
   SendGmailParams
 } from '../services/googleGmailService';
@@ -93,6 +97,7 @@ interface AuthModalProps {
   gateReason?: string | null;
   onAuthSuccess: (mode: 'login' | 'register') => Promise<void> | void;
   onManualSyncUp: () => Promise<void>;
+  onNavigateToFeedback?: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -105,6 +110,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   gateReason = null,
   onAuthSuccess,
   onManualSyncUp,
+  onNavigateToFeedback,
   showToast
 }) => {
   const {
@@ -261,6 +267,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsLoadingAdmin(false);
   }, [user, adminGetSubscriptions, adminGetPaymentRequests, adminGetLessonHistory]);
 
+  const [sendingQuotaNoticeEmail, setSendingQuotaNoticeEmail] = useState<string | null>(null);
+
   const handleConnectCloudAdmin = async () => {
     setIsConnectingCloudAdmin(true);
     setErrorMsg(null);
@@ -269,9 +277,87 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       showToast('✅ Đã kết nối dữ liệu Cloud Firestore từ Vercel! Đang tải danh sách giáo viên & lượt tải...');
       await loadAdminData();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Chưa xác nhận được tài khoản Google Quản trị.');
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '');
+      if (code === 'auth/unauthorized-domain' || msg.toLowerCase().includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+        setErrorMsg(
+          `Tên miền "${host}" chưa có trong Authorized Domains của Firebase Auth. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm "${host}".`
+        );
+      } else {
+        setErrorMsg(msg || 'Chưa xác nhận được tài khoản Google Quản trị.');
+      }
     } finally {
       setIsConnectingCloudAdmin(false);
+    }
+  };
+
+  const buildUserQuotaNoticePayload = (u: AuthUser) => {
+    const freeLimit = u.freeWeeksLimit || 4;
+    const usedWeeksCount =
+      u.usedFreeWeeksCount ??
+      Array.from(new Set([...(u.createdWeeks || []), ...(u.downloadedWeeks || [])])).length;
+    const remaining =
+      u.remainingFreeWeeks ??
+      (u.planTier === 'admin_lifetime' || u.planTier === 'paid'
+        ? freeLimit
+        : Math.max(0, freeLimit - usedWeeksCount));
+    const deviceSummary =
+      u.deviceBreakdown && u.deviceBreakdown.length > 0
+        ? u.deviceBreakdown.map((d) => `${d.deviceLabel}: ${d.loginCount} lần ĐN`).join('; ')
+        : u.lastDeviceLabel || '';
+    return {
+      recipientEmail: u.email,
+      fullName: u.fullName || u.email,
+      schoolName: u.schoolName || '',
+      loginCount: u.loginCount || 1,
+      createCount: u.createCount || 0,
+      downloadCount: u.downloadCount || 0,
+      usedFreeWeeksCount: usedWeeksCount,
+      freeWeeksLimit: freeLimit,
+      remainingFreeWeeks: remaining,
+      deviceSummary,
+      appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://giaoan2018.vercel.app'
+    };
+  };
+
+  const handleSendFreeQuotaNoticeViaGmail = async (u: AuthUser) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSendingQuotaNoticeEmail(u.email);
+    try {
+      let token = getCachedAccessTokenSync();
+      if (!token) {
+        const gRes = await googleGmailSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setErrorMsg(`Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi cho ${u.email}.`);
+        return;
+      }
+      const payload = buildUserQuotaNoticePayload(u);
+      await sendEmailViaGmailApi(buildFreeQuotaNoticeEmailToUser(payload));
+      const msg = `📧 Đã gửi thông báo lượt miễn phí (còn ${payload.remainingFreeWeeks}/${payload.freeWeeksLimit} lượt) tới ${u.email}!`;
+      setSuccessMsg(msg);
+      showToast(msg);
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail" hoặc "Chép tin" để gửi tới ${u.email}.`
+      );
+    } finally {
+      setSendingQuotaNoticeEmail(null);
+    }
+  };
+
+  const handleCopyFreeQuotaNotice = async (u: AuthUser) => {
+    const { body } = buildFreeQuotaNoticePlainText(buildUserQuotaNoticePayload(u));
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopiedKeyCode(`quota_${u.email}`);
+      showToast(`📋 Đã sao chép thông báo lượt miễn phí cho ${u.fullName} — có thể dán gửi Zalo/Gmail!`);
+      setTimeout(() => setCopiedKeyCode(null), 2200);
+    } catch {
+      showToast('Không thể sao chép tự động, vui lòng bấm "Mở Gmail".');
     }
   };
 
@@ -1228,7 +1314,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         {isFreeExperienceDownloadOpen ? (
                           <>
-                            Quản trị viên đã mở quyền trải nghiệm: thầy/cô được <strong>tạo giáo án và tải trực tiếp file Word / PDF / ZIP về máy tính và điện thoại</strong> không cần quét mã hay nhập mã kích hoạt.
+                            Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 9</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
                           </>
                         ) : (
                           <>
@@ -1247,18 +1333,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           Hạn dùng thử trực tuyến: <strong>{formatVnDate(user.trialEndsAt)}</strong>
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setLoggedInTab('billing')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>
-                          {isFreeExperienceDownloadOpen
-                            ? 'Ủng hộ duy trì / Nhập Mã Kích Hoạt'
-                            : 'Thanh toán & Nhập Mã Kích Hoạt mở khóa tải về'}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLoggedInTab('billing')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>
+                            {isFreeExperienceDownloadOpen
+                              ? 'Ủng hộ duy trì / Nhập Mã Kích Hoạt'
+                              : 'Thanh toán & Nhập Mã Kích Hoạt mở khóa tải về'}
+                          </span>
+                        </button>
+                        {onNavigateToFeedback && (
+                          <button
+                            type="button"
+                            onClick={onNavigateToFeedback}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 font-bold text-[11px] transition cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Đánh giá &amp; Góp ý (Tab 9)</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <div className="rounded-xl p-4 bg-rose-50 border border-rose-200 space-y-2.5">
@@ -1466,6 +1564,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 </div>
                               );
                             })}
+                          </div>
+                        )}
+
+                        {!isAdminOwner && (
+                          <div className="mt-2.5 rounded-lg bg-emerald-50/75 border border-emerald-200 p-3 space-y-2 text-[11.5px] leading-relaxed text-emerald-950">
+                            <p>
+                              Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 9</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {onNavigateToFeedback && (
+                                <button
+                                  type="button"
+                                  onClick={onNavigateToFeedback}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] transition cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>Đánh giá &amp; Góp ý (Tab 9)</span>
+                                </button>
+                              )}
+                              <a
+                                href="tel:0915900112"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 font-bold text-[10.5px] transition"
+                              >
+                                <Phone className="w-3 h-3" />
+                                <span>0915900112</span>
+                              </a>
+                              <a
+                                href="mailto:lehung840110@gmail.com?subject=M%E1%BB%9F%20l%C6%B0%E1%BB%A3t%20t%E1%BA%A1o%20gi%C3%A1o%20%C3%A1n%20PE%20Smart%20Plan%202.0"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 font-bold text-[10.5px] transition"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>lehung840110@gmail.com</span>
+                              </a>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2118,14 +2250,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {adminUsers.length === 0 ? (
                       <p className="text-[11px] text-slate-500">Chưa có tài khoản giáo viên nào.</p>
                     ) : (
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                         {adminUsers.map((u) => {
                           const dlCount = u.downloadCount || 0;
                           const crCount = u.createCount || 0;
+                          const loginCount = u.loginCount || 1;
+                          const quotaPayload = buildUserQuotaNoticePayload(u);
+                          const isUnlimitedUser = u.planTier === 'admin_lifetime' || u.planTier === 'paid';
+                          const isExhausted = !isUnlimitedUser && quotaPayload.remainingFreeWeeks <= 0;
+                          const isLow = !isUnlimitedUser && quotaPayload.remainingFreeWeeks === 1;
+                          const plainNotice = buildFreeQuotaNoticePlainText(quotaPayload);
+                          const gmailComposeHref = buildGmailWebComposeUrl({
+                            to: u.email,
+                            subject: plainNotice.subject,
+                            body: plainNotice.body
+                          });
                           return (
                             <div
                               key={u.id}
-                              className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                              className={`p-2.5 rounded-lg bg-white border space-y-1.5 ${
+                                isExhausted
+                                  ? 'border-rose-300 bg-rose-50/20'
+                                  : isLow
+                                  ? 'border-amber-300 bg-amber-50/20'
+                                  : 'border-slate-200'
+                              }`}
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
@@ -2143,32 +2292,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                       ? 'bg-indigo-100 text-indigo-800'
                                       : u.planTier === 'paid'
                                       ? 'bg-emerald-100 text-emerald-800'
-                                      : u.planTier === 'trial'
-                                      ? 'bg-blue-100 text-blue-800'
-                                      : 'bg-rose-100 text-rose-800'
+                                      : isExhausted
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : isLow
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-blue-100 text-blue-800'
                                   }`}
                                 >
                                   {u.planTier === 'admin_lifetime'
                                     ? 'Admin · Vĩnh viễn'
                                     : u.planTier === 'paid'
                                     ? `${getShortPaidPlanBadge(u.paidPlanId)} · Còn ${u.daysRemaining} ngày`
-                                    : u.planTier === 'trial'
-                                    ? `Miễn phí · Còn ${u.daysRemaining} ngày`
-                                    : 'Đã hết hạn'}
+                                    : isExhausted
+                                    ? `Hết ${quotaPayload.freeWeeksLimit}/${quotaPayload.freeWeeksLimit} tuần MP`
+                                    : `Còn ${quotaPayload.remainingFreeWeeks}/${quotaPayload.freeWeeksLimit} tuần MP`}
                                 </span>
                               </div>
 
-                              {/* Device + Download/Create Stats Row */}
+                              {/* Device + Login/Download/Create Stats Row */}
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold tabular-nums ${
-                                    dlCount > 0
-                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                      : 'bg-slate-100 text-slate-600'
-                                  }`}
-                                >
-                                  <Download className="w-3 h-3" />
-                                  <span>{dlCount} lượt tải</span>
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold tabular-nums">
+                                  <span>{loginCount} lần ĐN</span>
                                 </span>
                                 <span
                                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold tabular-nums ${
@@ -2180,15 +2324,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                   <BookOpen className="w-3 h-3" />
                                   <span>{crCount} lần tạo</span>
                                 </span>
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
-                                  {u.lastDeviceType === 'mobile' ? (
-                                    <Smartphone className="w-3 h-3 text-blue-600" />
-                                  ) : u.lastDeviceType === 'tablet' ? (
-                                    <Tablet className="w-3 h-3 text-blue-600" />
-                                  ) : (
-                                    <Laptop className="w-3 h-3 text-slate-600" />
-                                  )}
-                                  <span>{u.lastDeviceLabel || 'Chưa ghi nhận thiết bị'}</span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold tabular-nums ${
+                                    dlCount > 0
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>{dlCount} lượt tải</span>
                                 </span>
                                 {u.lastHost && (
                                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-medium">
@@ -2203,10 +2347,96 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 ) : null}
                               </div>
 
+                              {/* Per-device breakdown (logins / creates / downloads per device) */}
+                              {u.deviceBreakdown && u.deviceBreakdown.length > 0 ? (
+                                <div className="space-y-1 bg-slate-50 rounded-md p-1.5 border border-slate-100">
+                                  {u.deviceBreakdown.map((dev, idx) => (
+                                    <div
+                                      key={`${u.id}_dev_${idx}`}
+                                      className="flex flex-wrap items-center justify-between gap-1 text-[10px]"
+                                    >
+                                      <span className="inline-flex items-center gap-1 text-slate-700 font-semibold min-w-0 truncate">
+                                        {dev.deviceType === 'mobile' ? (
+                                          <Smartphone className="w-3 h-3 text-blue-600 shrink-0" />
+                                        ) : dev.deviceType === 'tablet' ? (
+                                          <Tablet className="w-3 h-3 text-indigo-600 shrink-0" />
+                                        ) : (
+                                          <Laptop className="w-3 h-3 text-slate-500 shrink-0" />
+                                        )}
+                                        <span className="truncate">{dev.deviceLabel}</span>
+                                      </span>
+                                      <span className="tabular-nums font-bold text-slate-600 shrink-0">
+                                        <span className="text-blue-700">{dev.loginCount} ĐN</span> ·{' '}
+                                        <span className="text-indigo-700">{dev.createCount} tạo</span> ·{' '}
+                                        <span className="text-emerald-700">{dev.downloadCount} tải</span>
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium text-[10px]">
+                                  {u.lastDeviceType === 'mobile' ? (
+                                    <Smartphone className="w-3 h-3 text-blue-600" />
+                                  ) : u.lastDeviceType === 'tablet' ? (
+                                    <Tablet className="w-3 h-3 text-blue-600" />
+                                  ) : (
+                                    <Laptop className="w-3 h-3 text-slate-600" />
+                                  )}
+                                  <span>{u.lastDeviceLabel || 'Chưa ghi nhận thiết bị'}</span>
+                                </div>
+                              )}
+
                               {(u.downloadedWeeks?.length || 0) > 0 && (
                                 <p className="text-[10px] text-emerald-700 truncate">
                                   Tuần đã tải: <strong>{u.downloadedWeeks!.map((w) => `T${w}`).join(', ')}</strong>
                                 </p>
+                              )}
+
+                              {u.planTier !== 'admin_lifetime' && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                                  <button
+                                    type="button"
+                                    disabled={sendingQuotaNoticeEmail === u.email}
+                                    onClick={() => handleSendFreeQuotaNoticeViaGmail(u)}
+                                    className={`px-2 py-1 rounded-md font-bold text-[10px] inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                                      isExhausted
+                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                    }`}
+                                  >
+                                    {sendingQuotaNoticeEmail === u.email ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Send className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {isExhausted
+                                        ? 'Báo đã hết 4 tuần'
+                                        : `Báo còn ${quotaPayload.remainingFreeWeeks} lượt`}
+                                    </span>
+                                  </button>
+                                  <a
+                                    href={gmailComposeHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-[10px] inline-flex items-center gap-1 transition"
+                                  >
+                                    <Mail className="w-3 h-3 text-blue-600" />
+                                    <span>Mở Gmail</span>
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyFreeQuotaNotice(u)}
+                                    className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] inline-flex items-center gap-1 transition cursor-pointer"
+                                  >
+                                    {copiedKeyCode === `quota_${u.email}` ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                    <span>{copiedKeyCode === `quota_${u.email}` ? 'Đã chép' : 'Chép tin'}</span>
+                                  </button>
+                                </div>
                               )}
 
                               {u.planTier !== 'admin_lifetime' && (

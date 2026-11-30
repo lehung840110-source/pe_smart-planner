@@ -4407,6 +4407,11 @@ export default function App() {
                 showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
               }
             }}
+            onNavigateToFeedback={() => {
+              setIsAuthModalOpen(false);
+              setAuthGateReason(null);
+              handleTabChange('tab-feedback');
+            }}
             showToast={showToast}
           />
         )}

@@ -5,6 +5,7 @@ import { parseInlineTextSegments } from './inlineImageHelper';
 import { buildMasterPlanIntegrationsFromAddress } from '../data/integrationAddressesData';
 import { splitColumn1ContentForMedia } from './column1MediaLayout';
 import { projectRowForBlueprint } from './customLayoutBlueprint';
+import { stripLocationFromApprovalDate } from './academicCalendar';
 
 export interface ProcessedWordImageItem {
   title?: string;
@@ -781,7 +782,7 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
           ];
 
     const sigTwips = computeColTwips(sigColumns.map((c) => c.pct));
-    const dateText = (approvalDate || firstPlan?.signatures?.locationDate || '').trim();
+    const dateText = stripLocationFromApprovalDate(approvalDate || firstPlan?.signatures?.locationDate || '');
 
     const sigRows: string[] = [];
     if (dateText) {

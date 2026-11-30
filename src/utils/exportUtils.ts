@@ -22,6 +22,7 @@ import {
   normalizeBlueprintWidths,
   projectRowForBlueprint
 } from './customLayoutBlueprint';
+import { stripLocationFromApprovalDate } from './academicCalendar';
 
 import { FormationDiagram, GradeFormationStyleMap } from '../data/formationDiagrams';
 import { AssetBindingRegistry } from './assetBindingRegistry';
@@ -1264,7 +1265,7 @@ export async function buildWordExportPackage(
       <table border="0" cellspacing="0" cellpadding="3" style="width: 100%; border: none; margin-top: 24pt; page-break-inside: avoid;">
         <tr>
           <td colspan="${sigColumns.length}" style="border: none; text-align: right; font-style: italic; font-size: 11pt; padding-bottom: 6pt;">
-            ${escapeHtml(approvalDate || firstPlan?.signatures?.locationDate || 'Vệ Giang, ngày 13 tháng 11 năm 2026')}
+            ${escapeHtml(stripLocationFromApprovalDate(approvalDate || firstPlan?.signatures?.locationDate || 'Ngày 13 tháng 11 năm 2026'))}
           </td>
         </tr>
         <tr style="font-weight: bold; text-align: center; font-size: 11.5pt;">

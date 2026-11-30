@@ -43,12 +43,20 @@ export function detectClientDeviceInfo(): ClientDeviceInfo {
 
   // Detect Device Type
   let deviceType: ClientDeviceType = 'desktop';
+  const viewportWidth =
+    typeof window !== 'undefined' ? Math.min(window.innerWidth || 9999, window.screen?.width || 9999) : 1280;
   if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1)) {
     deviceType = 'tablet';
-  } else if (/Android/i.test(ua) && !/Mobile/i.test(ua)) {
+  } else if (/Android/i.test(ua) && !/Mobile/i.test(ua) && viewportWidth >= 768) {
     deviceType = 'tablet';
-  } else if (/Mobi|iPhone|iPod|Android|Windows Phone|BlackBerry|Opera Mini/i.test(ua)) {
+  } else if (
+    /Mobi|iPhone|iPod|Android|Windows Phone|BlackBerry|Opera Mini|Zalo|FBAN|FBAV/i.test(ua) ||
+    (maxTouch > 0 && viewportWidth <= 768)
+  ) {
     deviceType = 'mobile';
+    if (osName === 'Khác') {
+      osName = 'Di động';
+    }
   }
 
   // Detect Browser

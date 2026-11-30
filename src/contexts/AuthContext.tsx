@@ -30,7 +30,9 @@ import {
   pushCloudUsageEvent,
   fetchAdminCloudUsageEvents,
   aggregateCloudEvents,
-  isDownloadAction
+  isDownloadAction,
+  computeRemainingFreeWeeks,
+  type CloudDeviceUsageSummary
 } from '../services/cloudActivityService';
 
 export interface AuthUser {
@@ -62,10 +64,15 @@ export interface AuthUser {
   downloadedWeeks?: number[];
   downloadCount?: number;
   createCount?: number;
+  loginCount?: number;
   lastDeviceLabel?: string;
   lastDeviceType?: ClientDeviceType;
   lastHost?: string;
   recentDevices?: string[];
+  deviceBreakdown?: CloudDeviceUsageSummary[];
+  freeWeeksLimit?: number;
+  usedFreeWeeksCount?: number;
+  remainingFreeWeeks?: number;
 }
 
 export type LessonActivityAction =
@@ -1405,14 +1412,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // Merge cross-origin Cloud Firestore telemetry (Vercel + AI Studio users, devices, download counts)
-    const cloudRes = await fetchAdminCloudUsageEvents(300);
+    // Merge cross-origin Cloud Firestore telemetry (Vercel + AI Studio users, devices, login/create/download counts)
+    const cloudRes = await fetchAdminCloudUsageEvents(500);
     const { accountsByEmail } = aggregateCloudEvents(cloudRes.events);
 
     const mergedByEmail = new Map<string, AuthUser>();
     for (const u of baseUsers) {
       const enriched = enrichUserWithWeeklyMeta(u, false) || u;
-      mergedByEmail.set(enriched.email.toLowerCase(), enriched);
+      const q = computeRemainingFreeWeeks({
+        planTier: enriched.planTier,
+        createdWeeks: enriched.createdWeeks,
+        downloadedWeeks: enriched.downloadedWeeks,
+        createCount: enriched.createCount,
+        downloadCount: enriched.downloadCount
+      });
+      mergedByEmail.set(enriched.email.toLowerCase(), {
+        ...enriched,
+        loginCount: enriched.loginCount || 1,
+        freeWeeksLimit: q.freeWeeksLimit,
+        usedFreeWeeksCount: q.usedFreeWeeksCount,
+        remainingFreeWeeks: q.remainingFreeWeeks
+      });
     }
 
     for (const [emailKey, cloudAcc] of accountsByEmail.entries()) {
@@ -1426,7 +1446,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ).sort((a, b) => a - b);
         const recentDevices = Array.from(
           new Set([...(cloudAcc.recentDevices || []), ...(existing.recentDevices || [])])
-        ).slice(0, 5);
+        ).slice(0, 8);
+        const createCount = Math.max(existing.createCount || 0, cloudAcc.createCount || 0);
+        const downloadCount = Math.max(existing.downloadCount || 0, cloudAcc.downloadCount || 0);
+        const q = computeRemainingFreeWeeks({
+          planTier: existing.planTier || cloudAcc.planTier,
+          createdWeeks,
+          downloadedWeeks,
+          createCount,
+          downloadCount
+        });
 
         mergedByEmail.set(emailKey, {
           ...existing,
@@ -1437,10 +1466,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           lastDeviceType: cloudAcc.lastDeviceType || existing.lastDeviceType,
           lastHost: cloudAcc.lastHost || existing.lastHost,
           recentDevices,
-          downloadCount: Math.max(existing.downloadCount || 0, cloudAcc.downloadCount || 0),
-          createCount: Math.max(existing.createCount || 0, cloudAcc.createCount || 0),
+          deviceBreakdown: cloudAcc.deviceBreakdown,
+          loginCount: Math.max(existing.loginCount || 0, cloudAcc.loginCount || 1),
+          downloadCount,
+          createCount,
           createdWeeks,
-          downloadedWeeks
+          downloadedWeeks,
+          freeWeeksLimit: q.freeWeeksLimit,
+          usedFreeWeeksCount: q.usedFreeWeeksCount,
+          remainingFreeWeeks: q.remainingFreeWeeks
         });
       } else {
         const now = Date.now();
@@ -1451,6 +1485,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cloudAcc.planTier === 'expired'
             ? (cloudAcc.planTier as PlanTier)
             : 'trial';
+        const q = computeRemainingFreeWeeks({
+          planTier: resolvedPlanTier,
+          createdWeeks: cloudAcc.createdWeeks,
+          downloadedWeeks: cloudAcc.downloadedWeeks,
+          createCount: cloudAcc.createCount,
+          downloadCount: cloudAcc.downloadCount
+        });
         mergedByEmail.set(emailKey, {
           id: `cloud_${emailKey}`,
           email: cloudAcc.email,
@@ -1458,11 +1499,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           schoolName: cloudAcc.schoolName || '',
           role: isCloudAdmin ? 'admin' : 'teacher',
           authMethod: 'email_passwordless',
-          createdAt: cloudAcc.lastLoginAt || now,
+          createdAt: cloudAcc.firstSeenAt || cloudAcc.lastLoginAt || now,
           lastLoginAt: cloudAcc.lastLoginAt || now,
           planTier: resolvedPlanTier,
           daysRemaining: resolvedPlanTier === 'trial' ? 120 : resolvedPlanTier === 'paid' ? 30 : 0,
           hasFullAccess: resolvedPlanTier !== 'expired',
+          loginCount: cloudAcc.loginCount,
           downloadCount: cloudAcc.downloadCount,
           createCount: cloudAcc.createCount,
           createdWeeks: cloudAcc.createdWeeks,
@@ -1470,7 +1512,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           lastDeviceLabel: cloudAcc.lastDeviceLabel,
           lastDeviceType: cloudAcc.lastDeviceType,
           lastHost: cloudAcc.lastHost,
-          recentDevices: cloudAcc.recentDevices
+          recentDevices: cloudAcc.recentDevices,
+          deviceBreakdown: cloudAcc.deviceBreakdown,
+          freeWeeksLimit: q.freeWeeksLimit,
+          usedFreeWeeksCount: q.usedFreeWeeksCount,
+          remainingFreeWeeks: q.remainingFreeWeeks
         });
       }
     }
@@ -1715,7 +1761,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    const cloudRes = await fetchAdminCloudUsageEvents(300);
+    const cloudRes = await fetchAdminCloudUsageEvents(500);
     const { lessonActivities: cloudActivities } = aggregateCloudEvents(cloudRes.events);
 
     // Deduplicate local + cloud records cleanly (prefer cloud record since it carries verified timestamp & host)

@@ -21,7 +21,8 @@ import {
   getDefaultWeeklySchedule,
   getGradePpctInfo,
   getWeekDateInfo,
-  getWeeklyIntegrationThemes
+  getWeeklyIntegrationThemes,
+  stripLocationFromApprovalDate
 } from './academicCalendar';
 import { getPpctPeriodItem, getStoredPpctData } from '../data/defaultPpctData';
 import {
@@ -69,20 +70,20 @@ export interface WeekPlanResolverContext {
 function getFallbackDatesForWeek(targetW: number): { dateRange: string; approvalDate: string } {
   const wDate = getWeekDateInfo(targetW);
   let resolvedDateRange = targetW === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : wDate.dateRangeText;
-  let resolvedApprovalDate = targetW === 9 ? 'Vệ Giang, ngày 06 tháng 11 năm 2026' : wDate.approvalDateText;
+  let resolvedApprovalDate = targetW === 9 ? 'Ngày 06 tháng 11 năm 2026' : wDate.approvalDateText;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const savedDates = localStorage.getItem(`gdtc_dates_w${targetW}`);
       if (savedDates) {
         const parsed = JSON.parse(savedDates);
         if (parsed.dateRange) resolvedDateRange = parsed.dateRange;
-        if (parsed.approvalDate) resolvedApprovalDate = parsed.approvalDate;
+        if (parsed.approvalDate) resolvedApprovalDate = stripLocationFromApprovalDate(parsed.approvalDate);
       }
     }
   } catch {
     // ignore storage errors
   }
-  return { dateRange: resolvedDateRange, approvalDate: resolvedApprovalDate };
+  return { dateRange: resolvedDateRange, approvalDate: stripLocationFromApprovalDate(resolvedApprovalDate) };
 }
 
 function getFallbackScheduleForWeek(targetW: number): WeeklyMasterScheduleRow[] {

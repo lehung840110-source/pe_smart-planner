@@ -169,7 +169,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -258,7 +258,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -351,7 +351,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -444,7 +444,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -534,7 +534,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -623,7 +623,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -714,7 +714,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -808,7 +808,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -902,7 +902,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -992,7 +992,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -1082,7 +1082,7 @@ export const masterPlansTuan8: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: '…………………………………………………………………………………………………………………………………………………………………………………………',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 26 tháng 10 năm 2026',
+      locationDate: 'Ngày 26 tháng 10 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'

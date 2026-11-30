@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   Activity,
   Users,
@@ -8,15 +9,28 @@ import {
   UserCheck,
   RefreshCw,
   Smartphone,
+  Tablet,
   Monitor,
   ChevronRight,
   X,
   WifiOff,
   ShieldCheck,
   Clock,
-  Search
+  Search,
+  Cloud,
+  Download,
+  BookOpen,
+  LogIn,
+  AlertTriangle,
+  Mail,
+  Send,
+  Copy,
+  Check,
+  Globe,
+  Loader2
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
+import { auth, signInFirebaseAdminPopup } from '../firebase';
 import {
   AdminUsageStats,
   UsageAccountSnapshot,
@@ -27,6 +41,13 @@ import {
   getVietnamDayKey,
   isAdminUser
 } from '../services/usageStatsService';
+import {
+  buildFreeQuotaNoticeEmailToUser,
+  buildFreeQuotaNoticePlainText,
+  buildGmailWebComposeUrl,
+  sendEmailViaGmailApi
+} from '../services/googleGmailService';
+import { getCachedAccessTokenSync, googleGmailSignIn } from '../services/googleAuth';
 
 interface AdminUsageStatsWidgetProps {
   authUser: AuthUser | null;
@@ -42,9 +63,16 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const isAdmin = isAdminUser(authUser);
   const [stats, setStats] = useState<AdminUsageStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isConnectingCloud, setIsConnectingCloud] = useState<boolean>(false);
+  const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [modalFilter, setModalFilter] = useState<'all' | 'online' | 'today'>('all');
+  const [modalFilter, setModalFilter] = useState<'all' | 'mobile' | 'low_quota' | 'today'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sendingNoticeEmail, setSendingNoticeEmail] = useState<string | null>(null);
+  const [copiedNoticeEmail, setCopiedNoticeEmail] = useState<string | null>(null);
+  const [noticeBanner, setNoticeBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   const loadStats = useCallback(async () => {
     if (!isAdmin) return;
@@ -70,6 +98,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     }
     loadStats();
 
+    // Auto-refresh immediately when Firebase Admin auth restores from IndexedDB on Vercel
+    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser?.email?.toLowerCase() === 'lehung840110@gmail.com') {
+        setCloudAuthError(null);
+        loadStats();
+      }
+    });
+
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible' && navigator.onLine !== false) {
         loadStats();
@@ -81,6 +117,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     };
     window.addEventListener('online', handleOnline);
     return () => {
+      unsubAuth();
       window.clearInterval(intervalId);
       window.removeEventListener('online', handleOnline);
     };
@@ -95,12 +132,141 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isModalOpen]);
 
+  const handleConnectCloudAdmin = async () => {
+    setIsConnectingCloud(true);
+    setCloudAuthError(null);
+    setNoticeBanner(null);
+    try {
+      await signInFirebaseAdminPopup();
+      await loadStats();
+      setNoticeBanner({
+        type: 'success',
+        text: 'Đã kết nối Cloud Firestore trực tiếp trên Vercel — đang hiển thị đầy đủ thiết bị (điện thoại & máy tính) và lượt tạo/tải.'
+      });
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '');
+      if (code === 'auth/unauthorized-domain' || msg.toLowerCase().includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+        setCloudAuthError(
+          `Tên miền "${host}" chưa có trong Authorized Domains của Firebase Auth. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm "${host}".`
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setCloudAuthError('Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.');
+      } else {
+        setCloudAuthError(msg || 'Không thể kết nối Google Cloud Admin lúc này.');
+      }
+    } finally {
+      setIsConnectingCloud(false);
+    }
+  };
+
+  const buildAccountNoticePayload = (acc: UsageAccountSnapshot) => {
+    const deviceSummary =
+      acc.deviceBreakdown.length > 0
+        ? acc.deviceBreakdown
+            .map((d) => `${d.deviceLabel}: ${d.loginCount} lần ĐN`)
+            .join('; ')
+        : acc.deviceLabel;
+    return {
+      recipientEmail: acc.email,
+      fullName: acc.fullName,
+      schoolName: acc.schoolName,
+      loginCount: acc.loginCount,
+      createCount: acc.createCount,
+      downloadCount: acc.downloadCount,
+      usedFreeWeeksCount: acc.usedFreeWeeksCount,
+      freeWeeksLimit: acc.freeWeeksLimit,
+      remainingFreeWeeks: acc.remainingFreeWeeks,
+      deviceSummary,
+      appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://giaoan2018.vercel.app'
+    };
+  };
+
+  const handleSendQuotaNoticeViaGmail = async (acc: UsageAccountSnapshot) => {
+    setSendingNoticeEmail(acc.email);
+    setNoticeBanner(null);
+    try {
+      let token = getCachedAccessTokenSync();
+      if (!token) {
+        const gRes = await googleGmailSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setNoticeBanner({
+          type: 'error',
+          text: `Chưa cấp quyền gửi Gmail tự động. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
+        });
+        return;
+      }
+      const mailParams = buildFreeQuotaNoticeEmailToUser(buildAccountNoticePayload(acc));
+      await sendEmailViaGmailApi(mailParams);
+      setNoticeBanner({
+        type: 'success',
+        text: `Đã gửi email thông báo lượt miễn phí (còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit} lượt) tới ${acc.email}!`
+      });
+    } catch (err: any) {
+      setNoticeBanner({
+        type: 'error',
+        text:
+          err?.message ||
+          `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail" hoặc "Chép tin" để gửi tới ${acc.email}.`
+      });
+    } finally {
+      setSendingNoticeEmail(null);
+    }
+  };
+
+  const handleCopyQuotaNotice = async (acc: UsageAccountSnapshot) => {
+    const { body } = buildFreeQuotaNoticePlainText(buildAccountNoticePayload(acc));
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopiedNoticeEmail(acc.email);
+      setNoticeBanner({
+        type: 'success',
+        text: `Đã sao chép nội dung thông báo lượt cho ${acc.fullName} (${acc.email}) — có thể dán gửi ngay qua Zalo/Gmail.`
+      });
+      setTimeout(() => setCopiedNoticeEmail((cur) => (cur === acc.email ? null : cur)), 2500);
+    } catch {
+      setNoticeBanner({
+        type: 'error',
+        text: 'Trình duyệt không cho sao chép tự động. Hãy bấm "Mở Gmail" để gửi thông báo.'
+      });
+    }
+  };
+
+  const mobileAccountsCount = useMemo(() => {
+    if (!stats) return 0;
+    return stats.recentAccounts.filter(
+      (a) =>
+        a.deviceType === 'mobile' ||
+        a.deviceType === 'tablet' ||
+        a.deviceBreakdown.some((d) => d.deviceType === 'mobile' || d.deviceType === 'tablet')
+    ).length;
+  }, [stats]);
+
+  const lowQuotaAccountsCount = useMemo(() => {
+    if (!stats) return 0;
+    return stats.recentAccounts.filter(
+      (a) => a.role !== 'admin' && a.planTier !== 'paid' && a.remainingFreeWeeks <= 1
+    ).length;
+  }, [stats]);
+
   const modalAccounts = useMemo<UsageAccountSnapshot[]>(() => {
     if (!stats) return [];
     const todayKey = getVietnamDayKey(stats.serverTime);
     let base: UsageAccountSnapshot[];
-    if (modalFilter === 'online') {
-      base = stats.activeAccounts;
+    if (modalFilter === 'mobile') {
+      base = stats.recentAccounts.filter(
+        (a) =>
+          a.deviceType === 'mobile' ||
+          a.deviceType === 'tablet' ||
+          a.deviceBreakdown.some((d) => d.deviceType === 'mobile' || d.deviceType === 'tablet')
+      );
+    } else if (modalFilter === 'low_quota') {
+      base = stats.recentAccounts.filter(
+        (a) => a.role !== 'admin' && a.planTier !== 'paid' && a.remainingFreeWeeks <= 1
+      );
     } else if (modalFilter === 'today') {
       base = stats.recentAccounts.filter(
         (a) => a.isOnline || (a.lastSeenAt > 0 && getVietnamDayKey(a.lastSeenAt) === todayKey)
@@ -114,17 +280,27 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       (a) =>
         a.fullName.toLowerCase().includes(q) ||
         a.email.toLowerCase().includes(q) ||
-        (a.schoolName || '').toLowerCase().includes(q)
+        (a.schoolName || '').toLowerCase().includes(q) ||
+        (a.deviceLabel || '').toLowerCase().includes(q) ||
+        a.deviceBreakdown.some((d) => d.deviceLabel.toLowerCase().includes(q))
     );
   }, [stats, modalFilter, searchQuery]);
 
   if (!isAdmin) return null;
 
-  // Show all logged-in accounts (online first, followed by recently logged-in)
   const previewAccounts: UsageAccountSnapshot[] = stats ? stats.recentAccounts.slice(0, 4) : [];
-  const isOfflineOrLocal = stats?.source === 'offline-cache' || stats?.source === 'local';
+  const isCloudLive = stats?.source === 'cloud-firestore';
+  const needsCloudAuth = Boolean(stats?.needsCloudAdminAuth);
+  const isOfflineOrLocal =
+    !isCloudLive && (stats?.source === 'offline-cache' || stats?.source === 'local');
   const series7 = stats?.last7DaysSeries || [];
   const maxDayVisits = Math.max(1, ...series7.map((d) => d.visits));
+
+  const renderDeviceIcon = (dt: 'mobile' | 'tablet' | 'desktop', sizeClass = 'w-3.5 h-3.5') => {
+    if (dt === 'mobile') return <Smartphone className={`${sizeClass} text-blue-600 shrink-0`} />;
+    if (dt === 'tablet') return <Tablet className={`${sizeClass} text-indigo-600 shrink-0`} />;
+    return <Monitor className={`${sizeClass} text-slate-500 shrink-0`} />;
+  };
 
   return (
     <>
@@ -140,7 +316,30 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {isOfflineOrLocal && (
+            {isCloudLive ? (
+              <span
+                title="Đang đồng bộ trực tiếp Cloud Firestore trên Vercel (điện thoại & máy tính)"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold"
+              >
+                <Cloud className="w-2.5 h-2.5" />
+                <span>Cloud</span>
+              </span>
+            ) : needsCloudAuth ? (
+              <button
+                type="button"
+                onClick={handleConnectCloudAdmin}
+                disabled={isConnectingCloud}
+                title="Bấm để kết nối Cloud Admin xem toàn bộ điện thoại & lượt tải trên Vercel"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[9.5px] font-bold cursor-pointer disabled:opacity-60"
+              >
+                {isConnectingCloud ? (
+                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                ) : (
+                  <Cloud className="w-2.5 h-2.5" />
+                )}
+                <span>Kết nối</span>
+              </button>
+            ) : isOfflineOrLocal ? (
               <span
                 title={
                   stats?.source === 'offline-cache'
@@ -150,9 +349,9 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9.5px] font-bold"
               >
                 <WifiOff className="w-2.5 h-2.5" />
-                <span>Offline</span>
+                <span>Cục bộ</span>
               </span>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={loadStats}
@@ -166,7 +365,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
           </div>
         </div>
 
-        {/* 2x2 Compact Metrics Grid: Trong ngày · 7 ngày · TK đã đăng nhập · Đang dùng */}
+        {/* 2x2 Compact Metrics Grid */}
         <div className="grid grid-cols-2 gap-1.5">
           <div className="rounded-lg bg-white border border-slate-200/80 px-2 py-1.5">
             <div className="flex items-center gap-1 text-[9.5px] font-bold text-slate-500">
@@ -177,54 +376,52 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
               {stats ? stats.todayVisits.toLocaleString('vi-VN') : '—'}
             </p>
             <p className="text-[9px] font-semibold text-slate-500 tabular-nums truncate">
-              Tổng: {stats ? stats.totalVisits.toLocaleString('vi-VN') : 0}
+              Tổng: {stats ? stats.totalVisits.toLocaleString('vi-VN') : 0} ĐN
             </p>
           </div>
 
           <div className="rounded-lg bg-white border border-slate-200/80 px-2 py-1.5">
             <div className="flex items-center gap-1 text-[9.5px] font-bold text-slate-500">
-              <CalendarDays className="w-3 h-3 text-indigo-600 shrink-0" />
-              <span className="truncate">7 ngày qua</span>
+              <Smartphone className="w-3 h-3 text-indigo-600 shrink-0" />
+              <span className="truncate">Thiết bị</span>
             </div>
             <p className="text-sm font-extrabold text-indigo-700 tabular-nums leading-tight mt-0.5">
-              {stats ? stats.last7DaysVisits.toLocaleString('vi-VN') : '—'}
+              {stats ? stats.uniqueDevices : '—'}
             </p>
             <p className="text-[9px] font-semibold text-slate-500 tabular-nums truncate">
-              {stats ? stats.uniqueDevices : 0} thiết bị
+              {stats
+                ? `${stats.mobileDevicesCount + stats.tabletDevicesCount} ĐT · ${stats.desktopDevicesCount} MT`
+                : '0 ĐT · 0 MT'}
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-white border border-slate-200/80 px-2 py-1.5">
+            <div className="flex items-center gap-1 text-[9.5px] font-bold text-slate-500">
+              <Download className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span className="truncate">Tạo / Tải</span>
+            </div>
+            <p className="text-sm font-extrabold text-emerald-700 tabular-nums leading-tight mt-0.5">
+              {stats ? `${stats.totalCreates} / ${stats.totalDownloads}` : '—'}
+            </p>
+            <p className="text-[9px] font-semibold text-slate-500 tabular-nums truncate">
+              {stats ? `${stats.totalLoggedInAccounts} tài khoản` : '0 TK'}
             </p>
           </div>
 
           <div className="rounded-lg bg-white border border-slate-200/80 px-2 py-1.5">
             <div className="flex items-center gap-1 text-[9.5px] font-bold text-slate-500">
               <UserCheck className="w-3 h-3 text-violet-600 shrink-0" />
-              <span className="truncate">Đã đăng nhập</span>
+              <span className="truncate">Hết/Sắp hết</span>
             </div>
-            <p className="text-sm font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5">
-              {stats ? stats.totalLoggedInAccounts.toLocaleString('vi-VN') : '—'}
+            <p
+              className={`text-sm font-extrabold tabular-nums leading-tight mt-0.5 ${
+                lowQuotaAccountsCount > 0 ? 'text-rose-600' : 'text-slate-800'
+              }`}
+            >
+              {stats ? `${lowQuotaAccountsCount} TK` : '—'}
             </p>
-            <p className="text-[9px] font-semibold text-violet-700 tabular-nums truncate">
-              7 ngày: {stats ? stats.loggedIn7DaysCount : 0} TK
-            </p>
-          </div>
-
-          <div className="rounded-lg bg-white border border-slate-200/80 px-2 py-1.5">
-            <div className="flex items-center gap-1 text-[9.5px] font-bold text-slate-500">
-              <Users className="w-3 h-3 text-emerald-600 shrink-0" />
-              <span className="truncate">Đang dùng</span>
-            </div>
-            <div className="flex items-center gap-1 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <p className="text-sm font-extrabold text-emerald-700 tabular-nums leading-tight">
-                {stats ? stats.onlineAccountsCount : '—'}
-              </p>
-              {stats && stats.onlineGuestsCount > 0 && (
-                <span className="text-[9px] font-bold text-slate-500 tabular-nums truncate">
-                  +{stats.onlineGuestsCount} khách
-                </span>
-              )}
-            </div>
             <p className="text-[9px] font-semibold text-emerald-700 tabular-nums truncate">
-              Hôm nay: {stats ? stats.loggedInTodayCount : 0} TK
+              Online: {stats ? stats.onlineAccountsCount : 0}
             </p>
           </div>
         </div>
@@ -233,17 +430,18 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         {series7.length === 7 && (
           <div className="rounded-lg bg-white border border-slate-200/75 px-2 py-1.5">
             <div className="flex items-center justify-between text-[9.5px] font-bold text-slate-500 mb-1">
-              <span>Lượt truy cập 7 ngày gần nhất</span>
+              <span>Lượt đăng nhập 7 ngày</span>
               <span className="text-indigo-700 tabular-nums">{stats?.last7DaysVisits || 0} lượt</span>
             </div>
             <div className="grid grid-cols-7 gap-1 items-end h-8">
               {series7.map((pt, idx) => {
                 const isToday = idx === series7.length - 1;
-                const heightPct = pt.visits > 0 ? Math.max(20, Math.round((pt.visits / maxDayVisits) * 100)) : 8;
+                const heightPct =
+                  pt.visits > 0 ? Math.max(20, Math.round((pt.visits / maxDayVisits) * 100)) : 8;
                 return (
                   <div
                     key={pt.dateKey}
-                    title={`${pt.label}: ${pt.visits} lượt truy cập`}
+                    title={`${pt.label}: ${pt.visits} lượt`}
                     className="flex flex-col items-center justify-end h-full gap-0.5"
                   >
                     <div className="w-full flex-1 flex items-end">
@@ -272,7 +470,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
           </div>
         )}
 
-        {/* Compact list of logged-in accounts (online first, then recent logins) */}
+        {/* Compact list of logged-in accounts */}
         <div className="space-y-1">
           <p className="text-[10px] font-bold text-slate-500 flex items-center justify-between">
             <span>Tài khoản đã đăng nhập</span>
@@ -289,26 +487,32 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white border border-slate-100"
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        acc.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
-                      }`}
-                    />
+                    {renderDeviceIcon(acc.deviceType, 'w-3 h-3')}
                     <div className="min-w-0">
-                      <p className="text-[11px] font-bold text-slate-800 truncate leading-tight">
+                      <p className="text-[10.5px] font-bold text-slate-800 truncate leading-tight">
                         {acc.fullName}
                       </p>
-                      <p className="text-[9.5px] text-slate-500 truncate leading-tight">
-                        {acc.email}
+                      <p className="text-[9px] text-slate-500 truncate leading-tight tabular-nums">
+                        {acc.loginCount} ĐN · {acc.createCount} tạo · {acc.downloadCount} tải
                       </p>
                     </div>
                   </div>
                   <span
-                    className={`text-[9.5px] font-semibold shrink-0 tabular-nums ${
-                      acc.isOnline ? 'text-emerald-700' : 'text-slate-500'
+                    className={`text-[9px] font-bold shrink-0 tabular-nums px-1 py-0.5 rounded ${
+                      acc.role === 'admin' || acc.planTier === 'paid'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : acc.remainingFreeWeeks <= 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : acc.remainingFreeWeeks === 1
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-blue-50 text-blue-700'
                     }`}
                   >
-                    {acc.isOnline ? 'Online' : formatRelativeTimeVi(acc.lastSeenAt, stats?.serverTime)}
+                    {acc.role === 'admin'
+                      ? 'Admin'
+                      : acc.planTier === 'paid'
+                      ? 'VIP'
+                      : `Còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit}`}
                   </span>
                 </div>
               ))}
@@ -325,13 +529,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
           onClick={() => {
             setModalFilter('all');
             setSearchQuery('');
+            setNoticeBanner(null);
             setIsModalOpen(true);
             loadStats();
           }}
           className="w-full min-h-[32px] px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center justify-between gap-1 transition cursor-pointer"
         >
           <span className="truncate">
-            Xem tất cả ({stats?.totalLoggedInAccounts || 0} tài khoản)
+            Xem chi tiết ({stats?.totalLoggedInAccounts || 0} TK · Báo lượt)
           </span>
           <ChevronRight className="w-3.5 h-3.5 shrink-0" />
         </button>
@@ -342,11 +547,11 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] bg-slate-900/55 flex items-center justify-center p-3 sm:p-4 no-print"
+            className="fixed inset-0 z-[70] bg-slate-900/55 flex items-center justify-center p-2.5 sm:p-4 no-print"
             onClick={() => setIsModalOpen(false)}
           >
             <div
-              className="w-full max-w-2xl max-h-[88vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+              className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
@@ -357,11 +562,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-extrabold truncate">
-                      Thống Kê Truy Cập &amp; Tài Khoản Đã Đăng Nhập
+                      Thống Kê Thiết Bị, Lượt Tạo/Tải &amp; Giới Hạn 4 Tuần (Vercel)
                     </h3>
                     <p className="text-[11px] text-indigo-100 truncate">
-                      Tổng cộng {stats ? stats.totalVisits.toLocaleString('vi-VN') : 0} lượt ·{' '}
-                      {stats ? stats.uniqueDevices : 0} thiết bị · Quản trị ({authUser?.email})
+                      {stats ? `${stats.totalVisits.toLocaleString('vi-VN')} lượt ĐN` : '0 lượt ĐN'} ·{' '}
+                      {stats
+                        ? `${stats.mobileDevicesCount + stats.tabletDevicesCount} Điện thoại/MTB · ${stats.desktopDevicesCount} Máy tính`
+                        : '0 thiết bị'}{' '}
+                      · {isCloudLive ? 'Đồng bộ Cloud trực tuyến' : 'Chế độ cục bộ'}
                     </p>
                   </div>
                 </div>
@@ -386,14 +594,70 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 </div>
               </div>
 
-              {/* Offline notice if applicable */}
-              {isOfflineOrLocal && (
+              {/* Cloud Admin 1-click Connect Banner (when viewing on Vercel before Google Admin popup auth) */}
+              {needsCloudAuth && (
+                <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-200 text-blue-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Cloud className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-extrabold">
+                        Bấm Kết nối Cloud Admin 1 lần ngay trên Vercel để xem toàn bộ điện thoại &amp; lượt tải từ mọi thiết bị
+                      </p>
+                      <p className="text-[11px] text-blue-900/80">
+                        Chưa xác thực Google Cloud Admin nên mới chỉ hiển thị dữ liệu cục bộ trên máy này. Không cần vào AI Studio.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectCloudAdmin}
+                    disabled={isConnectingCloud}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                  >
+                    {isConnectingCloud ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5" />
+                    )}
+                    <span>Kết nối Cloud Admin (Google)</span>
+                  </button>
+                </div>
+              )}
+
+              {cloudAuthError && (
+                <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-rose-900 text-xs font-medium flex items-start gap-2 shrink-0">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{cloudAuthError}</span>
+                </div>
+              )}
+
+              {noticeBanner && (
+                <div
+                  className={`px-4 py-2 border-b text-xs font-semibold flex items-center justify-between gap-2 shrink-0 ${
+                    noticeBanner.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <span>{noticeBanner.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNoticeBanner(null)}
+                    className="text-slate-500 hover:text-slate-800 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Offline notice ONLY when genuinely offline (not when Cloud is live) */}
+              {!needsCloudAuth && isOfflineOrLocal && (
                 <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2 shrink-0">
                   <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
                     {stats?.source === 'offline-cache'
-                      ? 'Đang ở chế độ ngoại tuyến — hiển thị số liệu gần nhất đã lưu. Khi có mạng trở lại dữ liệu sẽ tự đồng bộ.'
-                      : 'Ứng dụng đang chạy ngoại tuyến trên thiết bị này — hiển thị thống kê cục bộ.'}
+                      ? 'Đang ở chế độ ngoại tuyến — hiển thị số liệu gần nhất đã lưu.'
+                      : 'Chưa kết nối được máy chủ thống kê — đang hiển thị số liệu cục bộ.'}
                   </span>
                 </div>
               )}
@@ -401,65 +665,74 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
               {/* KPI Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
                 <div className="rounded-xl bg-white border border-slate-200 p-2.5">
-                  <p className="text-[11px] font-bold text-slate-500">Trong ngày hôm nay</p>
+                  <p className="text-[11px] font-bold text-slate-500">Đăng nhập hôm nay</p>
                   <p className="text-lg font-extrabold text-blue-700 tabular-nums mt-0.5">
                     {stats ? stats.todayVisits.toLocaleString('vi-VN') : 0}
                   </p>
                   <p className="text-[10px] text-slate-500 tabular-nums">
-                    Tổng tích lũy: {stats ? stats.totalVisits.toLocaleString('vi-VN') : 0}
+                    Tổng: {stats ? stats.totalVisits.toLocaleString('vi-VN') : 0} lượt · 7 ngày:{' '}
+                    {stats ? stats.last7DaysVisits : 0}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-2.5">
-                  <p className="text-[11px] font-bold text-slate-500">7 ngày gần nhất</p>
+                  <p className="text-[11px] font-bold text-slate-500">Thiết bị đăng nhập</p>
                   <p className="text-lg font-extrabold text-indigo-700 tabular-nums mt-0.5">
-                    {stats ? stats.last7DaysVisits.toLocaleString('vi-VN') : 0}
+                    {stats ? stats.uniqueDevices : 0}{' '}
+                    <span className="text-xs font-bold text-slate-500">thiết bị</span>
                   </p>
-                  <p className="text-[10px] text-slate-500 tabular-nums">
-                    {stats ? stats.loggedIn7DaysCount : 0} TK hoạt động
+                  <p className="text-[10px] text-slate-600 tabular-nums font-semibold">
+                    ĐT/MTB: {stats ? stats.mobileDevicesCount + stats.tabletDevicesCount : 0} · Máy tính:{' '}
+                    {stats ? stats.desktopDevicesCount : 0}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-2.5">
-                  <p className="text-[11px] font-bold text-slate-500">TK đã đăng nhập</p>
+                  <p className="text-[11px] font-bold text-slate-500">Tổng Tạo &amp; Tải về</p>
+                  <p className="text-lg font-extrabold text-emerald-700 tabular-nums mt-0.5">
+                    {stats ? stats.totalCreates : 0}{' '}
+                    <span className="text-xs font-bold text-slate-400">/</span>{' '}
+                    {stats ? stats.totalDownloads : 0}
+                  </p>
+                  <p className="text-[10px] text-slate-500 tabular-nums">
+                    {stats ? stats.totalCreates : 0} lượt tạo · {stats ? stats.totalDownloads : 0} lượt tải
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                  <p className="text-[11px] font-bold text-slate-500">Tài khoản &amp; Hết lượt</p>
                   <p className="text-lg font-extrabold text-violet-700 tabular-nums mt-0.5">
-                    {stats ? stats.totalLoggedInAccounts.toLocaleString('vi-VN') : 0}
+                    {stats ? stats.totalLoggedInAccounts : 0}{' '}
+                    <span className="text-xs font-bold text-emerald-600">
+                      ({stats ? stats.onlineAccountsCount : 0} online)
+                    </span>
                   </p>
-                  <p className="text-[10px] text-slate-500 tabular-nums">
-                    Hôm nay: {stats ? stats.loggedInTodayCount : 0} TK
+                  <p
+                    className={`text-[10px] font-bold tabular-nums ${
+                      lowQuotaAccountsCount > 0 ? 'text-rose-600' : 'text-slate-500'
+                    }`}
+                  >
+                    Sắp/Hết 4 tuần: {lowQuotaAccountsCount} TK
                   </p>
-                </div>
-                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
-                  <p className="text-[11px] font-bold text-slate-500">Đang trực tuyến</p>
-                  <p className="text-lg font-extrabold text-emerald-600 tabular-nums mt-0.5">
-                    {stats ? stats.onlineAccountsCount : 0}
-                    {stats && stats.onlineGuestsCount > 0 && (
-                      <span className="text-xs font-bold text-slate-500 ml-1">
-                        (+{stats.onlineGuestsCount} khách)
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-[10px] text-emerald-700 font-semibold">Trong 5 phút qua</p>
                 </div>
               </div>
 
               {/* 7-Day Daily Visits Bar Chart */}
               {series7.length === 7 && (
-                <div className="px-4 py-3 bg-white border-b border-slate-200 shrink-0">
-                  <div className="flex items-center justify-between mb-2">
+                <div className="px-4 py-2.5 bg-white border-b border-slate-200 shrink-0">
+                  <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                       <CalendarDays className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Chi tiết lượt truy cập 7 ngày gần nhất</span>
+                      <span>Chi tiết lượt đăng nhập 7 ngày gần nhất</span>
                     </span>
                     <span className="text-[11px] font-bold text-indigo-700 tabular-nums">
                       Tổng 7 ngày: {stats?.last7DaysVisits.toLocaleString('vi-VN') || 0} lượt
                     </span>
                   </div>
-                  <div className="grid grid-cols-7 gap-2 items-end h-20 pt-3">
+                  <div className="grid grid-cols-7 gap-2 items-end h-16 pt-2">
                     {series7.map((pt, idx) => {
                       const isToday = idx === series7.length - 1;
                       const heightPct =
                         pt.visits > 0 ? Math.max(16, Math.round((pt.visits / maxDayVisits) * 100)) : 6;
                       return (
-                        <div key={pt.dateKey} className="flex flex-col items-center justify-end h-full gap-1">
+                        <div key={pt.dateKey} className="flex flex-col items-center justify-end h-full gap-0.5">
                           <span
                             className={`text-[10px] tabular-nums leading-none ${
                               isToday ? 'font-extrabold text-blue-700' : 'font-semibold text-slate-600'
@@ -480,7 +753,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                             />
                           </div>
                           <span
-                            className={`text-[10px] tabular-nums leading-none ${
+                            className={`text-[9.5px] tabular-nums leading-none ${
                               isToday ? 'font-extrabold text-blue-700' : 'text-slate-500'
                             }`}
                           >
@@ -499,31 +772,44 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   <button
                     type="button"
                     onClick={() => setModalFilter('all')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       modalFilter === 'all'
                         ? 'bg-indigo-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    Đã đăng nhập ({stats?.totalLoggedInAccounts || 0})
+                    Tất cả ({stats?.totalLoggedInAccounts || 0})
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalFilter('online')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      modalFilter === 'online'
-                        ? 'bg-emerald-600 text-white'
+                    onClick={() => setModalFilter('mobile')}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'mobile'
+                        ? 'bg-blue-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    Đang dùng ({stats?.onlineAccountsCount || 0})
+                    <Smartphone className="w-3 h-3" />
+                    <span>Điện thoại ({mobileAccountsCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalFilter('low_quota')}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'low_quota'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-white border border-slate-200 text-rose-700 hover:bg-rose-50'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>Sắp/Hết 4 tuần ({lowQuotaAccountsCount})</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setModalFilter('today')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       modalFilter === 'today'
-                        ? 'bg-blue-600 text-white'
+                        ? 'bg-emerald-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -531,28 +817,28 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </button>
                 </div>
 
-                {(stats?.totalLoggedInAccounts || 0) > 4 && (
-                  <div className="relative flex-1 min-w-[160px] max-w-[230px]">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Tìm tên, email, trường..."
-                      className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
-                    />
-                  </div>
-                )}
+                <div className="relative flex-1 min-w-[160px] max-w-[230px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm tên, email, thiết bị..."
+                    className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
               </div>
 
               {/* Accounts List */}
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
                 {modalAccounts.length === 0 ? (
                   <div className="py-10 text-center text-slate-500 text-sm">
                     {searchQuery.trim()
                       ? 'Không tìm thấy tài khoản nào khớp từ khóa.'
-                      : modalFilter === 'online'
-                      ? 'Hiện chưa có tài khoản nào đang mở ứng dụng trong 5 phút gần đây.'
+                      : modalFilter === 'mobile'
+                      ? 'Chưa ghi nhận tài khoản nào đăng nhập bằng điện thoại trong dữ liệu đã đồng bộ.'
+                      : modalFilter === 'low_quota'
+                      ? 'Hiện chưa có tài khoản miễn phí nào sắp hết hoặc đã hết 4 tuần trải nghiệm.'
                       : modalFilter === 'today'
                       ? 'Chưa có tài khoản nào đăng nhập trong ngày hôm nay.'
                       : 'Chưa ghi nhận tài khoản nào đăng nhập.'}
@@ -560,64 +846,241 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 ) : (
                   modalAccounts.map((acc) => {
                     const tabLabel = TAB_DISPLAY_LABELS[acc.activeTab] || '';
+                    const isUnlimited = acc.role === 'admin' || acc.planTier === 'paid';
+                    const isExhausted = !isUnlimited && acc.remainingFreeWeeks <= 0;
+                    const isLow = !isUnlimited && acc.remainingFreeWeeks === 1;
+                    const plainNotice = buildFreeQuotaNoticePlainText(buildAccountNoticePayload(acc));
+                    const gmailComposeHref = buildGmailWebComposeUrl({
+                      to: acc.email,
+                      subject: plainNotice.subject,
+                      body: plainNotice.body
+                    });
+
                     return (
                       <div
                         key={acc.email}
-                        className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        className={`rounded-xl border p-3 space-y-2.5 bg-white ${
+                          isExhausted
+                            ? 'border-rose-300 bg-rose-50/20'
+                            : isLow
+                            ? 'border-amber-300 bg-amber-50/20'
+                            : 'border-slate-200'
+                        }`}
                       >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                acc.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
-                              }`}
-                            />
-                            <span className="text-sm font-extrabold text-slate-900 truncate">
-                              {acc.fullName}
-                            </span>
-                            {acc.role === 'admin' && (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                                Quản trị
+                        {/* Top Identity Row */}
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  acc.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
+                                }`}
+                              />
+                              <span className="text-sm font-extrabold text-slate-900 truncate">
+                                {acc.fullName}
                               </span>
+                              {acc.role === 'admin' && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                                  Quản trị
+                                </span>
+                              )}
+                              {acc.planTier === 'paid' && acc.role !== 'admin' && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  Bản quyền
+                                </span>
+                              )}
+                              {acc.isOnline && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  Đang trực tuyến
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 truncate">{acc.email}</p>
+                            {acc.schoolName && (
+                              <p className="text-[11px] text-slate-500 truncate">{acc.schoolName}</p>
                             )}
-                            {acc.isOnline && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                Đang trực tuyến
+                          </div>
+
+                          <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 text-[10.5px] text-slate-500 shrink-0">
+                            <div className="flex items-center gap-1 tabular-nums">
+                              <Clock className="w-3 h-3" />
+                              <span>
+                                {acc.isOnline
+                                  ? `Đang hoạt động${tabLabel ? ` · ${tabLabel}` : ''}`
+                                  : `${formatLoginDateTimeVi(acc.lastSeenAt, stats?.serverTime)} (${formatRelativeTimeVi(
+                                      acc.lastSeenAt,
+                                      stats?.serverTime
+                                    )})`}
+                              </span>
+                            </div>
+                            {acc.host && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold">
+                                <Globe className="w-2.5 h-2.5" />
+                                <span>{acc.host}</span>
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-600 truncate">{acc.email}</p>
-                          {acc.schoolName && (
-                            <p className="text-[11px] text-slate-500 truncate">{acc.schoolName}</p>
-                          )}
                         </div>
 
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 text-[11px] text-slate-600 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                          <div className="flex items-center gap-1.5">
-                            {acc.deviceType === 'mobile' ? (
-                              <Smartphone className="w-3.5 h-3.5 text-blue-600" />
-                            ) : (
-                              <Monitor className="w-3.5 h-3.5 text-slate-500" />
-                            )}
-                            <span className="font-semibold">
-                              {acc.deviceType === 'mobile' ? 'Điện thoại' : 'Máy tính'}
-                            </span>
-                            {tabLabel && (
-                              <span className="text-slate-400">· {tabLabel}</span>
-                            )}
+                        {/* 4 Key Metrics Row: Logins · Creates · Downloads · 4-Week Remaining Quota */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                          <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                              <LogIn className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span>Đăng nhập</span>
+                            </div>
+                            <p className="font-extrabold text-slate-900 tabular-nums mt-0.5">
+                              {acc.loginCount} lần{' '}
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                ({acc.deviceBreakdown.length || 1} TB)
+                              </span>
+                            </p>
                           </div>
-                          <div className="flex items-center gap-1 text-[10.5px] text-slate-500 tabular-nums">
-                            <Clock className="w-3 h-3" />
-                            <span>
-                              {acc.isOnline
-                                ? 'Đang hoạt động'
-                                : `${formatLoginDateTimeVi(acc.lastSeenAt, stats?.serverTime)} (${formatRelativeTimeVi(
-                                    acc.lastSeenAt,
-                                    stats?.serverTime
-                                  )})`}
-                            </span>
+
+                          <div className="rounded-lg bg-indigo-50/70 border border-indigo-200/80 px-2 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-indigo-700">
+                              <BookOpen className="w-3 h-3 shrink-0" />
+                              <span>Lượt tạo GA</span>
+                            </div>
+                            <p className="font-extrabold text-indigo-900 tabular-nums mt-0.5">
+                              {acc.createCount} lượt
+                              {acc.createdWeeks.length > 0 && (
+                                <span className="text-[10px] font-semibold text-indigo-700 ml-1">
+                                  ({acc.createdWeeks.map((w) => `T${w}`).join(', ')})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg bg-emerald-50/70 border border-emerald-200/80 px-2 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                              <Download className="w-3 h-3 shrink-0" />
+                              <span>Lượt tải về</span>
+                            </div>
+                            <p className="font-extrabold text-emerald-900 tabular-nums mt-0.5">
+                              {acc.downloadCount} lượt
+                              {acc.downloadedWeeks.length > 0 && (
+                                <span className="text-[10px] font-semibold text-emerald-700 ml-1">
+                                  ({acc.downloadedWeeks.map((w) => `T${w}`).join(', ')})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div
+                            className={`rounded-lg border px-2 py-1.5 ${
+                              isUnlimited
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : isExhausted
+                                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                                : isLow
+                                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                : 'bg-blue-50/70 border-blue-200 text-blue-950'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold opacity-80">
+                              Giới hạn {acc.freeWeeksLimit} tuần MP
+                            </div>
+                            <p className="font-extrabold tabular-nums mt-0.5">
+                              {isUnlimited
+                                ? 'Không giới hạn'
+                                : isExhausted
+                                ? `Hết lượt (0/${acc.freeWeeksLimit})`
+                                : `Còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit} lượt`}
+                            </p>
                           </div>
                         </div>
+
+                        {/* Per-Device Breakdown: Exact login/create/download count on EACH device */}
+                        {acc.deviceBreakdown.length > 0 && (
+                          <div className="rounded-lg bg-slate-50/90 border border-slate-200/70 px-2.5 py-2 space-y-1">
+                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                              Chi tiết theo từng thiết bị đã đăng nhập
+                            </p>
+                            <div className="space-y-1">
+                              {acc.deviceBreakdown.map((dev, idx) => (
+                                <div
+                                  key={`${dev.deviceType}_${dev.deviceLabel}_${idx}`}
+                                  className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-white rounded-md px-2 py-1 border border-slate-100"
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    {renderDeviceIcon(dev.deviceType, 'w-3.5 h-3.5')}
+                                    <span className="font-bold text-slate-800 truncate">
+                                      {dev.deviceLabel}
+                                    </span>
+                                    {dev.host && (
+                                      <span className="text-[10px] text-slate-400 truncate">
+                                        ({dev.host})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2 text-[10.5px] font-bold tabular-nums shrink-0">
+                                    <span className="text-blue-700">{dev.loginCount} lần ĐN</span>
+                                    <span className="text-indigo-700">{dev.createCount} tạo</span>
+                                    <span className="text-emerald-700">{dev.downloadCount} tải</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Admin 1-Click Quota Notification Action Row (for non-admin accounts) */}
+                        {acc.role !== 'admin' && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                            <span className="text-[10.5px] text-slate-600 font-medium">
+                              {isExhausted
+                                ? '⚠️ Đã hết 4 tuần miễn phí — gửi thông báo liên hệ gia hạn:'
+                                : isLow
+                                ? '⏳ Chỉ còn 1 lượt miễn phí — gửi thông báo nhắc thầy/cô:'
+                                : `Gửi thông báo lượt miễn phí (còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit} lượt):`}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={sendingNoticeEmail === acc.email}
+                                onClick={() => handleSendQuotaNoticeViaGmail(acc)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                                  isExhausted
+                                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                    : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                }`}
+                              >
+                                {sendingNoticeEmail === acc.email ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Send className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {isExhausted
+                                    ? 'Gửi báo đã hết lượt'
+                                    : `Gửi báo còn ${acc.remainingFreeWeeks} lượt`}
+                                </span>
+                              </button>
+                              <a
+                                href={gmailComposeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                              >
+                                <Mail className="w-3 h-3 text-blue-600" />
+                                <span>Mở Gmail</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyQuotaNotice(acc)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                              >
+                                {copiedNoticeEmail === acc.email ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                <span>{copiedNoticeEmail === acc.email ? 'Đã chép' : 'Chép tin Zalo'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })

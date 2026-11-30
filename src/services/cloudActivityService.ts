@@ -21,6 +21,7 @@ import {
 } from '../firebase';
 import { detectClientDeviceInfo, ClientDeviceType } from '../utils/deviceInfo';
 import type { LessonActivityAction, LessonActivityRecord } from '../contexts/AuthContext';
+import { loadCachedAppConfig } from './appConfigService';
 
 export type CloudUsageEventType = 'login' | LessonActivityAction;
 
@@ -41,20 +42,36 @@ export interface CloudUsageEventRecord {
   createdAt: number;
 }
 
+export interface CloudDeviceUsageSummary {
+  deviceLabel: string;
+  deviceType: ClientDeviceType;
+  host: string;
+  loginCount: number;
+  createCount: number;
+  downloadCount: number;
+  lastSeenAt: number;
+}
+
 export interface CloudAccountSummary {
   email: string;
   fullName: string;
   schoolName: string;
   planTier: string;
   lastLoginAt: number;
+  firstSeenAt: number;
   lastDeviceLabel: string;
   lastDeviceType: ClientDeviceType;
   lastHost: string;
   recentDevices: string[];
+  deviceBreakdown: CloudDeviceUsageSummary[];
+  loginCount: number;
   downloadCount: number;
   createCount: number;
   createdWeeks: number[];
   downloadedWeeks: number[];
+  usedFreeWeeks: number[];
+  freeWeeksLimit: number;
+  remainingFreeWeeks: number;
 }
 
 const USAGE_EVENTS_COLLECTION = 'usage_events';
@@ -149,12 +166,19 @@ export async function pushCloudUsageEvent(params: {
 
 /**
  * Admin-only query of all recent cross-origin teacher events (Vercel + AI Studio).
+ * Waits for Firebase Auth persistence hydration first so Vercel reloads never misreport needsAdminAuth.
  */
-export async function fetchAdminCloudUsageEvents(maxEvents = 300): Promise<{
+export async function fetchAdminCloudUsageEvents(maxEvents = 500): Promise<{
   needsAdminAuth: boolean;
   events: CloudUsageEventRecord[];
   error?: string;
 }> {
+  try {
+    if (typeof (auth as any).authStateReady === 'function') {
+      await (auth as any).authStateReady();
+    }
+  } catch {}
+
   if (!isFirebaseAdminUser(auth.currentUser)) {
     return { needsAdminAuth: true, events: [] };
   }
@@ -205,15 +229,77 @@ export function isDownloadAction(action: string): boolean {
   return action !== 'created' && action !== 'login';
 }
 
+export function getFreeExperienceWeeksLimit(): number {
+  try {
+    const cfg = loadCachedAppConfig();
+    return Math.max(1, Number(cfg.freeConsecutiveWeeksCount) || 4);
+  } catch {
+    return 4;
+  }
+}
+
+export function computeRemainingFreeWeeks(params: {
+  planTier?: string;
+  createdWeeks?: number[];
+  downloadedWeeks?: number[];
+  createCount?: number;
+  downloadCount?: number;
+  freeWeeksLimit?: number;
+}): {
+  freeWeeksLimit: number;
+  usedFreeWeeks: number[];
+  usedFreeWeeksCount: number;
+  remainingFreeWeeks: number;
+} {
+  const freeWeeksLimit = Math.max(1, params.freeWeeksLimit || getFreeExperienceWeeksLimit());
+  const usedFreeWeeks = Array.from(
+    new Set([...(params.createdWeeks || []), ...(params.downloadedWeeks || [])].filter((w) => w > 0))
+  ).sort((a, b) => a - b);
+
+  // If teacher created/downloaded plans without a recorded week number, count at least 1 used unit up to limit
+  const usedFreeWeeksCount =
+    usedFreeWeeks.length > 0
+      ? usedFreeWeeks.length
+      : (params.createCount || 0) > 0 || (params.downloadCount || 0) > 0
+      ? Math.min(freeWeeksLimit, Math.max(params.createCount || 0, params.downloadCount || 0))
+      : 0;
+
+  if (params.planTier === 'admin_lifetime' || params.planTier === 'paid') {
+    return {
+      freeWeeksLimit,
+      usedFreeWeeks,
+      usedFreeWeeksCount,
+      remainingFreeWeeks: freeWeeksLimit,
+    };
+  }
+
+  return {
+    freeWeeksLimit,
+    usedFreeWeeks,
+    usedFreeWeeksCount,
+    remainingFreeWeeks: Math.max(0, freeWeeksLimit - usedFreeWeeksCount),
+  };
+}
+
 export function aggregateCloudEvents(events: CloudUsageEventRecord[]): {
   accountsByEmail: Map<string, CloudAccountSummary>;
   lessonActivities: LessonActivityRecord[];
 } {
   const accountsByEmail = new Map<string, CloudAccountSummary>();
+  const deviceMapsByEmail = new Map<string, Map<string, CloudDeviceUsageSummary>>();
   const lessonActivities: LessonActivityRecord[] = [];
+  const freeWeeksLimit = getFreeExperienceWeeksLimit();
 
   for (const ev of events) {
     const emailKey = ev.email.toLowerCase();
+    const deviceLabel =
+      ev.deviceLabel ||
+      (ev.deviceType === 'mobile'
+        ? 'Điện thoại'
+        : ev.deviceType === 'tablet'
+        ? 'Máy tính bảng'
+        : 'Máy tính');
+
     let acc = accountsByEmail.get(emailKey);
     if (!acc) {
       acc = {
@@ -222,14 +308,20 @@ export function aggregateCloudEvents(events: CloudUsageEventRecord[]): {
         schoolName: ev.schoolName || '',
         planTier: ev.planTier || 'trial',
         lastLoginAt: ev.createdAt,
-        lastDeviceLabel: ev.deviceLabel,
+        firstSeenAt: ev.createdAt,
+        lastDeviceLabel: deviceLabel,
         lastDeviceType: ev.deviceType,
         lastHost: ev.host,
-        recentDevices: ev.deviceLabel ? [ev.deviceLabel] : [],
+        recentDevices: [deviceLabel],
+        deviceBreakdown: [],
+        loginCount: 0,
         downloadCount: 0,
         createCount: 0,
         createdWeeks: [],
         downloadedWeeks: [],
+        usedFreeWeeks: [],
+        freeWeeksLimit,
+        remainingFreeWeeks: freeWeeksLimit,
       };
       accountsByEmail.set(emailKey, acc);
     } else {
@@ -237,22 +329,57 @@ export function aggregateCloudEvents(events: CloudUsageEventRecord[]): {
       if (!acc.schoolName && ev.schoolName) acc.schoolName = ev.schoolName;
       if (ev.createdAt > acc.lastLoginAt) {
         acc.lastLoginAt = ev.createdAt;
-        if (ev.deviceLabel) acc.lastDeviceLabel = ev.deviceLabel;
+        acc.lastDeviceLabel = deviceLabel;
         acc.lastDeviceType = ev.deviceType;
         if (ev.host) acc.lastHost = ev.host;
+        if (ev.planTier) acc.planTier = ev.planTier;
       }
-      if (ev.deviceLabel && !acc.recentDevices.includes(ev.deviceLabel) && acc.recentDevices.length < 5) {
-        acc.recentDevices.push(ev.deviceLabel);
+      if (ev.createdAt < acc.firstSeenAt) {
+        acc.firstSeenAt = ev.createdAt;
+      }
+      if (!acc.recentDevices.includes(deviceLabel) && acc.recentDevices.length < 8) {
+        acc.recentDevices.push(deviceLabel);
       }
     }
 
-    if (ev.eventType === 'created') {
+    // Track per-device breakdown (logins, creates, downloads on the exact same device)
+    let devMap = deviceMapsByEmail.get(emailKey);
+    if (!devMap) {
+      devMap = new Map<string, CloudDeviceUsageSummary>();
+      deviceMapsByEmail.set(emailKey, devMap);
+    }
+    const devKey = `${ev.deviceType}::${deviceLabel}`;
+    let devEntry = devMap.get(devKey);
+    if (!devEntry) {
+      devEntry = {
+        deviceLabel,
+        deviceType: ev.deviceType,
+        host: ev.host || '',
+        loginCount: 0,
+        createCount: 0,
+        downloadCount: 0,
+        lastSeenAt: ev.createdAt,
+      };
+      devMap.set(devKey, devEntry);
+    } else {
+      if (ev.createdAt > devEntry.lastSeenAt) {
+        devEntry.lastSeenAt = ev.createdAt;
+        if (ev.host) devEntry.host = ev.host;
+      }
+    }
+
+    if (ev.eventType === 'login') {
+      acc.loginCount++;
+      devEntry.loginCount++;
+    } else if (ev.eventType === 'created') {
       acc.createCount++;
+      devEntry.createCount++;
       if (ev.week > 0 && !acc.createdWeeks.includes(ev.week)) {
         acc.createdWeeks.push(ev.week);
       }
     } else if (isDownloadAction(ev.eventType)) {
       acc.downloadCount++;
+      devEntry.downloadCount++;
       if (ev.week > 0 && !acc.downloadedWeeks.includes(ev.week)) {
         acc.downloadedWeeks.push(ev.week);
       }
@@ -269,16 +396,40 @@ export function aggregateCloudEvents(events: CloudUsageEventRecord[]): {
         source: ev.source || 'app',
         action: ev.eventType as LessonActivityAction,
         createdAt: ev.createdAt,
-        deviceLabel: ev.deviceLabel,
+        deviceLabel,
         deviceType: ev.deviceType,
         host: ev.host,
       });
     }
   }
 
-  for (const acc of accountsByEmail.values()) {
+  for (const [emailKey, acc] of accountsByEmail.entries()) {
     acc.createdWeeks.sort((a, b) => a - b);
     acc.downloadedWeeks.sort((a, b) => a - b);
+    const devMap = deviceMapsByEmail.get(emailKey);
+    if (devMap) {
+      acc.deviceBreakdown = Array.from(devMap.values())
+        .map((d) => ({
+          ...d,
+          // If a device created/downloaded lessons inside the query window before its login event, count at least 1 login
+          loginCount: Math.max(d.loginCount, d.createCount > 0 || d.downloadCount > 0 ? 1 : 0),
+        }))
+        .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    }
+    const sumDeviceLogins = acc.deviceBreakdown.reduce((s, d) => s + d.loginCount, 0);
+    acc.loginCount = Math.max(acc.loginCount, sumDeviceLogins, 1);
+
+    const quota = computeRemainingFreeWeeks({
+      planTier: acc.planTier,
+      createdWeeks: acc.createdWeeks,
+      downloadedWeeks: acc.downloadedWeeks,
+      createCount: acc.createCount,
+      downloadCount: acc.downloadCount,
+      freeWeeksLimit,
+    });
+    acc.usedFreeWeeks = quota.usedFreeWeeks;
+    acc.freeWeeksLimit = quota.freeWeeksLimit;
+    acc.remainingFreeWeeks = quota.remainingFreeWeeks;
   }
 
   return { accountsByEmail, lessonActivities };

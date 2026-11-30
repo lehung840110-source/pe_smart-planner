@@ -15,7 +15,22 @@ export interface WeekDateInfo {
   startDateStr: string;   // DD/MM/YYYY
   endDateStr: string;     // DD/MM/YYYY
   dateRangeText: string;  // "Từ ngày DD/MM/YYYY đến ngày DD/MM/YYYY"
-  approvalDateText: string; // "Vệ Giang, ngày DD tháng MM năm YYYY"
+  approvalDateText: string; // "Ngày DD tháng MM năm YYYY"
+}
+
+/**
+ * Strip any leading locality prefix (e.g. "Vệ Giang, ngày 04 tháng 12 năm 2026")
+ * while keeping the clean date line ("Ngày 04 tháng 12 năm 2026").
+ */
+export function stripLocationFromApprovalDate(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/(?:^|,\s*)(ngày\s+.*)$/i);
+  if (match && match[1]) {
+    const rest = match[1].trim();
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  return trimmed;
 }
 
 export interface WeeklyGradePpctInfo {
@@ -60,7 +75,7 @@ export function getWeekDateInfo(week: number, baseYear: number = 2026): WeekDate
   const dFri = `${pad(friDate.getDate())}/${pad(friDate.getMonth() + 1)}/${friDate.getFullYear()}`;
 
   const dateRangeText = `Từ ngày ${dMon} đến ngày ${dFri}`;
-  const approvalDateText = `Vệ Giang, ngày ${pad(friDate.getDate())} tháng ${pad(friDate.getMonth() + 1)} năm ${friDate.getFullYear()}`;
+  const approvalDateText = `Ngày ${pad(friDate.getDate())} tháng ${pad(friDate.getMonth() + 1)} năm ${friDate.getFullYear()}`;
 
   return {
     week,

@@ -506,3 +506,130 @@ export function buildWeeklyCreationNoticeEmailToUser(info: {
   };
 }
 
+export interface FreeQuotaNoticeInfo {
+  recipientEmail: string;
+  fullName: string;
+  schoolName?: string;
+  loginCount: number;
+  createCount: number;
+  downloadCount: number;
+  usedFreeWeeksCount: number;
+  freeWeeksLimit: number;
+  remainingFreeWeeks: number;
+  deviceSummary?: string;
+  appUrl?: string;
+}
+
+/**
+ * Build plain-text notification message (used for Gmail compose URL & 1-click Copy for Zalo/SMS)
+ */
+export function buildFreeQuotaNoticePlainText(info: FreeQuotaNoticeInfo): {
+  subject: string;
+  body: string;
+} {
+  const name = info.fullName || info.recipientEmail;
+  const remaining = Math.max(0, info.remainingFreeWeeks);
+  const limit = Math.max(1, info.freeWeeksLimit || 4);
+  const isExhausted = remaining <= 0;
+
+  const subject = isExhausted
+    ? `[PE Smart Plan 2.0] Thông báo tài khoản ${info.recipientEmail} đã hết lượt tạo và tải miễn phí trong ${limit} tuần`
+    : `[PE Smart Plan 2.0] Thông báo tài khoản ${info.recipientEmail} chỉ còn ${remaining} lượt tạo và tải miễn phí trong ${limit} tuần`;
+
+  const mainNotice = isExhausted
+    ? `Tài khoản của Quý thầy/cô hiện chỉ còn 0 lượt — số lượt tạo và tải về miễn phí trong ${limit} tuần đã hết. Quý thầy/cô vui lòng liên hệ tác giả để mở thêm lượt tạo mới hoặc đăng ký bản quyền sử dụng tiếp PE Smart Plan.`
+    : `Tài khoản của Quý thầy/cô chỉ còn ${remaining} lượt tạo và tải về miễn phí trong gói trải nghiệm ${limit} tuần (khi hết ${limit} tuần miễn phí, vui lòng liên hệ tác giả để mở thêm lượt tạo mới hoặc đăng ký bản quyền sử dụng tiếp PE Smart Plan).`;
+
+  const lines = [
+    `Kính gửi Quý thầy/cô ${name}${info.schoolName ? ` (${info.schoolName})` : ''},`,
+    '',
+    mainNotice,
+    '',
+    `Thống kê sử dụng tài khoản (${info.recipientEmail}):`,
+    `- Số lần đăng nhập: ${info.loginCount} lần${info.deviceSummary ? ` (${info.deviceSummary})` : ''}`,
+    `- Số lượt đã tạo giáo án: ${info.createCount} lượt`,
+    `- Số lượt đã tải về: ${info.downloadCount} lượt`,
+    `- Trải nghiệm miễn phí ${limit} tuần: đã dùng ${info.usedFreeWeeksCount}/${limit} tuần · còn lại ${remaining} lượt`,
+    '',
+    'Thông tin liên hệ tác giả (Thầy Lê Quốc Hưng):',
+    `- Email: ${ADMIN_NOTIFICATION_EMAIL}`,
+    '- Điện thoại / Zalo: 0915900112',
+    ...(info.appUrl ? [`- Truy cập ứng dụng: ${info.appUrl}`] : []),
+    '',
+    'Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở Tab 9 trong ứng dụng.',
+    'Trân trọng cảm ơn quý thầy cô!'
+  ];
+
+  return { subject, body: lines.join('\n') };
+}
+
+/**
+ * Build HTML email sent by Admin to notify teacher of remaining / exhausted 4-week free create & download quota
+ */
+export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): SendGmailParams {
+  const { subject } = buildFreeQuotaNoticePlainText(info);
+  const safeName = escapeEmailHtml(info.fullName || info.recipientEmail);
+  const safeEmail = escapeEmailHtml(info.recipientEmail);
+  const safeSchool = escapeEmailHtml(info.schoolName || '');
+  const safeDevice = escapeEmailHtml(info.deviceSummary || '');
+  const remaining = Math.max(0, info.remainingFreeWeeks);
+  const limit = Math.max(1, info.freeWeeksLimit || 4);
+  const isExhausted = remaining <= 0;
+
+  const headerBg = isExhausted ? '#be123c' : '#b45309';
+  const alertBg = isExhausted ? '#fff1f2' : '#fffbeb';
+  const alertBorder = isExhausted ? '#fecdd3' : '#fde68a';
+  const alertText = isExhausted ? '#9f1239' : '#92400e';
+
+  const noticeHeadline = isExhausted
+    ? `Tài khoản chỉ còn <strong>0 lượt</strong> — gói tạo và tải về miễn phí trong <strong>${limit} tuần đã hết</strong>.`
+    : `Tài khoản chỉ còn <strong>${remaining} lượt</strong> tạo và tải về miễn phí trong gói trải nghiệm <strong>${limit} tuần</strong>.`;
+
+  const htmlBody = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+      <div style="background: ${headerBg}; color: #ffffff; padding: 18px 24px;">
+        <h2 style="margin: 0; font-size: 17px;">📢 Thông Báo Lượt Tạo &amp; Tải Miễn Phí PE Smart Plan 2.0</h2>
+        <p style="margin: 4px 0 0; font-size: 12.5px; opacity: 0.94;">Tài khoản: ${safeEmail}</p>
+      </div>
+      <div style="padding: 20px 24px; color: #1e293b; font-size: 14px; line-height: 1.65;">
+        <p style="margin-top:0;">Kính gửi Quý thầy/cô <strong>${safeName}</strong>${safeSchool ? ` (${safeSchool})` : ''},</p>
+        <div style="margin: 14px 0; padding: 14px 16px; background: ${alertBg}; border: 1px solid ${alertBorder}; border-radius: 10px; color: ${alertText}; font-size: 13.5px;">
+          ${noticeHeadline}<br/>
+          Vui lòng liên hệ tác giả để <strong>mở thêm lượt tạo mới</strong> hoặc <strong>đăng ký bản quyền sử dụng tiếp PE Smart Plan</strong>.
+        </div>
+        <table style="width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px;">
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold; width: 42%;">Số lần đăng nhập</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">${info.loginCount} lần${safeDevice ? ` · ${safeDevice}` : ''}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold;">Số lượt tạo / tải giáo án</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0;"><strong>${info.createCount}</strong> lượt tạo · <strong>${info.downloadCount}</strong> lượt tải</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold;">Giới hạn miễn phí ${limit} tuần</td>
+            <td style="padding: 8px 12px; border: 1px solid #e2e8f0; color: ${alertText}; font-weight: bold;">Đã dùng ${info.usedFreeWeeksCount}/${limit} tuần · Còn lại ${remaining} lượt</td>
+          </tr>
+        </table>
+        <div style="margin: 14px 0; padding: 12px 14px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; font-size: 13px; color: #0c4a6e;">
+          <strong>Liên hệ tác giả — Thầy Lê Quốc Hưng:</strong><br/>
+          📧 Email: <strong>${ADMIN_NOTIFICATION_EMAIL}</strong><br/>
+          📞 Điện thoại / Zalo: <strong>0915900112</strong>
+        </div>
+        <p style="font-size: 13px; color: #475569; margin-bottom: 0;">
+          Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở <strong>Tab 9</strong> trong ứng dụng.<br/>
+          <strong>Trân trọng cảm ơn quý thầy cô!</strong>
+        </p>
+      </div>
+    </div>
+  `.trim();
+
+  return {
+    to: info.recipientEmail,
+    subject,
+    htmlBody,
+    replyTo: ADMIN_NOTIFICATION_EMAIL
+  };
+}
+
+

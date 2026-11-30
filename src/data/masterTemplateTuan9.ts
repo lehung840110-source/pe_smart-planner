@@ -101,7 +101,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh tiếp thu tốt động tác chân và vặn mình, tham gia trò chơi sôi nổi.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -193,7 +193,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững động tác bụng, phối hợp tốt nhịp gập thân.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -289,7 +289,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững kỹ thuật kiễng gót và khuỵu gối thẳng lưng ở Động tác Chân.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -385,7 +385,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh thực hiện tốt liên hoàn Động tác Chân và Động tác Lườn đúng biên độ.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -477,7 +477,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững 2 động tác Vươn thở và Tay, thực hiện nhịp nhàng, đúng biên độ.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -569,7 +569,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững kỹ thuật, thực hiện động tác tay và vươn thở chuẩn xác.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -665,7 +665,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh giữ thăng bằng tốt, thực hiện Động tác Chân với vòng thể dục đúng nhịp.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -761,7 +761,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh thực hiện tốt liên hoàn Động tác Chân và Động tác Lườn với vòng thể dục.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -853,7 +853,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh cầm gậy chắc chắn, thực hiện động tác bụng với gậy đúng biên độ và nhịp thở.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
@@ -945,7 +945,7 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh thực hiện tốt động tác vặn mình với gậy, giữ vững thăng bằng và cự ly an toàn.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
       bgh: 'Võ Thị Thuận',
       headTeacher: 'Bùi Ngọc Lâm',
       teacher: 'Lê Quốc Hưng'
