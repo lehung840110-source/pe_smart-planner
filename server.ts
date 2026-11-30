@@ -3564,6 +3564,19 @@ app.post('/api/subscription/consume-week', (req: Request, res: Response) => {
   if (sub.planTier === 'admin_lifetime') {
     return res.json({ success: true, allowed: true, user: toPublicUser(users[userIdx]) });
   }
+  const liveAppConfig = readAppConfig();
+  if (
+    liveAppConfig.allowFreeAllWeeksDownload ||
+    liveAppConfig.allowFreeCurrentWeekDownload ||
+    liveAppConfig.allowFreeConsecutiveWeeksDownload
+  ) {
+    return res.json({
+      success: true,
+      allowed: true,
+      freeExperience: true,
+      user: toPublicUser(users[userIdx])
+    });
+  }
   if (sub.planTier !== 'paid' || !sub.hasFullAccess) {
     return res.status(403).json({
       success: false,
@@ -3699,6 +3712,54 @@ app.post('/api/admin/extend-user', (req: Request, res: Response) => {
     success: true,
     user: toPublicUser(users[idx])
   });
+});
+
+// Super Admin user account management (reset to free, grant full year, delete non-admin test accounts)
+app.post('/api/admin/manage-user', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  if (!authUser || authUser.email !== ADMIN_NOTIFICATION_EMAIL) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền thao tác quản trị tài khoản.' });
+  }
+
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const action = String(req.body?.action || '').trim();
+  if (!email || !['reset_free', 'grant_year', 'delete'].includes(action)) {
+    return res.status(400).json({ success: false, error: 'Yêu cầu quản trị tài khoản không hợp lệ.' });
+  }
+  if (email === ADMIN_NOTIFICATION_EMAIL) {
+    return res.status(400).json({ success: false, error: 'Không thể thu hồi hoặc xóa tài khoản quản trị chính.' });
+  }
+
+  const users = readUsersList();
+  const idx = users.findIndex((u) => u.email === email);
+  if (idx < 0) {
+    return res.status(404).json({ success: false, error: `Không tìm thấy tài khoản ${email}.` });
+  }
+
+  if (action === 'delete') {
+    users.splice(idx, 1);
+    writeUsersList(users);
+    return res.json({ success: true, deletedEmail: email });
+  }
+
+  if (action === 'reset_free') {
+    users[idx].paidUntil = undefined;
+    users[idx].paidPlanId = undefined;
+    users[idx].paidPlanLabel = undefined;
+    users[idx].weekDownloadQuota = undefined;
+    users[idx].unlockedWeeks = undefined;
+    writeUsersList(users);
+    return res.json({ success: true, user: toPublicUser(users[idx]) });
+  }
+
+  // grant_year
+  const now = Date.now();
+  const baseTime = users[idx].paidUntil && users[idx].paidUntil! > now ? users[idx].paidUntil! : now;
+  users[idx].paidUntil = baseTime + 365 * DAY_MS;
+  users[idx].paidPlanId = 'year_1';
+  users[idx].paidPlanLabel = SERVER_PLANS.year_1.label;
+  writeUsersList(users);
+  return res.json({ success: true, user: toPublicUser(users[idx]) });
 });
 
 // Lightweight session visit & active-presence heartbeat (never exposes other users' data)
@@ -4134,6 +4195,214 @@ app.put('/api/admin/banner-config', (req: Request, res: Response) => {
   }
 
   const saved = writeBannerConfig(req.body?.config ?? req.body);
+  return res.json({
+    success: true,
+    config: saved
+  });
+});
+
+// ============================================================
+// SUPER ADMIN LIVE APP CONFIG (Zero-Code Control Center)
+// ============================================================
+const APP_CONFIG_FILE = path.join(DATA_DIR, 'app-config.json');
+
+interface StoredAppConfig {
+  // Feature Flags & Free Experience Unlocks
+  allowFreeCurrentWeekDownload: boolean;
+  allowFreeConsecutiveWeeksDownload: boolean;
+  freeConsecutiveWeeksCount: number;
+  allowFreeAllWeeksDownload: boolean;
+  allowGuestPreviewWithoutLogin: boolean;
+  // Branding & Global Announcement CMS
+  appName: string;
+  appVersionBadge: string;
+  appSubtitle: string;
+  footerDescription: string;
+  authorName: string;
+  authorOrg: string;
+  supportEmail: string;
+  supportPhone: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementTone: 'info' | 'success' | 'warning' | 'holiday';
+  // Pricing, Trial & VietQR Bank Info
+  trialDurationDays: number;
+  priceWeekVnd: number;
+  priceMonthVnd: number;
+  priceSemesterVnd: number;
+  priceFullYearVnd: number;
+  bankCode: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankAccountHolder: string;
+  bankAccountHolderAscii: string;
+  // Maintenance Mode
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  updatedAt: number;
+}
+
+const DEFAULT_STORED_APP_CONFIG: StoredAppConfig = {
+  allowFreeCurrentWeekDownload: true,
+  allowFreeConsecutiveWeeksDownload: true,
+  freeConsecutiveWeeksCount: 4,
+  allowFreeAllWeeksDownload: false,
+  allowGuestPreviewWithoutLogin: true,
+  appName: 'PE SmartPlan',
+  appVersionBadge: '2.0',
+  appSubtitle: 'Giáo án GDTC Tiểu học · GDPT 2018',
+  footerDescription:
+    'Hỗ trợ giáo viên Giáo dục Thể chất tiểu học soạn Kế hoạch bài dạy 4 cột, quản lý kho ảnh SGK, sơ đồ trò chơi và xuất Word A4 nhanh gọn trên cả máy tính và điện thoại.',
+  authorName: 'Lê Quốc Hưng',
+  authorOrg: 'Trường TH&THCS Nghĩa Hiệp',
+  supportEmail: 'lehung840110@gmail.com',
+  supportPhone: '',
+  announcementEnabled: false,
+  announcementText: '',
+  announcementTone: 'info',
+  trialDurationDays: 120,
+  priceWeekVnd: 20000,
+  priceMonthVnd: 80000,
+  priceSemesterVnd: 360000,
+  priceFullYearVnd: 700000,
+  bankCode: 'VCB',
+  bankName: 'Vietcombank',
+  bankAccountNumber: '0271000960686',
+  bankAccountHolder: 'Lê Quốc Hưng',
+  bankAccountHolderAscii: 'LE QUOC HUNG',
+  maintenanceMode: false,
+  maintenanceMessage: 'Hệ thống đang được quản trị viên cập nhật dữ liệu giáo án. Vui lòng quay lại sau ít phút!',
+  updatedAt: 0
+};
+
+let appConfigCache: StoredAppConfig | null = null;
+
+function cleanTextField(val: unknown, fallback: string, maxLen: number): string {
+  if (typeof val !== 'string') return fallback;
+  return val.trim().slice(0, maxLen);
+}
+
+function clampInt(val: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function sanitizeAppConfig(raw: any): StoredAppConfig {
+  const d = DEFAULT_STORED_APP_CONFIG;
+  const toneRaw = raw?.announcementTone;
+  const announcementTone: StoredAppConfig['announcementTone'] =
+    toneRaw === 'success' || toneRaw === 'warning' || toneRaw === 'holiday' ? toneRaw : 'info';
+
+  const bankCodeClean = cleanTextField(raw?.bankCode, d.bankCode, 16)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '') || d.bankCode;
+  const bankAccClean = cleanTextField(raw?.bankAccountNumber, d.bankAccountNumber, 32)
+    .replace(/[^0-9A-Za-z]/g, '') || d.bankAccountNumber;
+  const bankHolderAsciiClean = cleanTextField(raw?.bankAccountHolderAscii, d.bankAccountHolderAscii, 60)
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, '') || d.bankAccountHolderAscii;
+
+  return {
+    allowFreeCurrentWeekDownload:
+      typeof raw?.allowFreeCurrentWeekDownload === 'boolean'
+        ? raw.allowFreeCurrentWeekDownload
+        : d.allowFreeCurrentWeekDownload,
+    allowFreeConsecutiveWeeksDownload:
+      typeof raw?.allowFreeConsecutiveWeeksDownload === 'boolean'
+        ? raw.allowFreeConsecutiveWeeksDownload
+        : d.allowFreeConsecutiveWeeksDownload,
+    freeConsecutiveWeeksCount: clampInt(raw?.freeConsecutiveWeeksCount, d.freeConsecutiveWeeksCount, 1, 10),
+    allowFreeAllWeeksDownload:
+      typeof raw?.allowFreeAllWeeksDownload === 'boolean'
+        ? raw.allowFreeAllWeeksDownload
+        : d.allowFreeAllWeeksDownload,
+    allowGuestPreviewWithoutLogin:
+      typeof raw?.allowGuestPreviewWithoutLogin === 'boolean'
+        ? raw.allowGuestPreviewWithoutLogin
+        : d.allowGuestPreviewWithoutLogin,
+    appName: cleanTextField(raw?.appName, d.appName, 60) || d.appName,
+    appVersionBadge: cleanTextField(raw?.appVersionBadge, d.appVersionBadge, 20),
+    appSubtitle: cleanTextField(raw?.appSubtitle, d.appSubtitle, 120) || d.appSubtitle,
+    footerDescription: cleanTextField(raw?.footerDescription, d.footerDescription, 320),
+    authorName: cleanTextField(raw?.authorName, d.authorName, 80) || d.authorName,
+    authorOrg: cleanTextField(raw?.authorOrg, d.authorOrg, 120),
+    supportEmail: cleanTextField(raw?.supportEmail, d.supportEmail, 100) || d.supportEmail,
+    supportPhone: cleanTextField(raw?.supportPhone, d.supportPhone, 40),
+    announcementEnabled:
+      typeof raw?.announcementEnabled === 'boolean' ? raw.announcementEnabled : d.announcementEnabled,
+    announcementText: cleanTextField(raw?.announcementText, d.announcementText, 260),
+    announcementTone,
+    trialDurationDays: clampInt(raw?.trialDurationDays, d.trialDurationDays, 1, 3650),
+    priceWeekVnd: clampInt(raw?.priceWeekVnd, d.priceWeekVnd, 0, 10_000_000),
+    priceMonthVnd: clampInt(raw?.priceMonthVnd, d.priceMonthVnd, 0, 20_000_000),
+    priceSemesterVnd: clampInt(raw?.priceSemesterVnd, d.priceSemesterVnd, 0, 30_000_000),
+    priceFullYearVnd: clampInt(raw?.priceFullYearVnd, d.priceFullYearVnd, 0, 50_000_000),
+    bankCode: bankCodeClean,
+    bankName: cleanTextField(raw?.bankName, d.bankName, 60) || d.bankName,
+    bankAccountNumber: bankAccClean,
+    bankAccountHolder: cleanTextField(raw?.bankAccountHolder, d.bankAccountHolder, 80) || d.bankAccountHolder,
+    bankAccountHolderAscii: bankHolderAsciiClean,
+    maintenanceMode: typeof raw?.maintenanceMode === 'boolean' ? raw.maintenanceMode : d.maintenanceMode,
+    maintenanceMessage:
+      cleanTextField(raw?.maintenanceMessage, d.maintenanceMessage, 280) || d.maintenanceMessage,
+    updatedAt: Number.isFinite(Number(raw?.updatedAt)) ? Number(raw.updatedAt) : Date.now()
+  };
+}
+
+function readAppConfig(): StoredAppConfig {
+  if (appConfigCache) return appConfigCache;
+  ensureAuthStorage();
+  try {
+    if (fs.existsSync(APP_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(APP_CONFIG_FILE, 'utf8'));
+      appConfigCache = sanitizeAppConfig(parsed);
+      return appConfigCache;
+    }
+  } catch {
+    // ignore corrupt file
+  }
+  appConfigCache = { ...DEFAULT_STORED_APP_CONFIG };
+  return appConfigCache;
+}
+
+function writeAppConfig(config: Partial<StoredAppConfig>): StoredAppConfig {
+  ensureAuthStorage();
+  const merged = { ...readAppConfig(), ...config, updatedAt: Date.now() };
+  const clean = sanitizeAppConfig(merged);
+  appConfigCache = clean;
+  try {
+    const tmpFile = `${APP_CONFIG_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(clean, null, 2), 'utf8');
+    fs.renameSync(tmpFile, APP_CONFIG_FILE);
+  } catch (err) {
+    console.warn('Could not persist app config:', err);
+  }
+  return clean;
+}
+
+// Public read for live application configuration (safe public fields only)
+app.get('/api/app-config', (_req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    config: readAppConfig()
+  });
+});
+
+// Admin-only update for global app settings, feature flags, pricing, announcements & maintenance mode
+app.put('/api/admin/app-config', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const isAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  if (!isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền cập nhật cấu hình ứng dụng toàn hệ thống.'
+    });
+  }
+
+  const saved = writeAppConfig(req.body?.config ?? req.body ?? {});
   return res.json({
     success: true,
     config: saved

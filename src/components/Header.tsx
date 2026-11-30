@@ -40,6 +40,7 @@ import type { AuthUser } from '../contexts/AuthContext';
 import { getShortPaidPlanBadge } from '../utils/subscriptionPlans';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 
 interface HeaderProps {
@@ -110,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { season, seasonMeta, setSeason, cycleSeason, uiScale, toggleUiScale, activeSoundTrack } =
     useSeasonTheme();
+  const { appConfig } = useAppConfig();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [isAppearanceStripOpen, setIsAppearanceStripOpen] = useState<boolean>(() => {
@@ -433,10 +435,13 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
                 <div>
                   <h1 className="font-extrabold text-lg text-slate-900 tracking-tight leading-none whitespace-nowrap">
-                    PE SmartPlan <span className="text-blue-600">2.0</span>
+                    {appConfig.appName}{' '}
+                    {appConfig.appVersionBadge && (
+                      <span className="text-blue-600">{appConfig.appVersionBadge}</span>
+                    )}
                   </h1>
                   <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
-                    Giáo án GDTC Tiểu học · GDPT 2018
+                    {appConfig.appSubtitle}
                   </p>
                 </div>
               </button>

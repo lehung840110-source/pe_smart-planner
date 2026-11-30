@@ -52,6 +52,7 @@ import {
   canDownloadWeeklyPlan,
   getWeekQuotaStatus
 } from '../utils/subscriptionPlans';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import mammoth from 'mammoth';
 import { LessonRow, SchoolSettings, SgkImageItem, WeeklyMasterScheduleRow, DiagramAttachment, PpctItem, UserCustomTemplate, GradeLevel, CustomLayoutBlueprint } from '../types/gdtc';
 import {
@@ -269,16 +270,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   semesterBundleTrigger = null
 }) => {
   const { user: authUser, consumeWeekDownload } = useAuth();
+  const { appConfig } = useAppConfig();
 
   // 1. Dynamic Week Selection (Weeks 1 to 35)
   const [selectedWeek, setSelectedWeek] = useState<number>(() => {
     return initialWeek || currentMasterPlan?.week || 9;
   });
 
-  // Email sign-in alone is still a Free account; download/export unlocks strictly by activated package tier & single-week quota
+  // Unlock respects Admin-configured Free Experience flags (current week / 4 consecutive weeks / all weeks) AND activated plan tier
   const weekQuota = getWeekQuotaStatus(authUser, selectedWeek);
-  const isPaidDownloadUnlocked = canDownloadWeeklyPlan(authUser, selectedWeek);
-  const isSemesterDownloadUnlocked = canDownloadScopeByPlan(authUser, 'hk1');
+  const isPaidDownloadUnlocked = canDownloadWeeklyPlan(authUser, selectedWeek, appConfig);
+  const isSemesterDownloadUnlocked = canDownloadScopeByPlan(authUser, 'hk1', undefined, appConfig);
+  const isConsecutiveWeeksFreeUnlocked = canDownloadScopeByPlan(authUser, 'weeks_4', selectedWeek, appConfig);
 
   // Always sync selectedWeek if teacher switches to Tab 6 from a different week in Tab 5
   useEffect(() => {
@@ -2342,7 +2345,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       );
       return;
     }
-    const quotaRes = await consumeWeekDownload(selectedWeek);
+    const isFreeCurrentWeekOpen =
+      appConfig.allowFreeAllWeeksDownload || appConfig.allowFreeCurrentWeekDownload;
+    const quotaRes = isFreeCurrentWeekOpen
+      ? { allowed: true as const, newlyLockedWeek: undefined as number | undefined }
+      : await consumeWeekDownload(selectedWeek);
     if (!quotaRes.allowed) {
       showToast(`🔒 ${quotaRes.error || 'Gói 1 Tuần đã hết lượt tải tuần này.'}`);
       openDownloadUnlockModal(`Tải file Word (.${format.toUpperCase()})`, 'week_1');
@@ -2800,6 +2807,38 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
               </span>
               {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const activeGradeFromView: GradeLevel =
+                  viewMode === 'grade_1'
+                    ? 1
+                    : viewMode === 'grade_2'
+                    ? 2
+                    : viewMode === 'grade_3'
+                    ? 3
+                    : viewMode === 'grade_4'
+                    ? 4
+                    : viewMode === 'grade_5'
+                    ? 5
+                    : safeInitialGrade;
+                setSemesterBundleGrade(activeGradeFromView);
+                setSemesterBundleScope('weeks_4');
+                setIsSemesterBundleOpen(true);
+              }}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title={`Tự động tạo & tải trọn bộ ${appConfig.freeConsecutiveWeeksCount} tuần liên tiếp bắt đầu từ Tuần ${selectedWeek}`}
+            >
+              <FolderArchive className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Tạo &amp; Tải {appConfig.freeConsecutiveWeeksCount} Tuần</span>
+              {isConsecutiveWeeksFreeUnlocked && appConfig.allowFreeConsecutiveWeeksDownload && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-400/25 text-emerald-100 text-[9.5px] font-extrabold">
+                  0đ
+                </span>
+              )}
+              {!isConsecutiveWeeksFreeUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
             </button>
 
             <button

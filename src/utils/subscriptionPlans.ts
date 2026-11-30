@@ -301,6 +301,12 @@ export function getWeekQuotaStatus(
   };
 }
 
+export interface FreeExperienceUnlockFlags {
+  allowFreeCurrentWeekDownload?: boolean;
+  allowFreeConsecutiveWeeksDownload?: boolean;
+  allowFreeAllWeeksDownload?: boolean;
+}
+
 export function canDownloadWeeklyPlan(
   user:
     | {
@@ -312,8 +318,12 @@ export function canDownloadWeeklyPlan(
       }
     | null
     | undefined,
-  week?: number
+  week?: number,
+  freeFlags?: FreeExperienceUnlockFlags
 ): boolean {
+  if (freeFlags?.allowFreeAllWeeksDownload || freeFlags?.allowFreeCurrentWeekDownload) {
+    return true;
+  }
   if (!user) return false;
   if (user.planTier === 'admin_lifetime') return true;
   if (user.planTier !== 'paid' || user.hasFullAccess === false) return false;
@@ -334,9 +344,13 @@ export function canDownloadScopeByPlan(
       }
     | null
     | undefined,
-  scope: 'week_1' | 'hk1' | 'hk2' | 'full_year',
-  week?: number
+  scope: 'week_1' | 'weeks_4' | 'hk1' | 'hk2' | 'full_year',
+  week?: number,
+  freeFlags?: FreeExperienceUnlockFlags
 ): boolean {
+  if (freeFlags?.allowFreeAllWeeksDownload) return true;
+  if (scope === 'week_1' && freeFlags?.allowFreeCurrentWeekDownload) return true;
+  if (scope === 'weeks_4' && freeFlags?.allowFreeConsecutiveWeeksDownload) return true;
   if (!user) return false;
   if (user.planTier === 'admin_lifetime') return true;
   if (user.planTier !== 'paid' || user.hasFullAccess === false) return false;
@@ -347,6 +361,7 @@ export function canDownloadScopeByPlan(
     }
     return activeRank >= 1;
   }
+  if (scope === 'weeks_4') return activeRank >= 2; // month_1, semester_1, or year_1
   if (scope === 'hk1' || scope === 'hk2') return activeRank >= 3; // semester_1 or year_1
   if (scope === 'full_year') return activeRank >= 4; // year_1
   return false;

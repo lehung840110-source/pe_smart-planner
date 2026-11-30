@@ -155,6 +155,7 @@ import {
   buildWeeklyLibraryCatalog
 } from './utils/weeklyLibraryManager';
 import { consumeNewVisitFlag, pingUsageSession } from './services/usageStatsService';
+import { useAppConfig } from './contexts/AppConfigContext';
 
 export default function App() {
   const {
@@ -169,6 +170,8 @@ export default function App() {
     recordCreatedWeek,
     adminGetPaymentRequests
   } = useAuth();
+  const { appConfig } = useAppConfig();
+  const isAdminOwner = authUser?.planTier === 'admin_lifetime';
   const isGuest = !authLoading && !authUser;
   const isSubscriptionExpired = Boolean(!authLoading && authUser && authUser.hasFullAccess === false);
   const isAccessLocked = isGuest || isSubscriptionExpired;
@@ -3089,7 +3092,12 @@ export default function App() {
         }}
         authUser={authUser}
         isGuest={isAccessLocked}
-        onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
+        onOpenAuth={() =>
+          openAuthModal(
+            isAdminOwner ? 'admin' : isSubscriptionExpired ? 'billing' : 'login',
+            null
+          )
+        }
         activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
         onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
         onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
@@ -3100,6 +3108,77 @@ export default function App() {
         onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         showToast={showToast}
       />
+
+      {/* Global Live Announcement Bar controlled by Super Admin */}
+      {appConfig.announcementEnabled && appConfig.announcementText && (
+        <div
+          className={`border-b no-print ${
+            appConfig.announcementTone === 'holiday'
+              ? 'bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 text-white border-rose-800'
+              : appConfig.announcementTone === 'success'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : appConfig.announcementTone === 'warning'
+              ? 'bg-amber-400 text-slate-950 border-amber-500'
+              : 'bg-blue-600 text-white border-blue-700'
+          }`}
+        >
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2 text-xs font-bold">
+            <span className="leading-snug">{appConfig.announcementText}</span>
+            {isAdminOwner && (
+              <button
+                type="button"
+                onClick={() => openAuthModal('admin', null)}
+                className="px-2 py-0.5 rounded-md bg-black/20 hover:bg-black/30 text-[10.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Sửa TB
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Maintenance Mode Indicator for Admin & Lock Screen for Non-Admin Users */}
+      {appConfig.maintenanceMode && isAdminOwner && (
+        <div className="bg-rose-700 text-white border-b border-rose-800 no-print">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span>⚠️ Chế độ Bảo trì đang BẬT (người dùng thường đang tạm dừng truy cập). Riêng Quản trị viên vẫn thao tác bình thường.</span>
+            <button
+              type="button"
+              onClick={() => openAuthModal('admin', null)}
+              className="px-2.5 py-1 rounded-lg bg-white text-rose-800 font-extrabold text-[11px] cursor-pointer"
+            >
+              Mở Quản trị để Tắt Bảo trì
+            </button>
+          </div>
+        </div>
+      )}
+
+      {appConfig.maintenanceMode && !isAdminOwner && (
+        <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+          <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-black text-xl">
+              !
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-extrabold text-slate-900">
+                {appConfig.appName} đang cập nhật hệ thống
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {appConfig.maintenanceMessage}
+              </p>
+            </div>
+            <div className="pt-2 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => openAuthModal('login', null)}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Đăng nhập Quản trị viên
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Live Admin Notification Bar when teachers have uploaded bank transfer receipts */}
       {authUser?.planTier === 'admin_lifetime' && pendingAdminPayments.length > 0 && (

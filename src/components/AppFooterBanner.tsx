@@ -15,6 +15,7 @@ import {
   Images
 } from 'lucide-react';
 import { HERO_BANNER_SLIDES, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import type { AuthUser } from '../contexts/AuthContext';
 import type { SchoolSettings } from '../types/gdtc';
 import { isAdminUser } from '../services/usageStatsService';
@@ -56,6 +57,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
   onSelectTab
 }) => {
   const { seasonMeta } = useSeasonTheme();
+  const { appConfig } = useAppConfig();
   const isAdmin = isAdminUser(authUser);
   const [bannerConfig, setBannerConfig] = useState<BannerCustomConfig>(DEFAULT_BANNER_CONFIG);
   const [slideIdx, setSlideIdx] = useState<number>(0);
@@ -252,15 +254,15 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-extrabold text-slate-900 truncate">
-                  PE SmartPlan GDTC Pro
+                  {appConfig.appName} {appConfig.appVersionBadge}
                 </p>
                 <p className="text-[11px] font-semibold text-slate-500">
-                  Chuẩn Chương trình GDPT 2018 · Khối 1 – 5
+                  {appConfig.appSubtitle}
                 </p>
               </div>
             </div>
             <p className="text-[11.5px] text-slate-600 leading-relaxed">
-              Hỗ trợ giáo viên Giáo dục Thể chất tiểu học soạn Kế hoạch bài dạy 4 cột, quản lý kho ảnh SGK, sơ đồ trò chơi và xuất Word A4 nhanh gọn trên cả máy tính và điện thoại.
+              {appConfig.footerDescription}
             </p>
           </div>
 
@@ -313,17 +315,23 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
             <p className="text-xs font-extrabold text-slate-900">Tác giả &amp; Hỗ trợ chuyên môn</p>
             <div className="space-y-1 text-[11.5px] text-slate-600">
               <p>
-                <strong className="text-slate-800">Lê Quốc Hưng</strong> — Trường TH&amp;THCS Nghĩa Hiệp
+                <strong className="text-slate-800">{appConfig.authorName}</strong>
+                {appConfig.authorOrg ? ` — ${appConfig.authorOrg}` : ''}
               </p>
               <p className="flex items-center gap-1.5">
                 <Mail className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <a
-                  href="mailto:lehung840110@gmail.com"
+                  href={`mailto:${appConfig.supportEmail}`}
                   className="font-bold text-blue-700 hover:underline truncate"
                 >
-                  lehung840110@gmail.com
+                  {appConfig.supportEmail}
                 </a>
               </p>
+              {appConfig.supportPhone && (
+                <p className="text-[11px] font-semibold text-slate-700">
+                  Hỗ trợ / Zalo: <strong className="text-slate-900">{appConfig.supportPhone}</strong>
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-1">

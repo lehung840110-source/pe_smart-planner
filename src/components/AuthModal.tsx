@@ -70,6 +70,8 @@ import {
   getShortPaidPlanBadge
 } from '../utils/subscriptionPlans';
 import { DonationSupportCard } from './DonationSupportCard';
+import { AdminSuperControlPanel } from './AdminSuperControlPanel';
+import { adminManageUserAccount } from '../services/appConfigService';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -96,6 +98,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const {
     user,
+    token,
     isSyncing,
     lastSyncedAt,
     rememberedAccounts,
@@ -161,6 +164,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [sendingManualKeyCode, setSendingManualKeyCode] = useState<string | null>(null);
   const [copiedKeyCode, setCopiedKeyCode] = useState<string | null>(null);
   const [extendingEmail, setExtendingEmail] = useState<string | null>(null);
+  const [managingUserAction, setManagingUserAction] = useState<string | null>(null);
+  const [confirmDeleteUserEmail, setConfirmDeleteUserEmail] = useState<string | null>(null);
   const [myLessonHistory, setMyLessonHistory] = useState<LessonActivityRecord[]>([]);
   const [adminLessonHistory, setAdminLessonHistory] = useState<LessonActivityRecord[]>([]);
   const [adminHistoryFilter, setAdminHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
@@ -1487,9 +1492,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               )}
 
-              {/* TAB 3: ADMIN LICENSE KEY & EXTENSION MANAGER */}
+              {/* TAB 3: SUPER ADMIN CONTROL CENTER, LICENSE KEY & EXTENSION MANAGER */}
               {loggedInTab === 'admin' && isAdminOwner && (
                 <div className="space-y-4">
+                  {/* Supreme Zero-Code App Control Center */}
+                  <AdminSuperControlPanel
+                    authToken={token}
+                    onOpenBannerCustomizer={() => {
+                      onClose();
+                      if (typeof window !== 'undefined') {
+                        window.dispatchEvent(new CustomEvent('gdtc_open_banner_customizer'));
+                      }
+                    }}
+                  />
+
                   {/* Payment Proof Approval Queue -> Auto Generate Key + 1-Click Activation Link + Auto Email */}
                   <div className="border-2 border-emerald-200 rounded-xl p-3.5 space-y-2.5 bg-emerald-50/40">
                     <div className="flex items-center justify-between gap-2">
@@ -1878,22 +1894,80 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                             {u.planTier !== 'admin_lifetime' && (
                               <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                                <span className="text-[10px] text-slate-500">Gia hạn / Tặng thêm:</span>
+                                <span className="text-[10px] text-slate-500">Quản trị nhanh:</span>
                                 {[
                                   { days: 30, label: '+30 ngày' },
-                                  { days: 126, label: '+126 ngày (18 tuần / 1 HK)' },
-                                  { days: 365, label: '+365 ngày (Cả 2 HK)' }
+                                  { days: 126, label: '+126 ngày (1 HK)' },
+                                  { days: 365, label: '+365 ngày (Cả năm)' }
                                 ].map((btn) => (
                                   <button
                                     key={btn.days}
                                     type="button"
                                     disabled={extendingEmail === `${u.email}_${btn.days}`}
                                     onClick={() => handleAdminExtend(u.email, btn.days, btn.label)}
-                                    className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] transition"
+                                    className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] transition cursor-pointer"
                                   >
                                     {extendingEmail === `${u.email}_${btn.days}` ? '...' : btn.label}
                                   </button>
                                 ))}
+                                {u.planTier === 'paid' && (
+                                  <button
+                                    type="button"
+                                    disabled={managingUserAction === `${u.email}_reset_free`}
+                                    onClick={async () => {
+                                      setManagingUserAction(`${u.email}_reset_free`);
+                                      const res = await adminManageUserAccount(u.email, 'reset_free', token);
+                                      setManagingUserAction(null);
+                                      if (res.success) {
+                                        showToast?.(`Đã đưa tài khoản ${u.email} về gói Miễn phí.`);
+                                        loadAdminData();
+                                      } else {
+                                        setErrorMsg(res.error || 'Không thể thu hồi gói.');
+                                      }
+                                    }}
+                                    className="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] transition cursor-pointer"
+                                  >
+                                    {managingUserAction === `${u.email}_reset_free` ? '...' : 'Về Miễn phí'}
+                                  </button>
+                                )}
+                                {confirmDeleteUserEmail === u.email ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={managingUserAction === `${u.email}_delete`}
+                                      onClick={async () => {
+                                        setManagingUserAction(`${u.email}_delete`);
+                                        const res = await adminManageUserAccount(u.email, 'delete', token);
+                                        setManagingUserAction(null);
+                                        setConfirmDeleteUserEmail(null);
+                                        if (res.success) {
+                                          showToast?.(`Đã xóa tài khoản ${u.email}.`);
+                                          loadAdminData();
+                                        } else {
+                                          setErrorMsg(res.error || 'Không thể xóa tài khoản.');
+                                        }
+                                      }}
+                                      className="px-2 py-1 rounded-md bg-rose-600 text-white font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Xác nhận xóa
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUserEmail(null)}
+                                      className="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Hủy
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteUserEmail(u.email)}
+                                    className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] transition cursor-pointer"
+                                  >
+                                    Xóa TK
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>

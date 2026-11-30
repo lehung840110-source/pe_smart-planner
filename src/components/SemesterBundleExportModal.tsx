@@ -54,8 +54,10 @@ import {
   sendEmailViaGmailApi
 } from '../services/googleGmailService';
 import { getCachedAccessTokenSync, googleGmailSignIn } from '../services/googleAuth';
+import { useAppConfig } from '../contexts/AppConfigContext';
+import { LiveAppConfig, buildLiveVietQrUrl } from '../services/appConfigService';
 
-export type SemesterExportScope = 'week_1' | 'hk1' | 'hk2' | 'full_year';
+export type SemesterExportScope = 'week_1' | 'weeks_4' | 'hk1' | 'hk2' | 'full_year';
 export type BundleGradeTarget = GradeLevel | 'all';
 export type BundlePackageMode = 'zip_by_week' | 'single_docx';
 
@@ -94,24 +96,59 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function getWeeksForScope(scope: SemesterExportScope, activeWeek: number): number[] {
-  if (scope === 'week_1') return [Math.max(1, Math.min(35, activeWeek || 1))];
+function getWeeksForScope(
+  scope: SemesterExportScope,
+  activeWeek: number,
+  consecutiveCount = 4
+): number[] {
+  const start = Math.max(1, Math.min(35, activeWeek || 1));
+  if (scope === 'week_1') return [start];
+  if (scope === 'weeks_4') {
+    const count = Math.max(1, Math.min(10, consecutiveCount || 4));
+    const end = Math.min(35, start + count - 1);
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  }
   if (scope === 'hk1') return Array.from({ length: 18 }, (_, i) => i + 1);
   if (scope === 'hk2') return Array.from({ length: 17 }, (_, i) => i + 19);
   return Array.from({ length: 35 }, (_, i) => i + 1);
 }
 
-function getScopeMeta(scope: SemesterExportScope, activeWeek: number) {
+function getScopeMeta(
+  scope: SemesterExportScope,
+  activeWeek: number,
+  appConfig?: LiveAppConfig
+) {
+  const weekVnd = appConfig?.priceWeekVnd ?? DOWNLOAD_PRICING.weekVnd;
+  const monthVnd = appConfig?.priceMonthVnd ?? 80000;
+  const semesterVnd = appConfig?.priceSemesterVnd ?? DOWNLOAD_PRICING.semesterVnd;
+  const fullYearVnd = appConfig?.priceFullYearVnd ?? DOWNLOAD_PRICING.fullYearVnd;
+  const consecutiveCount = Math.max(1, Math.min(10, appConfig?.freeConsecutiveWeeksCount || 4));
+
   if (scope === 'week_1') {
     return {
       label: `1 Tuần (Tuần ${activeWeek})`,
       shortLabel: `Tuan_${pad2(activeWeek)}`,
       periodCount: 2,
       weekCount: 1,
-      unitPriceVnd: DOWNLOAD_PRICING.weekVnd,
-      priceShort: '20k',
+      unitPriceVnd: weekVnd,
+      priceShort: `${Math.round(weekVnd / 1000)}k`,
       planCodeHint: 'W1',
       planId: 'week_1' as SubscriptionPlanId,
+    };
+  }
+  if (scope === 'weeks_4') {
+    const wks = getWeeksForScope('weeks_4', activeWeek, consecutiveCount);
+    const wStart = wks[0] ?? activeWeek;
+    const wEnd = wks[wks.length - 1] ?? activeWeek;
+    return {
+      label: `${wks.length} Tuần Liên Tiếp (Tuần ${wStart}–${wEnd})`,
+      shortLabel: `Tuan_${pad2(wStart)}_den_${pad2(wEnd)}`,
+      periodCount: wks.length * 2,
+      weekCount: wks.length,
+      unitPriceVnd: monthVnd,
+      priceShort: `${Math.round(monthVnd / 1000)}k`,
+      planCodeHint: 'M1',
+      planId: 'month_1' as SubscriptionPlanId,
     };
   }
   if (scope === 'hk1') {
@@ -120,8 +157,8 @@ function getScopeMeta(scope: SemesterExportScope, activeWeek: number) {
       shortLabel: 'Hoc_Ky_1',
       periodCount: 36,
       weekCount: 18,
-      unitPriceVnd: DOWNLOAD_PRICING.semesterVnd,
-      priceShort: '360k',
+      unitPriceVnd: semesterVnd,
+      priceShort: `${Math.round(semesterVnd / 1000)}k`,
       planCodeHint: 'S1',
       planId: 'semester_1' as SubscriptionPlanId,
     };
@@ -132,8 +169,8 @@ function getScopeMeta(scope: SemesterExportScope, activeWeek: number) {
       shortLabel: 'Hoc_Ky_2',
       periodCount: 34,
       weekCount: 17,
-      unitPriceVnd: DOWNLOAD_PRICING.semesterVnd,
-      priceShort: '360k',
+      unitPriceVnd: semesterVnd,
+      priceShort: `${Math.round(semesterVnd / 1000)}k`,
       planCodeHint: 'S1',
       planId: 'semester_1' as SubscriptionPlanId,
     };
@@ -143,8 +180,8 @@ function getScopeMeta(scope: SemesterExportScope, activeWeek: number) {
     shortLabel: 'Ca_Nam_Hoc_Tich_Hop',
     periodCount: 70,
     weekCount: 35,
-    unitPriceVnd: DOWNLOAD_PRICING.fullYearVnd,
-    priceShort: '700k',
+    unitPriceVnd: fullYearVnd,
+    priceShort: `${Math.round(fullYearVnd / 1000)}k`,
     planCodeHint: 'Y1',
     planId: 'year_1' as SubscriptionPlanId,
   };
@@ -335,6 +372,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   showToast,
 }) => {
   const { user, redeemLicenseKey, consumeWeekDownload, submitPaymentProof, getMyPaymentRequests, refreshUser } = useAuth();
+  const { appConfig } = useAppConfig();
   const [targetGrade, setTargetGrade] = useState<BundleGradeTarget>(initialGrade);
   const [scope, setScope] = useState<SemesterExportScope>(initialScope);
   const [selectedSingleWeek, setSelectedSingleWeek] = useState<number>(currentWeek || 1);
@@ -367,7 +405,13 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   const isPaidActive = user?.planTier === 'paid' && user?.hasFullAccess !== false;
   const weekQuota = getWeekQuotaStatus(user, selectedSingleWeek);
   const isScopeUnlocked = (s: SemesterExportScope) =>
-    canDownloadScopeByPlan(user, s, s === 'week_1' ? selectedSingleWeek : undefined);
+    canDownloadScopeByPlan(user, s, s === 'week_1' ? selectedSingleWeek : undefined, appConfig);
+  const isFreeExperienceUnlocked = (s: SemesterExportScope) =>
+    !isAdmin &&
+    !isPaidActive &&
+    (appConfig.allowFreeAllWeeksDownload ||
+      (s === 'week_1' && appConfig.allowFreeCurrentWeekDownload) ||
+      (s === 'weeks_4' && appConfig.allowFreeConsecutiveWeeksDownload));
   const canDownloadCurrentSelection = isScopeUnlocked(scope);
 
   useEffect(() => {
@@ -382,7 +426,9 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
       setProgressPercent(0);
       setProgressLabel('');
       setQrFailed(false);
-      setShowPaymentPanel(!canDownloadScopeByPlan(user, initialScope, initialScope === 'week_1' ? startWeek : undefined));
+      setShowPaymentPanel(
+        !canDownloadScopeByPlan(user, initialScope, initialScope === 'week_1' ? startWeek : undefined, appConfig)
+      );
       cancelRef.current = false;
 
       if (user) {
@@ -399,7 +445,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   useEffect(() => {
     if (!isOpen) return;
     setShowPaymentPanel(
-      !canDownloadScopeByPlan(user, scope, scope === 'week_1' ? selectedSingleWeek : undefined)
+      !canDownloadScopeByPlan(user, scope, scope === 'week_1' ? selectedSingleWeek : undefined, appConfig)
     );
   }, [
     isOpen,
@@ -409,7 +455,10 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
     user?.paidPlanId,
     user?.hasFullAccess,
     user?.weekDownloadQuota,
-    user?.unlockedWeeks?.join(',')
+    user?.unlockedWeeks?.join(','),
+    appConfig.allowFreeCurrentWeekDownload,
+    appConfig.allowFreeConsecutiveWeeksDownload,
+    appConfig.allowFreeAllWeeksDownload
   ]);
 
   useEffect(() => {
@@ -424,8 +473,9 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
 
   if (!isOpen) return null;
 
-  const weeks = getWeeksForScope(scope, selectedSingleWeek);
-  const scopeMeta = getScopeMeta(scope, selectedSingleWeek);
+  const consecutiveWeeksCount = Math.max(1, Math.min(10, appConfig.freeConsecutiveWeeksCount || 4));
+  const weeks = getWeeksForScope(scope, selectedSingleWeek, consecutiveWeeksCount);
+  const scopeMeta = getScopeMeta(scope, selectedSingleWeek, appConfig);
   const gradesToExport: GradeLevel[] = targetGrade === 'all' ? [1, 2, 3, 4, 5] : [targetGrade];
   const totalLessonsCount = gradesToExport.length * scopeMeta.periodCount;
 
@@ -440,13 +490,15 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   const scopeCode =
     scope === 'week_1'
       ? `T${pad2(selectedSingleWeek)}`
+      : scope === 'weeks_4'
+      ? `T${pad2(weeks[0] || selectedSingleWeek)}-${pad2(weeks[weeks.length - 1] || selectedSingleWeek)}`
       : scope === 'hk1'
       ? 'HK1'
       : scope === 'hk2'
       ? 'HK2'
       : 'CANAM';
   const transferNote = `PE SmartPlan ${gradeCode} ${scopeCode} ${userTag}`.trim();
-  const vietQrUrl = buildDonationVietQrUrl(finalPriceVnd, transferNote);
+  const vietQrUrl = buildLiveVietQrUrl(appConfig, finalPriceVnd, transferNote);
 
   const handleCopyText = (val: string, key: string, label: string) => {
     navigator.clipboard?.writeText(val).then(() => {
@@ -741,8 +793,8 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
       return;
     }
 
-    // For single-week package (week_1), verify & lock this chosen week on the server BEFORE generating file
-    if (scope === 'week_1' && weekQuota.isLimitedToSingleWeek) {
+    // For single-week package (week_1), verify & lock this chosen week on the server BEFORE generating file (unless unlocked free by Admin)
+    if (scope === 'week_1' && weekQuota.isLimitedToSingleWeek && !isFreeExperienceUnlocked('week_1')) {
       const consumeRes = await consumeWeekDownload(selectedSingleWeek);
       if (!consumeRes.allowed) {
         setShowPaymentPanel(true);
@@ -964,6 +1016,11 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
               <span className="font-semibold leading-snug">
                 {isAdmin ? (
                   <>Quản trị viên · Đã mở khóa tải toàn bộ các gói</>
+                ) : isFreeExperienceUnlocked(scope) ? (
+                  <>
+                    <strong>🎉 Đang mở trải nghiệm Miễn phí (0 đ)</strong> cho gói{' '}
+                    <strong>{scopeMeta.label}</strong> — Do Quản trị viên kích hoạt tặng thầy/cô trải nghiệm!
+                  </>
                 ) : isPaidActive ? (
                   canDownloadCurrentSelection ? (
                     <>
@@ -985,7 +1042,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                   ) : weekQuota.isLimitedToSingleWeek && scope === 'week_1' && weekQuota.lockedReason ? (
                     <>
                       <strong>Đã dùng hết lượt Gói 1 Tuần</strong> (đã tải{' '}
-                      <strong>{weekQuota.unlockedWeeks.map((w) => `Tuần ${w}`).join(', ')}</strong>) · Tuần {selectedSingleWeek} đang khóa — mua thêm gói Tuần (20k) hoặc nâng cấp Học Kỳ / Cả Năm
+                      <strong>{weekQuota.unlockedWeeks.map((w) => `Tuần ${w}`).join(', ')}</strong>) · Tuần {selectedSingleWeek} đang khóa — mua thêm gói Tuần hoặc nâng cấp Học Kỳ / Cả Năm
                     </>
                   ) : (
                     <>
@@ -994,7 +1051,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                   )
                 ) : (
                   <>
-                    <strong>Tài khoản Miễn phí</strong> ({user?.email || 'Chưa đăng nhập'}) · <strong>Đang khóa tải về</strong> — Thanh toán &amp; nhập mã kích hoạt theo gói
+                    <strong>Tài khoản Miễn phí</strong> ({user?.email || 'Chưa đăng nhập'}) · <strong>Gói này đang khóa</strong> — Thanh toán &amp; nhập mã kích hoạt theo gói
                   </>
                 )}
               </span>
@@ -1140,43 +1197,91 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
               <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
               <span>2. Chọn gói tải về:</span>
             </label>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-              {[
-                { id: 'week_1' as SemesterExportScope, title: '1 Tuần Lẻ', sub: `Tuần ${selectedSingleWeek} · 2 tiết`, price: '20.000 đ', strike: '20k', tag: '/ tuần', accent: 'sky' },
-                { id: 'hk1' as SemesterExportScope, title: 'Học Kỳ I', sub: 'Tuần 1–18 · 36 tiết', price: '360.000 đ', strike: '360k', tag: 'HK I', accent: 'emerald' },
-                { id: 'hk2' as SemesterExportScope, title: 'Học Kỳ II', sub: 'Tuần 19–35 · 34 tiết', price: '360.000 đ', strike: '360k', tag: 'HK II', accent: 'emerald' },
-                { id: 'full_year' as SemesterExportScope, title: 'Cả Năm Học', sub: 'Tuần 1–35 · 70 tiết', price: '700.000 đ', strike: '700k', tag: 'Tiết kiệm', accent: 'indigo' },
-              ].map((opt) => {
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+              {(() => {
+                const w4List = getWeeksForScope('weeks_4', selectedSingleWeek, consecutiveWeeksCount);
+                const w4Start = w4List[0] ?? selectedSingleWeek;
+                const w4End = w4List[w4List.length - 1] ?? selectedSingleWeek;
+                return [
+                  {
+                    id: 'week_1' as SemesterExportScope,
+                    title: '1 Tuần Hiện Hành',
+                    sub: `Tuần ${selectedSingleWeek} · 2 tiết`,
+                    price: formatVnd(appConfig.priceWeekVnd),
+                    strike: `${Math.round(appConfig.priceWeekVnd / 1000)}k`,
+                    tag: '/ tuần'
+                  },
+                  {
+                    id: 'weeks_4' as SemesterExportScope,
+                    title: `${w4List.length} Tuần Liên Tiếp`,
+                    sub: `Tuần ${w4Start}–${w4End} · ${w4List.length * 2} tiết`,
+                    price: formatVnd(appConfig.priceMonthVnd),
+                    strike: `${Math.round(appConfig.priceMonthVnd / 1000)}k`,
+                    tag: 'Trải nghiệm'
+                  },
+                  {
+                    id: 'hk1' as SemesterExportScope,
+                    title: 'Học Kỳ I',
+                    sub: 'Tuần 1–18 · 36 tiết',
+                    price: formatVnd(appConfig.priceSemesterVnd),
+                    strike: `${Math.round(appConfig.priceSemesterVnd / 1000)}k`,
+                    tag: 'HK I'
+                  },
+                  {
+                    id: 'hk2' as SemesterExportScope,
+                    title: 'Học Kỳ II',
+                    sub: 'Tuần 19–35 · 34 tiết',
+                    price: formatVnd(appConfig.priceSemesterVnd),
+                    strike: `${Math.round(appConfig.priceSemesterVnd / 1000)}k`,
+                    tag: 'HK II'
+                  },
+                  {
+                    id: 'full_year' as SemesterExportScope,
+                    title: 'Cả Năm Học',
+                    sub: 'Tuần 1–35 · 70 tiết',
+                    price: formatVnd(appConfig.priceFullYearVnd),
+                    strike: `${Math.round(appConfig.priceFullYearVnd / 1000)}k`,
+                    tag: 'Tiết kiệm'
+                  }
+                ];
+              })().map((opt) => {
                 const active = scope === opt.id;
                 const cardUnlocked = isScopeUnlocked(opt.id);
+                const cardFreeTrial = isFreeExperienceUnlocked(opt.id);
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     disabled={isExporting}
                     onClick={() => setScope(opt.id)}
-                    className={`p-2.5 rounded-xl border text-left transition flex flex-col justify-between gap-1 ${
+                    className={`p-2.5 rounded-xl border text-left transition flex flex-col justify-between gap-1 cursor-pointer ${
                       active
                         ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-200'
+                        : opt.id === 'weeks_4' && cardFreeTrial
+                        ? 'bg-emerald-50/40 border-emerald-300 hover:border-emerald-500'
                         : 'bg-white border-slate-200 hover:border-blue-300'
                     }`}
                   >
                     <div>
                       <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1">
-                        {opt.id === 'full_year' && <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />}
-                        <span>{opt.title}</span>
+                        {(opt.id === 'full_year' || (opt.id === 'weeks_4' && cardFreeTrial)) && (
+                          <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                        )}
+                        <span className="truncate">{opt.title}</span>
                       </div>
                       <div className="text-[10.5px] text-slate-500 tabular-nums">{opt.sub}</div>
                     </div>
                     <div className="pt-1 border-t border-slate-100 flex items-baseline justify-between gap-1">
                       {cardUnlocked ? (
                         <>
-                          <span className="text-xs font-black text-emerald-700">0 đ · ĐÃ MỞ</span>
+                          <span className="text-[11px] font-black text-emerald-700">
+                            {cardFreeTrial ? '0 đ · TRẢI NGHIỆM' : '0 đ · ĐÃ MỞ'}
+                          </span>
                           <span className="text-[10px] text-slate-400 line-through">{opt.strike}</span>
                         </>
                       ) : (
                         <>
-                          <span className="text-xs sm:text-sm font-black text-blue-700 tabular-nums">{opt.price}</span>
+                          <span className="text-xs font-black text-blue-700 tabular-nums">{opt.price}</span>
                           <span className="text-[10px] font-bold text-amber-700 inline-flex items-center gap-0.5">
                             <Lock className="w-2.5 h-2.5" />
                             <span>{isPaidActive ? 'Nâng cấp' : opt.tag}</span>
@@ -1189,9 +1294,11 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
               })}
             </div>
 
-            {scope === 'week_1' && (
-              <div className="flex items-center gap-2 pt-0.5 text-xs">
-                <span className="font-semibold text-slate-700">Tuần:</span>
+            {(scope === 'week_1' || scope === 'weeks_4') && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                <span className="font-semibold text-slate-700">
+                  {scope === 'weeks_4' ? 'Tuần bắt đầu:' : 'Tuần:'}
+                </span>
                 <select
                   value={selectedSingleWeek}
                   disabled={isExporting}
@@ -1204,6 +1311,11 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                     </option>
                   ))}
                 </select>
+                {scope === 'weeks_4' && (
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px] tabular-nums">
+                    Tự động tạo &amp; tải: Tuần {weeks[0]} → Tuần {weeks[weeks.length - 1]} ({weeks.length} tuần liên tiếp)
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -1268,7 +1380,9 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                     <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
                       <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-800">
                         <Landmark className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Vietcombank (VCB) · Lê Quốc Hưng</span>
+                        <span>
+                          {appConfig.bankName} ({appConfig.bankCode}) · {appConfig.bankAccountHolder}
+                        </span>
                       </span>
                       <span className="font-black text-blue-700 tabular-nums">{formatVnd(finalPriceVnd)}</span>
                     </div>
@@ -1277,12 +1391,16 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
                       <span className="text-slate-500">STK:</span>
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-sm font-black text-slate-900 select-all">
-                          {DONATION_BANK_INFO.accountNumber}
+                          {appConfig.bankAccountNumber}
                         </span>
                         <button
                           type="button"
                           onClick={() =>
-                            handleCopyText(DONATION_BANK_INFO.accountNumber, 'stk', 'số tài khoản VCB')
+                            handleCopyText(
+                              appConfig.bankAccountNumber,
+                              'stk',
+                              `số tài khoản ${appConfig.bankCode}`
+                            )
                           }
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px]"
                         >

@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { AuthProvider } from './contexts/AuthContext';
 import { SeasonThemeProvider } from './contexts/SeasonThemeContext';
+import { AppConfigProvider } from './contexts/AppConfigContext';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
@@ -16,8 +17,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <SeasonThemeProvider>
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <AppConfigProvider>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </AppConfigProvider>
   </SeasonThemeProvider>
 );
