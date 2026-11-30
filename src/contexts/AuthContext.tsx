@@ -25,6 +25,13 @@ import type { PlanTier, SubscriptionPlanId } from '../utils/subscriptionPlans';
 import { loadCachedAppConfig } from '../services/appConfigService';
 import { logoutGoogle, consumeGoogleRedirectResult } from '../services/googleAuth';
 import { safeLocalStorageSet } from '../utils/db';
+import { detectClientDeviceInfo, ClientDeviceType } from '../utils/deviceInfo';
+import {
+  pushCloudUsageEvent,
+  fetchAdminCloudUsageEvents,
+  aggregateCloudEvents,
+  isDownloadAction
+} from '../services/cloudActivityService';
 
 export interface AuthUser {
   id: string;
@@ -53,10 +60,19 @@ export interface AuthUser {
   pendingBonusAfterRelogin?: number;
   createdWeeks?: number[];
   downloadedWeeks?: number[];
+  downloadCount?: number;
+  createCount?: number;
+  lastDeviceLabel?: string;
+  lastDeviceType?: ClientDeviceType;
+  lastHost?: string;
+  recentDevices?: string[];
 }
 
 export type LessonActivityAction =
   | 'created'
+  | 'downloaded_word'
+  | 'downloaded_pdf'
+  | 'downloaded_zip'
   | 'downloaded_paid_week'
   | 'downloaded_free_bonus'
   | 'downloaded_plan';
@@ -72,6 +88,9 @@ export interface LessonActivityRecord {
   source?: string;
   action: LessonActivityAction;
   createdAt: number;
+  deviceLabel?: string;
+  deviceType?: ClientDeviceType;
+  host?: string;
   notifiedEmailSent?: boolean;
   notifiedEmailSentAt?: number;
 }
@@ -248,6 +267,7 @@ interface AuthContextValue {
     success: boolean;
     users?: AuthUser[];
     keys?: LicenseKeyRecord[];
+    needsCloudAdminAuth?: boolean;
     error?: string;
   }>;
   adminCreateLicenseKey: (params: {
@@ -267,6 +287,7 @@ interface AuthContextValue {
   adminGetLessonHistory: () => Promise<{
     success: boolean;
     activities?: LessonActivityRecord[];
+    needsCloudAdminAuth?: boolean;
     error?: string;
   }>;
   adminMarkLessonHistoryEmailed: (id: string) => Promise<{ success: boolean; error?: string }>;
@@ -280,6 +301,23 @@ interface AuthContextValue {
     activity?: LessonActivityRecord;
     user?: AuthUser;
     error?: string;
+  }>;
+  recordDownloadActivity: (params: {
+    week: number;
+    gradeLabel: string;
+    title: string;
+    source?: string;
+    action?:
+      | 'downloaded_word'
+      | 'downloaded_pdf'
+      | 'downloaded_zip'
+      | 'downloaded_plan'
+      | 'downloaded_paid_week'
+      | 'downloaded_free_bonus';
+  }) => Promise<{
+    success: boolean;
+    activity?: LessonActivityRecord;
+    user?: AuthUser;
   }>;
   consumeWeeklyDownload: (params: {
     week: number;
@@ -354,6 +392,12 @@ interface LocalUserWeeklyMeta {
   weeklyPaidCredits: number;
   freeCreatedWeekCredits: number;
   pendingBonusAfterRelogin: number;
+  downloadCount: number;
+  createCount: number;
+  lastDeviceLabel?: string;
+  lastDeviceType?: ClientDeviceType;
+  lastHost?: string;
+  recentDevices?: string[];
 }
 
 function readLocalUserWeeklyMeta(email?: string | null): LocalUserWeeklyMeta {
@@ -362,7 +406,10 @@ function readLocalUserWeeklyMeta(email?: string | null): LocalUserWeeklyMeta {
     downloadedWeeks: [],
     weeklyPaidCredits: 0,
     freeCreatedWeekCredits: 0,
-    pendingBonusAfterRelogin: 0
+    pendingBonusAfterRelogin: 0,
+    downloadCount: 0,
+    createCount: 0,
+    recentDevices: []
   };
   if (!email) return empty;
   try {
@@ -376,7 +423,16 @@ function readLocalUserWeeklyMeta(email?: string | null): LocalUserWeeklyMeta {
       downloadedWeeks: Array.isArray(entry.downloadedWeeks) ? entry.downloadedWeeks : [],
       weeklyPaidCredits: Number(entry.weeklyPaidCredits) || 0,
       freeCreatedWeekCredits: Number(entry.freeCreatedWeekCredits) || 0,
-      pendingBonusAfterRelogin: Number(entry.pendingBonusAfterRelogin) || 0
+      pendingBonusAfterRelogin: Number(entry.pendingBonusAfterRelogin) || 0,
+      downloadCount: Number(entry.downloadCount) || 0,
+      createCount: Number(entry.createCount) || 0,
+      lastDeviceLabel: typeof entry.lastDeviceLabel === 'string' ? entry.lastDeviceLabel : undefined,
+      lastDeviceType:
+        entry.lastDeviceType === 'mobile' || entry.lastDeviceType === 'tablet' || entry.lastDeviceType === 'desktop'
+          ? entry.lastDeviceType
+          : undefined,
+      lastHost: typeof entry.lastHost === 'string' ? entry.lastHost : undefined,
+      recentDevices: Array.isArray(entry.recentDevices) ? entry.recentDevices : []
     };
   } catch {
     return empty;
@@ -392,15 +448,90 @@ function saveLocalUserWeeklyMeta(email: string, meta: LocalUserWeeklyMeta) {
   } catch {}
 }
 
-function enrichUserWithWeeklyMeta(u: AuthUser | null): AuthUser | null {
+function stampCurrentDeviceMeta(email: string): LocalUserWeeklyMeta {
+  const device = detectClientDeviceInfo();
+  const meta = readLocalUserWeeklyMeta(email);
+  const recentDevices = [
+    device.deviceLabel,
+    ...(meta.recentDevices || []).filter((d) => d !== device.deviceLabel)
+  ].slice(0, 5);
+  const updated: LocalUserWeeklyMeta = {
+    ...meta,
+    lastDeviceLabel: device.deviceLabel,
+    lastDeviceType: device.deviceType,
+    lastHost: device.host,
+    recentDevices
+  };
+  saveLocalUserWeeklyMeta(email, updated);
+  return updated;
+}
+
+function logCloudLoginOncePerSession(u: AuthUser | null, force = false) {
+  if (!u || !u.email) return;
+  const key = `gdtc_cloud_login_logged_v1_${u.email.toLowerCase()}`;
+  if (!force) {
+    try {
+      if (sessionStorage.getItem(key) === '1') return;
+    } catch {}
+  }
+  try {
+    sessionStorage.setItem(key, '1');
+  } catch {}
+  void pushCloudUsageEvent({
+    eventType: 'login',
+    email: u.email,
+    fullName: u.fullName,
+    schoolName: u.schoolName,
+    planTier: u.planTier || 'trial',
+    source: force ? 'auth_login' : 'session_resume'
+  });
+}
+
+function enrichUserWithWeeklyMeta(u: AuthUser | null, stampDevice = false): AuthUser | null {
   if (!u) return null;
-  const localMeta = readLocalUserWeeklyMeta(u.email);
-  const createdWeeks = Array.from(new Set([...(u.createdWeeks || []), ...localMeta.createdWeeks])).sort((a, b) => a - b);
-  const downloadedWeeks = Array.from(new Set([...(u.downloadedWeeks || []), ...localMeta.downloadedWeeks])).sort((a, b) => a - b);
+  const localMeta = stampDevice ? stampCurrentDeviceMeta(u.email) : readLocalUserWeeklyMeta(u.email);
+  const emailLower = u.email.toLowerCase();
+  const localHist = readLocalLessonHistory().filter((item) => item.email.toLowerCase() === emailLower);
+  const histCreatedCount = localHist.filter((item) => item.action === 'created').length;
+  const histDownloadCount = localHist.filter((item) => isDownloadAction(item.action)).length;
+  const histCreatedWeeks = localHist
+    .filter((item) => item.action === 'created' && item.week > 0)
+    .map((item) => item.week);
+  const histDownloadedWeeks = localHist
+    .filter((item) => isDownloadAction(item.action) && item.week > 0)
+    .map((item) => item.week);
+
+  const createdWeeks = Array.from(
+    new Set([...(u.createdWeeks || []), ...localMeta.createdWeeks, ...histCreatedWeeks])
+  ).sort((a, b) => a - b);
+  const downloadedWeeks = Array.from(
+    new Set([...(u.downloadedWeeks || []), ...localMeta.downloadedWeeks, ...histDownloadedWeeks])
+  ).sort((a, b) => a - b);
+
+  const currentDevice = stampDevice ? detectClientDeviceInfo() : null;
+  const lastDeviceLabel =
+    u.lastDeviceLabel || localMeta.lastDeviceLabel || currentDevice?.deviceLabel || undefined;
+  const lastDeviceType =
+    u.lastDeviceType || localMeta.lastDeviceType || currentDevice?.deviceType || undefined;
+  const lastHost = u.lastHost || localMeta.lastHost || currentDevice?.host || undefined;
+  const recentDevices = Array.from(
+    new Set([
+      ...(u.recentDevices || []),
+      ...(localMeta.recentDevices || []),
+      ...(lastDeviceLabel ? [lastDeviceLabel] : [])
+    ])
+  ).slice(0, 5);
+
   return {
     ...u,
     createdWeeks,
     downloadedWeeks,
+    downloadCount: Math.max(u.downloadCount || 0, localMeta.downloadCount || 0, histDownloadCount),
+    createCount: Math.max(u.createCount || 0, localMeta.createCount || 0, histCreatedCount),
+    lastDeviceLabel,
+    lastDeviceType,
+    lastHost,
+    recentDevices,
     weeklyPaidCredits: u.weeklyPaidCredits ?? localMeta.weeklyPaidCredits,
     freeCreatedWeekCredits: u.freeCreatedWeekCredits ?? localMeta.freeCreatedWeekCredits,
     pendingBonusAfterRelogin: u.pendingBonusAfterRelogin ?? localMeta.pendingBonusAfterRelogin
@@ -583,7 +714,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (isLocalSessionToken(activeToken)) {
           const localRes = localGetMe(activeToken);
           if (!cancelled) {
-            setUser(localRes.authenticated ? localRes.user : null);
+            const enriched = localRes.authenticated ? enrichUserWithWeeklyMeta(localRes.user, true) : null;
+            setUser(enriched);
+            if (enriched) logCloudLoginOncePerSession(enriched, false);
           }
           return;
         }
@@ -597,13 +730,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (apiRes.unavailable) {
           const localRes = localGetMe(activeToken);
           if (!cancelled) {
-            setUser(localRes.authenticated ? localRes.user : null);
+            const enriched = localRes.authenticated ? enrichUserWithWeeklyMeta(localRes.user, true) : null;
+            setUser(enriched);
+            if (enriched) logCloudLoginOncePerSession(enriched, false);
           }
           return;
         }
 
         if (!cancelled && apiRes.data?.authenticated && apiRes.data?.user) {
-          setUser(apiRes.data.user);
+          const enriched = enrichUserWithWeeklyMeta(apiRes.data.user, true);
+          setUser(enriched);
+          if (enriched) logCloudLoginOncePerSession(enriched, false);
         } else if (!cancelled) {
           setUser(null);
         }
@@ -649,11 +786,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveStoredToken(localRes.token, rememberMe);
         setToken(localRes.token);
       }
-      setUser(localRes.user);
+      const enriched = enrichUserWithWeeklyMeta(localRes.user, true) || localRes.user;
+      setUser(enriched);
+      logCloudLoginOncePerSession(enriched, true);
       if (rememberMe) {
-        upsertRememberedAccount(localRes.user);
+        upsertRememberedAccount(enriched);
       }
-      return { success: true, user: localRes.user };
+      return { success: true, user: enriched };
     }
 
     const data = apiRes.data;
@@ -664,11 +803,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       saveStoredToken(data.token, rememberMe);
       setToken(data.token);
     }
-    setUser(data.user);
-    if (rememberMe && data.user) {
-      upsertRememberedAccount(data.user);
+    const enriched = enrichUserWithWeeklyMeta(data.user, true) || data.user;
+    setUser(enriched);
+    logCloudLoginOncePerSession(enriched, true);
+    if (rememberMe && enriched) {
+      upsertRememberedAccount(enriched);
     }
-    return { success: true, user: data.user };
+    return { success: true, user: enriched };
   };
 
   const register = async (params: {
@@ -695,13 +836,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveStoredToken(localRes.token, rememberMe);
         setToken(localRes.token);
       }
-      setUser(localRes.user);
+      const enriched = enrichUserWithWeeklyMeta(localRes.user, true) || localRes.user;
+      setUser(enriched);
+      logCloudLoginOncePerSession(enriched, true);
       if (rememberMe) {
-        upsertRememberedAccount(localRes.user);
+        upsertRememberedAccount(enriched);
       }
       return {
         success: true,
-        user: localRes.user,
+        user: enriched,
         registrationNotification: localRes.registrationNotification
       };
     }
@@ -714,13 +857,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       saveStoredToken(data.token, rememberMe);
       setToken(data.token);
     }
-    setUser(data.user);
-    if (rememberMe && data.user) {
-      upsertRememberedAccount(data.user);
+    const enriched = enrichUserWithWeeklyMeta(data.user, true) || data.user;
+    setUser(enriched);
+    logCloudLoginOncePerSession(enriched, true);
+    if (rememberMe && enriched) {
+      upsertRememberedAccount(enriched);
     }
     return {
       success: true,
-      user: data.user,
+      user: enriched,
       registrationNotification: data.registrationNotification
     };
   };
@@ -1052,14 +1197,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveStoredToken(localRes.token, rememberMe);
         setToken(localRes.token);
       }
-      setUser(localRes.user);
+      const enriched = enrichUserWithWeeklyMeta(localRes.user, true) || localRes.user;
+      setUser(enriched);
+      logCloudLoginOncePerSession(enriched, true);
       if (rememberMe) {
-        upsertRememberedAccount(localRes.user);
+        upsertRememberedAccount(enriched);
       }
       return {
         success: true,
         isNewUser: localRes.isNewUser,
-        user: localRes.user,
+        user: enriched,
         registrationNotification: localRes.registrationNotification
       };
     }
@@ -1072,14 +1219,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       saveStoredToken(data.token, rememberMe);
       setToken(data.token);
     }
-    setUser(data.user);
-    if (rememberMe && data.user) {
-      upsertRememberedAccount(data.user);
+    const enriched = enrichUserWithWeeklyMeta(data.user, true) || data.user;
+    setUser(enriched);
+    logCloudLoginOncePerSession(enriched, true);
+    if (rememberMe && enriched) {
+      upsertRememberedAccount(enriched);
     }
     return {
       success: true,
       isNewUser: Boolean(data.isNewUser),
-      user: data.user,
+      user: enriched,
       registrationNotification: data.registrationNotification
     };
   }, [upsertRememberedAccount]);
@@ -1219,28 +1368,130 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const adminGetSubscriptions = useCallback(async () => {
     const activeToken = getActiveToken();
+    let baseUsers: AuthUser[] = [];
+    let baseKeys: LicenseKeyRecord[] = [];
+    let baseSuccess = false;
+    let baseError: string | undefined;
+
     if (isLocalSessionToken(activeToken)) {
-      return localAdminGetSubscriptions(activeToken);
+      const localRes = localAdminGetSubscriptions(activeToken);
+      baseSuccess = localRes.success;
+      baseUsers = localRes.users || [];
+      baseKeys = localRes.keys || [];
+      baseError = localRes.error;
+    } else {
+      const apiRes = await tryBackendJson('/api/admin/subscriptions', {
+        method: 'GET',
+        headers: authHeaders(activeToken),
+        credentials: 'include'
+      });
+
+      if (apiRes.unavailable) {
+        const localRes = localAdminGetSubscriptions(activeToken);
+        baseSuccess = localRes.success;
+        baseUsers = localRes.users || [];
+        baseKeys = localRes.keys || [];
+        baseError = localRes.error;
+      } else {
+        const data = apiRes.data;
+        if (!apiRes.ok || !data?.success) {
+          baseSuccess = false;
+          baseError = data?.error || 'Không thể tải danh sách quản trị.';
+        } else {
+          baseSuccess = true;
+          baseUsers = data.users || [];
+          baseKeys = data.keys || [];
+        }
+      }
     }
 
-    const apiRes = await tryBackendJson('/api/admin/subscriptions', {
-      method: 'GET',
-      headers: authHeaders(activeToken),
-      credentials: 'include'
-    });
+    // Merge cross-origin Cloud Firestore telemetry (Vercel + AI Studio users, devices, download counts)
+    const cloudRes = await fetchAdminCloudUsageEvents(300);
+    const { accountsByEmail } = aggregateCloudEvents(cloudRes.events);
 
-    if (apiRes.unavailable) {
-      return localAdminGetSubscriptions(activeToken);
+    const mergedByEmail = new Map<string, AuthUser>();
+    for (const u of baseUsers) {
+      const enriched = enrichUserWithWeeklyMeta(u, false) || u;
+      mergedByEmail.set(enriched.email.toLowerCase(), enriched);
     }
 
-    const data = apiRes.data;
-    if (!apiRes.ok || !data?.success) {
-      return { success: false, error: data?.error || 'Không thể tải danh sách quản trị.' };
+    for (const [emailKey, cloudAcc] of accountsByEmail.entries()) {
+      const existing = mergedByEmail.get(emailKey);
+      if (existing) {
+        const createdWeeks = Array.from(
+          new Set([...(existing.createdWeeks || []), ...cloudAcc.createdWeeks])
+        ).sort((a, b) => a - b);
+        const downloadedWeeks = Array.from(
+          new Set([...(existing.downloadedWeeks || []), ...cloudAcc.downloadedWeeks])
+        ).sort((a, b) => a - b);
+        const recentDevices = Array.from(
+          new Set([...(cloudAcc.recentDevices || []), ...(existing.recentDevices || [])])
+        ).slice(0, 5);
+
+        mergedByEmail.set(emailKey, {
+          ...existing,
+          fullName: existing.fullName || cloudAcc.fullName,
+          schoolName: existing.schoolName || cloudAcc.schoolName,
+          lastLoginAt: Math.max(existing.lastLoginAt || 0, cloudAcc.lastLoginAt || 0),
+          lastDeviceLabel: cloudAcc.lastDeviceLabel || existing.lastDeviceLabel,
+          lastDeviceType: cloudAcc.lastDeviceType || existing.lastDeviceType,
+          lastHost: cloudAcc.lastHost || existing.lastHost,
+          recentDevices,
+          downloadCount: Math.max(existing.downloadCount || 0, cloudAcc.downloadCount || 0),
+          createCount: Math.max(existing.createCount || 0, cloudAcc.createCount || 0),
+          createdWeeks,
+          downloadedWeeks
+        });
+      } else {
+        const now = Date.now();
+        const isCloudAdmin = cloudAcc.planTier === 'admin_lifetime';
+        const resolvedPlanTier: PlanTier =
+          cloudAcc.planTier === 'admin_lifetime' ||
+          cloudAcc.planTier === 'paid' ||
+          cloudAcc.planTier === 'expired'
+            ? (cloudAcc.planTier as PlanTier)
+            : 'trial';
+        mergedByEmail.set(emailKey, {
+          id: `cloud_${emailKey}`,
+          email: cloudAcc.email,
+          fullName: cloudAcc.fullName || cloudAcc.email.split('@')[0],
+          schoolName: cloudAcc.schoolName || '',
+          role: isCloudAdmin ? 'admin' : 'teacher',
+          authMethod: 'email_passwordless',
+          createdAt: cloudAcc.lastLoginAt || now,
+          lastLoginAt: cloudAcc.lastLoginAt || now,
+          planTier: resolvedPlanTier,
+          daysRemaining: resolvedPlanTier === 'trial' ? 120 : resolvedPlanTier === 'paid' ? 30 : 0,
+          hasFullAccess: resolvedPlanTier !== 'expired',
+          downloadCount: cloudAcc.downloadCount,
+          createCount: cloudAcc.createCount,
+          createdWeeks: cloudAcc.createdWeeks,
+          downloadedWeeks: cloudAcc.downloadedWeeks,
+          lastDeviceLabel: cloudAcc.lastDeviceLabel,
+          lastDeviceType: cloudAcc.lastDeviceType,
+          lastHost: cloudAcc.lastHost,
+          recentDevices: cloudAcc.recentDevices
+        });
+      }
     }
+
+    if (!baseSuccess && mergedByEmail.size === 0) {
+      return {
+        success: false,
+        needsCloudAdminAuth: cloudRes.needsAdminAuth,
+        error: baseError || 'Không thể tải danh sách quản trị.'
+      };
+    }
+
+    const mergedUsers = Array.from(mergedByEmail.values()).sort(
+      (a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0)
+    );
+
     return {
       success: true,
-      users: data.users || [],
-      keys: data.keys || []
+      users: mergedUsers,
+      keys: baseKeys,
+      needsCloudAdminAuth: cloudRes.needsAdminAuth
     };
   }, [authHeaders, getActiveToken]);
 
@@ -1448,6 +1699,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const adminGetLessonHistory = useCallback(async () => {
     const activeToken = getActiveToken();
+    let localAndApiActivities: LessonActivityRecord[] = readLocalLessonHistory();
+
     if (activeToken && !isLocalSessionToken(activeToken)) {
       const apiRes = await tryBackendJson<{ success?: boolean; activities?: LessonActivityRecord[] }>(
         '/api/admin/lesson-history',
@@ -1458,12 +1711,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       );
       if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success && Array.isArray(apiRes.data.activities)) {
-        return { success: true, activities: apiRes.data.activities };
+        localAndApiActivities = [...apiRes.data.activities, ...localAndApiActivities];
       }
     }
 
-    const local = readLocalLessonHistory().sort((a, b) => b.createdAt - a.createdAt);
-    return { success: true, activities: local };
+    const cloudRes = await fetchAdminCloudUsageEvents(300);
+    const { lessonActivities: cloudActivities } = aggregateCloudEvents(cloudRes.events);
+
+    // Deduplicate local + cloud records cleanly (prefer cloud record since it carries verified timestamp & host)
+    const merged: LessonActivityRecord[] = [];
+    const seenIds = new Set<string>();
+    const seenFingerprints = new Set<string>();
+
+    for (const item of [...cloudActivities, ...localAndApiActivities]) {
+      if (!item || !item.email) continue;
+      if (seenIds.has(item.id)) continue;
+      const bucket = Math.floor((item.createdAt || 0) / 5000);
+      const fp = `${item.email.toLowerCase()}|${item.action}|${item.week}|${bucket}`;
+      if (seenFingerprints.has(fp)) continue;
+      seenIds.add(item.id);
+      seenFingerprints.add(fp);
+      merged.push(item);
+    }
+
+    merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return {
+      success: true,
+      activities: merged,
+      needsCloudAdminAuth: cloudRes.needsAdminAuth
+    };
   }, [authHeaders, getActiveToken]);
 
   const adminMarkLessonHistoryEmailed = useCallback(
@@ -1495,26 +1771,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!user) {
         return { success: false, error: 'Vui lòng đăng nhập để lưu lịch sử tạo giáo án tuần.' };
       }
-      const activeToken = getActiveToken();
-      if (activeToken && !isLocalSessionToken(activeToken)) {
-        const apiRes = await tryBackendJson('/api/lesson-history/record-created', {
-          method: 'POST',
-          headers: authHeaders(activeToken),
-          credentials: 'include',
-          body: JSON.stringify(params)
-        });
-        if (!apiRes.unavailable && apiRes.ok && apiRes.data?.success) {
-          if (apiRes.data.user) setUser(enrichUserWithWeeklyMeta(apiRes.data.user));
-          return {
-            success: true,
-            activity: apiRes.data.activity as LessonActivityRecord | undefined,
-            user: apiRes.data.user as AuthUser | undefined
-          };
-        }
-      }
+      const device = detectClientDeviceInfo();
+      const now = Date.now();
 
       const activity: LessonActivityRecord = {
-        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: `act_${now}_${Math.random().toString(36).slice(2, 8)}`,
         userId: user.id,
         email: user.email,
         fullName: user.fullName,
@@ -1523,7 +1784,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         title: params.title,
         source: params.source || 'app',
         action: 'created',
-        createdAt: Date.now()
+        createdAt: now,
+        deviceLabel: device.deviceLabel,
+        deviceType: device.deviceType,
+        host: device.host
       };
       saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
 
@@ -1531,12 +1795,135 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextCreated = Array.from(new Set([...(user.createdWeeks || []), ...meta.createdWeeks, params.week])).sort(
         (a, b) => a - b
       );
-      saveLocalUserWeeklyMeta(user.email, { ...meta, createdWeeks: nextCreated });
-      const nextUser: AuthUser = { ...user, createdWeeks: nextCreated };
+      const nextCreateCount = Math.max(user.createCount || 0, meta.createCount || 0) + 1;
+      const recentDevices = [
+        device.deviceLabel,
+        ...(meta.recentDevices || []).filter((d) => d !== device.deviceLabel)
+      ].slice(0, 5);
+      saveLocalUserWeeklyMeta(user.email, {
+        ...meta,
+        createdWeeks: nextCreated,
+        createCount: nextCreateCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      });
+
+      const nextUser: AuthUser = {
+        ...user,
+        createdWeeks: nextCreated,
+        createCount: nextCreateCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      };
       setUser(nextUser);
+
+      // Push live telemetry to Cloud Firestore so Admin sees creation history from Vercel & AI Studio
+      void pushCloudUsageEvent({
+        eventType: 'created',
+        email: user.email,
+        fullName: user.fullName,
+        schoolName: user.schoolName,
+        planTier: user.planTier || 'trial',
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'app'
+      });
+
       return { success: true, activity, user: nextUser };
     },
-    [authHeaders, getActiveToken, user]
+    [user]
+  );
+
+  const recordDownloadActivity = useCallback(
+    async (params: {
+      week: number;
+      gradeLabel: string;
+      title: string;
+      source?: string;
+      action?:
+        | 'downloaded_word'
+        | 'downloaded_pdf'
+        | 'downloaded_zip'
+        | 'downloaded_plan'
+        | 'downloaded_paid_week'
+        | 'downloaded_free_bonus';
+    }) => {
+      if (!user) {
+        return { success: false };
+      }
+      const device = detectClientDeviceInfo();
+      const now = Date.now();
+      const resolvedAction: LessonActivityAction = params.action || 'downloaded_word';
+
+      const activity: LessonActivityRecord = {
+        id: `dl_${now}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'export',
+        action: resolvedAction,
+        createdAt: now,
+        deviceLabel: device.deviceLabel,
+        deviceType: device.deviceType,
+        host: device.host
+      };
+      saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
+
+      const meta = readLocalUserWeeklyMeta(user.email);
+      const nextDownloaded = Array.from(
+        new Set([...(user.downloadedWeeks || []), ...meta.downloadedWeeks, ...(params.week > 0 ? [params.week] : [])])
+      ).sort((a, b) => a - b);
+      const nextDownloadCount = Math.max(user.downloadCount || 0, meta.downloadCount || 0) + 1;
+      const recentDevices = [
+        device.deviceLabel,
+        ...(meta.recentDevices || []).filter((d) => d !== device.deviceLabel)
+      ].slice(0, 5);
+
+      saveLocalUserWeeklyMeta(user.email, {
+        ...meta,
+        downloadedWeeks: nextDownloaded,
+        downloadCount: nextDownloadCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      });
+
+      const nextUser: AuthUser = {
+        ...user,
+        downloadedWeeks: nextDownloaded,
+        downloadCount: nextDownloadCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      };
+      setUser(nextUser);
+
+      // Push live telemetry to Cloud Firestore so Admin sees every download & device from Vercel + AI Studio
+      void pushCloudUsageEvent({
+        eventType: resolvedAction,
+        email: user.email,
+        fullName: user.fullName,
+        schoolName: user.schoolName,
+        planTier: user.planTier || 'trial',
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'export'
+      });
+
+      return { success: true, activity, user: nextUser };
+    },
+    [user]
   );
 
   const consumeWeeklyDownload = useCallback(
@@ -1545,6 +1932,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: 'Vui lòng đăng nhập trước khi tải giáo án tuần.' };
       }
 
+      const device = detectClientDeviceInfo();
       const quotaRes = await consumeWeekDownload(params.week);
       if (!quotaRes.allowed && user.planTier !== 'admin_lifetime') {
         const meta = readLocalUserWeeklyMeta(user.email);
@@ -1555,10 +1943,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const nextDownloaded = Array.from(
             new Set([...(user.downloadedWeeks || []), ...meta.downloadedWeeks, params.week])
           ).sort((a, b) => a - b);
+          const nextDownloadCount = Math.max(user.downloadCount || 0, meta.downloadCount || 0) + 1;
+          const recentDevices = [
+            device.deviceLabel,
+            ...(meta.recentDevices || []).filter((d) => d !== device.deviceLabel)
+          ].slice(0, 5);
           saveLocalUserWeeklyMeta(user.email, {
             ...meta,
             freeCreatedWeekCredits: nextFree,
-            downloadedWeeks: nextDownloaded
+            downloadedWeeks: nextDownloaded,
+            downloadCount: nextDownloadCount,
+            lastDeviceLabel: device.deviceLabel,
+            lastDeviceType: device.deviceType,
+            lastHost: device.host,
+            recentDevices
           });
           const activity: LessonActivityRecord = {
             id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -1570,22 +1968,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             title: params.title,
             source: params.source || 'weekly_library',
             action: 'downloaded_free_bonus',
-            createdAt: Date.now()
+            createdAt: Date.now(),
+            deviceLabel: device.deviceLabel,
+            deviceType: device.deviceType,
+            host: device.host
           };
           saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
           const nextUser: AuthUser = {
             ...user,
             freeCreatedWeekCredits: nextFree,
-            downloadedWeeks: nextDownloaded
+            downloadedWeeks: nextDownloaded,
+            downloadCount: nextDownloadCount,
+            lastDeviceLabel: device.deviceLabel,
+            lastDeviceType: device.deviceType,
+            lastHost: device.host,
+            recentDevices
           };
           setUser(nextUser);
+          void pushCloudUsageEvent({
+            eventType: 'downloaded_free_bonus',
+            email: user.email,
+            fullName: user.fullName,
+            schoolName: user.schoolName,
+            planTier: user.planTier || 'trial',
+            week: params.week,
+            gradeLabel: params.gradeLabel,
+            title: params.title,
+            source: params.source || 'weekly_library'
+          });
           return { success: true, action: 'downloaded_free_bonus' as LessonActivityAction, activity, user: nextUser };
         }
         return { success: false, error: quotaRes.error || 'Tính năng tải giáo án tuần đang bị khóa.' };
       }
 
       const isSingleWeekPaid = user.planTier === 'paid' && (user.paidPlanId || 'week_1') === 'week_1';
-      const resolvedAction: LessonActivityAction = isSingleWeekPaid ? 'downloaded_paid_week' : 'downloaded_plan';
+      const resolvedAction: LessonActivityAction = isSingleWeekPaid ? 'downloaded_paid_week' : 'downloaded_word';
       const activity: LessonActivityRecord = {
         id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         userId: user.id,
@@ -1596,7 +2013,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         title: params.title,
         source: params.source || 'weekly_library',
         action: resolvedAction,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        deviceLabel: device.deviceLabel,
+        deviceType: device.deviceType,
+        host: device.host
       };
       saveLocalLessonHistory([activity, ...readLocalLessonHistory()]);
 
@@ -1604,10 +2024,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextDownloaded = Array.from(
         new Set([...(user.downloadedWeeks || []), ...meta.downloadedWeeks, params.week])
       ).sort((a, b) => a - b);
-      saveLocalUserWeeklyMeta(user.email, { ...meta, downloadedWeeks: nextDownloaded });
+      const nextDownloadCount = Math.max(user.downloadCount || 0, meta.downloadCount || 0) + 1;
+      const recentDevices = [
+        device.deviceLabel,
+        ...(meta.recentDevices || []).filter((d) => d !== device.deviceLabel)
+      ].slice(0, 5);
+      saveLocalUserWeeklyMeta(user.email, {
+        ...meta,
+        downloadedWeeks: nextDownloaded,
+        downloadCount: nextDownloadCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      });
       const baseUser = quotaRes.user || user;
-      const nextUser: AuthUser = { ...baseUser, downloadedWeeks: nextDownloaded };
+      const nextUser: AuthUser = {
+        ...baseUser,
+        downloadedWeeks: nextDownloaded,
+        downloadCount: nextDownloadCount,
+        lastDeviceLabel: device.deviceLabel,
+        lastDeviceType: device.deviceType,
+        lastHost: device.host,
+        recentDevices
+      };
       setUser(nextUser);
+      void pushCloudUsageEvent({
+        eventType: resolvedAction,
+        email: user.email,
+        fullName: user.fullName,
+        schoolName: user.schoolName,
+        planTier: user.planTier || 'trial',
+        week: params.week,
+        gradeLabel: params.gradeLabel,
+        title: params.title,
+        source: params.source || 'weekly_library'
+      });
       return { success: true, action: resolvedAction, activity, user: nextUser };
     },
     [consumeWeekDownload, user]
@@ -1618,7 +2070,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!activeToken) return;
     if (isLocalSessionToken(activeToken)) {
       const localRes = localGetMe(activeToken);
-      if (localRes.authenticated && localRes.user) setUser(enrichUserWithWeeklyMeta(localRes.user));
+      if (localRes.authenticated && localRes.user) setUser(enrichUserWithWeeklyMeta(localRes.user, true));
       return;
     }
     const apiRes = await tryBackendJson<{ authenticated?: boolean; user?: AuthUser | null }>('/api/auth/me', {
@@ -1627,7 +2079,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       credentials: 'include'
     });
     if (!apiRes.unavailable && apiRes.data?.authenticated && apiRes.data?.user) {
-      setUser(enrichUserWithWeeklyMeta(apiRes.data.user));
+      setUser(enrichUserWithWeeklyMeta(apiRes.data.user, true));
     }
   }, [authHeaders, getActiveToken]);
 
@@ -1658,6 +2110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         adminGetLessonHistory,
         adminMarkLessonHistoryEmailed,
         recordCreatedWeek,
+        recordDownloadActivity,
         consumeWeeklyDownload,
         refreshUser,
         logout,

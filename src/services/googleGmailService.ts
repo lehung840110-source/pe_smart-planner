@@ -417,7 +417,15 @@ export function buildWeeklyCreationNoticeEmailToUser(info: {
   week: number;
   gradeLabel: string;
   title: string;
-  action: 'created' | 'downloaded_paid_week' | 'downloaded_paid' | 'downloaded_free_bonus' | 'downloaded_plan';
+  action:
+    | 'created'
+    | 'downloaded_word'
+    | 'downloaded_pdf'
+    | 'downloaded_zip'
+    | 'downloaded_paid_week'
+    | 'downloaded_paid'
+    | 'downloaded_free_bonus'
+    | 'downloaded_plan';
   createdAt?: number;
   timestamp?: number;
   appUrl?: string;
@@ -429,6 +437,12 @@ export function buildWeeklyCreationNoticeEmailToUser(info: {
   const actionLabel =
     info.action === 'created'
       ? `đã tạo thành công giáo án Tuần thứ ${info.week}`
+      : info.action === 'downloaded_word'
+      ? `đã tải file Word giáo án Tuần thứ ${info.week}`
+      : info.action === 'downloaded_pdf'
+      ? `đã in / lưu PDF giáo án Tuần thứ ${info.week}`
+      : info.action === 'downloaded_zip'
+      ? `đã tải bộ file ZIP giáo án Tuần thứ ${info.week}`
       : info.action === 'downloaded_paid_week' || info.action === 'downloaded_paid'
       ? `đã tải giáo án Tuần thứ ${info.week} (gói mua lẻ 20.000 đ)`
       : info.action === 'downloaded_free_bonus'

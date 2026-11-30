@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "SharedSgkCatalogMeta": {
+      "title": "SharedSgkCatalogMeta",
+      "description": "Metadata document for the published shared SGK image library synchronized between AI Studio and Vercel.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "description": "Schema version of the shared catalog."
+        },
+        "fingerprint": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic fingerprint of the synchronized image library."
+        },
+        "totalCount": {
+          "type": "number",
+          "description": "Total number of SGK images published across all chunks."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Total number of chunk documents in the chunks subcollection."
+        },
+        "removedDefaultIds": {
+          "type": "array",
+          "description": "Bounded list of built-in default image IDs intentionally removed by Admin."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who published this version."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the catalog metadata document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the catalog metadata document was last updated."
+        }
+      },
+      "required": [
+        "version",
+        "fingerprint",
+        "totalCount",
+        "chunkCount",
+        "removedDefaultIds",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedSgkCatalogChunk": {
+      "title": "SharedSgkCatalogChunk",
+      "description": "A bounded chunk document containing up to 25 compressed SGK image entries.",
+      "type": "object",
+      "properties": {
+        "catalogId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent catalog document ID (latest)."
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based index of this chunk."
+        },
+        "fingerprint": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Catalog fingerprint that this chunk belongs to."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of up to 25 SGK image objects in this chunk."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who wrote this chunk."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was last updated."
+        }
+      },
+      "required": [
+        "catalogId",
+        "chunkIndex",
+        "fingerprint",
+        "items",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsageActivityEvent": {
+      "title": "UsageActivityEvent",
+      "description": "Append-only login, lesson creation, and download telemetry event logged from Vercel or AI Studio. Strictly readable by Admin only to protect teacher PII.",
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "login",
+            "created",
+            "downloaded_word",
+            "downloaded_pdf",
+            "downloaded_zip",
+            "downloaded_plan",
+            "downloaded_paid_week",
+            "downloaded_free_bonus"
+          ],
+          "maxLength": 40,
+          "description": "Type of user action recorded."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Teacher account email."
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Teacher display name."
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Teacher school/organization name."
+        },
+        "planTier": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Account subscription tier at time of event."
+        },
+        "week": {
+          "type": "number",
+          "description": "Lesson week number (0 for login events, 1..35 for lesson events)."
+        },
+        "gradeLabel": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Grade scope label (e.g. Khối 1, Cả 5 Khối)."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Lesson title or file export label."
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "UI module where the action occurred."
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["desktop", "mobile", "tablet"],
+          "maxLength": 16,
+          "description": "Device form factor."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Human-readable device/OS/browser label."
+        },
+        "host": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Deployment hostname (e.g. giaoan2018.vercel.app or AI Studio)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the event."
+        }
+      },
+      "required": [
+        "eventType",
+        "email",
+        "fullName",
+        "schoolName",
+        "planTier",
+        "week",
+        "gradeLabel",
+        "title",
+        "source",
+        "deviceType",
+        "deviceLabel",
+        "host",
+        "createdAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16,
+          "description": "Fixed admin role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/shared_sgk_catalog/{catalogId}": {
+      "schema": { "$ref": "#/entities/SharedSgkCatalogMeta" },
+      "description": "Published shared SGK image library metadata document (catalogId = 'latest'). Public get for all Vercel & AI Studio users; Admin-only write."
+    },
+    "/shared_sgk_catalog/{catalogId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SharedSgkCatalogChunk" },
+      "description": "Bounded image chunks under the shared SGK catalog. Public get by known chunk IDs; Admin-only write with Master Gate parent verification."
+    },
+    "/usage_events/{eventId}": {
+      "schema": { "$ref": "#/entities/UsageActivityEvent" },
+      "description": "Append-only teacher login, device, create, and download activity records across Vercel & AI Studio. Strictly readable by Admin only."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin role registry. Readable only by the matching authenticated UID; never writable from client SDK."
+    }
+  }
+}

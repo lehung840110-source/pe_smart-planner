@@ -371,7 +371,7 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
   layoutBlueprint,
   showToast,
 }) => {
-  const { user, redeemLicenseKey, consumeWeekDownload, submitPaymentProof, getMyPaymentRequests, refreshUser } = useAuth();
+  const { user, redeemLicenseKey, consumeWeekDownload, recordDownloadActivity, submitPaymentProof, getMyPaymentRequests, refreshUser } = useAuth();
   const { appConfig } = useAppConfig();
   const [targetGrade, setTargetGrade] = useState<BundleGradeTarget>(initialGrade);
   const [scope, setScope] = useState<SemesterExportScope>(initialScope);
@@ -870,6 +870,13 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
         setProgressPercent(100);
         setProgressLabel('Hoàn tất! Đang tải xuống...');
         triggerDownload(pkg.docxBlob, filename);
+        void recordDownloadActivity({
+          week: weeks[0] || selectedSingleWeek,
+          gradeLabel: `Khối ${g}`,
+          title: `${scopeMeta.label} (${filename})`,
+          source: 'semester_bundle_docx',
+          action: 'downloaded_word'
+        });
         showToast(`✅ Đã tải Giáo án GDTC Khối ${g} · ${scopeMeta.label} (${allPlans.length} tiết)!`);
         onClose();
         return;
@@ -954,6 +961,13 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
       const zipFilename = `PE_SmartPlan_Giao_An_GDTC_${gradeTag}_${scopeMeta.shortLabel}_${yearSlug}.zip`;
       setProgressPercent(100);
       triggerDownload(zipBlob, zipFilename);
+      void recordDownloadActivity({
+        week: weeks[0] || selectedSingleWeek,
+        gradeLabel,
+        title: `${scopeMeta.label} (${zipFilename})`,
+        source: 'semester_bundle_zip',
+        action: 'downloaded_zip'
+      });
       showToast(`🎉 Đã tải trọn bộ Giáo án GDTC ${gradeLabel} · ${scopeMeta.label}!`);
       onClose();
     } catch (err: any) {

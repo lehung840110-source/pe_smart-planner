@@ -1,0 +1,143 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, signInWithPopup, User } from 'firebase/auth';
+import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const ADMIN_CLOUD_EMAIL = 'lehung840110@gmail.com';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+let connectionTested = false;
+
+export async function testFirestoreConnection(): Promise<void> {
+  if (connectionTested) return;
+  connectionTested = true;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+export function isFirebaseAdminUser(user: User | null | undefined): boolean {
+  return Boolean(
+    user &&
+      user.emailVerified &&
+      user.email?.toLowerCase() === ADMIN_CLOUD_EMAIL.toLowerCase()
+  );
+}
+
+export const FIRESTORE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
+
+const WRITE_QUOTA_COOLDOWN_KEY = 'gdtc_firestore_write_quota_cooldown_v1';
+const WRITE_QUOTA_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes silent pause after quota exhaustion
+
+export function isFirestoreQuotaExceededError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof (error as any)?.code === 'string' ? (error as any).code.toLowerCase() : '';
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded')
+  );
+}
+
+export function isFirestoreWriteQuotaExhausted(): boolean {
+  try {
+    const raw = localStorage.getItem(WRITE_QUOTA_COOLDOWN_KEY);
+    if (!raw) return false;
+    const until = Number(raw);
+    if (!Number.isFinite(until) || Date.now() >= until) {
+      localStorage.removeItem(WRITE_QUOTA_COOLDOWN_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function markFirestoreWriteQuotaExhausted(): void {
+  try {
+    localStorage.setItem(WRITE_QUOTA_COOLDOWN_KEY, String(Date.now() + WRITE_QUOTA_COOLDOWN_MS));
+  } catch {}
+}
+
+export function clearFirestoreWriteQuotaCooldown(): void {
+  try {
+    localStorage.removeItem(WRITE_QUOTA_COOLDOWN_KEY);
+  } catch {}
+}
+
+/**
+ * 1-click Google popup authentication specifically for Firestore Admin sync.
+ * Uses only basic profile/email scopes (no Drive scopes) so consent is instant.
+ */
+export async function signInFirebaseAdminPopup(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    login_hint: ADMIN_CLOUD_EMAIL,
+    prompt: 'select_account',
+  });
+  const result = await signInWithPopup(auth, provider);
+  return result.user;
+}

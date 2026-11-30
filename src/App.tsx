@@ -158,11 +158,19 @@ import {
 } from './utils/weeklyLibraryManager';
 import { consumeNewVisitFlag, pingUsageSession } from './services/usageStatsService';
 import { useAppConfig } from './contexts/AppConfigContext';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
+  auth as firebaseAuth,
+  testFirestoreConnection,
+  isFirebaseAdminUser,
+  signInFirebaseAdminPopup,
+  ADMIN_CLOUD_EMAIL
+} from './firebase';
+import {
+  fetchCloudSharedLibrary,
   fetchPublishedSharedLibrary,
   mergePublishedLibraryWithLocal,
-  publishImagesToProjectRepo,
-  getSharedLibraryRepoStatus,
+  publishImagesToCloudFirestore,
   computeLibraryFingerprint,
   computeRemovedDefaultIds,
   RepoSyncState
@@ -499,7 +507,10 @@ export default function App() {
   const isDbLoadedRef = useRef<boolean>(false);
   const [dbReadyNonce, setDbReadyNonce] = useState<number>(0);
 
-  // Automatic Vercel Shared Library Sync State (saves Admin's full library into /public/sgk-library/ & hydrates on Vercel)
+  // Automatic Cloud Firestore Shared Library Sync State (live sync between AI Studio & giaoan2018.vercel.app)
+  const [firebaseAdminReady, setFirebaseAdminReady] = useState<boolean>(() =>
+    isFirebaseAdminUser(firebaseAuth.currentUser)
+  );
   const [repoSyncState, setRepoSyncState] = useState<RepoSyncState>({
     phase: 'idle',
     publishedCount: 0,
@@ -512,7 +523,15 @@ export default function App() {
   const repoSyncInFlightRef = useRef<boolean>(false);
   const lastPublishedFpRef = useRef<string>('');
   const publishedCatalogCountRef = useRef<number>(0);
-  const repoSyncHostCheckedRef = useRef<boolean>(false);
+  const lastCloudPullCheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    testFirestoreConnection();
+    const unsub = onAuthStateChanged(firebaseAuth, (fbUser) => {
+      setFirebaseAdminReady(isFirebaseAdminUser(fbUser));
+    });
+    return () => unsub();
+  }, []);
 
   // Dynamic SEO metadata (title, description, canonical, OpenGraph) synced with current tab, grade & week
   const safeGradeLevel: GradeLevel = (grade >= 1 && grade <= 5 ? grade : 1) as GradeLevel;
@@ -741,18 +760,11 @@ export default function App() {
   const skipNextAutoDraftRef = useRef<boolean>(false);
   const [versionRefreshNonce, setVersionRefreshNonce] = useState<number>(0);
 
-  // 1. Initial Load from IndexedDB + Automatic Hydration from /sgk-library/catalog.json (Vercel CDN)
+  // 1. Initial Load from IndexedDB + Automatic Live Cloud Firestore Hydration (Vercel & AI Studio)
   useEffect(() => {
     async function loadIndexedDB() {
       try {
-        const [storedImages, publishedCatalog] = await Promise.all([
-          getAllImagesDB(),
-          fetchPublishedSharedLibrary()
-        ]);
-
-        if (publishedCatalog && publishedCatalog.totalCount > 0) {
-          publishedCatalogCountRef.current = publishedCatalog.totalCount;
-        }
+        const storedImages = await getAllImagesDB();
 
         let localBaseImages: SgkImageItem[] = [];
         let hadStoredImages = false;
@@ -810,19 +822,68 @@ export default function App() {
           }
         }
 
-        const { mergedImages, changed, addedCount } = mergePublishedLibraryWithLocal(
+        // Paint local IndexedDB immediately so UI feels 0ms instant, then hydrate Cloud Firestore
+        const initialLocalMerge = mergePublishedLibraryWithLocal(
           localBaseImages,
-          publishedCatalog,
+          null,
           defaultSgkImages
         );
-
-        imagesRef.current = mergedImages;
-        setImages(mergedImages);
-        if (!hadStoredImages || changed) {
-          await saveImagesDB(mergedImages);
+        imagesRef.current = initialLocalMerge.mergedImages;
+        setImages(initialLocalMerge.mergedImages);
+        if (!hadStoredImages || initialLocalMerge.changed) {
+          await saveImagesDB(initialLocalMerge.mergedImages);
         }
-        if (hadStoredImages && publishedCatalog && publishedCatalog.totalCount > 0 && addedCount > 0) {
-          showToast(`✨ Đã tự động đồng bộ thêm ${addedCount} ảnh SGK mới từ hệ thống (${mergedImages.length} ảnh).`);
+
+        // Fetch live Cloud Firestore shared catalog (works for all users on Vercel without Google login!)
+        lastCloudPullCheckRef.current = Date.now();
+        const cloudRes = await fetchCloudSharedLibrary({
+          localImageCount: initialLocalMerge.mergedImages.length
+        });
+
+        let publishedCatalog = cloudRes.catalog;
+        if (!publishedCatalog && !cloudRes.upToDate && cloudRes.cloudCount === 0) {
+          publishedCatalog = await fetchPublishedSharedLibrary();
+        }
+
+        const effectiveCloudCount = cloudRes.cloudCount || publishedCatalog?.totalCount || 0;
+        if (effectiveCloudCount > 0) {
+          publishedCatalogCountRef.current = effectiveCloudCount;
+        }
+
+        if (publishedCatalog && publishedCatalog.totalCount > 0) {
+          const { mergedImages, changed, addedCount, updatedCount } = mergePublishedLibraryWithLocal(
+            imagesRef.current,
+            publishedCatalog,
+            defaultSgkImages
+          );
+          if (changed) {
+            imagesRef.current = mergedImages;
+            setImages(mergedImages);
+            await saveImagesDB(mergedImages);
+            if (addedCount > 0 || updatedCount > 0) {
+              showToast(`✨ Đã tự động đồng bộ kho ảnh SGK mới nhất từ đám mây (${mergedImages.length} ảnh).`);
+            }
+          }
+          setRepoSyncState({
+            phase: 'vercel_synced',
+            publishedCount: effectiveCloudCount,
+            totalCount: mergedImages.length,
+            uploadedCount: 0,
+            progressCurrent: 0,
+            progressTotal: 0,
+            lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+          });
+        } else if (cloudRes.upToDate && effectiveCloudCount > 0) {
+          lastPublishedFpRef.current = cloudRes.cloudFingerprint;
+          setRepoSyncState({
+            phase: 'vercel_synced',
+            publishedCount: effectiveCloudCount,
+            totalCount: imagesRef.current.length,
+            uploadedCount: 0,
+            progressCurrent: 0,
+            progressTotal: 0,
+            lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+          });
         }
 
         const storedScenarios = await getAllScenariosDB();
@@ -986,15 +1047,121 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [images]);
 
-  // 2b. Automatic Vercel Shared Library Sync (saves Admin's full library into /public/sgk-library/ in AI Studio)
+  // 2b. Live Cloud Firestore Sync (Admin publishes 309+ images straight to Cloud -> Vercel users receive automatically!)
+  const handlePullCloudLibrary = useCallback(async (opts?: { force?: boolean; notifyToast?: boolean }) => {
+    if (repoSyncInFlightRef.current) return;
+    repoSyncInFlightRef.current = true;
+    try {
+      const cloudRes = await fetchCloudSharedLibrary({
+        localImageCount: imagesRef.current.length,
+        forceDownload: Boolean(opts?.force)
+      });
+      if (cloudRes.catalog && cloudRes.catalog.totalCount > 0) {
+        publishedCatalogCountRef.current = cloudRes.cloudCount;
+        const { mergedImages, changed, addedCount, updatedCount } = mergePublishedLibraryWithLocal(
+          imagesRef.current,
+          cloudRes.catalog,
+          defaultSgkImages
+        );
+        if (changed) {
+          imagesRef.current = mergedImages;
+          setImages(mergedImages);
+          await saveImagesDB(mergedImages);
+        }
+        setRepoSyncState({
+          phase: 'vercel_synced',
+          publishedCount: cloudRes.cloudCount,
+          totalCount: mergedImages.length,
+          uploadedCount: 0,
+          progressCurrent: 0,
+          progressTotal: 0,
+          lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+        });
+        if (opts?.notifyToast || addedCount > 0 || updatedCount > 0) {
+          showToast(`✨ Đã cập nhật kho ảnh mới nhất từ đám mây (${mergedImages.length} ảnh SGK).`);
+        }
+      } else if (cloudRes.upToDate && cloudRes.cloudCount > 0) {
+        publishedCatalogCountRef.current = cloudRes.cloudCount;
+        setRepoSyncState({
+          phase: 'vercel_synced',
+          publishedCount: cloudRes.cloudCount,
+          totalCount: imagesRef.current.length,
+          uploadedCount: 0,
+          progressCurrent: 0,
+          progressTotal: 0,
+          lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+        });
+        if (opts?.notifyToast) {
+          showToast(`✅ Kho ảnh đã là bản mới nhất (${imagesRef.current.length} ảnh).`);
+        }
+      } else if (opts?.notifyToast) {
+        showToast('ℹ️ Quản trị viên chưa đẩy bản cập nhật ảnh mới lên đám mây.');
+      }
+    } catch (err: any) {
+      if (opts?.notifyToast) {
+        showToast(`⚠️ Chưa thể tải kho ảnh đám mây: ${err?.message || 'Lỗi kết nối'}`);
+      }
+    } finally {
+      repoSyncInFlightRef.current = false;
+    }
+  }, []);
+
   const handlePublishLibraryToRepo = useCallback(
-    async (opts?: { force?: boolean; notifyToast?: boolean }) => {
+    async (opts?: { force?: boolean; notifyToast?: boolean; interactive?: boolean }) => {
       if (repoSyncInFlightRef.current) return;
       const currentImages = imagesRef.current;
       if (!currentImages || currentImages.length === 0) return;
 
-      if (!isAdminOwner || !authToken) {
+      if (!isAdminOwner) {
+        await handlePullCloudLibrary({ force: true, notifyToast: Boolean(opts?.notifyToast) });
         return;
+      }
+
+      // If Admin clicked the button and isn't signed into Firebase Google Auth yet, prompt 1-click Google popup
+      if (!isFirebaseAdminUser(firebaseAuth.currentUser)) {
+        if (!opts?.interactive) {
+          setRepoSyncState((prev) => ({
+            ...prev,
+            phase: 'needs_admin_auth',
+            publishedCount: publishedCatalogCountRef.current,
+            totalCount: currentImages.length,
+            message: `Bấm để xác nhận Google Admin (${ADMIN_CLOUD_EMAIL}) và đồng bộ ${currentImages.length} ảnh lên Vercel ngay.`
+          }));
+          return;
+        }
+        try {
+          setRepoSyncState((prev) => ({
+            ...prev,
+            phase: 'checking',
+            totalCount: currentImages.length,
+            message: 'Đang xác nhận tài khoản Google Quản trị...'
+          }));
+          const signedUser = await signInFirebaseAdminPopup();
+          if (!isFirebaseAdminUser(signedUser)) {
+            setRepoSyncState((prev) => ({
+              ...prev,
+              phase: 'error',
+              totalCount: currentImages.length,
+              message: `Vui lòng chọn đúng tài khoản Google Quản trị (${ADMIN_CLOUD_EMAIL}).`
+            }));
+            showToast(`⚠️ Vui lòng đăng nhập đúng email quản trị ${ADMIN_CLOUD_EMAIL}.`);
+            return;
+          }
+          setFirebaseAdminReady(true);
+        } catch (authErr: any) {
+          const msg =
+            authErr?.code === 'auth/popup-closed-by-user'
+              ? 'Đã hủy cửa sổ đăng nhập Google.'
+              : authErr?.message || 'Chưa thể xác nhận Google Admin.';
+          setRepoSyncState((prev) => ({
+            ...prev,
+            phase: 'needs_admin_auth',
+            totalCount: currentImages.length,
+            message: msg
+          }));
+          if (opts?.notifyToast) showToast(`⚠️ ${msg}`);
+          return;
+        }
       }
 
       repoSyncInFlightRef.current = true;
@@ -1002,48 +1169,38 @@ export default function App() {
         ...prev,
         phase: 'checking',
         totalCount: currentImages.length,
-        message: 'Đang kiểm tra kho ảnh đồng bộ Vercel...'
+        message: 'Đang kiểm tra kho ảnh trên đám mây Vercel...'
       }));
 
       try {
-        const result = await publishImagesToProjectRepo(
+        const result = await publishImagesToCloudFirestore(
           currentImages,
           defaultSgkImages,
-          authToken,
-          ({ current, total, uploadedCount }) => {
+          ({ current, total, stage }) => {
             setRepoSyncState((prev) => ({
               ...prev,
               phase: 'syncing',
               totalCount: currentImages.length,
-              uploadedCount,
+              uploadedCount: stage === 'upload' ? current : prev.uploadedCount,
               progressCurrent: current,
               progressTotal: total,
               message:
-                total > 0
-                  ? `Đang tự động lưu ảnh vào kho Vercel (${current}/${total})...`
-                  : 'Đang cập nhật danh mục kho ảnh Vercel...'
+                stage === 'prepare'
+                  ? `Đang tối ưu ảnh đồng bộ đám mây (${current}/${total} ảnh)...`
+                  : `Đang tải lên đám mây Vercel (${current}/${total} gói · ${currentImages.length} ảnh)...`
             }));
           },
           { force: Boolean(opts?.force) }
         );
 
-        if (!result.supported) {
-          // Running on Vercel static deployment (no Express write disk) -> read-only CDN synced mode
-          setRepoSyncState({
-            phase: 'vercel_synced',
-            publishedCount: publishedCatalogCountRef.current || currentImages.length,
+        if (result.needsAdminAuth) {
+          setRepoSyncState((prev) => ({
+            ...prev,
+            phase: 'needs_admin_auth',
+            publishedCount: publishedCatalogCountRef.current,
             totalCount: currentImages.length,
-            uploadedCount: 0,
-            progressCurrent: 0,
-            progressTotal: 0,
-            lastPublishedAt: Date.now(),
-            message: `Đang sử dụng kho ảnh đã đồng bộ trên Vercel (${currentImages.length} ảnh)`
-          });
-          if (opts?.notifyToast) {
-            showToast(
-              `ℹ️ Đang chạy trên Vercel (${currentImages.length} ảnh). Mọi ảnh mới lưu ở AI Studio sẽ tự động đồng bộ sau khi đẩy GitHub.`
-            );
-          }
+            message: result.error
+          }));
           return;
         }
 
@@ -1055,7 +1212,7 @@ export default function App() {
             message: result.error
           }));
           if (opts?.notifyToast) {
-            showToast(`⚠️ Chưa thể đồng bộ kho ảnh Vercel: ${result.error}`);
+            showToast(`⚠️ Chưa thể đồng bộ kho ảnh lên đám mây: ${result.error}`);
           }
           return;
         }
@@ -1066,22 +1223,22 @@ export default function App() {
           phase: 'synced',
           publishedCount: result.syncedCount,
           totalCount: currentImages.length,
-          uploadedCount: result.uploadedCount,
-          progressCurrent: result.uploadedCount,
-          progressTotal: result.uploadedCount,
+          uploadedCount: result.chunkCount,
+          progressCurrent: result.chunkCount,
+          progressTotal: result.chunkCount,
           lastPublishedAt: result.updatedAt,
-          message: `Đã lưu tự động ${result.syncedCount} ảnh sẵn sàng đẩy GitHub → Vercel`
+          message: `Đã đồng bộ trực tiếp ${result.syncedCount} ảnh lên đám mây Vercel!`
         });
 
-        if (opts?.notifyToast || (!result.alreadySynced && result.uploadedCount > 0)) {
+        if (opts?.notifyToast || !result.alreadySynced) {
           showToast(
             result.alreadySynced
-              ? `✅ Kho ảnh (${result.syncedCount} ảnh) đã đồng bộ sẵn sàng đẩy lên Vercel!`
-              : `✅ Đã tự động lưu ${result.syncedCount} ảnh (${result.uploadedCount} tệp mới) vào dự án — sẵn sàng đẩy GitHub → Vercel!`
+              ? `✅ Toàn bộ ${result.syncedCount} ảnh đã đồng bộ sẵn trên Vercel!`
+              : `✅ Đã đồng bộ trực tiếp ${result.syncedCount} ảnh lên đám mây — mọi giáo viên trên Vercel tải lại trang sẽ thấy ngay!`
           );
         }
       } catch (err: any) {
-        const msg = err?.message || 'Lỗi kết nối máy chủ lưu kho ảnh.';
+        const msg = err?.message || 'Lỗi kết nối cơ sở dữ liệu đám mây.';
         setRepoSyncState((prev) => ({
           ...prev,
           phase: 'error',
@@ -1095,47 +1252,64 @@ export default function App() {
         repoSyncInFlightRef.current = false;
       }
     },
-    [isAdminOwner, authToken]
+    [isAdminOwner, handlePullCloudLibrary]
   );
 
-  // Auto-trigger background save whenever Admin opens AI Studio or adds/edits/deletes images
+  // Track local vs cloud sync status without firing automatic background full-library writes
+  // (Prevents burning Firestore's free daily write quota on repeated edits/reloads; Admin clicks Sync when ready)
   useEffect(() => {
     if (dbReadyNonce === 0 || !isDbLoadedRef.current) return;
+    if (!isAdminOwner || images.length === 0) return;
 
-    if (!isAdminOwner || !authToken) {
-      if (!repoSyncHostCheckedRef.current) {
-        repoSyncHostCheckedRef.current = true;
-        getSharedLibraryRepoStatus().then((status) => {
-          if (!status) {
-            setRepoSyncState({
-              phase: 'vercel_synced',
-              publishedCount: publishedCatalogCountRef.current || imagesRef.current.length,
-              totalCount: imagesRef.current.length,
-              uploadedCount: 0,
-              progressCurrent: 0,
-              progressTotal: 0,
-              lastPublishedAt: Date.now()
-            });
-          }
-        });
+    const removedDefaults = computeRemovedDefaultIds(images, defaultSgkImages);
+    const nextFp = computeLibraryFingerprint(images, removedDefaults);
+
+    if (lastPublishedFpRef.current === nextFp && publishedCatalogCountRef.current === images.length) {
+      return;
+    }
+
+    if (!firebaseAdminReady) {
+      if (
+        publishedCatalogCountRef.current === 0 ||
+        images.length > publishedCatalogCountRef.current ||
+        lastPublishedFpRef.current !== nextFp
+      ) {
+        setRepoSyncState((prev) => ({
+          ...prev,
+          phase: 'needs_admin_auth',
+          publishedCount: publishedCatalogCountRef.current,
+          totalCount: images.length,
+          message: `Bấm để đồng bộ ${images.length} ảnh lên đám mây Vercel cho mọi giáo viên.`
+        }));
       }
       return;
     }
 
-    if (images.length === 0) return;
+    // Admin is authenticated: show ready-to-sync badge rather than auto-uploading 300+ images in the background
+    setRepoSyncState((prev) => {
+      if (prev.phase === 'syncing' || prev.phase === 'error') return prev;
+      return {
+        ...prev,
+        phase: 'needs_admin_auth',
+        publishedCount: publishedCatalogCountRef.current,
+        totalCount: images.length,
+        message: `Có thay đổi (${images.length} ảnh). Bấm để đẩy đồng bộ lên đám mây Vercel.`
+      };
+    });
+  }, [images, isAdminOwner, firebaseAdminReady, dbReadyNonce]);
 
-    const removedDefaults = computeRemovedDefaultIds(images, defaultSgkImages);
-    const nextFp = computeLibraryFingerprint(images, removedDefaults);
-    if (lastPublishedFpRef.current === nextFp && repoSyncState.phase === 'synced') {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      handlePublishLibraryToRepo({ force: false, notifyToast: false });
-    }, 1200);
-
-    return () => window.clearTimeout(timer);
-  }, [images, isAdminOwner, authToken, dbReadyNonce, handlePublishLibraryToRepo]);
+  // Auto-check cloud updates on tab focus (for Vercel teachers like Đoàn Duyên, throttled to 60s)
+  useEffect(() => {
+    if (dbReadyNonce === 0) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastCloudPullCheckRef.current < 60_000) return;
+      lastCloudPullCheckRef.current = Date.now();
+      handlePullCloudLibrary({ force: false, notifyToast: false });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [dbReadyNonce, handlePullCloudLibrary]);
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
@@ -3775,7 +3949,9 @@ export default function App() {
             cloudSyncing={cloudSyncStatus.phase === 'syncing'}
             isAdminOwner={isAdminOwner}
             repoSyncState={repoSyncState}
-            onPublishLibraryToRepo={() => handlePublishLibraryToRepo({ force: true, notifyToast: true })}
+            onPublishLibraryToRepo={() =>
+              handlePublishLibraryToRepo({ force: true, notifyToast: true, interactive: true })
+            }
             showToast={showToast}
             isGuest={isAccessLocked}
             onRequireAuth={(feature) => requireAuth(feature)}

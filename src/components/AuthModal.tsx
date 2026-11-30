@@ -35,7 +35,12 @@ import {
   BookOpen,
   ThumbsUp,
   Heart,
-  Share2
+  Share2,
+  Laptop,
+  Tablet,
+  Download,
+  Globe,
+  Cloud
 } from 'lucide-react';
 import {
   useAuth,
@@ -45,6 +50,10 @@ import {
   PaymentProofRequest,
   LessonActivityRecord
 } from '../contexts/AuthContext';
+import { useAppConfig } from '../contexts/AppConfigContext';
+import { detectClientDeviceInfo } from '../utils/deviceInfo';
+import { isDownloadAction } from '../services/cloudActivityService';
+import { signInFirebaseAdminPopup } from '../firebase';
 import {
   googleQuickSignIn,
   googleSignIn,
@@ -169,9 +178,52 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [managingUserAction, setManagingUserAction] = useState<string | null>(null);
   const [confirmDeleteUserEmail, setConfirmDeleteUserEmail] = useState<string | null>(null);
   const [myLessonHistory, setMyLessonHistory] = useState<LessonActivityRecord[]>([]);
+  const [myHistoryFilter, setMyHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
   const [adminLessonHistory, setAdminLessonHistory] = useState<LessonActivityRecord[]>([]);
   const [adminHistoryFilter, setAdminHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
+  const [needsCloudAdminAuth, setNeedsCloudAdminAuth] = useState(false);
+  const [isConnectingCloudAdmin, setIsConnectingCloudAdmin] = useState(false);
   const [sendingWeeklyNoticeId, setSendingWeeklyNoticeId] = useState<string | null>(null);
+
+  const { appConfig } = useAppConfig();
+  const isFreeExperienceDownloadOpen =
+    appConfig.allowFreeAllWeeksDownload ||
+    appConfig.allowFreeCurrentWeekDownload ||
+    appConfig.allowFreeConsecutiveWeeksDownload;
+  const currentDeviceInfo = detectClientDeviceInfo();
+
+  const formatDateTimeShort = (ts?: number) => {
+    if (!ts) return '—';
+    try {
+      const d = new Date(ts);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      return `${hh}:${mm} · ${dd}/${mo}/${d.getFullYear()}`;
+    } catch {
+      return '';
+    }
+  };
+
+  const getActionBadgeMeta = (action: LessonActivityRecord['action']) => {
+    switch (action) {
+      case 'created':
+        return { label: 'Đã tạo', cls: 'bg-indigo-100 text-indigo-800' };
+      case 'downloaded_word':
+        return { label: 'Đã tải Word', cls: 'bg-emerald-100 text-emerald-800' };
+      case 'downloaded_pdf':
+        return { label: 'Đã tải PDF/In', cls: 'bg-sky-100 text-sky-800' };
+      case 'downloaded_zip':
+        return { label: 'Đã tải ZIP', cls: 'bg-teal-100 text-teal-800' };
+      case 'downloaded_paid_week':
+        return { label: 'Tải 20k', cls: 'bg-blue-100 text-blue-800' };
+      case 'downloaded_free_bonus':
+        return { label: 'Tải 0đ tặng', cls: 'bg-emerald-100 text-emerald-800' };
+      default:
+        return { label: 'Đã tải gói', cls: 'bg-teal-100 text-teal-800' };
+    }
+  };
 
   // Optional notifications state (for Gmail registration notification)
   const [notifications, setNotifications] = useState<RegistrationNotificationItem[]>([]);
@@ -205,8 +257,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (histRes.success) {
       setAdminLessonHistory(histRes.activities || []);
     }
+    setNeedsCloudAdminAuth(Boolean(subRes.needsCloudAdminAuth || histRes.needsCloudAdminAuth));
     setIsLoadingAdmin(false);
   }, [user, adminGetSubscriptions, adminGetPaymentRequests, adminGetLessonHistory]);
+
+  const handleConnectCloudAdmin = async () => {
+    setIsConnectingCloudAdmin(true);
+    setErrorMsg(null);
+    try {
+      await signInFirebaseAdminPopup();
+      showToast('✅ Đã kết nối dữ liệu Cloud Firestore từ Vercel! Đang tải danh sách giáo viên & lượt tải...');
+      await loadAdminData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Chưa xác nhận được tài khoản Google Quản trị.');
+    } finally {
+      setIsConnectingCloudAdmin(false);
+    }
+  };
 
   const loadNotifications = useCallback(async () => {
     if (!user) return;
@@ -1122,28 +1189,62 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       </button>
                     </div>
                   ) : planTier === 'trial' ? (
-                    <div className="rounded-xl p-4 bg-amber-50/80 border border-amber-300 space-y-2.5">
+                    <div
+                      className={`rounded-xl p-4 space-y-2.5 border ${
+                        isFreeExperienceDownloadOpen
+                          ? 'bg-emerald-50/80 border-emerald-200'
+                          : 'bg-amber-50/80 border-amber-300'
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-950">
-                          <Lock className="w-4 h-4 text-amber-600" />
-                          Tài Khoản Miễn Phí (Đăng Nhập Email · Chưa Đăng Ký Có Phí)
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-extrabold ${
+                            isFreeExperienceDownloadOpen ? 'text-emerald-950' : 'text-amber-950'
+                          }`}
+                        >
+                          {isFreeExperienceDownloadOpen ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          ) : (
+                            <Lock className="w-4 h-4 text-amber-600" />
+                          )}
+                          {isFreeExperienceDownloadOpen
+                            ? 'Tài Khoản Miễn Phí · Đang Mở Khóa Trải Nghiệm Tải Về'
+                            : 'Tài Khoản Miễn Phí (Đăng Nhập Email · Chưa Đăng Ký Có Phí)'}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-amber-600 text-white text-[10.5px] font-bold tabular-nums">
-                          Dùng thử {daysRemaining}/{TRIAL_DURATION_DAYS} ngày · Khóa tải về
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md text-white text-[10.5px] font-bold tabular-nums ${
+                            isFreeExperienceDownloadOpen ? 'bg-emerald-600' : 'bg-amber-600'
+                          }`}
+                        >
+                          {isFreeExperienceDownloadOpen
+                            ? `Miễn phí ${daysRemaining}/${TRIAL_DURATION_DAYS} ngày · Tải trực tiếp`
+                            : `Dùng thử ${daysRemaining}/${TRIAL_DURATION_DAYS} ngày · Khóa tải về`}
                         </span>
                       </div>
-                      <p className="text-[11.5px] text-amber-950/90 leading-relaxed">
-                        Đăng nhập bằng Email chỉ là tài khoản dùng thử miễn phí trực tuyến, <strong>chưa phải đăng ký sử dụng phần mềm có phí</strong> nên <strong>tính năng tải về file Word / PDF / ZIP đang bị khóa</strong>. Để mở khóa toàn bộ: chuyển khoản, gửi email kèm <strong>hình ảnh chuyển khoản thành công</strong> tới <strong>{ADMIN_NOTIFICATION_EMAIL}</strong> để nhận <strong>Mã Kích Hoạt</strong>.
+                      <p
+                        className={`text-[11.5px] leading-relaxed ${
+                          isFreeExperienceDownloadOpen ? 'text-emerald-950/90' : 'text-amber-950/90'
+                        }`}
+                      >
+                        {isFreeExperienceDownloadOpen ? (
+                          <>
+                            Quản trị viên đã mở quyền trải nghiệm: thầy/cô được <strong>tạo giáo án và tải trực tiếp file Word / PDF / ZIP về máy tính và điện thoại</strong> không cần quét mã hay nhập mã kích hoạt.
+                          </>
+                        ) : (
+                          <>
+                            Đăng nhập bằng Email chỉ là tài khoản dùng thử miễn phí trực tuyến, <strong>chưa phải đăng ký sử dụng phần mềm có phí</strong> nên <strong>tính năng tải về file Word / PDF / ZIP đang bị khóa</strong>. Để mở khóa toàn bộ: chuyển khoản, gửi email kèm <strong>hình ảnh chuyển khoản thành công</strong> tới <strong>{ADMIN_NOTIFICATION_EMAIL}</strong> để nhận <strong>Mã Kích Hoạt</strong>.
+                          </>
+                        )}
                       </p>
-                      <div className="w-full h-2 bg-white rounded-full overflow-hidden border border-amber-200">
+                      <div className="w-full h-2 bg-white rounded-full overflow-hidden border border-slate-200">
                         <div
-                          className="h-full rounded-full transition-all bg-gradient-to-r from-amber-500 to-blue-500"
+                          className="h-full rounded-full transition-all bg-gradient-to-r from-emerald-500 to-blue-500"
                           style={{ width: `${trialProgressPercent}%` }}
                         />
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-slate-700 flex-wrap gap-1">
                         <span>
-                          Hạn dùng thử xem trực tuyến: <strong>{formatVnDate(user.trialEndsAt)}</strong>
+                          Hạn dùng thử trực tuyến: <strong>{formatVnDate(user.trialEndsAt)}</strong>
                         </span>
                       </div>
                       <button
@@ -1152,7 +1253,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
-                        <span>Thanh toán &amp; Nhập Mã Kích Hoạt mở khóa tải về</span>
+                        <span>
+                          {isFreeExperienceDownloadOpen
+                            ? 'Ủng hộ duy trì / Nhập Mã Kích Hoạt'
+                            : 'Thanh toán & Nhập Mã Kích Hoạt mở khóa tải về'}
+                        </span>
                       </button>
                     </div>
                   ) : (
@@ -1198,6 +1303,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <p className="text-sm font-extrabold text-slate-900 pt-1">{user.fullName}</p>
                     <p className="text-slate-600">{user.email}</p>
                     <p className="text-slate-600 font-medium">{user.schoolName}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[11px] text-slate-700">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 font-semibold">
+                        {(user.lastDeviceType || currentDeviceInfo.deviceType) === 'mobile' ? (
+                          <Smartphone className="w-3.5 h-3.5 text-blue-600" />
+                        ) : (user.lastDeviceType || currentDeviceInfo.deviceType) === 'tablet' ? (
+                          <Tablet className="w-3.5 h-3.5 text-blue-600" />
+                        ) : (
+                          <Laptop className="w-3.5 h-3.5 text-blue-600" />
+                        )}
+                        <span>Thiết bị: {user.lastDeviceLabel || currentDeviceInfo.deviceLabel}</span>
+                      </span>
+                      {(user.lastHost || currentDeviceInfo.host) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 font-medium">
+                          <Globe className="w-3 h-3 text-slate-500" />
+                          <span>{user.lastHost || currentDeviceInfo.host}</span>
+                        </span>
+                      )}
+                    </div>
                     {lastSyncedAt && (
                       <p className="text-[11px] text-emerald-700 flex items-center gap-1 pt-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1207,60 +1330,147 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
 
                   {/* Personal Weekly Credits & Lesson Activity Summary */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
-                        <History className="w-4 h-4 text-blue-600" />
-                        <span>Lượt tải Tuần lẻ &amp; Lịch sử Tạo/Tải giáo án</span>
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums">
-                      <span>
-                        Lượt mua 20k: <strong className="text-blue-700">{user.weeklyPaidCredits || 0}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Tuần tự tạo 0 đ: <strong className="text-emerald-700">{user.freeCreatedWeekCredits || 0}</strong>
-                      </span>
-                      {(user.pendingBonusAfterRelogin || 0) > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="font-bold text-amber-700">
-                            Chờ đăng nhập lại để nhận {user.pendingBonusAfterRelogin} tuần tự tạo 0 đ
+                  {(() => {
+                    const myDownloadCount = Math.max(
+                      user.downloadCount || 0,
+                      myLessonHistory.filter((h) => isDownloadAction(h.action)).length
+                    );
+                    const myCreateCount = Math.max(
+                      user.createCount || 0,
+                      myLessonHistory.filter((h) => h.action === 'created').length
+                    );
+                    const filteredMyHistory = myLessonHistory.filter((h) =>
+                      myHistoryFilter === 'all'
+                        ? true
+                        : myHistoryFilter === 'created'
+                        ? h.action === 'created'
+                        : isDownloadAction(h.action)
+                    );
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                            <History className="w-4 h-4 text-blue-600" />
+                            <span>Thống kê &amp; Lịch sử Tạo / Tải giáo án</span>
                           </span>
-                        </>
-                      )}
-                    </div>
-                    {(user.createdWeeks?.length || 0) > 0 && (
-                      <div className="text-[11px] text-slate-600">
-                        Các tuần đã tạo trong app:{' '}
-                        <strong className="text-slate-900">
-                          {user.createdWeeks!.map((w) => `Tuần ${w}`).join(', ')}
-                        </strong>
-                      </div>
-                    )}
-                    {myLessonHistory.length > 0 && (
-                      <div className="border-t border-slate-100 pt-2 space-y-1 max-h-32 overflow-y-auto">
-                        {myLessonHistory.slice(0, 6).map((h) => (
-                          <div key={h.id} className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="truncate text-slate-700">
-                              <strong className="text-slate-900">Tuần {h.week}</strong> ({h.gradeLabel}) ·{' '}
-                              {h.action === 'created'
-                                ? 'Đã tạo'
-                                : h.action === 'downloaded_paid_week'
-                                ? 'Đã tải (20k)'
-                                : h.action === 'downloaded_free_bonus'
-                                ? 'Đã tải (Tặng 0đ)'
-                                : 'Đã tải (Gói)'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
-                              {new Date(h.createdAt).toLocaleDateString('vi-VN')}
-                            </span>
+                          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                            {[
+                              { id: 'all', label: `Tất cả (${myLessonHistory.length})` },
+                              { id: 'created', label: `Đã tạo (${myCreateCount})` },
+                              { id: 'downloaded', label: `Đã tải (${myDownloadCount})` }
+                            ].map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setMyHistoryFilter(tab.id as any)}
+                                className={`px-2 py-0.5 rounded transition ${
+                                  myHistoryFilter === tab.id
+                                    ? 'bg-slate-900 text-white'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
                           </div>
-                        ))}
+                        </div>
+
+                        {/* Clear Download & Create Metrics */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-emerald-900 inline-flex items-center gap-1">
+                              <Download className="w-3.5 h-3.5 text-emerald-600" />
+                              Số lần đã tải về
+                            </span>
+                            <strong className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                              {myDownloadCount}
+                            </strong>
+                          </div>
+                          <div className="rounded-lg bg-indigo-50/70 border border-indigo-200 px-3 py-2 flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-indigo-900 inline-flex items-center gap-1">
+                              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                              Số lần đã tạo
+                            </span>
+                            <strong className="text-sm font-extrabold text-indigo-700 tabular-nums">
+                              {myCreateCount}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums">
+                          <span>
+                            Lượt mua 20k: <strong className="text-blue-700">{user.weeklyPaidCredits || 0}</strong>
+                          </span>
+                          <span>·</span>
+                          <span>
+                            Tuần tự tạo 0 đ: <strong className="text-emerald-700">{user.freeCreatedWeekCredits || 0}</strong>
+                          </span>
+                          {(user.pendingBonusAfterRelogin || 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="font-bold text-amber-700">
+                                Chờ đăng nhập lại để nhận {user.pendingBonusAfterRelogin} tuần tự tạo 0 đ
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {(user.downloadedWeeks?.length || 0) > 0 && (
+                          <div className="text-[11px] text-slate-600">
+                            Các tuần đã tải về:{' '}
+                            <strong className="text-emerald-800">
+                              {user.downloadedWeeks!.map((w) => `Tuần ${w}`).join(', ')}
+                            </strong>
+                          </div>
+                        )}
+                        {(user.createdWeeks?.length || 0) > 0 && (
+                          <div className="text-[11px] text-slate-600">
+                            Các tuần đã tạo trong app:{' '}
+                            <strong className="text-slate-900">
+                              {user.createdWeeks!.map((w) => `Tuần ${w}`).join(', ')}
+                            </strong>
+                          </div>
+                        )}
+                        {filteredMyHistory.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 border-t border-slate-100 pt-2">
+                            {myHistoryFilter === 'downloaded'
+                              ? 'Chưa có lượt tải file Word / PDF / ZIP nào được ghi nhận trên thiết bị này.'
+                              : 'Chưa có lịch sử tạo hoặc tải giáo án.'}
+                          </p>
+                        ) : (
+                          <div className="border-t border-slate-100 pt-2 space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                            {filteredMyHistory.slice(0, 25).map((h) => {
+                              const badge = getActionBadgeMeta(h.action);
+                              return (
+                                <div
+                                  key={h.id}
+                                  className="flex items-start justify-between gap-2 text-[11px] bg-slate-50/70 rounded-lg px-2 py-1.5 border border-slate-100"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${badge.cls}`}>
+                                        {badge.label}
+                                      </span>
+                                      <strong className="text-slate-900">
+                                        {h.week > 0 ? `Tuần ${h.week}` : 'Gói'}
+                                      </strong>
+                                      <span className="text-slate-600 truncate">({h.gradeLabel})</span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 truncate">
+                                      {h.title}
+                                      {h.deviceLabel ? ` · ${h.deviceLabel}` : ''}
+                                    </div>
+                                  </div>
+                                  <span className="text-[9.5px] text-slate-400 tabular-nums shrink-0 pt-0.5">
+                                    {formatDateTimeShort(h.createdAt)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()}
 
                   {/* Quick Notification to Author (optional for new accounts) */}
                   {!isAdminOwner && notifications.length > 0 && !notifications[0].emailSent && (
@@ -1860,254 +2070,367 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     )}
                   </form>
 
+                  {/* Cloud Firestore Cross-Origin Activity Sync Banner for Admin */}
+                  {needsCloudAdminAuth && (
+                    <div className="border border-blue-200 bg-blue-50/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-[11px] text-blue-950 space-y-0.5">
+                        <p className="font-extrabold flex items-center gap-1.5">
+                          <Cloud className="w-4 h-4 text-blue-600 shrink-0" />
+                          <span>Xem giáo viên, thiết bị &amp; lượt tải trực tiếp từ Vercel (giaoan2018.vercel.app)</span>
+                        </p>
+                        <p className="text-blue-900/80">
+                          Xác nhận Google Quản trị 1 lần để đồng bộ toàn bộ tài khoản &amp; lịch sử tạo/tải từ Cloud Firestore.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isConnectingCloudAdmin}
+                        onClick={handleConnectCloudAdmin}
+                        className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                      >
+                        {isConnectingCloudAdmin ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Cloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>Kết nối Cloud Vercel</span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Registered Users & 1-Click Direct Extension */}
                   <div className="border border-slate-200 rounded-xl p-3.5 space-y-2.5 bg-slate-50/70">
-                    <div className="font-extrabold text-slate-900 flex items-center justify-between">
+                    <div className="font-extrabold text-slate-900 flex items-center justify-between gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1.5">
                         <Users className="w-4 h-4 text-blue-600" />
-                        <span>Danh sách Giáo viên ({adminUsers.length}) · Gia hạn trực tiếp</span>
+                        <span>Danh sách Giáo viên ({adminUsers.length}) · Thiết bị &amp; Lượt tải</span>
                       </span>
+                      <button
+                        type="button"
+                        disabled={isLoadingAdmin}
+                        onClick={loadAdminData}
+                        className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isLoadingAdmin ? 'animate-spin' : ''}`} />
+                        <span>Làm mới</span>
+                      </button>
                     </div>
                     {adminUsers.length === 0 ? (
                       <p className="text-[11px] text-slate-500">Chưa có tài khoản giáo viên nào.</p>
                     ) : (
-                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                        {adminUsers.map((u) => (
-                          <div
-                            key={u.id}
-                            className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="font-bold text-slate-900 truncate">{u.fullName}</p>
-                                <p className="text-[10.5px] text-slate-500 truncate">{u.email}</p>
-                              </div>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
-                                  u.planTier === 'admin_lifetime'
-                                    ? 'bg-indigo-100 text-indigo-800'
+                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                        {adminUsers.map((u) => {
+                          const dlCount = u.downloadCount || 0;
+                          const crCount = u.createCount || 0;
+                          return (
+                            <div
+                              key={u.id}
+                              className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-slate-900 truncate">
+                                    {u.fullName}
+                                    {u.schoolName ? (
+                                      <span className="font-normal text-slate-500 text-[10.5px]"> · {u.schoolName}</span>
+                                    ) : null}
+                                  </p>
+                                  <p className="text-[10.5px] text-slate-500 truncate">{u.email}</p>
+                                </div>
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                                    u.planTier === 'admin_lifetime'
+                                      ? 'bg-indigo-100 text-indigo-800'
+                                      : u.planTier === 'paid'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : u.planTier === 'trial'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {u.planTier === 'admin_lifetime'
+                                    ? 'Admin · Vĩnh viễn'
                                     : u.planTier === 'paid'
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? `${getShortPaidPlanBadge(u.paidPlanId)} · Còn ${u.daysRemaining} ngày`
                                     : u.planTier === 'trial'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-rose-100 text-rose-800'
-                                }`}
-                              >
-                                {u.planTier === 'admin_lifetime'
-                                  ? 'Admin · Vĩnh viễn'
-                                  : u.planTier === 'paid'
-                                  ? `${getShortPaidPlanBadge(u.paidPlanId)} · Còn ${u.daysRemaining} ngày`
-                                  : u.planTier === 'trial'
-                                  ? `Miễn phí · Còn ${u.daysRemaining} ngày`
-                                  : 'Đã hết hạn'}
-                              </span>
-                            </div>
+                                    ? `Miễn phí · Còn ${u.daysRemaining} ngày`
+                                    : 'Đã hết hạn'}
+                                </span>
+                              </div>
 
-                            {u.planTier !== 'admin_lifetime' && (
-                              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                                <span className="text-[10px] text-slate-500">Quản trị nhanh:</span>
-                                {[
-                                  { days: 30, label: '+30 ngày' },
-                                  { days: 126, label: '+126 ngày (1 HK)' },
-                                  { days: 365, label: '+365 ngày (Cả năm)' }
-                                ].map((btn) => (
-                                  <button
-                                    key={btn.days}
-                                    type="button"
-                                    disabled={extendingEmail === `${u.email}_${btn.days}`}
-                                    onClick={() => handleAdminExtend(u.email, btn.days, btn.label)}
-                                    className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] transition cursor-pointer"
-                                  >
-                                    {extendingEmail === `${u.email}_${btn.days}` ? '...' : btn.label}
-                                  </button>
-                                ))}
-                                {u.planTier === 'paid' && (
-                                  <button
-                                    type="button"
-                                    disabled={managingUserAction === `${u.email}_reset_free`}
-                                    onClick={async () => {
-                                      setManagingUserAction(`${u.email}_reset_free`);
-                                      const res = await adminManageUserAccount(u.email, 'reset_free', token);
-                                      setManagingUserAction(null);
-                                      if (res.success) {
-                                        showToast?.(`Đã đưa tài khoản ${u.email} về gói Miễn phí.`);
-                                        loadAdminData();
-                                      } else {
-                                        setErrorMsg(res.error || 'Không thể thu hồi gói.');
-                                      }
-                                    }}
-                                    className="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] transition cursor-pointer"
-                                  >
-                                    {managingUserAction === `${u.email}_reset_free` ? '...' : 'Về Miễn phí'}
-                                  </button>
+                              {/* Device + Download/Create Stats Row */}
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold tabular-nums ${
+                                    dlCount > 0
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>{dlCount} lượt tải</span>
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold tabular-nums ${
+                                    crCount > 0
+                                      ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <BookOpen className="w-3 h-3" />
+                                  <span>{crCount} lần tạo</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                                  {u.lastDeviceType === 'mobile' ? (
+                                    <Smartphone className="w-3 h-3 text-blue-600" />
+                                  ) : u.lastDeviceType === 'tablet' ? (
+                                    <Tablet className="w-3 h-3 text-blue-600" />
+                                  ) : (
+                                    <Laptop className="w-3 h-3 text-slate-600" />
+                                  )}
+                                  <span>{u.lastDeviceLabel || 'Chưa ghi nhận thiết bị'}</span>
+                                </span>
+                                {u.lastHost && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-medium">
+                                    <Globe className="w-2.5 h-2.5" />
+                                    <span>{u.lastHost}</span>
+                                  </span>
                                 )}
-                                {confirmDeleteUserEmail === u.email ? (
-                                  <span className="inline-flex items-center gap-1">
+                                {u.lastLoginAt ? (
+                                  <span className="text-slate-400 tabular-nums ml-auto">
+                                    {formatDateTimeShort(u.lastLoginAt)}
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              {(u.downloadedWeeks?.length || 0) > 0 && (
+                                <p className="text-[10px] text-emerald-700 truncate">
+                                  Tuần đã tải: <strong>{u.downloadedWeeks!.map((w) => `T${w}`).join(', ')}</strong>
+                                </p>
+                              )}
+
+                              {u.planTier !== 'admin_lifetime' && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                                  <span className="text-[10px] text-slate-500">Quản trị nhanh:</span>
+                                  {[
+                                    { days: 30, label: '+30 ngày' },
+                                    { days: 126, label: '+126 ngày (1 HK)' },
+                                    { days: 365, label: '+365 ngày (Cả năm)' }
+                                  ].map((btn) => (
+                                    <button
+                                      key={btn.days}
+                                      type="button"
+                                      disabled={extendingEmail === `${u.email}_${btn.days}`}
+                                      onClick={() => handleAdminExtend(u.email, btn.days, btn.label)}
+                                      className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] transition cursor-pointer"
+                                    >
+                                      {extendingEmail === `${u.email}_${btn.days}` ? '...' : btn.label}
+                                    </button>
+                                  ))}
+                                  {u.planTier === 'paid' && (
                                     <button
                                       type="button"
-                                      disabled={managingUserAction === `${u.email}_delete`}
+                                      disabled={managingUserAction === `${u.email}_reset_free`}
                                       onClick={async () => {
-                                        setManagingUserAction(`${u.email}_delete`);
-                                        const res = await adminManageUserAccount(u.email, 'delete', token);
+                                        setManagingUserAction(`${u.email}_reset_free`);
+                                        const res = await adminManageUserAccount(u.email, 'reset_free', token);
                                         setManagingUserAction(null);
-                                        setConfirmDeleteUserEmail(null);
                                         if (res.success) {
-                                          showToast?.(`Đã xóa tài khoản ${u.email}.`);
+                                          showToast?.(`Đã đưa tài khoản ${u.email} về gói Miễn phí.`);
                                           loadAdminData();
                                         } else {
-                                          setErrorMsg(res.error || 'Không thể xóa tài khoản.');
+                                          setErrorMsg(res.error || 'Không thể thu hồi gói.');
                                         }
                                       }}
-                                      className="px-2 py-1 rounded-md bg-rose-600 text-white font-bold text-[10px] cursor-pointer"
+                                      className="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] transition cursor-pointer"
                                     >
-                                      Xác nhận xóa
+                                      {managingUserAction === `${u.email}_reset_free` ? '...' : 'Về Miễn phí'}
                                     </button>
+                                  )}
+                                  {confirmDeleteUserEmail === u.email ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={managingUserAction === `${u.email}_delete`}
+                                        onClick={async () => {
+                                          setManagingUserAction(`${u.email}_delete`);
+                                          const res = await adminManageUserAccount(u.email, 'delete', token);
+                                          setManagingUserAction(null);
+                                          setConfirmDeleteUserEmail(null);
+                                          if (res.success) {
+                                            showToast?.(`Đã xóa tài khoản ${u.email}.`);
+                                            loadAdminData();
+                                          } else {
+                                            setErrorMsg(res.error || 'Không thể xóa tài khoản.');
+                                          }
+                                        }}
+                                        className="px-2 py-1 rounded-md bg-rose-600 text-white font-bold text-[10px] cursor-pointer"
+                                      >
+                                        Xác nhận xóa
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteUserEmail(null)}
+                                        className="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
+                                      >
+                                        Hủy
+                                      </button>
+                                    </span>
+                                  ) : (
                                     <button
                                       type="button"
-                                      onClick={() => setConfirmDeleteUserEmail(null)}
-                                      className="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
+                                      onClick={() => setConfirmDeleteUserEmail(u.email)}
+                                      className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] transition cursor-pointer"
                                     >
-                                      Hủy
+                                      Xóa TK
                                     </button>
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteUserEmail(u.email)}
-                                    className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] transition cursor-pointer"
-                                  >
-                                    Xóa TK
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
 
                   {/* Teacher Weekly Lesson Creation & Download History + Email Notifier */}
-                  <div className="border border-blue-200 rounded-xl p-3.5 space-y-2.5 bg-blue-50/35">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
-                        <BookOpen className="w-4 h-4 text-blue-600" />
-                        <span>Lịch sử Tạo &amp; Tải Giáo án Tuần ({adminLessonHistory.length})</span>
-                      </span>
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
-                        {[
-                          { id: 'all', label: 'Tất cả' },
-                          { id: 'created', label: 'Đã tạo' },
-                          { id: 'downloaded', label: 'Đã tải' }
-                        ].map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setAdminHistoryFilter(tab.id as any)}
-                            className={`px-2 py-0.5 rounded ${
-                              adminHistoryFilter === tab.id
-                                ? 'bg-slate-900 text-white'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {adminLessonHistory.filter((item) =>
+                  {(() => {
+                    const totalCreated = adminLessonHistory.filter((i) => i.action === 'created').length;
+                    const totalDownloaded = adminLessonHistory.filter((i) => isDownloadAction(i.action)).length;
+                    const filteredAdminHistory = adminLessonHistory.filter((item) =>
                       adminHistoryFilter === 'all'
                         ? true
                         : adminHistoryFilter === 'created'
                         ? item.action === 'created'
-                        : item.action !== 'created'
-                    ).length === 0 ? (
-                      <p className="text-[11px] text-slate-500">
-                        Chưa có giáo viên nào tạo hoặc tải giáo án tuần.
-                      </p>
-                    ) : (
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {adminLessonHistory
-                          .filter((item) =>
-                            adminHistoryFilter === 'all'
-                              ? true
-                              : adminHistoryFilter === 'created'
-                              ? item.action === 'created'
-                              : item.action !== 'created'
-                          )
-                          .slice(0, 40)
-                          .map((item) => {
-                            const actionMeta =
-                              item.action === 'created'
-                                ? { label: 'Đã tạo', cls: 'bg-indigo-100 text-indigo-800' }
-                                : item.action === 'downloaded_paid_week'
-                                ? { label: 'Tải 20k', cls: 'bg-blue-100 text-blue-800' }
-                                : item.action === 'downloaded_free_bonus'
-                                ? { label: 'Tải 0đ tặng', cls: 'bg-emerald-100 text-emerald-800' }
-                                : { label: 'Tải gói', cls: 'bg-teal-100 text-teal-800' };
-                            return (
-                              <div
-                                key={item.id}
-                                className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                        : isDownloadAction(item.action)
+                    );
+                    return (
+                      <div className="border border-blue-200 rounded-xl p-3.5 space-y-2.5 bg-blue-50/35">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                            <BookOpen className="w-4 h-4 text-blue-600" />
+                            <span>Lịch sử Tạo &amp; Tải Giáo án Tuần ({adminLessonHistory.length})</span>
+                          </span>
+                          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                            {[
+                              { id: 'all', label: `Tất cả (${adminLessonHistory.length})` },
+                              { id: 'created', label: `Đã tạo (${totalCreated})` },
+                              { id: 'downloaded', label: `Đã tải (${totalDownloaded})` }
+                            ].map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setAdminHistoryFilter(tab.id as any)}
+                                className={`px-2 py-0.5 rounded ${
+                                  adminHistoryFilter === tab.id
+                                    ? 'bg-slate-900 text-white'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
                               >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-extrabold text-slate-900 text-[11px] truncate">
-                                        {item.fullName || item.email}
-                                      </span>
-                                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${actionMeta.cls}`}>
-                                        {actionMeta.label} · Tuần {item.week}
-                                      </span>
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {filteredAdminHistory.length === 0 ? (
+                          <p className="text-[11px] text-slate-500">
+                            {adminHistoryFilter === 'downloaded'
+                              ? 'Chưa có lượt tải Word / PDF / ZIP nào được ghi nhận.'
+                              : 'Chưa có giáo viên nào tạo hoặc tải giáo án tuần.'}
+                          </p>
+                        ) : (
+                          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                            {filteredAdminHistory.slice(0, 60).map((item) => {
+                              const actionMeta = getActionBadgeMeta(item.action);
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-extrabold text-slate-900 text-[11px] truncate">
+                                          {item.fullName || item.email}
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${actionMeta.cls}`}>
+                                          {actionMeta.label}
+                                          {item.week > 0 ? ` · Tuần ${item.week}` : ''}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10.5px] text-slate-500 truncate">
+                                        {item.email} · {item.gradeLabel} · {item.title}
+                                      </div>
+                                      {(item.deviceLabel || item.host) && (
+                                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-slate-500">
+                                          {item.deviceLabel && (
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                                              {item.deviceType === 'mobile' ? (
+                                                <Smartphone className="w-2.5 h-2.5 text-blue-600" />
+                                              ) : item.deviceType === 'tablet' ? (
+                                                <Tablet className="w-2.5 h-2.5 text-blue-600" />
+                                              ) : (
+                                                <Laptop className="w-2.5 h-2.5 text-slate-600" />
+                                              )}
+                                              <span>{item.deviceLabel}</span>
+                                            </span>
+                                          )}
+                                          {item.host && (
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-medium">
+                                              <Globe className="w-2.5 h-2.5" />
+                                              <span>{item.host}</span>
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
-                                    <div className="text-[10.5px] text-slate-500 truncate">
-                                      {item.email} · {item.gradeLabel} · {item.title}
-                                    </div>
+                                    <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                                      {formatDateTimeShort(item.createdAt)}
+                                    </span>
                                   </div>
-                                  <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
-                                    {new Date(item.createdAt).toLocaleDateString('vi-VN')}
-                                  </span>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                                  <button
-                                    type="button"
-                                    disabled={sendingWeeklyNoticeId === item.id}
-                                    onClick={() => handleSendWeeklyHistoryEmailViaGmail(item)}
-                                    className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[10px] inline-flex items-center gap-1"
-                                  >
-                                    {sendingWeeklyNoticeId === item.id ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : (
-                                      <Send className="w-3 h-3" />
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                                    <button
+                                      type="button"
+                                      disabled={sendingWeeklyNoticeId === item.id}
+                                      onClick={() => handleSendWeeklyHistoryEmailViaGmail(item)}
+                                      className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[10px] inline-flex items-center gap-1"
+                                    >
+                                      {sendingWeeklyNoticeId === item.id ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Send className="w-3 h-3" />
+                                      )}
+                                      <span>
+                                        {item.notifiedEmailSent
+                                          ? `Gửi lại mail báo Tuần ${item.week}`
+                                          : `Gửi mail báo Tuần ${item.week}`}
+                                      </span>
+                                    </button>
+                                    <a
+                                      href={buildWeeklyNoticeGmailWebHref(item)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[10px] inline-flex items-center gap-1"
+                                    >
+                                      <Mail className="w-3 h-3" />
+                                      <span>Mở Gmail</span>
+                                    </a>
+                                    {item.notifiedEmailSent && (
+                                      <span className="text-[10px] font-bold text-emerald-700 inline-flex items-center gap-0.5">
+                                        <Check className="w-3 h-3" /> Đã gửi mail
+                                      </span>
                                     )}
-                                    <span>
-                                      {item.notifiedEmailSent
-                                        ? `Gửi lại mail báo Tuần ${item.week}`
-                                        : `Gửi mail báo Tuần ${item.week}`}
-                                    </span>
-                                  </button>
-                                  <a
-                                    href={buildWeeklyNoticeGmailWebHref(item)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[10px] inline-flex items-center gap-1"
-                                  >
-                                    <Mail className="w-3 h-3" />
-                                    <span>Mở Gmail</span>
-                                  </a>
-                                  {item.notifiedEmailSent && (
-                                    <span className="text-[10px] font-bold text-emerald-700 inline-flex items-center gap-0.5">
-                                      <Check className="w-3 h-3" /> Đã gửi mail
-                                    </span>
-                                  )}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()}
 
                   {/* Generated Keys History */}
                   <div className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-white">

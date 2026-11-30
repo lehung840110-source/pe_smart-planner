@@ -1,0 +1,296 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Zero-lookup bootstrapped admin check safe for list queries (no get/exists cost)
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'lehung840110@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    function isValidCatalogMeta(data) {
+      return data.keys().hasAll([
+        'version',
+        'fingerprint',
+        'totalCount',
+        'chunkCount',
+        'removedDefaultIds',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'version',
+        'fingerprint',
+        'totalCount',
+        'chunkCount',
+        'removedDefaultIds',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.version is int &&
+      data.version >= 1 &&
+      data.version <= 10 &&
+      data.fingerprint is string &&
+      data.fingerprint.size() >= 1 &&
+      data.fingerprint.size() <= 128 &&
+      data.fingerprint.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.totalCount is int &&
+      data.totalCount >= 0 &&
+      data.totalCount <= 2000 &&
+      data.chunkCount is int &&
+      data.chunkCount >= 0 &&
+      data.chunkCount <= 120 &&
+      data.removedDefaultIds is list &&
+      data.removedDefaultIds.size() <= 150 &&
+      (data.removedDefaultIds.size() == 0 || (data.removedDefaultIds[0] is string && data.removedDefaultIds[0].size() <= 128)) &&
+      data.updatedByUid is string &&
+      data.updatedByUid.size() >= 1 &&
+      data.updatedByUid.size() <= 128 &&
+      data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogChunk(data, catalogId) {
+      return data.keys().hasAll([
+        'catalogId',
+        'chunkIndex',
+        'fingerprint',
+        'items',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'catalogId',
+        'chunkIndex',
+        'fingerprint',
+        'items',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.catalogId is string &&
+      data.catalogId.size() >= 1 &&
+      data.catalogId.size() <= 64 &&
+      data.catalogId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.catalogId == catalogId &&
+      data.chunkIndex is int &&
+      data.chunkIndex >= 0 &&
+      data.chunkIndex <= 119 &&
+      data.fingerprint is string &&
+      data.fingerprint.size() >= 1 &&
+      data.fingerprint.size() <= 128 &&
+      data.fingerprint.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.items is list &&
+      data.items.size() <= 25 &&
+      (data.items.size() == 0 || data.items[0] is map) &&
+      data.updatedByUid is string &&
+      data.updatedByUid.size() >= 1 &&
+      data.updatedByUid.size() <= 128 &&
+      data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUsageEvent(data) {
+      return data.keys().hasAll([
+        'eventType',
+        'email',
+        'fullName',
+        'schoolName',
+        'planTier',
+        'week',
+        'gradeLabel',
+        'title',
+        'source',
+        'deviceType',
+        'deviceLabel',
+        'host',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'eventType',
+        'email',
+        'fullName',
+        'schoolName',
+        'planTier',
+        'week',
+        'gradeLabel',
+        'title',
+        'source',
+        'deviceType',
+        'deviceLabel',
+        'host',
+        'createdAt'
+      ]) &&
+      data.eventType is string &&
+      data.eventType.size() <= 40 &&
+      data.eventType in [
+        'login',
+        'created',
+        'downloaded_word',
+        'downloaded_pdf',
+        'downloaded_zip',
+        'downloaded_plan',
+        'downloaded_paid_week',
+        'downloaded_free_bonus'
+      ] &&
+      data.email is string &&
+      data.email.size() >= 3 &&
+      data.email.size() <= 160 &&
+      data.fullName is string &&
+      data.fullName.size() <= 120 &&
+      data.schoolName is string &&
+      data.schoolName.size() <= 180 &&
+      data.planTier is string &&
+      data.planTier.size() <= 40 &&
+      data.week is int &&
+      data.week >= 0 &&
+      data.week <= 35 &&
+      data.gradeLabel is string &&
+      data.gradeLabel.size() <= 64 &&
+      data.title is string &&
+      data.title.size() <= 240 &&
+      data.source is string &&
+      data.source.size() <= 64 &&
+      data.deviceType is string &&
+      data.deviceType.size() <= 16 &&
+      data.deviceType in ['desktop', 'mobile', 'tablet'] &&
+      data.deviceLabel is string &&
+      data.deviceLabel.size() >= 1 &&
+      data.deviceLabel.size() <= 120 &&
+      data.host is string &&
+      data.host.size() >= 1 &&
+      data.host.size() <= 120 &&
+      data.createdAt is timestamp;
+    }
+
+    // 4. Admins Registry (Zero client writes, self-only read)
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // 5. Append-only Usage Events (Cross-origin Vercel & AI Studio telemetry; strictly Admin-only read for PII isolation)
+    match /usage_events/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(eventId) &&
+        isValidUsageEvent(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // 6. Shared SGK Image Library Metadata (Public get for Vercel/AI Studio hydration; Admin-only write)
+    match /shared_sgk_catalog/{catalogId} {
+      allow get: if isValidId(catalogId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(catalogId) &&
+        isValidCatalogMeta(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(catalogId) &&
+        isValidCatalogMeta(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'version',
+          'fingerprint',
+          'totalCount',
+          'chunkCount',
+          'removedDefaultIds',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(catalogId) &&
+        isAdmin();
+
+      // 7. Bounded Image Chunks Subcollection (Master Gate requires parent catalog existence)
+      match /chunks/{chunkId} {
+        allow get: if isValidId(catalogId) && isValidId(chunkId);
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(catalogId) &&
+          isValidId(chunkId) &&
+          isValidCatalogChunk(incoming(), catalogId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/shared_sgk_catalog/$(catalogId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(catalogId) &&
+          isValidId(chunkId) &&
+          isValidCatalogChunk(incoming(), catalogId) &&
+          incoming().catalogId == existing().catalogId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'chunkIndex',
+            'fingerprint',
+            'items',
+            'updatedByUid',
+            'updatedAt'
+          ]) &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/shared_sgk_catalog/$(catalogId));
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(catalogId) &&
+          isValidId(chunkId) &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/shared_sgk_catalog/$(catalogId));
+      }
+    }
+  }
+}

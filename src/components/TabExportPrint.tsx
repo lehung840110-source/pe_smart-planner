@@ -282,7 +282,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   onOpenOerPlatformSearch,
   semesterBundleTrigger = null
 }) => {
-  const { user: authUser, consumeWeekDownload } = useAuth();
+  const { user: authUser, consumeWeekDownload, recordDownloadActivity } = useAuth();
   const { appConfig } = useAppConfig();
 
   // 1. Dynamic Week Selection (Weeks 1 to 35)
@@ -2304,6 +2304,29 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     } else {
       showToast("💡 Mẹo lưu PDF: Khi hộp thoại in mở ra, tại mục 'Máy in đích' (Destination) chọn 'Lưu dưới dạng PDF' (Save as PDF) để tải file PDF trọn vẹn!");
     }
+    const printGradeLabel =
+      viewMode === 'all_grades'
+        ? bundleGradesFullLabel
+        : viewMode === 'grade_1'
+        ? 'Khối 1'
+        : viewMode === 'grade_2'
+        ? 'Khối 2'
+        : viewMode === 'grade_3'
+        ? 'Khối 3'
+        : viewMode === 'grade_4'
+        ? 'Khối 4'
+        : viewMode === 'grade_5'
+        ? 'Khối 5'
+        : viewMode === 'custom_template'
+        ? 'Mẫu cá nhân'
+        : 'Tiết lẻ';
+    void recordDownloadActivity({
+      week: selectedWeek,
+      gradeLabel: printGradeLabel,
+      title: `In / Lưu PDF A4 Tuần ${selectedWeek} (${printGradeLabel})`,
+      source: 'tab6_print_pdf',
+      action: 'downloaded_pdf'
+    });
     setTimeout(() => {
       window.print();
     }, 400);
@@ -2459,10 +2482,46 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         layoutBlueprint: activeLayoutBlueprint || null
       });
 
+      const exportGradeLabel = forceJoint
+        ? 'Khối 1–5'
+        : viewMode === 'all_grades'
+        ? bundleGradesFullLabel
+        : isCustomView
+        ? 'Mẫu cá nhân'
+        : viewMode === 'grade_1'
+        ? 'Khối 1'
+        : viewMode === 'grade_2'
+        ? 'Khối 2'
+        : viewMode === 'grade_3'
+        ? 'Khối 3'
+        : viewMode === 'grade_4'
+        ? 'Khối 4'
+        : viewMode === 'grade_5'
+        ? 'Khối 5'
+        : plansToExport[0]
+        ? `Khối ${plansToExport[0].grade}`
+        : 'Khối 1';
+
+      void recordDownloadActivity({
+        week: selectedWeek,
+        gradeLabel: exportGradeLabel,
+        title: filename,
+        source: forceJoint ? 'tab6_word_joint' : 'tab6_word',
+        action: 'downloaded_word'
+      });
+
       showToast(`✅ Đã xuất file Word (.${format.toUpperCase()}): "${filename}"! Hình ảnh hiển thị 100%, sẵn sàng in trực tiếp.`);
     } catch (e) {
       console.error('Word export error:', e);
-      exportWordDocument('print-document', `Giao_An_GDTC_Tuan_${selectedWeek}.doc`);
+      const fallbackFilename = `Giao_An_GDTC_Tuan_${selectedWeek}.doc`;
+      exportWordDocument('print-document', fallbackFilename);
+      void recordDownloadActivity({
+        week: selectedWeek,
+        gradeLabel: viewMode === 'all_grades' ? bundleGradesFullLabel : 'Khối 1–5',
+        title: fallbackFilename,
+        source: 'tab6_word_fallback',
+        action: 'downloaded_word'
+      });
       showToast('Đã tải file Word dự phòng!');
     } finally {
       setIsExportingWord(false);
