@@ -16,7 +16,13 @@ import {
   Snowflake,
   Wand2,
   Volume2,
-  Sliders
+  Sliders,
+  Hand,
+  Check,
+  X,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import {
   HERO_BANNER_SLIDES,
@@ -32,7 +38,12 @@ import {
   BANNER_CONFIG_EVENT,
   BannerCustomConfig,
   BannerMediaType,
+  BannerSlidePosition,
   DEFAULT_BANNER_CONFIG,
+  DEFAULT_SLIDE_POSITION,
+  computeDraggedSlidePosition,
+  getBannerMediaTransformStyle,
+  getSlidePosition,
   loadCachedBannerConfig,
   fetchServerBannerConfig,
   saveAdminBannerConfig
@@ -155,25 +166,37 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
     return [...customHeroSlides, ...defaultSlidesWithPos];
   }, [bannerConfig, season, seasonMeta]);
 
-  const [slideIdx, setSlideIdx] = useState<number>(() =>
-    Math.max(0, HERO_BANNER_SLIDES.findIndex((s) => s.id === season))
-  );
+  const [slideIdx, setSlideIdx] = useState<number>(0);
   const [direction, setDirection] = useState<number>(1);
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(true);
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [isCornerToolbarOpen, setIsCornerToolbarOpen] = useState<boolean>(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [isRepositionMode, setIsRepositionMode] = useState<boolean>(false);
+  const [draftSlidePos, setDraftSlidePos] = useState<BannerSlidePosition | null>(null);
+  const [isDraggingLive, setIsDraggingLive] = useState<boolean>(false);
+  const [isSavingPosition, setIsSavingPosition] = useState<boolean>(false);
   const touchStartXRef = useRef<number | null>(null);
+  const prevSeasonRef = useRef<SeasonThemeId>(season);
+  const heroStageRef = useRef<HTMLDivElement | null>(null);
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPos: BannerSlidePosition;
+  } | null>(null);
 
   useEffect(() => {
     setSlideIdx((prev) => (prev >= effectiveSlides.length ? 0 : prev));
   }, [effectiveSlides.length]);
 
   useEffect(() => {
+    if (prevSeasonRef.current === season) return;
+    prevSeasonRef.current = season;
     const idx = effectiveSlides.findIndex((s) => s.id === season);
-    if (idx >= 0) {
-      setSlideIdx(idx);
-    }
+    setSlideIdx(idx >= 0 ? idx : 0);
   }, [season, effectiveSlides]);
 
   const goToSlide = useCallback(
@@ -188,13 +211,21 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
   );
 
   useEffect(() => {
-    if (bannerCollapsed || !isAutoPlaying || isHovered || effectiveSlides.length <= 1) return;
+    if (
+      bannerCollapsed ||
+      !isAutoPlaying ||
+      isHovered ||
+      isRepositionMode ||
+      effectiveSlides.length <= 1
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setDirection(1);
       setSlideIdx((prev) => (prev + 1) % effectiveSlides.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [bannerCollapsed, isAutoPlaying, isHovered, effectiveSlides.length]);
+  }, [bannerCollapsed, isAutoPlaying, isHovered, isRepositionMode, effectiveSlides.length]);
 
   const currentSlide = effectiveSlides[slideIdx] || effectiveSlides[0] || null;
   const targetSeasonMeta =
@@ -237,17 +268,125 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (isRepositionMode) return;
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    if (touchStartXRef.current === null || !hasMultipleSlides) return;
+    if (isRepositionMode || touchStartXRef.current === null || !hasMultipleSlides) return;
     const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
     const delta = endX - touchStartXRef.current;
     touchStartXRef.current = null;
     if (Math.abs(delta) > 40) {
       goToSlide(delta < 0 ? slideIdx + 1 : slideIdx - 1);
     }
+  };
+
+  const enterRepositionMode = () => {
+    if (!isAdmin || !currentSlide) return;
+    setIsCornerToolbarOpen(false);
+    setDraftSlidePos(getSlidePosition(bannerConfig, currentSlide.id));
+    setIsRepositionMode(true);
+  };
+
+  const cancelRepositionMode = () => {
+    liveDragRef.current = null;
+    setIsDraggingLive(false);
+    setDraftSlidePos(null);
+    setIsRepositionMode(false);
+  };
+
+  const saveRepositionMode = async () => {
+    if (!currentSlide || !draftSlidePos) {
+      cancelRepositionMode();
+      return;
+    }
+    setIsSavingPosition(true);
+    try {
+      const nextConfig: BannerCustomConfig = {
+        ...bannerConfig,
+        slidePositions: {
+          ...(bannerConfig.slidePositions || {}),
+          [currentSlide.id]: draftSlidePos
+        }
+      };
+      const result = await saveAdminBannerConfig(nextConfig, authToken);
+      if (!result.success) {
+        showToast?.(result.error || 'Không thể lưu vị trí ảnh banner.');
+        return;
+      }
+      setBannerConfig(result.config);
+      setDraftSlidePos(null);
+      setIsRepositionMode(false);
+      showToast?.('Đã lưu vị trí căn khung ảnh Banner cho toàn bộ ứng dụng!');
+    } finally {
+      setIsSavingPosition(false);
+    }
+  };
+
+  const handleHeroPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isRepositionMode || !currentSlide) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const startPos = draftSlidePos || getSlidePosition(bannerConfig, currentSlide.id);
+    liveDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startPos
+    };
+    setIsDraggingLive(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handleHeroPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = liveDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !currentSlide) return;
+    const stage = heroStageRef.current;
+    if (!stage) return;
+
+    const cw = stage.clientWidth || 1;
+    const ch = stage.clientHeight || 1;
+    let nw = cw;
+    let nh = ch;
+    if (currentSlide.mediaType === 'video' && heroVideoRef.current) {
+      nw = heroVideoRef.current.videoWidth || cw;
+      nh = heroVideoRef.current.videoHeight || ch;
+    } else if (heroImgRef.current) {
+      nw = heroImgRef.current.naturalWidth || cw;
+      nh = heroImgRef.current.naturalHeight || ch;
+    }
+
+    const effectiveFit: 'cover' | 'contain' =
+      currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain'
+        ? 'contain'
+        : 'cover';
+
+    const nextPos = computeDraggedSlidePosition({
+      startPos: drag.startPos,
+      dxPx: e.clientX - drag.startX,
+      dyPx: e.clientY - drag.startY,
+      containerW: cw,
+      containerH: ch,
+      mediaNaturalW: nw,
+      mediaNaturalH: nh,
+      objectFit: effectiveFit
+    });
+    setDraftSlidePos(nextPos);
+  };
+
+  const handleHeroPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = liveDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    liveDragRef.current = null;
+    setIsDraggingLive(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
   };
 
   // If admin deleted all slides and hasn't uploaded any new media yet
@@ -354,6 +493,12 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
     '--banner-h-desktop': `${bannerConfig.heightDesktop}px`
   } as React.CSSProperties;
 
+  const activeSlidePos: BannerSlidePosition =
+    isRepositionMode && draftSlidePos
+      ? draftSlidePos
+      : getSlidePosition(bannerConfig, currentSlide.id);
+  const activeMediaStyle = getBannerMediaTransformStyle(activeSlidePos);
+
   return (
     <>
       <section
@@ -363,12 +508,27 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         style={{ width: `${bannerConfig.widthPercent}%`, maxWidth: '100%' }}
-        className="mb-5 mx-auto relative rounded-3xl overflow-hidden border border-[var(--season-border-strong)] shadow-md no-print bg-slate-900 group select-none transition-[width] duration-200"
+        className={`mb-5 mx-auto relative rounded-3xl overflow-hidden border shadow-md no-print bg-slate-900 group select-none transition-[width] duration-200 ${
+          isRepositionMode
+            ? 'border-blue-500 ring-2 ring-blue-400/60'
+            : 'border-[var(--season-border-strong)]'
+        }`}
       >
-        {/* Pure Media Showcase Stage with Admin-Configurable Height */}
+        {/* Pure Media Showcase Stage with Admin-Configurable Height & Live Hand-Drag */}
         <div
+          ref={heroStageRef}
           style={stageStyle}
-          className="relative h-[var(--banner-h-mobile)] sm:h-[var(--banner-h-desktop)] w-full overflow-hidden"
+          onPointerDown={handleHeroPointerDown}
+          onPointerMove={handleHeroPointerMove}
+          onPointerUp={handleHeroPointerEnd}
+          onPointerCancel={handleHeroPointerEnd}
+          className={`relative h-[var(--banner-h-mobile)] sm:h-[var(--banner-h-desktop)] w-full overflow-hidden ${
+            isRepositionMode
+              ? isDraggingLive
+                ? 'cursor-grabbing touch-none'
+                : 'cursor-grab touch-none'
+              : ''
+          }`}
         >
           <AnimatePresence initial={false} mode="wait" custom={direction}>
             <motion.div
@@ -380,45 +540,166 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
               className="absolute inset-0"
               style={{
-                background:
-                  bannerConfig.objectFit === 'contain'
-                    ? '#0f172a'
-                    : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
+                background: currentSlide.preserveFullGraphic
+                  ? 'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
+                  : bannerConfig.objectFit === 'contain'
+                  ? '#0f172a'
+                  : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
               }}
             >
               {!brokenImages[currentSlide.id] &&
                 (currentSlide.mediaType === 'video' ? (
                   <video
+                    ref={heroVideoRef}
                     src={currentSlide.bannerImage}
                     autoPlay
                     loop
                     muted
                     playsInline
+                    draggable={false}
+                    style={activeMediaStyle}
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
                     }
-                    className={`w-full h-full ${
+                    className={`w-full h-full pointer-events-none select-none ${
                       bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                    } ${currentSlide.objectPosition}`}
+                    }`}
                   />
+                ) : currentSlide.preserveFullGraphic ? (
+                  <>
+                    <img
+                      src={currentSlide.bannerImage}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      draggable={false}
+                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                    />
+                    <img
+                      ref={heroImgRef}
+                      src={currentSlide.bannerImage}
+                      alt={currentSlide.alt}
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      draggable={false}
+                      style={activeMediaStyle}
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
+                      }
+                      className="relative z-[1] w-full h-full object-contain pointer-events-none select-none"
+                    />
+                  </>
                 ) : (
                   <img
+                    ref={heroImgRef}
                     src={currentSlide.bannerImage}
                     alt={currentSlide.alt}
                     referrerPolicy="no-referrer"
                     decoding="async"
+                    draggable={false}
+                    style={activeMediaStyle}
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
                     }
-                    className={`w-full h-full ${
+                    className={`w-full h-full pointer-events-none select-none ${
                       bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                    } ${currentSlide.objectPosition}`}
+                    }`}
                   />
                 ))}
             </motion.div>
           </AnimatePresence>
 
-          {hasMultipleSlides && (
+          {/* Live Hand-Reposition Overlay Controls for Admin */}
+          {isRepositionMode && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10 border-2 border-dashed border-white/80"
+              >
+                {isDraggingLive && (
+                  <>
+                    <div className="absolute inset-x-0 top-1/2 h-px bg-white/55" />
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-white/55" />
+                  </>
+                )}
+              </div>
+
+              <div className="pointer-events-none absolute top-3 left-3 z-20 px-3 py-1.5 rounded-full bg-blue-600/95 text-white text-xs font-bold flex items-center gap-1.5 shadow-md">
+                <Hand className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isDraggingLive
+                    ? `Đang kéo: Ngang ${Math.round(activeSlidePos.posX)}% · Dọc ${Math.round(activeSlidePos.posY)}%`
+                    : 'Giữ chuột bàn tay kéo ảnh lên/xuống · trái/phải'}
+                </span>
+              </div>
+
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/85 border border-white/25 text-white shadow-xl max-w-[calc(100%-24px)]"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftSlidePos({
+                      ...activeSlidePos,
+                      scale: Math.max(0.5, Math.round((activeSlidePos.scale - 0.05) * 100) / 100)
+                    })
+                  }
+                  className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  title="Thu nhỏ 5%"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-bold tabular-nums min-w-[38px] text-center">
+                  {Math.round(activeSlidePos.scale * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftSlidePos({
+                      ...activeSlidePos,
+                      scale: Math.min(2, Math.round((activeSlidePos.scale + 0.05) * 100) / 100)
+                    })
+                  }
+                  className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  title="Phóng to 5%"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="w-px h-5 bg-white/20 mx-0.5" />
+
+                <button
+                  type="button"
+                  onClick={() => setDraftSlidePos({ ...DEFAULT_SLIDE_POSITION })}
+                  className="min-h-[30px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Căn giữa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelRepositionMode}
+                  className="min-h-[30px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Hủy</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingPosition}
+                  onClick={saveRepositionMode}
+                  className="min-h-[30px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isSavingPosition ? 'Đang lưu...' : 'Lưu vị trí'}</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {hasMultipleSlides && !isRepositionMode && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/40 to-transparent z-10"
@@ -426,22 +707,34 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
           )}
 
           {/* Flexible Top-Right Arrow Drawer Toggle + Admin Customize Shortcut */}
+          {!isRepositionMode && (
           <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
             {isCornerToolbarOpen && (
               <div className="flex flex-wrap items-center justify-end gap-1.5 p-1.5 rounded-2xl bg-slate-950/75 border border-white/20 shadow-lg max-w-[calc(100vw-68px)]">
                 {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCornerToolbarOpen(false);
-                      setIsCustomizerOpen(true);
-                    }}
-                    className="min-h-[34px] px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    title="Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
-                  >
-                    <Sliders className="w-3.5 h-3.5 shrink-0" />
-                    <span>Tùy chỉnh Banner</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={enterRepositionMode}
+                      className="min-h-[34px] px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      title="Dùng chuột bàn tay kéo ảnh lên/xuống, trái/phải cho vừa khung"
+                    >
+                      <Hand className="w-3.5 h-3.5 shrink-0" />
+                      <span>Kéo căn ảnh</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCornerToolbarOpen(false);
+                        setIsCustomizerOpen(true);
+                      }}
+                      className="min-h-[34px] px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      title="Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
+                    >
+                      <Sliders className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tùy chỉnh Banner</span>
+                    </button>
+                  </>
                 )}
 
                 {!isCurrentSeasonApplied ? (
@@ -545,16 +838,28 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             )}
 
             {isAdmin && !isCornerToolbarOpen && (
-              <button
-                type="button"
-                onClick={() => setIsCustomizerOpen(true)}
-                aria-label="Quản trị: Xóa/thêm ảnh, GIF, video và chỉnh kích thước Banner"
-                title="Quản trị: Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
-                className="min-h-[36px] px-2.5 rounded-full bg-indigo-600/85 hover:bg-indigo-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
-              >
-                <Sliders className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Sửa Banner</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={enterRepositionMode}
+                  aria-label="Dùng chuột bàn tay kéo chỉnh vị trí ảnh banner"
+                  title="Dùng chuột bàn tay kéo ảnh lên/xuống, trái/phải cho vừa khung"
+                  className="min-h-[36px] px-2.5 rounded-full bg-blue-600/85 hover:bg-blue-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
+                >
+                  <Hand className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Kéo căn ảnh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomizerOpen(true)}
+                  aria-label="Quản trị: Xóa/thêm ảnh, GIF, video và chỉnh kích thước Banner"
+                  title="Quản trị: Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
+                  className="min-h-[36px] px-2.5 rounded-full bg-indigo-600/85 hover:bg-indigo-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
+                >
+                  <Sliders className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Sửa Banner</span>
+                </button>
+              </>
             )}
 
             <button
@@ -580,8 +885,9 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               )}
             </button>
           </div>
+          )}
 
-          {hasMultipleSlides && (
+          {hasMultipleSlides && !isRepositionMode && (
             <>
               <button
                 type="button"

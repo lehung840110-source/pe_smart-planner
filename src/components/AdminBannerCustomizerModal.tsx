@@ -17,13 +17,22 @@ import {
   ArrowRight,
   Check,
   Info,
-  EyeOff
+  EyeOff,
+  Hand,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import {
   BannerCustomConfig,
   BannerMediaType,
+  BannerSlidePosition,
   CustomBannerSlide,
   DEFAULT_BANNER_CONFIG,
+  DEFAULT_SLIDE_POSITION,
+  computeDraggedSlidePosition,
+  getBannerMediaTransformStyle,
+  getSlidePosition,
+  hasCustomSlidePosition,
   inferBannerMediaType,
   isValidBannerMediaUrl,
   processBannerMediaFile
@@ -58,7 +67,18 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [isDraggingMedia, setIsDraggingMedia] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const dragStartRef = useRef<{
+    pointerId: number;
+    slideId: string;
+    startX: number;
+    startY: number;
+    startPos: BannerSlidePosition;
+  } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -67,6 +87,8 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
       setPreviewIdx(0);
       setErrorMsg(null);
       setNoticeMsg(null);
+      setIsDraggingMedia(false);
+      dragStartRef.current = null;
     }
   }, [isOpen, initialConfig]);
 
@@ -89,6 +111,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
     label: string;
     imageUrl: string;
     mediaType: BannerMediaType;
+    preserveFullGraphic?: boolean;
   }> =
     draft.customSlides.length > 0 && draft.displayMode === 'custom_only'
       ? draft.customSlides
@@ -98,7 +121,8 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
             id: s.id,
             label: s.shortLabel,
             imageUrl: s.bannerImage,
-            mediaType: 'image' as const
+            mediaType: 'image' as const,
+            preserveFullGraphic: s.preserveFullGraphic
           }))
         ];
 
@@ -215,11 +239,106 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
   };
 
   const handleRemoveCustomSlide = (id: string) => {
+    setDraft((prev) => {
+      const nextPositions = { ...(prev.slidePositions || {}) };
+      delete nextPositions[id];
+      return {
+        ...prev,
+        customSlides: prev.customSlides.filter((s) => s.id !== id),
+        slidePositions: nextPositions
+      };
+    });
+    setPreviewIdx(0);
+  };
+
+  const updateActiveSlidePosition = (slideId: string, nextPos: BannerSlidePosition) => {
     setDraft((prev) => ({
       ...prev,
-      customSlides: prev.customSlides.filter((s) => s.id !== id)
+      slidePositions: {
+        ...(prev.slidePositions || {}),
+        [slideId]: nextPos
+      }
     }));
-    setPreviewIdx(0);
+  };
+
+  const handleResetActiveSlidePosition = (slideId: string) => {
+    setDraft((prev) => {
+      const nextPositions = { ...(prev.slidePositions || {}) };
+      delete nextPositions[slideId];
+      return {
+        ...prev,
+        slidePositions: nextPositions
+      };
+    });
+  };
+
+  const handlePreviewPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePreviewSlide) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const startPos = getSlidePosition(draft, activePreviewSlide.id);
+    dragStartRef.current = {
+      pointerId: e.pointerId,
+      slideId: activePreviewSlide.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      startPos
+    };
+    setIsDraggingMedia(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handlePreviewPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStartRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const stage = previewStageRef.current;
+    if (!stage) return;
+
+    const dxPx = e.clientX - drag.startX;
+    const dyPx = e.clientY - drag.startY;
+    const cw = stage.clientWidth || 1;
+    const ch = stage.clientHeight || 1;
+
+    let nw = cw;
+    let nh = ch;
+    if (activePreviewSlide?.mediaType === 'video' && previewVideoRef.current) {
+      nw = previewVideoRef.current.videoWidth || cw;
+      nh = previewVideoRef.current.videoHeight || ch;
+    } else if (previewImgRef.current) {
+      nw = previewImgRef.current.naturalWidth || cw;
+      nh = previewImgRef.current.naturalHeight || ch;
+    }
+
+    const effectiveFit: 'cover' | 'contain' =
+      activePreviewSlide?.preserveFullGraphic || draft.objectFit === 'contain'
+        ? 'contain'
+        : 'cover';
+
+    const nextPos = computeDraggedSlidePosition({
+      startPos: drag.startPos,
+      dxPx,
+      dyPx,
+      containerW: cw,
+      containerH: ch,
+      mediaNaturalW: nw,
+      mediaNaturalH: nh,
+      objectFit: effectiveFit
+    });
+    updateActiveSlidePosition(drag.slideId, nextPos);
+  };
+
+  const handlePreviewPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStartRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragStartRef.current = null;
+    setIsDraggingMedia(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
   };
 
   const handleMoveSlide = (idx: number, dir: -1 | 1) => {
@@ -252,12 +371,13 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
     }
   };
 
-  const objectPosClass =
-    draft.objectPosition === 'top'
-      ? 'object-top'
-      : draft.objectPosition === 'bottom'
-      ? 'object-bottom'
-      : 'object-center';
+  const activePreviewPos: BannerSlidePosition = activePreviewSlide
+    ? getSlidePosition(draft, activePreviewSlide.id)
+    : DEFAULT_SLIDE_POSITION;
+  const activePreviewMediaStyle = getBannerMediaTransformStyle(activePreviewPos);
+  const isActivePreviewMoved =
+    Boolean(activePreviewSlide && draft.slidePositions?.[activePreviewSlide.id]) &&
+    hasCustomSlidePosition(activePreviewPos);
 
   const previewHeightPx = previewMode === 'mobile' ? draft.heightMobile : draft.heightDesktop;
   const scaledPreviewHeight = Math.min(260, Math.max(96, Math.round(previewHeightPx * 0.65)));
@@ -383,36 +503,110 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
               }`}
             >
               <div
-                className="mx-auto rounded-2xl overflow-hidden bg-slate-900 border border-slate-300 relative transition-all flex items-center justify-center"
+                ref={previewStageRef}
+                onPointerDown={handlePreviewPointerDown}
+                onPointerMove={handlePreviewPointerMove}
+                onPointerUp={handlePreviewPointerEnd}
+                onPointerCancel={handlePreviewPointerEnd}
+                className={`mx-auto rounded-2xl overflow-hidden bg-slate-900 border relative transition-[width,height] flex items-center justify-center select-none touch-none ${
+                  activePreviewSlide
+                    ? isDraggingMedia
+                      ? 'cursor-grabbing border-blue-500 ring-2 ring-blue-400/50'
+                      : 'cursor-grab border-slate-300 hover:border-blue-400'
+                    : 'border-slate-300'
+                }`}
                 style={{
                   width: `${draft.widthPercent}%`,
                   height: `${scaledPreviewHeight}px`
                 }}
+                title={
+                  activePreviewSlide
+                    ? 'Nhấn giữ chuột bàn tay và kéo lên/xuống, trái/phải để căn ảnh vừa khung'
+                    : undefined
+                }
               >
                 {activePreviewSlide ? (
                   <>
                     {activePreviewSlide.mediaType === 'video' ? (
                       <video
+                        ref={previewVideoRef}
                         key={activePreviewSlide.id}
                         src={activePreviewSlide.imageUrl}
                         autoPlay
                         loop
                         muted
                         playsInline
-                        className={`w-full h-full ${
+                        draggable={false}
+                        style={activePreviewMediaStyle}
+                        className={`w-full h-full pointer-events-none select-none ${
                           draft.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                        } ${objectPosClass}`}
+                        }`}
                       />
+                    ) : activePreviewSlide.preserveFullGraphic ? (
+                      <div
+                        className="relative w-full h-full pointer-events-none select-none"
+                        style={{
+                          background:
+                            'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
+                        }}
+                      >
+                        <img
+                          src={activePreviewSlide.imageUrl}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                        />
+                        <img
+                          ref={previewImgRef}
+                          src={activePreviewSlide.imageUrl}
+                          alt={activePreviewSlide.label}
+                          draggable={false}
+                          style={activePreviewMediaStyle}
+                          className="relative z-[1] w-full h-full object-contain pointer-events-none select-none"
+                        />
+                      </div>
                     ) : (
                       <img
+                        ref={previewImgRef}
                         src={activePreviewSlide.imageUrl}
                         alt={activePreviewSlide.label}
-                        className={`w-full h-full ${
+                        draggable={false}
+                        style={activePreviewMediaStyle}
+                        className={`w-full h-full pointer-events-none select-none ${
                           draft.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                        } ${objectPosClass}`}
+                        }`}
                       />
                     )}
-                    <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/65 text-white text-[10px] font-bold flex items-center gap-1">
+
+                    {/* Subtle alignment guides while dragging */}
+                    {isDraggingMedia && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 z-10 border-2 border-dashed border-white/80"
+                      >
+                        <div className="absolute inset-x-0 top-1/2 h-px bg-white/45" />
+                        <div className="absolute inset-y-0 left-1/2 w-px bg-white/45" />
+                      </div>
+                    )}
+
+                    {/* Hand-drag hint pill */}
+                    <div
+                      className={`pointer-events-none absolute top-2 left-2 z-20 px-2.5 py-1 rounded-full text-[10.5px] font-bold flex items-center gap-1.5 shadow-sm transition ${
+                        isDraggingMedia
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-950/70 text-white/95'
+                      }`}
+                    >
+                      <Hand className="w-3 h-3 shrink-0" />
+                      <span>
+                        {isDraggingMedia
+                          ? `Đang căn khung · Ngang ${Math.round(activePreviewPos.posX)}% · Dọc ${Math.round(activePreviewPos.posY)}%`
+                          : 'Giữ chuột bàn tay kéo lên/xuống · trái/phải'}
+                      </span>
+                    </div>
+
+                    <div className="pointer-events-none absolute bottom-2 left-2 z-20 px-2 py-0.5 rounded-md bg-slate-950/65 text-white text-[10px] font-bold flex items-center gap-1">
                       {activePreviewSlide.mediaType === 'video' && <Film className="w-3 h-3 text-emerald-300" />}
                       {activePreviewSlide.mediaType === 'gif' && <Sparkles className="w-3 h-3 text-amber-300" />}
                       <span>{activePreviewSlide.label}</span>
@@ -425,6 +619,77 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                 )}
               </div>
             </div>
+
+            {/* Per-slide hand-drag Zoom & Reset Toolbar */}
+            {activePreviewSlide && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px]">
+                <div className="flex items-center gap-1.5 text-slate-700 font-bold">
+                  <Hand className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>Thu phóng ảnh này:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveSlidePosition(activePreviewSlide.id, {
+                        ...activePreviewPos,
+                        scale: Math.max(0.5, Math.round((activePreviewPos.scale - 0.05) * 100) / 100)
+                      })
+                    }
+                    className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                    title="Thu nhỏ 5%"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2}
+                    step={0.02}
+                    value={activePreviewPos.scale}
+                    onChange={(e) =>
+                      updateActiveSlidePosition(activePreviewSlide.id, {
+                        ...activePreviewPos,
+                        scale: Number(e.target.value)
+                      })
+                    }
+                    className="w-24 sm:w-32 accent-blue-600 cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateActiveSlidePosition(activePreviewSlide.id, {
+                        ...activePreviewPos,
+                        scale: Math.min(2, Math.round((activePreviewPos.scale + 0.05) * 100) / 100)
+                      })
+                    }
+                    className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                    title="Phóng to 5%"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="tabular-nums font-extrabold text-blue-700 min-w-[38px]">
+                    {Math.round(activePreviewPos.scale * 100)}%
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[10.5px] font-semibold text-slate-500 tabular-nums">
+                    Vị trí: {Math.round(activePreviewPos.posX)}% / {Math.round(activePreviewPos.posY)}%
+                    {(activePreviewPos.offsetX !== 0 || activePreviewPos.offsetY !== 0) &&
+                      ` (dịch ${activePreviewPos.offsetX > 0 ? '+' : ''}${Math.round(activePreviewPos.offsetX)}%, ${activePreviewPos.offsetY > 0 ? '+' : ''}${Math.round(activePreviewPos.offsetY)}%)`}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!isActivePreviewMoved}
+                    onClick={() => handleResetActiveSlidePosition(activePreviewSlide.id)}
+                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Đưa ảnh đang chọn về chính giữa mặc định"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Căn giữa lại</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {previewSlides.length > 1 && (
               <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -620,11 +885,11 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
             )}
           </div>
 
-          {/* Section 2: Manage & Delete Default 4-Season Banner Images */}
+          {/* Section 2: Manage & Delete Default Banner Images */}
           <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                2. Quản lý 4 ảnh 4 mùa mặc định ({visibleDefaultSlides.length}/{HERO_BANNER_SLIDES.length} đang bật)
+                2. Quản lý ảnh Banner mặc định ({visibleDefaultSlides.length}/{HERO_BANNER_SLIDES.length} đang bật)
               </h4>
               <div className="flex items-center gap-1.5">
                 {visibleDefaultSlides.length > 0 && (
@@ -634,7 +899,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                     className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
-                    <span>Xóa cả 4 ảnh mặc định</span>
+                    <span>Xóa cả {HERO_BANNER_SLIDES.length} ảnh mặc định</span>
                   </button>
                 )}
                 {draft.hiddenDefaultIds.length > 0 && (
@@ -644,7 +909,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                     className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Bật lại cả 4 ảnh</span>
+                    <span>Bật lại cả {HERO_BANNER_SLIDES.length} ảnh</span>
                   </button>
                 )}
               </div>
@@ -662,11 +927,17 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                         : 'border-slate-200 bg-white'
                     }`}
                   >
-                    <div className="relative h-16 rounded-lg overflow-hidden bg-slate-900">
+                    <div
+                      className={`relative h-16 rounded-lg overflow-hidden ${
+                        slide.preserveFullGraphic ? 'bg-sky-50' : 'bg-slate-900'
+                      }`}
+                    >
                       <img
                         src={slide.bannerImage}
                         alt={slide.shortLabel}
-                        className={`w-full h-full object-cover ${isDeleted ? 'grayscale' : ''}`}
+                        className={`w-full h-full ${
+                          slide.preserveFullGraphic ? 'object-contain' : 'object-cover'
+                        } ${isDeleted ? 'grayscale' : ''}`}
                       />
                       {isDeleted && (
                         <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center">
@@ -676,7 +947,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                     </div>
                     <div className="flex items-center justify-between gap-1 px-0.5">
                       <span className="text-[11px] font-extrabold text-slate-800 truncate">
-                        Mùa {slide.shortLabel}
+                        {slide.kind === 'season' ? `Mùa ${slide.shortLabel}` : slide.shortLabel}
                       </span>
                       <button
                         type="button"
@@ -892,7 +1163,25 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                     <button
                       key={pos.id}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, objectPosition: pos.id }))}
+                      onClick={() => {
+                        const targetY = pos.id === 'top' ? 0 : pos.id === 'bottom' ? 100 : 50;
+                        setDraft((prev) => {
+                          const nextPositions = { ...(prev.slidePositions || {}) };
+                          if (activePreviewSlide) {
+                            const cur = getSlidePosition(prev, activePreviewSlide.id);
+                            nextPositions[activePreviewSlide.id] = {
+                              ...cur,
+                              posY: targetY,
+                              offsetY: 0
+                            };
+                          }
+                          return {
+                            ...prev,
+                            objectPosition: pos.id,
+                            slidePositions: nextPositions
+                          };
+                        });
+                      }}
                       className={`min-h-[34px] px-2 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
                         draft.objectPosition === pos.id
                           ? 'bg-indigo-600 text-white border-indigo-600'

@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { ambientSoundEngine, SoundTrackId } from '../utils/ambientSoundEngine';
 import bannerXuanImg from '../assets/images/banner_season_xuan_1795863532077.jpg';
-import bannerHaImg from '../assets/images/banner_season_ha_1795863532356.jpg';
 import bannerThuImg from '../assets/images/banner_season_thu_1795863533105.jpg';
 import bannerDongImg from '../assets/images/banner_season_dong_1795863534556.jpg';
+
+export const BRAND_MAIN_BANNER_IMAGE = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.png';
 
 export type SeasonThemeId = 'xuan' | 'ha' | 'thu' | 'dong';
 export type UiScaleMode = 'normal' | 'large';
@@ -27,12 +28,13 @@ export interface SeasonThemeMeta {
 
 export interface HeroBannerSlide {
   id: string;
-  kind: 'season' | 'sport';
+  kind: 'brand' | 'season' | 'sport';
   seasonId: SeasonThemeId;
   shortLabel: string;
   alt: string;
   bannerImage: string;
   objectPosition: string;
+  preserveFullGraphic?: boolean;
   recommendedTrack: SoundTrackId;
   swatchPrimary: string;
   swatchSecondary: string;
@@ -65,7 +67,7 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     heroDescription:
       'Kết hợp sinh động kho 308+ hình ảnh SGK, sơ đồ đội hình chuẩn 5 khối và chuỗi trò chơi vận động gắn liền giao tiếp – hợp tác.',
     quote: 'Mỗi động tác đúng kỹ thuật là một bước trưởng thành trong ý thức rèn luyện của trẻ.',
-    bannerImage: bannerHaImg,
+    bannerImage: BRAND_MAIN_BANNER_IMAGE,
     recommendedTrack: 'ha_waves',
     swatchPrimary: '#0369A1',
     swatchSecondary: '#1D4ED8',
@@ -110,7 +112,20 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
 ];
 
 export const HERO_BANNER_SLIDES: HeroBannerSlide[] = [
-  ...SEASON_THEMES.map((t) => ({
+  {
+    id: 'pe_smart_plan',
+    kind: 'brand',
+    seasonId: 'xuan',
+    shortLabel: 'PE Smart Plan 2.0',
+    alt: 'PE SMART PLAN 2.0 — Soạn giáo án Giáo dục thể chất nhẹ nhàng hơn',
+    bannerImage: BRAND_MAIN_BANNER_IMAGE,
+    objectPosition: 'object-center',
+    preserveFullGraphic: true,
+    recommendedTrack: 'xuan_flute',
+    swatchPrimary: '#047857',
+    swatchSecondary: '#0369A1',
+  },
+  ...SEASON_THEMES.filter((t) => t.id !== 'ha').map((t) => ({
     id: t.id,
     kind: 'season' as const,
     seasonId: t.id,

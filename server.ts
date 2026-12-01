@@ -4002,6 +4002,14 @@ interface StoredCustomBannerSlide {
   mediaType: StoredBannerMediaType;
 }
 
+interface StoredBannerSlidePosition {
+  posX: number;
+  posY: number;
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
 interface StoredBannerConfig {
   widthPercent: number;
   heightDesktop: number;
@@ -4015,6 +4023,7 @@ interface StoredBannerConfig {
   showInFooter: boolean;
   footerCaption: string;
   customSlides: StoredCustomBannerSlide[];
+  slidePositions?: Record<string, StoredBannerSlidePosition>;
   updatedAt: number;
 }
 
@@ -4031,10 +4040,11 @@ const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   showInFooter: true,
   footerCaption: '',
   customSlides: [],
+  slidePositions: {},
   updatedAt: 0
 };
 
-const VALID_DEFAULT_BANNER_IDS = new Set(['xuan', 'ha', 'thu', 'dong']);
+const VALID_DEFAULT_BANNER_IDS = new Set(['pe_smart_plan', 'xuan', 'thu', 'dong']);
 
 let bannerConfigCache: StoredBannerConfig | null = null;
 
@@ -4063,6 +4073,13 @@ function isSafeBannerImageUrl(url: string): boolean {
   // Safe short looping videos (~5s MP4/WebM)
   if (/^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
     return trimmed.length <= 16_000_000;
+  }
+  // Safe local static asset paths
+  if (
+    !trimmed.includes('..') &&
+    /^\/assets\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|gif|mp4|webm)$/i.test(trimmed)
+  ) {
+    return trimmed.length <= 512;
   }
   // Safe HTTPS external media URLs
   if (trimmed.length <= 1024) {
@@ -4123,6 +4140,33 @@ function sanitizeBannerConfig(raw: any): StoredBannerConfig {
     customSlides.push({ id, label, imageUrl, mediaType });
   }
 
+  const clampFloat = (val: any, min: number, max: number, fallback: number, decimals = 1): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    const clamped = Math.min(max, Math.max(min, n));
+    const factor = Math.pow(10, decimals);
+    return Math.round(clamped * factor) / factor;
+  };
+
+  const slidePositions: Record<string, StoredBannerSlidePosition> = {};
+  const rawPositions = raw?.slidePositions;
+  if (rawPositions && typeof rawPositions === 'object' && !Array.isArray(rawPositions)) {
+    const entries = Object.entries(rawPositions).slice(0, 16);
+    for (const [key, val] of entries) {
+      const cleanKey = String(key || '').trim();
+      if (!/^[a-zA-Z0-9_-]{2,48}$/.test(cleanKey)) continue;
+      if (!val || typeof val !== 'object') continue;
+      const p = val as Record<string, any>;
+      slidePositions[cleanKey] = {
+        posX: clampFloat(p.posX, 0, 100, 50, 1),
+        posY: clampFloat(p.posY, 0, 100, 50, 1),
+        offsetX: clampFloat(p.offsetX, -45, 45, 0, 1),
+        offsetY: clampFloat(p.offsetY, -45, 45, 0, 1),
+        scale: clampFloat(p.scale, 0.5, 2, 1, 2)
+      };
+    }
+  }
+
   return {
     widthPercent: clampInt(raw?.widthPercent, 40, 100, DEFAULT_STORED_BANNER_CONFIG.widthPercent),
     heightDesktop: clampInt(raw?.heightDesktop, 140, 560, DEFAULT_STORED_BANNER_CONFIG.heightDesktop),
@@ -4146,6 +4190,7 @@ function sanitizeBannerConfig(raw: any): StoredBannerConfig {
     showInFooter,
     footerCaption,
     customSlides,
+    slidePositions,
     updatedAt: Number(raw?.updatedAt) || Date.now()
   };
 }

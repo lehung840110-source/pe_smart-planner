@@ -9,6 +9,22 @@ export interface CustomBannerSlide {
   mediaType: BannerMediaType;
 }
 
+export interface BannerSlidePosition {
+  posX: number;
+  posY: number;
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
+export const DEFAULT_SLIDE_POSITION: BannerSlidePosition = {
+  posX: 50,
+  posY: 50,
+  offsetX: 0,
+  offsetY: 0,
+  scale: 1
+};
+
 export interface BannerCustomConfig {
   widthPercent: number;
   heightDesktop: number;
@@ -22,6 +38,7 @@ export interface BannerCustomConfig {
   showInFooter: boolean;
   footerCaption: string;
   customSlides: CustomBannerSlide[];
+  slidePositions?: Record<string, BannerSlidePosition>;
   updatedAt: number;
 }
 
@@ -38,11 +55,12 @@ export const DEFAULT_BANNER_CONFIG: BannerCustomConfig = {
   showInFooter: true,
   footerCaption: '',
   customSlides: [],
+  slidePositions: {},
   updatedAt: 0
 };
 
 const BANNER_CONFIG_DB_KEY = 'gdtc_custom_banner_config_v1';
-const VALID_DEFAULT_IDS = new Set(['xuan', 'ha', 'thu', 'dong']);
+const VALID_DEFAULT_IDS = new Set(['pe_smart_plan', 'xuan', 'thu', 'dong']);
 export const BANNER_CONFIG_EVENT = 'gdtc_banner_config_updated';
 
 export function inferBannerMediaType(url: string, declared?: any): BannerMediaType {
@@ -67,6 +85,12 @@ export function isValidBannerMediaUrl(url: string): boolean {
   }
   if (/^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
     return trimmed.length <= 16_000_000;
+  }
+  if (
+    !trimmed.includes('..') &&
+    /^\/assets\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|gif|mp4|webm)$/i.test(trimmed)
+  ) {
+    return trimmed.length <= 512;
   }
   if (trimmed.length <= 1024) {
     try {
@@ -118,6 +142,33 @@ export function normalizeBannerConfig(raw: any): BannerCustomConfig {
     customSlides.push({ id, label, imageUrl, mediaType });
   }
 
+  const clampFloat = (val: any, min: number, max: number, fallback: number, decimals = 1): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    const clamped = Math.min(max, Math.max(min, n));
+    const factor = Math.pow(10, decimals);
+    return Math.round(clamped * factor) / factor;
+  };
+
+  const slidePositions: Record<string, BannerSlidePosition> = {};
+  const rawPositions = raw?.slidePositions;
+  if (rawPositions && typeof rawPositions === 'object' && !Array.isArray(rawPositions)) {
+    const entries = Object.entries(rawPositions).slice(0, 16);
+    for (const [key, val] of entries) {
+      const cleanKey = String(key || '').trim();
+      if (!/^[a-zA-Z0-9_-]{2,48}$/.test(cleanKey)) continue;
+      if (!val || typeof val !== 'object') continue;
+      const p = val as Record<string, any>;
+      slidePositions[cleanKey] = {
+        posX: clampFloat(p.posX, 0, 100, 50, 1),
+        posY: clampFloat(p.posY, 0, 100, 50, 1),
+        offsetX: clampFloat(p.offsetX, -45, 45, 0, 1),
+        offsetY: clampFloat(p.offsetY, -45, 45, 0, 1),
+        scale: clampFloat(p.scale, 0.5, 2, 1, 2)
+      };
+    }
+  }
+
   return {
     widthPercent: clamp(raw?.widthPercent, 40, 100, DEFAULT_BANNER_CONFIG.widthPercent),
     heightDesktop: clamp(raw?.heightDesktop, 140, 560, DEFAULT_BANNER_CONFIG.heightDesktop),
@@ -147,7 +198,174 @@ export function normalizeBannerConfig(raw: any): BannerCustomConfig {
       .trim()
       .slice(0, 140),
     customSlides,
+    slidePositions,
     updatedAt: Number(raw?.updatedAt) || 0
+  };
+}
+
+export function getSlidePosition(
+  config: BannerCustomConfig,
+  slideId: string
+): BannerSlidePosition {
+  const saved = config.slidePositions?.[slideId];
+  if (saved) {
+    return {
+      posX: Number.isFinite(saved.posX) ? saved.posX : 50,
+      posY: Number.isFinite(saved.posY) ? saved.posY : 50,
+      offsetX: Number.isFinite(saved.offsetX) ? saved.offsetX : 0,
+      offsetY: Number.isFinite(saved.offsetY) ? saved.offsetY : 0,
+      scale: Number.isFinite(saved.scale) ? saved.scale : 1
+    };
+  }
+  const fallbackY =
+    config.objectPosition === 'top' ? 0 : config.objectPosition === 'bottom' ? 100 : 50;
+  return {
+    posX: 50,
+    posY: fallbackY,
+    offsetX: 0,
+    offsetY: 0,
+    scale: 1
+  };
+}
+
+export function hasCustomSlidePosition(pos: BannerSlidePosition): boolean {
+  return (
+    Math.abs(pos.posX - 50) > 0.1 ||
+    Math.abs(pos.posY - 50) > 0.1 ||
+    Math.abs(pos.offsetX) > 0.1 ||
+    Math.abs(pos.offsetY) > 0.1 ||
+    Math.abs(pos.scale - 1) > 0.01
+  );
+}
+
+export function getBannerMediaTransformStyle(pos: BannerSlidePosition): {
+  objectPosition: string;
+  transform?: string;
+  transformOrigin?: string;
+} {
+  const needsTransform =
+    Math.abs(pos.offsetX) > 0.05 ||
+    Math.abs(pos.offsetY) > 0.05 ||
+    Math.abs(pos.scale - 1) > 0.005;
+
+  return {
+    objectPosition: `${pos.posX}% ${pos.posY}%`,
+    ...(needsTransform
+      ? {
+          transform: `translate(${pos.offsetX}%, ${pos.offsetY}%) scale(${pos.scale})`,
+          transformOrigin: 'center center'
+        }
+      : {})
+  };
+}
+
+function solveAxisDrag(
+  startPosPct: number,
+  startOffsetPct: number,
+  deltaPx: number,
+  containerSize: number,
+  overflowPx: number,
+  scale: number,
+  axisLocked: boolean
+): { posPct: number; offsetPct: number } {
+  if (axisLocked) {
+    return { posPct: startPosPct, offsetPct: startOffsetPct };
+  }
+  let remPx = deltaPx;
+  let offsetPct = startOffsetPct;
+  let posPct = startPosPct;
+
+  // 1. Unwind existing translate offset back toward 0 before panning focal point
+  if (offsetPct !== 0 && overflowPx > 4) {
+    const offsetPx = (offsetPct / 100) * containerSize;
+    if (Math.sign(offsetPx) !== Math.sign(remPx)) {
+      const combined = offsetPx + remPx;
+      if (Math.sign(combined) === Math.sign(offsetPx) && Math.abs(combined) > 0.5) {
+        return {
+          posPct,
+          offsetPct: Math.min(45, Math.max(-45, Math.round((combined / containerSize) * 1000) / 10))
+        };
+      }
+      remPx = combined;
+      offsetPct = 0;
+    }
+  }
+
+  // 2. Consume overflow smoothly via CSS object-position (0%..100%)
+  if (overflowPx > 4) {
+    const effOverflow = overflowPx * scale;
+    const rawPos = posPct - (remPx / effOverflow) * 100;
+    if (rawPos < 0) {
+      posPct = 0;
+      remPx = (-rawPos / 100) * effOverflow;
+    } else if (rawPos > 100) {
+      posPct = 100;
+      remPx = -((rawPos - 100) / 100) * effOverflow;
+    } else {
+      posPct = Math.round(rawPos * 10) / 10;
+      remPx = 0;
+    }
+  }
+
+  // 3. Apply remaining drag to translate offset so both horizontal & vertical dragging always respond
+  if (Math.abs(remPx) > 0.01) {
+    const maxOffset = overflowPx > 4 && scale <= 1 ? 25 : 45;
+    const rawOff = offsetPct + (remPx / containerSize) * 100;
+    const snapped = Math.abs(rawOff) < 1.2 ? 0 : rawOff;
+    offsetPct = Math.min(maxOffset, Math.max(-maxOffset, Math.round(snapped * 10) / 10));
+  }
+
+  return { posPct, offsetPct };
+}
+
+export function computeDraggedSlidePosition(params: {
+  startPos: BannerSlidePosition;
+  dxPx: number;
+  dyPx: number;
+  containerW: number;
+  containerH: number;
+  mediaNaturalW: number;
+  mediaNaturalH: number;
+  objectFit: 'cover' | 'contain';
+}): BannerSlidePosition {
+  const { startPos, dxPx, dyPx, containerW, containerH, mediaNaturalW, mediaNaturalH, objectFit } =
+    params;
+  const cw = Math.max(1, containerW);
+  const ch = Math.max(1, containerH);
+  const nw = mediaNaturalW > 0 ? mediaNaturalW : cw;
+  const nh = mediaNaturalH > 0 ? mediaNaturalH : ch;
+  const scale = Math.min(2, Math.max(0.5, startPos.scale || 1));
+
+  let overflowX = 0;
+  let overflowY = 0;
+  if (objectFit === 'cover') {
+    const fitRatio = Math.max(cw / nw, ch / nh);
+    overflowX = Math.max(0, nw * fitRatio - cw);
+    overflowY = Math.max(0, nh * fitRatio - ch);
+  }
+
+  const lockX =
+    overflowX <= 4 &&
+    startPos.offsetX === 0 &&
+    scale <= 1 &&
+    Math.abs(dxPx) < 12 &&
+    Math.abs(dyPx) > 12;
+  const lockY =
+    overflowY <= 4 &&
+    startPos.offsetY === 0 &&
+    scale <= 1 &&
+    Math.abs(dyPx) < 12 &&
+    Math.abs(dxPx) > 12;
+
+  const resX = solveAxisDrag(startPos.posX, startPos.offsetX, dxPx, cw, overflowX, scale, lockX);
+  const resY = solveAxisDrag(startPos.posY, startPos.offsetY, dyPx, ch, overflowY, scale, lockY);
+
+  return {
+    posX: resX.posPct,
+    posY: resY.posPct,
+    offsetX: resX.offsetPct,
+    offsetY: resY.offsetPct,
+    scale
   };
 }
 

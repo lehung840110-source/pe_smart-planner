@@ -24,6 +24,8 @@ import {
   BannerCustomConfig,
   BannerMediaType,
   DEFAULT_BANNER_CONFIG,
+  getBannerMediaTransformStyle,
+  getSlidePosition,
   loadCachedBannerConfig,
   fetchServerBannerConfig
 } from '../services/bannerConfigService';
@@ -44,6 +46,7 @@ interface FooterSlideItem {
   label: string;
   imageUrl: string;
   mediaType: BannerMediaType;
+  preserveFullGraphic?: boolean;
 }
 
 export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
@@ -113,7 +116,8 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
       id: s.id,
       label: s.shortLabel,
       imageUrl: s.bannerImage,
-      mediaType: 'image'
+      mediaType: 'image',
+      preserveFullGraphic: s.preserveFullGraphic
     }));
 
     if (customList.length > 0 && bannerConfig.displayMode === 'custom_only') {
@@ -135,12 +139,9 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
   }, [bannerConfig.showInFooter, slides.length]);
 
   const activeSlide = slides[slideIdx] || slides[0] || null;
-  const objectPosClass =
-    bannerConfig.objectPosition === 'top'
-      ? 'object-top'
-      : bannerConfig.objectPosition === 'bottom'
-      ? 'object-bottom'
-      : 'object-center';
+  const activeSlideMediaStyle = activeSlide
+    ? getBannerMediaTransformStyle(getSlidePosition(bannerConfig, activeSlide.id))
+    : undefined;
 
   const footerBannerStyle = {
     '--footer-banner-h-mobile': `${bannerConfig.footerHeightMobile}px`,
@@ -176,10 +177,38 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                 loop
                 muted
                 playsInline
+                style={activeSlideMediaStyle}
                 className={`w-full h-full ${
                   bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                } ${objectPosClass}`}
+                }`}
               />
+            ) : activeSlide.preserveFullGraphic ? (
+              <div
+                className="relative w-full h-full"
+                style={{
+                  background:
+                    'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
+                }}
+              >
+                <img
+                  src={activeSlide.imageUrl}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                />
+                <img
+                  src={activeSlide.imageUrl}
+                  alt={activeSlide.label}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  style={activeSlideMediaStyle}
+                  className="relative z-[1] w-full h-full object-contain"
+                />
+              </div>
             ) : (
               <img
                 src={activeSlide.imageUrl}
@@ -187,9 +216,10 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
+                style={activeSlideMediaStyle}
                 className={`w-full h-full ${
                   bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                } ${objectPosClass}`}
+                }`}
               />
             )}
 
