@@ -910,7 +910,9 @@ export function localRedeemLicenseKey(
 
 export function localConsumeWeekDownload(
   token: string | null,
-  week: number
+  week: number,
+  source?: string,
+  extraUsedWeeks?: number[]
 ): {
   success: boolean;
   allowed: boolean;
@@ -935,14 +937,54 @@ export function localConsumeWeekDownload(
     return { success: true, allowed: true, user: pub };
   }
   const cachedCfg = loadCachedAppConfig();
-  if (
-    cachedCfg.allowFreeAllWeeksDownload ||
-    cachedCfg.allowFreeCurrentWeekDownload ||
-    cachedCfg.allowFreeConsecutiveWeeksDownload
-  ) {
-    return { success: true, allowed: true, user: pub };
-  }
-  if (pub.planTier !== 'paid' || pub.hasFullAccess === false) {
+  const isLibrarySource =
+    source === 'weekly_library' || source === 'oer_search' || source === 'oer_upload_prep';
+  const hasPaidAccess = pub.planTier === 'paid' && pub.hasFullAccess !== false;
+
+  if (!hasPaidAccess) {
+    if (isLibrarySource) {
+      if (!cachedCfg.allowFreeLibraryDownload) {
+        return {
+          success: false,
+          allowed: false,
+          error:
+            'Tải giáo án trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí. Vui lòng chờ Quản trị viên mở khóa hoặc nâng cấp gói.'
+        };
+      }
+      if (!cachedCfg.allowFreeAllWeeksDownload) {
+        const freeLimit = cachedCfg.allowFreeConsecutiveWeeksDownload
+          ? Math.max(1, Number(cachedCfg.freeConsecutiveWeeksCount) || 4)
+          : cachedCfg.allowFreeCurrentWeekDownload
+          ? 1
+          : Math.max(1, Number(cachedCfg.freeConsecutiveWeeksCount) || 4);
+        const usedWeeks = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(pub.createdWeeks) ? pub.createdWeeks : []),
+              ...(Array.isArray(pub.downloadedWeeks) ? pub.downloadedWeeks : []),
+              ...(Array.isArray(extraUsedWeeks) ? extraUsedWeeks : [])
+            ].filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)
+          )
+        );
+        if (!usedWeeks.includes(week) && usedWeeks.length >= freeLimit) {
+          return {
+            success: false,
+            allowed: false,
+            error: `Tài khoản miễn phí đã dùng hết ${usedWeeks.length}/${freeLimit} tuần theo chính sách trải nghiệm miễn phí. Vui lòng liên hệ Quản trị viên hoặc nâng cấp gói để tải thêm.`
+          };
+        }
+      }
+      return { success: true, allowed: true, user: pub };
+    }
+
+    if (
+      cachedCfg.allowFreeAllWeeksDownload ||
+      cachedCfg.allowFreeCurrentWeekDownload ||
+      cachedCfg.allowFreeConsecutiveWeeksDownload
+    ) {
+      return { success: true, allowed: true, user: pub };
+    }
+
     return {
       success: false,
       allowed: false,

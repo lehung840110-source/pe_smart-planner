@@ -1,7 +1,26 @@
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  isFirebaseAdminUser,
+  isFirestoreQuotaExceededError,
+  isFirestoreWriteQuotaExhausted,
+  markFirestoreWriteQuotaExhausted,
+  signInFirebaseAdminPopup
+} from '../firebase';
+
 export type AnnouncementTone = 'info' | 'success' | 'warning' | 'holiday';
 
 export interface LiveAppConfig {
   // Feature Flags & Free Experience Unlocks
+  allowFreeLibraryDownload: boolean;
   allowFreeCurrentWeekDownload: boolean;
   allowFreeConsecutiveWeeksDownload: boolean;
   freeConsecutiveWeeksCount: number;
@@ -37,6 +56,8 @@ export interface LiveAppConfig {
 }
 
 export const DEFAULT_APP_CONFIG: LiveAppConfig = {
+  // LOCKED by default: Free accounts cannot download directly from Library until Admin opens it
+  allowFreeLibraryDownload: false,
   allowFreeCurrentWeekDownload: true,
   allowFreeConsecutiveWeeksDownload: true,
   freeConsecutiveWeeksCount: 4,
@@ -70,8 +91,11 @@ export const DEFAULT_APP_CONFIG: LiveAppConfig = {
   updatedAt: 0
 };
 
-export const APP_CONFIG_STORAGE_KEY = 'gdtc_live_app_config_v1';
+export const APP_CONFIG_STORAGE_KEY = 'gdtc_live_app_config_v2';
 export const APP_CONFIG_UPDATED_EVENT = 'gdtc_live_app_config_updated';
+
+const FIRESTORE_SETTINGS_COLLECTION = 'app_settings';
+const FIRESTORE_SETTINGS_DOC_ID = 'live_config';
 
 function clampInt(val: unknown, fallback: number, min: number, max: number): number {
   const n = Number(val);
@@ -87,6 +111,10 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
     toneRaw === 'success' || toneRaw === 'warning' || toneRaw === 'holiday' ? toneRaw : 'info';
 
   return {
+    allowFreeLibraryDownload:
+      typeof raw.allowFreeLibraryDownload === 'boolean'
+        ? raw.allowFreeLibraryDownload
+        : d.allowFreeLibraryDownload,
     allowFreeCurrentWeekDownload:
       typeof raw.allowFreeCurrentWeekDownload === 'boolean'
         ? raw.allowFreeCurrentWeekDownload
@@ -159,7 +187,45 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
       typeof raw.maintenanceMessage === 'string' && raw.maintenanceMessage.trim()
         ? raw.maintenanceMessage.trim().slice(0, 280)
         : d.maintenanceMessage,
-    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0
+    updatedAt: Number.isFinite(Number(raw.updatedAt))
+      ? Number(raw.updatedAt)
+      : Number.isFinite(Number((raw as any).updatedAtMs))
+      ? Number((raw as any).updatedAtMs)
+      : 0
+  };
+}
+
+function buildFirestoreSettingsPayload(cfg: LiveAppConfig, uid: string) {
+  return {
+    allowFreeLibraryDownload: Boolean(cfg.allowFreeLibraryDownload),
+    allowFreeCurrentWeekDownload: Boolean(cfg.allowFreeCurrentWeekDownload),
+    allowFreeConsecutiveWeeksDownload: Boolean(cfg.allowFreeConsecutiveWeeksDownload),
+    freeConsecutiveWeeksCount: clampInt(cfg.freeConsecutiveWeeksCount, 4, 1, 10),
+    allowFreeAllWeeksDownload: Boolean(cfg.allowFreeAllWeeksDownload),
+    allowGuestPreviewWithoutLogin: Boolean(cfg.allowGuestPreviewWithoutLogin),
+    appName: (cfg.appName || DEFAULT_APP_CONFIG.appName).slice(0, 60),
+    appVersionBadge: (cfg.appVersionBadge || '').slice(0, 20),
+    appSubtitle: (cfg.appSubtitle || DEFAULT_APP_CONFIG.appSubtitle).slice(0, 120),
+    footerDescription: (cfg.footerDescription || '').slice(0, 320),
+    authorName: (cfg.authorName || DEFAULT_APP_CONFIG.authorName).slice(0, 80),
+    authorOrg: (cfg.authorOrg || '').slice(0, 120),
+    announcementEnabled: Boolean(cfg.announcementEnabled),
+    announcementText: (cfg.announcementText || '').slice(0, 260),
+    announcementTone: cfg.announcementTone,
+    trialDurationDays: clampInt(cfg.trialDurationDays, 120, 1, 3650),
+    priceWeekVnd: clampInt(cfg.priceWeekVnd, 20000, 0, 10_000_000),
+    priceMonthVnd: clampInt(cfg.priceMonthVnd, 80000, 0, 20_000_000),
+    priceSemesterVnd: clampInt(cfg.priceSemesterVnd, 360000, 0, 30_000_000),
+    priceFullYearVnd: clampInt(cfg.priceFullYearVnd, 700000, 0, 50_000_000),
+    bankCode: (cfg.bankCode || 'VCB').slice(0, 16),
+    bankName: (cfg.bankName || 'Vietcombank').slice(0, 60),
+    bankAccountNumber: (cfg.bankAccountNumber || '0271000960686').slice(0, 32),
+    bankAccountHolder: (cfg.bankAccountHolder || 'Lê Quốc Hưng').slice(0, 80),
+    bankAccountHolderAscii: (cfg.bankAccountHolderAscii || 'LE QUOC HUNG').slice(0, 60),
+    maintenanceMode: Boolean(cfg.maintenanceMode),
+    maintenanceMessage: (cfg.maintenanceMessage || DEFAULT_APP_CONFIG.maintenanceMessage).slice(0, 280),
+    updatedAtMs: Math.max(0, Math.round(cfg.updatedAt || Date.now())),
+    updatedByUid: uid.slice(0, 128)
   };
 }
 
@@ -184,21 +250,129 @@ export function saveCachedAppConfig(config: LiveAppConfig): void {
   }
 }
 
-export async function fetchServerAppConfig(): Promise<LiveAppConfig | null> {
+export async function fetchFirestoreAppConfig(): Promise<LiveAppConfig | null> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   try {
-    const res = await fetch('/api/app-config', { method: 'GET' });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.success && data?.config) {
-      const normalized = normalizeAppConfig(data.config);
-      saveCachedAppConfig(normalized);
-      return normalized;
-    }
-    return null;
+    const ref = doc(db, FIRESTORE_SETTINGS_COLLECTION, FIRESTORE_SETTINGS_DOC_ID);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return normalizeAppConfig({
+      ...(data as Partial<LiveAppConfig>),
+      updatedAt: Number(data.updatedAtMs) || 0
+    });
   } catch {
     return null;
   }
+}
+
+export function subscribeFirestoreAppConfig(
+  onUpdate: (config: LiveAppConfig) => void
+): () => void {
+  try {
+    const ref = doc(db, FIRESTORE_SETTINGS_COLLECTION, FIRESTORE_SETTINGS_DOC_ID);
+    return onSnapshot(
+      ref,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const normalized = normalizeAppConfig({
+          ...(data as Partial<LiveAppConfig>),
+          updatedAt: Number(data.updatedAtMs) || 0
+        });
+        saveCachedAppConfig(normalized);
+        onUpdate(normalized);
+      },
+      () => {
+        // Ignore offline/network snapshot errors cleanly; cached & HTTP config remain active
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+async function saveFirestoreAppConfig(
+  config: LiveAppConfig,
+  allowInteractiveAdminLogin = false
+): Promise<{ synced: boolean; error?: string }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { synced: false };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { synced: false };
+  }
+  try {
+    let fbUser = auth.currentUser;
+    if (!isFirebaseAdminUser(fbUser) && allowInteractiveAdminLogin) {
+      try {
+        fbUser = await signInFirebaseAdminPopup();
+      } catch {
+        return { synced: false };
+      }
+    }
+    if (!fbUser || !isFirebaseAdminUser(fbUser)) {
+      return { synced: false };
+    }
+
+    const ref = doc(db, FIRESTORE_SETTINGS_COLLECTION, FIRESTORE_SETTINGS_DOC_ID);
+    const payload = buildFirestoreSettingsPayload(config, fbUser.uid);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    return { synced: true };
+  } catch (err) {
+    if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreWriteQuotaExhausted();
+    }
+    return {
+      synced: false,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+
+export async function fetchServerAppConfig(): Promise<LiveAppConfig | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+  const [cloudCfg, apiCfg] = await Promise.all([
+    fetchFirestoreAppConfig(),
+    (async () => {
+      try {
+        const res = await fetch('/api/app-config', { method: 'GET' });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data?.success && data?.config) {
+          return normalizeAppConfig(data.config);
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    })()
+  ]);
+
+  let winner: LiveAppConfig | null = null;
+  if (cloudCfg && apiCfg) {
+    winner = cloudCfg.updatedAt >= apiCfg.updatedAt ? cloudCfg : apiCfg;
+  } else {
+    winner = cloudCfg || apiCfg;
+  }
+
+  if (winner) {
+    saveCachedAppConfig(winner);
+  }
+  return winner;
 }
 
 export async function saveServerAppConfig(
@@ -216,6 +390,9 @@ export async function saveServerAppConfig(
     return { success: true, config: optimistic, syncedToServer: false };
   }
 
+  let serverSaved: LiveAppConfig | null = null;
+  let apiAuthError: string | undefined;
+
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -226,22 +403,34 @@ export async function saveServerAppConfig(
       body: JSON.stringify({ config: optimistic })
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.success) {
-      return {
-        success: false,
-        config: loadCachedAppConfig(),
-        syncedToServer: false,
-        error: data?.error || 'Không thể lưu cấu hình lên máy chủ.'
-      };
+    if (res.ok && data?.success && data?.config) {
+      serverSaved = normalizeAppConfig(data.config);
+    } else if (res.status === 401 || res.status === 403) {
+      apiAuthError = data?.error || 'Chỉ quản trị viên mới có quyền cập nhật cấu hình ứng dụng.';
     }
-
-    const saved = normalizeAppConfig(data.config);
-    saveCachedAppConfig(saved);
-    return { success: true, config: saved, syncedToServer: true };
   } catch {
-    saveCachedAppConfig(optimistic);
-    return { success: true, config: optimistic, syncedToServer: false };
+    // Express API unavailable (e.g. Vercel static deployment) -> rely on Firestore sync below
   }
+
+  if (apiAuthError && !isFirebaseAdminUser(auth.currentUser)) {
+    return {
+      success: false,
+      config: loadCachedAppConfig(),
+      syncedToServer: false,
+      error: apiAuthError
+    };
+  }
+
+  const finalConfig = serverSaved || optimistic;
+  // Sync to Firestore so Vercel & all client devices receive the live Admin flag immediately
+  const cloudRes = await saveFirestoreAppConfig(finalConfig, !serverSaved);
+
+  saveCachedAppConfig(finalConfig);
+  return {
+    success: true,
+    config: finalConfig,
+    syncedToServer: Boolean(serverSaved || cloudRes.synced)
+  };
 }
 
 export async function adminManageUserAccount(

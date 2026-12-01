@@ -222,6 +222,189 @@
         }
       },
       "required": ["role", "createdAt"]
+    },
+    "LiveAppSettings": {
+      "title": "LiveAppSettings",
+      "description": "Public non-PII live application feature flags (including Admin Library free download lock/unlock), pricing, branding, and announcement configuration synchronized across AI Studio and Vercel.",
+      "type": "object",
+      "properties": {
+        "allowFreeLibraryDownload": {
+          "type": "boolean",
+          "description": "Whether Admin allows free accounts to download Word files directly from the 35-week Library under the free account policy."
+        },
+        "allowFreeCurrentWeekDownload": {
+          "type": "boolean",
+          "description": "Whether free accounts can download the current working week."
+        },
+        "allowFreeConsecutiveWeeksDownload": {
+          "type": "boolean",
+          "description": "Whether free accounts can create and download consecutive trial weeks."
+        },
+        "freeConsecutiveWeeksCount": {
+          "type": "number",
+          "description": "Maximum number of free trial weeks allowed per free account (1..10)."
+        },
+        "allowFreeAllWeeksDownload": {
+          "type": "boolean",
+          "description": "Special event flag unlocking all 35 weeks for free accounts."
+        },
+        "allowGuestPreviewWithoutLogin": {
+          "type": "boolean",
+          "description": "Whether unauthenticated guests can preview content."
+        },
+        "appName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Application display name."
+        },
+        "appVersionBadge": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Application version badge."
+        },
+        "appSubtitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Application subtitle."
+        },
+        "footerDescription": {
+          "type": "string",
+          "maxLength": 320,
+          "description": "Footer summary description."
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Author display name."
+        },
+        "authorOrg": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Author school or organization."
+        },
+        "announcementEnabled": {
+          "type": "boolean",
+          "description": "Whether the global announcement banner is enabled."
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Global announcement copy."
+        },
+        "announcementTone": {
+          "type": "string",
+          "enum": ["info", "success", "warning", "holiday"],
+          "maxLength": 16,
+          "description": "Visual tone of the announcement banner."
+        },
+        "trialDurationDays": {
+          "type": "number",
+          "description": "Online trial duration in days."
+        },
+        "priceWeekVnd": {
+          "type": "number",
+          "description": "1-week package price in VND."
+        },
+        "priceMonthVnd": {
+          "type": "number",
+          "description": "1-month package price in VND."
+        },
+        "priceSemesterVnd": {
+          "type": "number",
+          "description": "1-semester package price in VND."
+        },
+        "priceFullYearVnd": {
+          "type": "number",
+          "description": "Full-year package price in VND."
+        },
+        "bankCode": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Bank short code for VietQR."
+        },
+        "bankName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Bank display name."
+        },
+        "bankAccountNumber": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Public VietQR receiving account number."
+        },
+        "bankAccountHolder": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Public VietQR account holder name."
+        },
+        "bankAccountHolderAscii": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "ASCII VietQR account holder name."
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "Whether maintenance mode is active."
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Maintenance notice text."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Client millisecond timestamp for conflict resolution."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who updated the settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings doc was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "allowFreeLibraryDownload",
+        "allowFreeCurrentWeekDownload",
+        "allowFreeConsecutiveWeeksDownload",
+        "freeConsecutiveWeeksCount",
+        "allowFreeAllWeeksDownload",
+        "allowGuestPreviewWithoutLogin",
+        "appName",
+        "appVersionBadge",
+        "appSubtitle",
+        "footerDescription",
+        "authorName",
+        "authorOrg",
+        "announcementEnabled",
+        "announcementText",
+        "announcementTone",
+        "trialDurationDays",
+        "priceWeekVnd",
+        "priceMonthVnd",
+        "priceSemesterVnd",
+        "priceFullYearVnd",
+        "bankCode",
+        "bankName",
+        "bankAccountNumber",
+        "bankAccountHolder",
+        "bankAccountHolderAscii",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "updatedAtMs",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -240,6 +423,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Trusted admin role registry. Readable only by the matching authenticated UID; never writable from client SDK."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/LiveAppSettings" },
+      "description": "Live Admin-controlled application settings and feature flags (settingId = 'live_config'). Public single-document get for all clients; strictly Admin-only write."
     }
   }
 }

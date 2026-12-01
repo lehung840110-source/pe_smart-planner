@@ -240,7 +240,7 @@ interface AuthContextValue {
     user?: AuthUser;
     error?: string;
   }>;
-  consumeWeekDownload: (week: number) => Promise<{
+  consumeWeekDownload: (week: number, source?: string) => Promise<{
     success: boolean;
     allowed: boolean;
     alreadyUnlocked?: boolean;
@@ -1331,24 +1331,82 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const consumeWeekDownload = useCallback(
-    async (week: number) => {
+    async (week: number, source?: string) => {
       const cachedCfg = loadCachedAppConfig();
-      if (
+      const isLibrarySource =
+        source === 'weekly_library' || source === 'oer_search' || source === 'oer_upload_prep';
+      const isPaidOrAdmin = Boolean(
         user &&
-        (cachedCfg.allowFreeAllWeeksDownload ||
+          (user.planTier === 'admin_lifetime' ||
+            (user.planTier === 'paid' && user.hasFullAccess !== false))
+      );
+
+      if (user && !isPaidOrAdmin) {
+        if (isLibrarySource) {
+          if (!cachedCfg.allowFreeLibraryDownload) {
+            return {
+              success: false,
+              allowed: false,
+              user,
+              error:
+                'Tải giáo án trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí. Vui lòng chờ Quản trị viên cho phép mở hoặc nâng cấp gói.'
+            };
+          }
+          if (!cachedCfg.allowFreeAllWeeksDownload) {
+            const meta = readLocalUserWeeklyMeta(user.email);
+            const freeLimit = cachedCfg.allowFreeConsecutiveWeeksDownload
+              ? Math.max(1, Number(cachedCfg.freeConsecutiveWeeksCount) || 4)
+              : cachedCfg.allowFreeCurrentWeekDownload
+              ? 1
+              : Math.max(1, Number(cachedCfg.freeConsecutiveWeeksCount) || 4);
+            const usedWeeks = Array.from(
+              new Set(
+                [
+                  ...(Array.isArray(user.createdWeeks) ? user.createdWeeks : []),
+                  ...(Array.isArray(user.downloadedWeeks) ? user.downloadedWeeks : []),
+                  ...(Array.isArray(meta.createdWeeks) ? meta.createdWeeks : []),
+                  ...(Array.isArray(meta.downloadedWeeks) ? meta.downloadedWeeks : [])
+                ].filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)
+              )
+            );
+            if (!usedWeeks.includes(week) && usedWeeks.length >= freeLimit) {
+              return {
+                success: false,
+                allowed: false,
+                user,
+                error: `Tài khoản miễn phí đã dùng hết ${usedWeeks.length}/${freeLimit} tuần theo chính sách trải nghiệm miễn phí. Vui lòng liên hệ Quản trị viên hoặc nâng cấp gói để tải thêm.`
+              };
+            }
+          }
+          return {
+            success: true,
+            allowed: true,
+            user
+          };
+        }
+
+        if (
+          cachedCfg.allowFreeAllWeeksDownload ||
           cachedCfg.allowFreeCurrentWeekDownload ||
-          cachedCfg.allowFreeConsecutiveWeeksDownload)
-      ) {
-        return {
-          success: true,
-          allowed: true,
-          user
-        };
+          cachedCfg.allowFreeConsecutiveWeeksDownload
+        ) {
+          return {
+            success: true,
+            allowed: true,
+            user
+          };
+        }
       }
 
       const activeToken = getActiveToken();
+      const extraUsedWeeks = user
+        ? [
+            ...readLocalUserWeeklyMeta(user.email).createdWeeks,
+            ...readLocalUserWeeklyMeta(user.email).downloadedWeeks
+          ]
+        : [];
       if (isLocalSessionToken(activeToken)) {
-        const localRes = localConsumeWeekDownload(activeToken, week);
+        const localRes = localConsumeWeekDownload(activeToken, week, source, extraUsedWeeks);
         if (localRes.user) setUser(localRes.user);
         return localRes;
       }
@@ -1357,11 +1415,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         headers: authHeaders(activeToken),
         credentials: 'include',
-        body: JSON.stringify({ week })
+        body: JSON.stringify({ week, source })
       });
 
       if (apiRes.unavailable) {
-        const localRes = localConsumeWeekDownload(activeToken, week);
+        const localRes = localConsumeWeekDownload(activeToken, week, source, extraUsedWeeks);
         if (localRes.user) setUser(localRes.user);
         return localRes;
       }
@@ -1999,7 +2057,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const device = detectClientDeviceInfo();
-      const quotaRes = await consumeWeekDownload(params.week);
+      const quotaRes = await consumeWeekDownload(params.week, params.source || 'weekly_library');
       if (!quotaRes.allowed && user.planTier !== 'admin_lifetime') {
         const meta = readLocalUserWeeklyMeta(user.email);
         const freeCredits = user.freeCreatedWeekCredits ?? meta.freeCreatedWeekCredits;

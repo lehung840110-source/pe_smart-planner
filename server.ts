@@ -3572,19 +3572,64 @@ app.post('/api/subscription/consume-week', (req: Request, res: Response) => {
     return res.json({ success: true, allowed: true, user: toPublicUser(users[userIdx]) });
   }
   const liveAppConfig = readAppConfig();
-  if (
-    liveAppConfig.allowFreeAllWeeksDownload ||
-    liveAppConfig.allowFreeCurrentWeekDownload ||
-    liveAppConfig.allowFreeConsecutiveWeeksDownload
-  ) {
-    return res.json({
-      success: true,
-      allowed: true,
-      freeExperience: true,
-      user: toPublicUser(users[userIdx])
-    });
-  }
-  if (sub.planTier !== 'paid' || !sub.hasFullAccess) {
+  const reqSource = String(req.body?.source || '').trim().toLowerCase();
+  const isLibrarySource =
+    reqSource === 'weekly_library' || reqSource === 'oer_search' || reqSource === 'oer_upload_prep';
+  const hasPaidAccess = sub.planTier === 'paid' && sub.hasFullAccess;
+
+  if (!hasPaidAccess) {
+    if (isLibrarySource) {
+      if (!liveAppConfig.allowFreeLibraryDownload) {
+        return res.status(403).json({
+          success: false,
+          allowed: false,
+          error:
+            'Tải giáo án trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí. Vui lòng chờ Quản trị viên mở khóa hoặc nâng cấp gói.'
+        });
+      }
+      if (!liveAppConfig.allowFreeAllWeeksDownload) {
+        const freeLimit = liveAppConfig.allowFreeConsecutiveWeeksDownload
+          ? Math.max(1, Number(liveAppConfig.freeConsecutiveWeeksCount) || 4)
+          : liveAppConfig.allowFreeCurrentWeekDownload
+          ? 1
+          : Math.max(1, Number(liveAppConfig.freeConsecutiveWeeksCount) || 4);
+        const usedWeeks = Array.from(
+          new Set(
+            [
+              ...(Array.isArray((users[userIdx] as any).createdWeeks) ? (users[userIdx] as any).createdWeeks : []),
+              ...(Array.isArray((users[userIdx] as any).downloadedWeeks) ? (users[userIdx] as any).downloadedWeeks : [])
+            ].filter((w: unknown) => Number.isInteger(w) && Number(w) >= 1 && Number(w) <= 35)
+          )
+        ) as number[];
+        if (!usedWeeks.includes(weekNum) && usedWeeks.length >= freeLimit) {
+          return res.status(403).json({
+            success: false,
+            allowed: false,
+            error: `Tài khoản miễn phí đã sử dụng hết ${usedWeeks.length}/${freeLimit} tuần theo chính sách trải nghiệm miễn phí. Vui lòng liên hệ Quản trị viên hoặc nâng cấp gói để tải thêm.`
+          });
+        }
+      }
+      return res.json({
+        success: true,
+        allowed: true,
+        freeExperience: true,
+        user: toPublicUser(users[userIdx])
+      });
+    }
+
+    if (
+      liveAppConfig.allowFreeAllWeeksDownload ||
+      liveAppConfig.allowFreeCurrentWeekDownload ||
+      liveAppConfig.allowFreeConsecutiveWeeksDownload
+    ) {
+      return res.json({
+        success: true,
+        allowed: true,
+        freeExperience: true,
+        user: toPublicUser(users[userIdx])
+      });
+    }
+
     return res.status(403).json({
       success: false,
       allowed: false,
@@ -4675,6 +4720,7 @@ const APP_CONFIG_FILE = path.join(DATA_DIR, 'app-config.json');
 
 interface StoredAppConfig {
   // Feature Flags & Free Experience Unlocks
+  allowFreeLibraryDownload: boolean;
   allowFreeCurrentWeekDownload: boolean;
   allowFreeConsecutiveWeeksDownload: boolean;
   freeConsecutiveWeeksCount: number;
@@ -4710,6 +4756,7 @@ interface StoredAppConfig {
 }
 
 const DEFAULT_STORED_APP_CONFIG: StoredAppConfig = {
+  allowFreeLibraryDownload: false,
   allowFreeCurrentWeekDownload: true,
   allowFreeConsecutiveWeeksDownload: true,
   freeConsecutiveWeeksCount: 4,
@@ -4771,6 +4818,10 @@ function sanitizeAppConfig(raw: any): StoredAppConfig {
     .replace(/[^A-Z0-9 ]/g, '') || d.bankAccountHolderAscii;
 
   return {
+    allowFreeLibraryDownload:
+      typeof raw?.allowFreeLibraryDownload === 'boolean'
+        ? raw.allowFreeLibraryDownload
+        : d.allowFreeLibraryDownload,
     allowFreeCurrentWeekDownload:
       typeof raw?.allowFreeCurrentWeekDownload === 'boolean'
         ? raw.allowFreeCurrentWeekDownload

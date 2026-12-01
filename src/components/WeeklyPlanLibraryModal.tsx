@@ -4,6 +4,7 @@ import {
   BookOpen,
   Download,
   Lock,
+  Unlock,
   Sparkles,
   Search,
   CheckCircle2,
@@ -43,6 +44,7 @@ import {
   DOWNLOAD_PRICING,
   SEMESTER_DURATION_WEEKS,
   formatVnd,
+  getFreeLibraryPolicyStatus,
   getShortPaidPlanBadge,
   getWeeklyDownloadAccess,
   hasActiveFullPlan
@@ -161,12 +163,13 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
 }) => {
   const {
     user,
+    token,
     recordCreatedWeek,
     consumeWeeklyDownload,
     getMyLessonHistory,
     refreshUser
   } = useAuth();
-  const { appConfig } = useAppConfig();
+  const { appConfig, updateAppConfig } = useAppConfig();
 
   const [activeTab, setActiveTab] = useState<'library' | 'history'>('library');
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(initialGrade);
@@ -176,6 +179,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [creatingWeek, setCreatingWeek] = useState<number | null>(null);
+  const [isTogglingLibraryGate, setIsTogglingLibraryGate] = useState(false);
   const [expandedWeek, setExpandedWeek] = useState<number | null>(null);
   const [editingNoteWeek, setEditingNoteWeek] = useState<number | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
@@ -265,18 +269,49 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
     return list;
   }, [catalog, semesterFilter, searchQuery]);
 
+  const historyUsedWeeks = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          myHistory
+            .map((h) => Number(h.week))
+            .filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)
+        )
+      ),
+    [myHistory]
+  );
+
   if (!isOpen) return null;
 
+  const isAdmin = user?.planTier === 'admin_lifetime';
   const isFullPlan = hasActiveFullPlan(user);
-  const isFreeExperienceOpen = Boolean(
-    user &&
-      (appConfig.allowFreeAllWeeksDownload ||
-        appConfig.allowFreeCurrentWeekDownload ||
-        appConfig.allowFreeConsecutiveWeeksDownload)
-  );
+  const freePolicy = getFreeLibraryPolicyStatus(user, appConfig, historyUsedWeeks);
+  const isFreeExperienceOpen = Boolean(user && freePolicy.isLibraryFreeUnlocked);
   const paidCredits = user?.weeklyPaidCredits || 0;
   const pendingBonus = user?.pendingBonusAfterRelogin || 0;
   const freeBonusCredits = user?.freeCreatedWeekCredits || 0;
+
+  const handleToggleAdminLibraryFreeGate = async () => {
+    if (!isAdmin || isTogglingLibraryGate) return;
+    setIsTogglingLibraryGate(true);
+    try {
+      const nextVal = !appConfig.allowFreeLibraryDownload;
+      const res = await updateAppConfig({ allowFreeLibraryDownload: nextVal }, token);
+      if (res.success) {
+        const msg = nextVal
+          ? `🔓 Đã MỞ tải trực tiếp trong Thư viện cho tài khoản miễn phí (áp dụng chính sách tối đa ${
+              freePolicy.isUnlimitedEvent ? '35' : freePolicy.freeWeeksLimit
+            } tuần).`
+          : '🔒 Đã KHÓA tải trực tiếp trong Thư viện cho tài khoản miễn phí!';
+        setStatusBanner({ type: nextVal ? 'success' : 'warning', text: msg });
+        showToast(msg);
+      } else {
+        showToast(res.error || 'Không thể cập nhật quyền mở/khóa Thư viện.');
+      }
+    } finally {
+      setIsTogglingLibraryGate(false);
+    }
+  };
 
   const handleOpenSavedWeek = (
     week: number,
@@ -328,8 +363,22 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
       return;
     }
 
-    const access = getWeeklyDownloadAccess(user, week, appConfig);
+    const access = getWeeklyDownloadAccess(user, week, appConfig, historyUsedWeeks);
     if (access === 'locked') {
+      if (!appConfig.allowFreeLibraryDownload) {
+        const lockMsg = `🔒 Tải giáo án trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí. Vui lòng chờ Quản trị viên cho phép mở (khi mở sẽ áp dụng chính sách miễn phí tối đa ${freePolicy.freeWeeksLimit} tuần) hoặc nâng cấp gói để tải ngay.`;
+        setStatusBanner({ type: 'warning', text: lockMsg });
+        showToast(lockMsg);
+      }
+      onOpenPaymentModal(targetGrade, 'week_1', week);
+      return;
+    }
+    if (access === 'free_quota_exhausted') {
+      const quotaMsg = `🔒 Tài khoản miễn phí đã sử dụng hết ${freePolicy.usedFreeWeeks.length}/${freePolicy.freeWeeksLimit} tuần theo chính sách trải nghiệm miễn phí (đã dùng: ${freePolicy.usedFreeWeeks
+        .map((w) => `Tuần ${w}`)
+        .join(', ')}). Vui lòng liên hệ Quản trị viên hoặc nâng cấp gói để tải Tuần ${week}!`;
+      setStatusBanner({ type: 'warning', text: quotaMsg });
+      showToast(quotaMsg);
       onOpenPaymentModal(targetGrade, 'week_1', week);
       return;
     }
@@ -607,12 +656,36 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
                 </span>
               </span>
             ) : isFreeExperienceOpen ? (
-              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  Đã mở khóa Trải nghiệm Miễn phí · Bấm tải trực tiếp file Word (.DOCX) về máy tính &amp; điện thoại, không yêu cầu quét mã hay nhập mã
+              freePolicy.isUnlimitedEvent ? (
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Quản trị viên đang mở sự kiện tải miễn phí toàn bộ 35 tuần · Bấm tải trực tiếp file Word (.DOCX) về máy
+                  </span>
                 </span>
-              </span>
+              ) : freePolicy.remainingFreeWeeks > 0 ? (
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800 tabular-nums">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Quản trị viên đã mở tải Thư viện theo chính sách tài khoản miễn phí · Đã dùng{' '}
+                    <strong>
+                      {freePolicy.usedFreeWeeks.length}/{freePolicy.freeWeeksLimit} tuần
+                    </strong>{' '}
+                    (còn <strong>{freePolicy.remainingFreeWeeks} tuần</strong> miễn phí)
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 tabular-nums">
+                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Đã dùng hết{' '}
+                    <strong>
+                      {freePolicy.usedFreeWeeks.length}/{freePolicy.freeWeeksLimit} tuần
+                    </strong>{' '}
+                    theo chính sách tài khoản miễn phí · Các tuần khác đang khóa (liên hệ Quản trị viên hoặc nâng cấp gói để tải thêm)
+                  </span>
+                </span>
+              )
             ) : paidCredits > 0 ? (
               <span className="inline-flex items-center gap-1.5 font-bold text-blue-900">
                 <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />
@@ -635,16 +708,42 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
                 </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-slate-700">
-                <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+                <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>
-                  Giáo án tuần bạn tạo/sửa được <strong>tự động lưu cục bộ</strong>; tải <strong>.JSON miễn phí</strong> hoặc tải <strong>Word (.DOCX)</strong> trực tiếp tại đây.
+                  Tải file Word trực tiếp từ Thư viện đang <strong>khóa cho tài khoản miễn phí</strong> · Chờ <strong>Quản trị viên</strong> cho phép mở (tối đa {freePolicy.freeWeeksLimit} tuần theo chính sách miễn phí) hoặc nâng cấp gói để tải ngay.
                 </span>
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={isTogglingLibraryGate}
+                onClick={handleToggleAdminLibraryFreeGate}
+                title="Quản trị viên: Bật/tắt quyền tải trực tiếp từ Thư viện cho tài khoản miễn phí (áp dụng theo chính sách miễn phí)"
+                className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 ${
+                  appConfig.allowFreeLibraryDownload
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                    : 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
+                }`}
+              >
+                {isTogglingLibraryGate ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : appConfig.allowFreeLibraryDownload ? (
+                  <Unlock className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {appConfig.allowFreeLibraryDownload
+                    ? `Thư viện miễn phí: Đang mở (${freePolicy.isUnlimitedEvent ? '35T' : `${freePolicy.freeWeeksLimit}T`})`
+                    : 'Thư viện miễn phí: Đang khóa (Bấm mở)'}
+                </span>
+              </button>
+            )}
             {pendingBonus > 0 && !isFullPlan && (
               <button
                 type="button"
@@ -801,7 +900,7 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-200 bg-white">
                 {filteredWeeks.map((item) => {
-                  const access = getWeeklyDownloadAccess(user, item.week, appConfig);
+                  const access = getWeeklyDownloadAccess(user, item.week, appConfig, historyUsedWeeks);
                   const isCurrent = item.week === currentWeek;
                   const isExpanded = expandedWeek === item.week;
                   const isCreating = creatingWeek === item.week;
@@ -1039,22 +1138,47 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
                               <LogIn className="w-3.5 h-3.5" />
                               <span>Đăng nhập lại (0 đ)</span>
                             </button>
+                          ) : access === 'free_quota_exhausted' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const msg = `🔒 Bạn đã dùng hết ${freePolicy.usedFreeWeeks.length}/${freePolicy.freeWeeksLimit} tuần theo chính sách tài khoản miễn phí. Liên hệ Quản trị viên hoặc nâng cấp gói để tải thêm Tuần ${item.week}.`;
+                                setStatusBanner({ type: 'warning', text: msg });
+                                showToast(msg);
+                                onOpenPaymentModal(selectedGrade, 'week_1', item.week);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-800 text-white font-bold text-[11px] inline-flex items-center gap-1 transition tabular-nums"
+                              title={`Đã dùng hết ${freePolicy.usedFreeWeeks.length}/${freePolicy.freeWeeksLimit} tuần miễn phí`}
+                            >
+                              <Lock className="w-3 h-3 text-amber-300" />
+                              <span>Hết lượt ({freePolicy.usedFreeWeeks.length}/{freePolicy.freeWeeksLimit}T)</span>
+                            </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => {
                                 if (!user) {
                                   onOpenAccountModal(
-                                    'Đăng nhập Email để tải file Word giáo án trực tiếp từ Thư viện'
+                                    'Đăng nhập Email để sử dụng Thư viện giáo án tuần'
                                   );
                                 } else {
+                                  if (!appConfig.allowFreeLibraryDownload) {
+                                    const lockMsg = `🔒 Tải giáo án trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí — chờ Quản trị viên cho phép mở (tối đa ${freePolicy.freeWeeksLimit} tuần) hoặc nâng cấp gói để tải ngay.`;
+                                    setStatusBanner({ type: 'warning', text: lockMsg });
+                                    showToast(lockMsg);
+                                  }
                                   onOpenPaymentModal(selectedGrade, 'week_1', item.week);
                                 }
                               }}
                               className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-blue-700 text-white font-bold text-[11px] inline-flex items-center gap-1 transition tabular-nums"
+                              title={
+                                user
+                                  ? 'Tải Word từ Thư viện đang khóa cho tài khoản miễn phí · Chờ Quản trị viên mở hoặc nâng cấp gói'
+                                  : 'Đăng nhập Email để xem quyền tải giáo án'
+                              }
                             >
                               <Lock className="w-3 h-3 text-amber-300" />
-                              <span>{user ? 'Tải Word (20k)' : 'Đăng nhập tải Word'}</span>
+                              <span>{user ? 'Đang khóa tải Word' : 'Đăng nhập tải Word'}</span>
                             </button>
                           )}
                         </div>
@@ -1329,17 +1453,20 @@ export const WeeklyPlanLibraryModal: React.FC<WeeklyPlanLibraryModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            {appConfig.allowFreeConsecutiveWeeksDownload && user && (
-              <button
-                type="button"
-                onClick={() => onOpenPaymentModal(selectedGrade, 'weeks_4', currentWeek)}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 transition tabular-nums"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Tạo &amp; Tải {appConfig.freeConsecutiveWeeksCount} Tuần Miễn Phí (0 đ)</span>
-              </button>
-            )}
-            {!isFullPlan && !isFreeExperienceOpen && (
+            {appConfig.allowFreeLibraryDownload &&
+              appConfig.allowFreeConsecutiveWeeksDownload &&
+              user &&
+              (isFullPlan || freePolicy.isUnlimitedEvent || freePolicy.remainingFreeWeeks > 0) && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPaymentModal(selectedGrade, 'weeks_4', currentWeek)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 transition tabular-nums"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tạo &amp; Tải {appConfig.freeConsecutiveWeeksCount} Tuần Miễn Phí (0 đ)</span>
+                </button>
+              )}
+            {!isFullPlan && (!isFreeExperienceOpen || freePolicy.remainingFreeWeeks === 0) && (
               <>
                 <button
                   type="button"

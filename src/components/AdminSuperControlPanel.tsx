@@ -98,6 +98,7 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
 
   const handleQuickToggle = async (
     key:
+      | 'allowFreeLibraryDownload'
       | 'allowFreeCurrentWeekDownload'
       | 'allowFreeConsecutiveWeeksDownload'
       | 'allowFreeAllWeeksDownload'
@@ -256,6 +257,53 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
         {/* SUB-TAB 1: FREE EXPERIENCE & FEATURE FLAGS */}
         {subTab === 'features' && (
           <div className="space-y-2.5">
+            {/* Toggle 0: Library Free Download Gate (DEFAULT LOCKED) */}
+            <div
+              className={`p-3 rounded-xl border-2 flex items-center justify-between gap-3 ${
+                draft.allowFreeLibraryDownload
+                  ? 'border-emerald-300 bg-emerald-50/70'
+                  : 'border-amber-300 bg-amber-50/70'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="font-extrabold text-slate-900 text-xs">
+                  0. Mở tải file Word trực tiếp trong Thư viện 35 Tuần cho tài khoản miễn phí
+                </p>
+                <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                  <strong>Mặc định KHÓA.</strong> Khi Quản trị viên bật mở, tài khoản miễn phí được tải trực tiếp từ Thư viện theo đúng{' '}
+                  <strong>chính sách tài khoản miễn phí</strong> (tối đa{' '}
+                  <strong>
+                    {draft.allowFreeAllWeeksDownload
+                      ? '35 tuần (sự kiện đặc biệt)'
+                      : draft.allowFreeConsecutiveWeeksDownload
+                      ? `${draft.freeConsecutiveWeeksCount} tuần`
+                      : draft.allowFreeCurrentWeekDownload
+                      ? '1 tuần'
+                      : `${draft.freeConsecutiveWeeksCount} tuần`}
+                  </strong>
+                  , hết lượt tự động khóa lại).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() =>
+                  handleQuickToggle(
+                    'allowFreeLibraryDownload',
+                    !draft.allowFreeLibraryDownload,
+                    'Tải giáo án trực tiếp trong Thư viện cho tài khoản miễn phí'
+                  )
+                }
+                className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 transition cursor-pointer ${
+                  draft.allowFreeLibraryDownload
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-amber-600 text-white hover:bg-amber-700 shadow-xs'
+                }`}
+              >
+                {draft.allowFreeLibraryDownload ? 'ĐANG MỞ' : 'ĐANG KHÓA'}
+              </button>
+            </div>
+
             {/* Toggle 1: Current week download */}
             <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 flex items-center justify-between gap-3">
               <div className="min-w-0">

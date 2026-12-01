@@ -302,9 +302,61 @@ export function getWeekQuotaStatus(
 }
 
 export interface FreeExperienceUnlockFlags {
+  allowFreeLibraryDownload?: boolean;
   allowFreeCurrentWeekDownload?: boolean;
   allowFreeConsecutiveWeeksDownload?: boolean;
+  freeConsecutiveWeeksCount?: number;
   allowFreeAllWeeksDownload?: boolean;
+}
+
+export interface FreeLibraryPolicyStatus {
+  isLibraryFreeUnlocked: boolean;
+  isUnlimitedEvent: boolean;
+  freeWeeksLimit: number;
+  usedFreeWeeks: number[];
+  remainingFreeWeeks: number;
+}
+
+export function getFreeLibraryPolicyStatus(
+  user:
+    | {
+        createdWeeks?: number[];
+        downloadedWeeks?: number[];
+      }
+    | null
+    | undefined,
+  freeFlags?: FreeExperienceUnlockFlags,
+  extraUsedWeeks?: number[]
+): FreeLibraryPolicyStatus {
+  const isLibraryFreeUnlocked = Boolean(freeFlags?.allowFreeLibraryDownload);
+  const isUnlimitedEvent = Boolean(isLibraryFreeUnlocked && freeFlags?.allowFreeAllWeeksDownload);
+  const freeWeeksLimit = freeFlags?.allowFreeConsecutiveWeeksDownload
+    ? Math.max(1, Number(freeFlags.freeConsecutiveWeeksCount) || 4)
+    : freeFlags?.allowFreeCurrentWeekDownload
+    ? 1
+    : Math.max(1, Number(freeFlags?.freeConsecutiveWeeksCount) || 4);
+
+  const usedFreeWeeks = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(user?.createdWeeks) ? user!.createdWeeks : []),
+        ...(Array.isArray(user?.downloadedWeeks) ? user!.downloadedWeeks : []),
+        ...(Array.isArray(extraUsedWeeks) ? extraUsedWeeks : [])
+      ].filter((w) => Number.isInteger(w) && w >= 1 && w <= 35)
+    )
+  ).sort((a, b) => a - b);
+
+  const remainingFreeWeeks = isUnlimitedEvent
+    ? 35
+    : Math.max(0, freeWeeksLimit - usedFreeWeeks.length);
+
+  return {
+    isLibraryFreeUnlocked,
+    isUnlimitedEvent,
+    freeWeeksLimit,
+    usedFreeWeeks,
+    remainingFreeWeeks
+  };
 }
 
 export function canDownloadWeeklyPlan(
@@ -380,6 +432,7 @@ export type WeeklyDownloadAccessMode =
   | 'admin'
   | 'plan_unlimited'
   | 'free_experience'
+  | 'free_quota_exhausted'
   | 'paid_credit'
   | 'free_created_bonus'
   | 'needs_create_week'
@@ -415,24 +468,17 @@ export function getWeeklyDownloadAccess(
         freeCreatedWeekCredits?: number;
         pendingBonusAfterRelogin?: number;
         createdWeeks?: number[];
+        downloadedWeeks?: number[];
       }
     | null
     | undefined,
   week: number,
-  freeFlags?: FreeExperienceUnlockFlags
+  freeFlags?: FreeExperienceUnlockFlags,
+  extraUsedWeeks?: number[]
 ): WeeklyDownloadAccessMode {
   if (!user) return 'locked';
   if (user.planTier === 'admin_lifetime') return 'admin';
   if (hasActiveFullPlan(user)) return 'plan_unlimited';
-
-  // Direct device download when Admin has enabled Free Experience unlock
-  if (
-    freeFlags?.allowFreeAllWeeksDownload ||
-    freeFlags?.allowFreeCurrentWeekDownload ||
-    freeFlags?.allowFreeConsecutiveWeeksDownload
-  ) {
-    return 'free_experience';
-  }
 
   if ((user.weeklyPaidCredits || 0) > 0) {
     return 'paid_credit';
@@ -441,6 +487,20 @@ export function getWeeklyDownloadAccess(
     if (getWeekQuotaStatus(user, week).isWeekAllowed) {
       return 'paid_credit';
     }
+  }
+
+  // Library free downloads are LOCKED by default until Admin explicitly turns on allowFreeLibraryDownload.
+  // Once Admin opens it, enforce the Free Account Policy quota (freeWeeksLimit distinct weeks unless special all-35-weeks event).
+  if (freeFlags?.allowFreeLibraryDownload) {
+    const policy = getFreeLibraryPolicyStatus(user, freeFlags, extraUsedWeeks);
+    if (
+      policy.isUnlimitedEvent ||
+      policy.usedFreeWeeks.includes(week) ||
+      policy.usedFreeWeeks.length < policy.freeWeeksLimit
+    ) {
+      return 'free_experience';
+    }
+    return 'free_quota_exhausted';
   }
 
   if ((user.freeCreatedWeekCredits || 0) > 0) {

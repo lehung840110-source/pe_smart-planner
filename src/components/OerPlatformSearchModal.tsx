@@ -271,7 +271,12 @@ export const OerPlatformSearchModal: React.FC<OerPlatformSearchModalProps> = ({
       return;
     }
     const access = getWeeklyDownloadAccess(user, prepWeek, appConfig);
-    if (access === 'locked') {
+    if (access === 'locked' || access === 'free_quota_exhausted') {
+      showToast(
+        access === 'free_quota_exhausted'
+          ? '🔒 Tài khoản miễn phí đã hết lượt tải theo chính sách trải nghiệm miễn phí. Vui lòng liên hệ Quản trị viên hoặc nâng cấp gói.'
+          : '🔒 Tải file Word trực tiếp từ Thư viện đang khóa cho tài khoản miễn phí. Vui lòng chờ Quản trị viên mở khóa hoặc nâng cấp gói.'
+      );
       onOpenPaymentModal(prepGrade, 'week_1', prepWeek);
       return;
     }

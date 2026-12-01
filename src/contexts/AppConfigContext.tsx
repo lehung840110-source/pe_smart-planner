@@ -5,7 +5,8 @@ import {
   LiveAppConfig,
   fetchServerAppConfig,
   loadCachedAppConfig,
-  saveServerAppConfig
+  saveServerAppConfig,
+  subscribeFirestoreAppConfig
 } from '../services/appConfigService';
 
 interface AppConfigContextValue {
@@ -60,6 +61,13 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     });
 
+    const unsubscribeCloud = subscribeFirestoreAppConfig((cloudConfig) => {
+      if (alive) {
+        setAppConfig(cloudConfig);
+        setIsConfigSynced(true);
+      }
+    });
+
     const handleSync = (ev: Event) => {
       const detail = (ev as CustomEvent<LiveAppConfig>).detail;
       if (detail) {
@@ -79,6 +87,7 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     window.addEventListener('online', handleOnline);
     return () => {
       alive = false;
+      unsubscribeCloud();
       window.removeEventListener(APP_CONFIG_UPDATED_EVENT, handleSync);
       window.removeEventListener('online', handleOnline);
     };
