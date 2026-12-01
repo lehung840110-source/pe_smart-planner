@@ -4029,11 +4029,11 @@ interface StoredBannerConfig {
 
 const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   widthPercent: 100,
-  heightDesktop: 360,
+  heightDesktop: 420,
   heightMobile: 220,
-  footerHeightDesktop: 200,
-  footerHeightMobile: 140,
-  objectFit: 'cover',
+  footerHeightDesktop: 240,
+  footerHeightMobile: 150,
+  objectFit: 'contain',
   objectPosition: 'center',
   displayMode: 'merge_default',
   hiddenDefaultIds: [],
@@ -4041,10 +4041,10 @@ const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   footerCaption: '',
   customSlides: [],
   slidePositions: {
-    pe_smart_plan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
-    xuan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
-    ha: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
-    dong: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 }
+    pe_smart_plan: { posX: 50, posY: 50, offsetX: 0, offsetY: 0, scale: 1 },
+    xuan: { posX: 50, posY: 50, offsetX: 0, offsetY: 0, scale: 1 },
+    ha: { posX: 50, posY: 50, offsetX: 0, offsetY: 0, scale: 1 },
+    dong: { posX: 50, posY: 50, offsetX: 0, offsetY: 0, scale: 1 }
   },
   updatedAt: 0
 };
@@ -4105,7 +4105,7 @@ function sanitizeBannerConfig(raw: any): StoredBannerConfig {
     return Math.min(max, Math.max(min, num));
   };
 
-  const objectFit: 'cover' | 'contain' = raw?.objectFit === 'contain' ? 'contain' : 'cover';
+  const objectFit: 'cover' | 'contain' = raw?.objectFit === 'cover' ? 'cover' : 'contain';
   const objectPosition: 'top' | 'center' | 'bottom' =
     raw?.objectPosition === 'top' || raw?.objectPosition === 'bottom' ? raw.objectPosition : 'center';
   const displayMode: 'custom_only' | 'merge_default' =

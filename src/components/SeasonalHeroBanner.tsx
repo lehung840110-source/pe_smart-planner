@@ -540,11 +540,10 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
               className="absolute inset-0"
               style={{
-                background: currentSlide.preserveFullGraphic
-                  ? 'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
-                  : bannerConfig.objectFit === 'contain'
-                  ? '#0f172a'
-                  : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
+                background:
+                  currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain'
+                    ? 'linear-gradient(135deg, #e6f4fc 0%, #dbeefa 55%, #d6f5ec 100%)'
+                    : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
               }}
             >
               {!brokenImages[currentSlide.id] &&
@@ -565,7 +564,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                       bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
                     }`}
                   />
-                ) : currentSlide.preserveFullGraphic ? (
+                ) : currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain' ? (
                   <>
                     <img
                       src={currentSlide.bannerImage}
@@ -574,7 +573,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                       referrerPolicy="no-referrer"
                       decoding="async"
                       draggable={false}
-                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none select-none"
                     />
                     <img
                       ref={heroImgRef}
@@ -587,7 +586,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
                       }
-                      className="relative z-[1] w-full h-full object-contain pointer-events-none select-none"
+                      className="relative z-[1] w-full h-full object-contain pointer-events-none select-none drop-shadow-sm"
                     />
                   </>
                 ) : (
@@ -602,9 +601,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
                     }
-                    className={`w-full h-full pointer-events-none select-none ${
-                      bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                    }`}
+                    className="w-full h-full object-cover pointer-events-none select-none"
                   />
                 ))}
             </motion.div>
@@ -699,7 +696,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             </>
           )}
 
-          {hasMultipleSlides && !isRepositionMode && (
+          {hasMultipleSlides && !isRepositionMode && bannerConfig.objectFit === 'cover' && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/40 to-transparent z-10"
@@ -912,7 +909,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               <div
                 role="tablist"
                 aria-label="Chọn mục trong banner"
-                className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/35"
+                className="absolute bottom-2.5 right-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/45 backdrop-blur-xs"
               >
                 {effectiveSlides.map((item, idx) => {
                   const active = idx === slideIdx;

@@ -182,12 +182,12 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                   bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
                 }`}
               />
-            ) : activeSlide.preserveFullGraphic ? (
+            ) : activeSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain' ? (
               <div
                 className="relative w-full h-full"
                 style={{
                   background:
-                    'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
+                    'linear-gradient(135deg, #e6f4fc 0%, #dbeefa 55%, #d6f5ec 100%)'
                 }}
               >
                 <img
@@ -197,7 +197,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none select-none"
                 />
                 <img
                   src={activeSlide.imageUrl}
@@ -206,7 +206,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                   decoding="async"
                   referrerPolicy="no-referrer"
                   style={activeSlideMediaStyle}
-                  className="relative z-[1] w-full h-full object-contain"
+                  className="relative z-[1] w-full h-full object-contain drop-shadow-sm"
                 />
               </div>
             ) : (
@@ -217,9 +217,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
                 decoding="async"
                 referrerPolicy="no-referrer"
                 style={activeSlideMediaStyle}
-                className={`w-full h-full ${
-                  bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                }`}
+                className="w-full h-full object-cover"
               />
             )}
 

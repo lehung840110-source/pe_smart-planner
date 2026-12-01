@@ -542,12 +542,12 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                           draft.objectFit === 'contain' ? 'object-contain' : 'object-cover'
                         }`}
                       />
-                    ) : activePreviewSlide.preserveFullGraphic ? (
+                    ) : activePreviewSlide.preserveFullGraphic || draft.objectFit === 'contain' ? (
                       <div
                         className="relative w-full h-full pointer-events-none select-none"
                         style={{
                           background:
-                            'linear-gradient(180deg, #e8f4fc 0%, #dbeefa 84%, #0a7c68 84%, #0a7c68 100%)'
+                            'linear-gradient(135deg, #e6f4fc 0%, #dbeefa 55%, #d6f5ec 100%)'
                         }}
                       >
                         <img
@@ -555,7 +555,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                           alt=""
                           aria-hidden="true"
                           draggable={false}
-                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-40 pointer-events-none select-none"
+                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none select-none"
                         />
                         <img
                           ref={previewImgRef}
@@ -563,7 +563,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                           alt={activePreviewSlide.label}
                           draggable={false}
                           style={activePreviewMediaStyle}
-                          className="relative z-[1] w-full h-full object-contain pointer-events-none select-none"
+                          className="relative z-[1] w-full h-full object-contain pointer-events-none select-none drop-shadow-sm"
                         />
                       </div>
                     ) : (
@@ -573,9 +573,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                         alt={activePreviewSlide.label}
                         draggable={false}
                         style={activePreviewMediaStyle}
-                        className={`w-full h-full pointer-events-none select-none ${
-                          draft.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                        }`}
+                        className="w-full h-full object-cover pointer-events-none select-none"
                       />
                     )}
 
