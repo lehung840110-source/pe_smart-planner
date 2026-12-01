@@ -1,10 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { ambientSoundEngine, SoundTrackId } from '../utils/ambientSoundEngine';
-import bannerXuanImg from '../assets/images/banner_season_xuan_1795863532077.jpg';
-import bannerThuImg from '../assets/images/banner_season_thu_1795863533105.jpg';
-import bannerDongImg from '../assets/images/banner_season_dong_1795863534556.jpg';
-
-export const BRAND_MAIN_BANNER_IMAGE = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.png';
+export const BANNER_PE_SMART_PLAN_MAIN = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.png';
+export const BANNER_PE_SMART_PLAN_XUAN = '/assets/aistudio/T_t_Spring_PE_Smart_Plan_Banner_bd00a662.png';
+export const BANNER_PE_SMART_PLAN_HA = '/assets/aistudio/PE_Smart_Plan_2.0_Summer_Sports_Poster_312d40a5.png';
+export const BANNER_PE_SMART_PLAN_DONG = '/assets/aistudio/Winter_PE_Smart_Plan_2.0_Poster_25ddf01f.png';
 
 export type SeasonThemeId = 'xuan' | 'ha' | 'thu' | 'dong';
 export type UiScaleMode = 'normal' | 'large';
@@ -50,7 +49,7 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     heroDescription:
       'Sân trường xanh mát cùng giáo án GDTC chuẩn GDPT 2018 tự động phân tích động tác, phẩm chất và phân hóa 3 mức độ cho từng học sinh.',
     quote: 'Một tiết thể dục vui khỏe gieo mầm tự tin và sức bền cho cả tuần học tập.',
-    bannerImage: bannerXuanImg,
+    bannerImage: BANNER_PE_SMART_PLAN_XUAN,
     recommendedTrack: 'xuan_flute',
     swatchPrimary: '#047857',
     swatchSecondary: '#0F766E',
@@ -67,7 +66,7 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     heroDescription:
       'Kết hợp sinh động kho 308+ hình ảnh SGK, sơ đồ đội hình chuẩn 5 khối và chuỗi trò chơi vận động gắn liền giao tiếp – hợp tác.',
     quote: 'Mỗi động tác đúng kỹ thuật là một bước trưởng thành trong ý thức rèn luyện của trẻ.',
-    bannerImage: BRAND_MAIN_BANNER_IMAGE,
+    bannerImage: BANNER_PE_SMART_PLAN_HA,
     recommendedTrack: 'ha_waves',
     swatchPrimary: '#0369A1',
     swatchSecondary: '#1D4ED8',
@@ -84,7 +83,7 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     heroDescription:
       'Tông màu ấm áp dịu mắt giúp thầy cô thoải mái rà soát PPCT 35 tuần, tùy chỉnh giáo án thông minh và xuất Word in A4 chỉ với một chạm.',
     quote: 'Người thầy tận tâm không chỉ dạy động tác đẹp, mà giúp học sinh yêu việc rèn luyện mỗi ngày.',
-    bannerImage: bannerThuImg,
+    bannerImage: BANNER_PE_SMART_PLAN_MAIN,
     recommendedTrack: 'thu_rain',
     swatchPrimary: '#C2410C',
     swatchSecondary: '#9F1239',
@@ -101,7 +100,7 @@ export const SEASON_THEMES: SeasonThemeMeta[] = [
     heroDescription:
       'Không gian học thuật tinh gọn với độ tương phản sâu, tối ưu khi trình chiếu chuyên đề, dự giờ thao giảng và quản lý kho học liệu số.',
     quote: 'Kỷ luật nhẹ nhàng, động viên kịp thời — chìa khóa mở ra niềm vui vận động của học sinh.',
-    bannerImage: bannerDongImg,
+    bannerImage: BANNER_PE_SMART_PLAN_DONG,
     recommendedTrack: 'dong_piano',
     swatchPrimary: '#3730A3',
     swatchSecondary: '#1E293B',
@@ -115,28 +114,51 @@ export const HERO_BANNER_SLIDES: HeroBannerSlide[] = [
   {
     id: 'pe_smart_plan',
     kind: 'brand',
-    seasonId: 'xuan',
+    seasonId: 'thu',
     shortLabel: 'PE Smart Plan 2.0',
     alt: 'PE SMART PLAN 2.0 — Soạn giáo án Giáo dục thể chất nhẹ nhàng hơn',
-    bannerImage: BRAND_MAIN_BANNER_IMAGE,
+    bannerImage: BANNER_PE_SMART_PLAN_MAIN,
     objectPosition: 'object-center',
-    preserveFullGraphic: true,
-    recommendedTrack: 'xuan_flute',
+    recommendedTrack: 'thu_rain',
     swatchPrimary: '#047857',
     swatchSecondary: '#0369A1',
   },
-  ...SEASON_THEMES.filter((t) => t.id !== 'ha').map((t) => ({
-    id: t.id,
-    kind: 'season' as const,
-    seasonId: t.id,
-    shortLabel: t.shortLabel,
-    alt: `Minh họa sân trường GDTC tiểu học ${t.shortLabel}`,
-    bannerImage: t.bannerImage,
+  {
+    id: 'xuan',
+    kind: 'season',
+    seasonId: 'xuan',
+    shortLabel: 'Xuân · Tết',
+    alt: 'PE SMART PLAN 2.0 — Chủ đề Xuân Tết rực rỡ',
+    bannerImage: BANNER_PE_SMART_PLAN_XUAN,
     objectPosition: 'object-center',
-    recommendedTrack: t.recommendedTrack,
-    swatchPrimary: t.swatchPrimary,
-    swatchSecondary: t.swatchSecondary,
-  })),
+    recommendedTrack: 'xuan_flute',
+    swatchPrimary: '#047857',
+    swatchSecondary: '#0F766E',
+  },
+  {
+    id: 'ha',
+    kind: 'season',
+    seasonId: 'ha',
+    shortLabel: 'Hạ',
+    alt: 'PE SMART PLAN 2.0 — Chủ đề Mùa Hạ năng động',
+    bannerImage: BANNER_PE_SMART_PLAN_HA,
+    objectPosition: 'object-center',
+    recommendedTrack: 'ha_waves',
+    swatchPrimary: '#0369A1',
+    swatchSecondary: '#1D4ED8',
+  },
+  {
+    id: 'dong',
+    kind: 'season',
+    seasonId: 'dong',
+    shortLabel: 'Đông',
+    alt: 'PE SMART PLAN 2.0 — Chủ đề Mùa Đông tinh khiết',
+    bannerImage: BANNER_PE_SMART_PLAN_DONG,
+    objectPosition: 'object-center',
+    recommendedTrack: 'dong_piano',
+    swatchPrimary: '#3730A3',
+    swatchSecondary: '#1E293B',
+  },
 ];
 
 const SEASON_STORAGE_KEY = 'pe_smartplan_season_theme';

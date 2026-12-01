@@ -4029,10 +4029,10 @@ interface StoredBannerConfig {
 
 const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   widthPercent: 100,
-  heightDesktop: 280,
-  heightMobile: 232,
-  footerHeightDesktop: 176,
-  footerHeightMobile: 136,
+  heightDesktop: 360,
+  heightMobile: 220,
+  footerHeightDesktop: 200,
+  footerHeightMobile: 140,
   objectFit: 'cover',
   objectPosition: 'center',
   displayMode: 'merge_default',
@@ -4040,11 +4040,16 @@ const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   showInFooter: true,
   footerCaption: '',
   customSlides: [],
-  slidePositions: {},
+  slidePositions: {
+    pe_smart_plan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+    xuan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+    ha: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+    dong: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 }
+  },
   updatedAt: 0
 };
 
-const VALID_DEFAULT_BANNER_IDS = new Set(['pe_smart_plan', 'xuan', 'thu', 'dong']);
+const VALID_DEFAULT_BANNER_IDS = new Set(['pe_smart_plan', 'xuan', 'ha', 'dong']);
 
 let bannerConfigCache: StoredBannerConfig | null = null;
 

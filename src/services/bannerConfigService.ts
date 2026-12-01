@@ -42,12 +42,19 @@ export interface BannerCustomConfig {
   updatedAt: number;
 }
 
+const DEFAULT_FOUR_BANNER_POSITIONS: Record<string, BannerSlidePosition> = {
+  pe_smart_plan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+  xuan: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+  ha: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 },
+  dong: { posX: 50, posY: 14, offsetX: 0, offsetY: 0, scale: 1 }
+};
+
 export const DEFAULT_BANNER_CONFIG: BannerCustomConfig = {
   widthPercent: 100,
-  heightDesktop: 280,
-  heightMobile: 232,
-  footerHeightDesktop: 176,
-  footerHeightMobile: 136,
+  heightDesktop: 360,
+  heightMobile: 220,
+  footerHeightDesktop: 200,
+  footerHeightMobile: 140,
   objectFit: 'cover',
   objectPosition: 'center',
   displayMode: 'merge_default',
@@ -55,12 +62,12 @@ export const DEFAULT_BANNER_CONFIG: BannerCustomConfig = {
   showInFooter: true,
   footerCaption: '',
   customSlides: [],
-  slidePositions: {},
+  slidePositions: { ...DEFAULT_FOUR_BANNER_POSITIONS },
   updatedAt: 0
 };
 
-const BANNER_CONFIG_DB_KEY = 'gdtc_custom_banner_config_v1';
-const VALID_DEFAULT_IDS = new Set(['pe_smart_plan', 'xuan', 'thu', 'dong']);
+const BANNER_CONFIG_DB_KEY = 'gdtc_custom_banner_config_v2';
+const VALID_DEFAULT_IDS = new Set(['pe_smart_plan', 'xuan', 'ha', 'dong']);
 export const BANNER_CONFIG_EVENT = 'gdtc_banner_config_updated';
 
 export function inferBannerMediaType(url: string, declared?: any): BannerMediaType {
@@ -216,6 +223,10 @@ export function getSlidePosition(
       offsetY: Number.isFinite(saved.offsetY) ? saved.offsetY : 0,
       scale: Number.isFinite(saved.scale) ? saved.scale : 1
     };
+  }
+  const builtInDefault = DEFAULT_FOUR_BANNER_POSITIONS[slideId];
+  if (builtInDefault && config.objectPosition === 'center') {
+    return { ...builtInDefault };
   }
   const fallbackY =
     config.objectPosition === 'top' ? 0 : config.objectPosition === 'bottom' ? 100 : 50;
