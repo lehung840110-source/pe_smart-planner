@@ -11,7 +11,6 @@ import {
   Settings,
   Wifi,
   WifiOff,
-  BookOpenCheck,
   Images
 } from 'lucide-react';
 import { HERO_BANNER_SLIDES, useSeasonTheme } from '../contexts/SeasonThemeContext';
@@ -273,13 +272,14 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           {/* Col 1: App Identity & Curriculum Standard */}
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span
-                className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0"
-                style={{ backgroundColor: seasonMeta.swatchPrimary }}
-              >
-                <BookOpenCheck className="w-4 h-4" />
-              </span>
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
+                <img
+                  src="/icon.svg"
+                  alt="Logo PE SmartPlan 2.0"
+                  className="w-full h-full object-contain"
+                />
+              </div>
               <div className="min-w-0">
                 <p className="text-sm font-extrabold text-slate-900 truncate">
                   {appConfig.appName} {appConfig.appVersionBadge}

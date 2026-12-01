@@ -1,20 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PE SmartPlan Logo">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2563eb" />
-      <stop offset="55%" stop-color="#1d4ed8" />
-      <stop offset="100%" stop-color="#4338ca" />
+    <linearGradient id="peBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#f4faff" />
+    </linearGradient>
+    <linearGradient id="peBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0078EB" />
+      <stop offset="100%" stop-color="#0055C4" />
+    </linearGradient>
+    <linearGradient id="peGreen" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#007D63" />
+      <stop offset="100%" stop-color="#14B88A" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="8" />
-  <path
-    d="M84 274 H164 L212 152 L276 356 L326 244 L360 274 H428"
-    fill="none"
-    stroke="#ffffff"
-    stroke-width="38"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="428" cy="274" r="20" fill="#fbbf24" />
+
+  <!-- Crisp rounded app icon card -->
+  <rect width="512" height="512" rx="112" fill="url(#peBg)" />
+  <rect x="10" y="10" width="492" height="492" rx="102" fill="none" stroke="#dbeafe" stroke-width="10" />
+
+  <!-- Dynamic Athlete Swoosh Emblem (from smartphone screen logo) -->
+  <g>
+    <!-- Blue sweeping arch -->
+    <path
+      d="M126 164 C180 100, 286 88, 356 150 C340 158, 326 160, 314 156 C264 122, 192 128, 126 164 Z"
+      fill="url(#peBlue)"
+    />
+    <!-- Green upward wing swoosh -->
+    <path
+      d="M310 152 C340 132, 378 96, 412 58 C394 114, 362 156, 330 172 C320 166, 314 159, 310 152 Z"
+      fill="url(#peGreen)"
+    />
+    <!-- Athlete head dot -->
+    <circle cx="326" cy="86" r="24" fill="url(#peGreen)" />
+  </g>
+
+  <!-- Bold Royal Blue "PE" vector wordmark -->
+  <g fill="url(#peBlue)">
+    <!-- Letter P -->
+    <path
+      fill-rule="evenodd"
+      d="M106 196 C106 187 113 180 122 180 H196 C236 180 260 202 260 238 C260 274 236 297 196 297 H152 V344 C152 353 145 360 136 360 H122 C113 360 106 353 106 344 Z M152 218 V259 H190 C206 259 215 251 215 238.5 C215 226 206 218 190 218 Z"
+    />
+    <!-- Letter E -->
+    <path
+      d="M282 196 C282 187 289 180 298 180 H400 C409 180 416 187 416 196 V206 C416 215 409 221 400 221 H328 V249 H386 C395 249 402 256 402 265 V273 C402 282 395 289 386 289 H328 V319 H402 C411 319 418 326 418 335 V344 C418 353 411 360 402 360 H298 C289 360 282 353 282 344 Z"
+    />
+  </g>
+
+  <!-- Crisp Emerald-Teal "SMART PLAN" tagline -->
+  <text
+    x="256"
+    y="436"
+    text-anchor="middle"
+    font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif"
+    font-weight="800"
+    font-size="54"
+    letter-spacing="1.5"
+    fill="url(#peGreen)"
+  >SMART PLAN</text>
 </svg>

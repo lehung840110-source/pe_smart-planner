@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Activity,
   Images,
   BookOpen,
   Wand2,
@@ -336,8 +335,12 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => setActiveTab('tab-generator')}
                 className="flex items-center gap-2 min-w-0 text-left"
               >
-                <div className="season-brand-badge text-white w-9 h-9 rounded-xl shadow-sm flex items-center justify-center shrink-0">
-                  <Activity className="w-5 h-5 text-white stroke-[2.5]" />
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-sm ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
+                  <img
+                    src="/icon.svg"
+                    alt="Logo PE SmartPlan 2.0"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div className="min-w-0">
                   <h1 className="font-extrabold text-[15px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
@@ -430,8 +433,12 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => setActiveTab('tab-generator')}
                 className="flex items-center gap-3 shrink-0 text-left group"
               >
-                <div className="season-brand-badge text-white w-11 h-11 rounded-2xl shadow-sm flex items-center justify-center shrink-0 group-hover:scale-[1.03] transition-transform">
-                  <Activity className="w-6 h-6 text-white stroke-[2.4]" />
+                <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white shadow-sm ring-1 ring-blue-200/80 flex items-center justify-center shrink-0 group-hover:scale-[1.04] transition-transform">
+                  <img
+                    src="/icon.svg"
+                    alt="Logo PE SmartPlan 2.0"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div>
                   <h1 className="font-extrabold text-lg text-slate-900 tracking-tight leading-none whitespace-nowrap">
