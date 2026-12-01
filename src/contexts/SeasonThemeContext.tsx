@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { ambientSoundEngine, SoundTrackId } from '../utils/ambientSoundEngine';
 export const BANNER_PE_SMART_PLAN_MAIN = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.png';
-export const BANNER_PE_SMART_PLAN_XUAN = '/assets/aistudio/T_t_Spring_PE_Smart_Plan_Banner_bd00a662.png';
-export const BANNER_PE_SMART_PLAN_HA = '/assets/aistudio/PE_Smart_Plan_2.0_Summer_Sports_Poster_312d40a5.png';
-export const BANNER_PE_SMART_PLAN_DONG = '/assets/aistudio/Winter_PE_Smart_Plan_2.0_Poster_25ddf01f.png';
+export const BANNER_PE_SMART_PLAN_XUAN = '/assets/aistudio/T_t_Spring_PE_Smart_Plan_Banner_bd00a662.png?v=2';
+export const BANNER_PE_SMART_PLAN_HA = '/assets/aistudio/PE_Smart_Plan_2.0_Summer_Sports_Poster_312d40a5.png?v=2';
+export const BANNER_PE_SMART_PLAN_DONG = '/assets/aistudio/Winter_PE_Smart_Plan_2.0_Poster_25ddf01f.png?v=2';
 
 export type SeasonThemeId = 'xuan' | 'ha' | 'thu' | 'dong';
 export type UiScaleMode = 'normal' | 'large';

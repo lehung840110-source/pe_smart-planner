@@ -8,8 +8,6 @@ import {
   Music2,
   Film,
   Sparkles,
-  ChevronUp,
-  ChevronDown,
   Flower2,
   Sun,
   Leaf,
@@ -22,7 +20,9 @@ import {
   X,
   RotateCcw,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import {
   HERO_BANNER_SLIDES,
@@ -421,21 +421,19 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
     );
   }
 
-  // Collapsed compact strip (when user clicks Thu gọn)
+  // Collapsed compact strip (when user clicks Ẩn banner to expand workspace)
   if (bannerCollapsed) {
-    const ActiveIcon = SEASON_ICONS[season];
     return (
       <>
-        <div className="mb-4 rounded-2xl bg-white/90 border border-[var(--season-border)] px-3.5 py-2 shadow-2xs flex items-center justify-between gap-2 no-print">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0"
-              style={{ backgroundColor: seasonMeta.swatchPrimary }}
-            >
-              <ActiveIcon className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-xs font-bold text-slate-800 truncate tabular-nums">
-              Banner Trang Trí · Tuần {currentWeek}
+        <div className="mb-3 rounded-2xl bg-white/95 border border-[var(--season-border)] px-3 py-1.5 shadow-2xs flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="/icon.svg"
+              alt="PE SmartPlan"
+              className="w-6 h-6 rounded-lg object-contain bg-white ring-1 ring-blue-200/70 shrink-0"
+            />
+            <span className="text-xs font-bold text-slate-700 truncate tabular-nums">
+              Đã ẩn banner · Không gian làm việc mở rộng (Tuần {currentWeek})
             </span>
           </div>
 
@@ -445,7 +443,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
                 type="button"
                 onClick={() => setIsCustomizerOpen(true)}
                 title="Quản trị: Xóa/thêm ảnh, GIF, video ~5s & chỉnh kích thước Banner"
-                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <Sliders className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Sửa Banner</span>
@@ -455,7 +453,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             <button
               type="button"
               onClick={() => onOpenRelaxLounge('audio')}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[var(--season-surface-soft)] hover:bg-blue-100 text-blue-800 border border-[var(--season-border)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[var(--season-surface-soft)] hover:bg-blue-100 text-blue-800 border border-[var(--season-border)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Music2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
@@ -465,11 +463,15 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
 
             <button
               type="button"
-              onClick={toggleBannerCollapsed}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-[var(--season-border)] text-xs font-bold flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                toggleBannerCollapsed();
+                showToast?.('Đã hiện lại banner PE SmartPlan 2.0.');
+              }}
+              className="min-h-[32px] px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              title="Hiện lại banner đầu trang"
             >
-              <ChevronDown className="w-4 h-4" />
-              <span>Mở Banner</span>
+              <Eye className="w-3.5 h-3.5" />
+              <span>Hiện banner</span>
             </button>
           </div>
         </div>
@@ -830,37 +832,59 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
 
                 <button
                   type="button"
-                  onClick={toggleBannerCollapsed}
+                  onClick={() => {
+                    setIsCornerToolbarOpen(false);
+                    toggleBannerCollapsed();
+                    showToast?.('Đã ẩn banner để mở rộng không gian làm việc.');
+                  }}
                   className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                  title="Thu gọn banner"
+                  title="Ẩn banner để có thêm không gian soạn giáo án"
                 >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Thu gọn</span>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>Ẩn banner</span>
                 </button>
               </div>
             )}
 
-            {isAdmin && !isCornerToolbarOpen && (
+            {!isCornerToolbarOpen && (
               <>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={enterRepositionMode}
+                      aria-label="Dùng chuột bàn tay kéo chỉnh vị trí ảnh banner"
+                      title="Dùng chuột bàn tay kéo ảnh lên/xuống, trái/phải cho vừa khung"
+                      className="min-h-[36px] px-2.5 rounded-full bg-blue-600/85 hover:bg-blue-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-90 hover:opacity-100"
+                    >
+                      <Hand className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Kéo căn ảnh</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCustomizerOpen(true)}
+                      aria-label="Quản trị: Xóa/thêm ảnh, GIF, video và chỉnh kích thước Banner"
+                      title="Quản trị: Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
+                      className="min-h-[36px] px-2.5 rounded-full bg-indigo-600/85 hover:bg-indigo-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-90 hover:opacity-100"
+                    >
+                      <Sliders className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Sửa Banner</span>
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
-                  onClick={enterRepositionMode}
-                  aria-label="Dùng chuột bàn tay kéo chỉnh vị trí ảnh banner"
-                  title="Dùng chuột bàn tay kéo ảnh lên/xuống, trái/phải cho vừa khung"
-                  className="min-h-[36px] px-2.5 rounded-full bg-blue-600/85 hover:bg-blue-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
+                  onClick={() => {
+                    toggleBannerCollapsed();
+                    showToast?.('Đã ẩn banner để mở rộng không gian làm việc.');
+                  }}
+                  aria-label="Ẩn banner để có thêm không gian làm việc"
+                  title="Ẩn banner để mở rộng không gian làm việc"
+                  className="min-h-[36px] px-3 rounded-full bg-slate-950/65 hover:bg-slate-950/85 text-white border border-white/30 backdrop-blur-xs flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition"
                 >
-                  <Hand className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Kéo căn ảnh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomizerOpen(true)}
-                  aria-label="Quản trị: Xóa/thêm ảnh, GIF, video và chỉnh kích thước Banner"
-                  title="Quản trị: Xóa ảnh mặc định, thêm ảnh/GIF/video ~5s & chỉnh kích thước Banner"
-                  className="min-h-[36px] px-2.5 rounded-full bg-indigo-600/85 hover:bg-indigo-600 text-white border border-white/30 flex items-center gap-1.5 text-xs font-bold shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
-                >
-                  <Sliders className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Sửa Banner</span>
+                  <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>Ẩn banner</span>
                 </button>
               </>
             )}
@@ -877,9 +901,9 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               title={
                 isCornerToolbarOpen
                   ? 'Ẩn thanh tùy chọn'
-                  : 'Bấm mũi tên để mở nhanh Chủ đề, Thư giãn & Thu gọn'
+                  : 'Bấm mũi tên để mở nhanh Chủ đề & Thư giãn'
               }
-              className="min-h-[36px] min-w-[36px] rounded-full bg-slate-950/45 hover:bg-slate-950/75 text-white border border-white/25 flex items-center justify-center shadow-sm cursor-pointer transition-opacity opacity-75 hover:opacity-100"
+              className="min-h-[36px] min-w-[36px] rounded-full bg-slate-950/50 hover:bg-slate-950/80 text-white border border-white/25 flex items-center justify-center shadow-sm cursor-pointer transition-opacity opacity-85 hover:opacity-100"
             >
               {isCornerToolbarOpen ? (
                 <ChevronRight className="w-4 h-4" />
