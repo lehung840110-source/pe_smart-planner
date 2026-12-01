@@ -499,6 +499,8 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
       : getSlidePosition(bannerConfig, currentSlide.id);
   const activeMediaStyle = getBannerMediaTransformStyle(activeSlidePos);
 
+  const isAutoAspect = bannerConfig.objectFit === 'auto';
+
   return (
     <>
       <section
@@ -514,15 +516,19 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
             : 'border-[var(--season-border-strong)]'
         }`}
       >
-        {/* Pure Media Showcase Stage with Admin-Configurable Height & Live Hand-Drag */}
+        {/* Pure Media Showcase Stage with Auto 16:9 Full-Bleed or Admin-Configurable Height */}
         <div
           ref={heroStageRef}
-          style={stageStyle}
+          style={isAutoAspect ? undefined : stageStyle}
           onPointerDown={handleHeroPointerDown}
           onPointerMove={handleHeroPointerMove}
           onPointerUp={handleHeroPointerEnd}
           onPointerCancel={handleHeroPointerEnd}
-          className={`relative h-[var(--banner-h-mobile)] sm:h-[var(--banner-h-desktop)] w-full overflow-hidden ${
+          className={`relative w-full overflow-hidden ${
+            isAutoAspect
+              ? 'aspect-video'
+              : 'h-[var(--banner-h-mobile)] sm:h-[var(--banner-h-desktop)]'
+          } ${
             isRepositionMode
               ? isDraggingLive
                 ? 'cursor-grabbing touch-none'

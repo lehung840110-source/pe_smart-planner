@@ -161,12 +161,19 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
       {/* Footer Visual Banner (synced with Admin Customizer: Image / GIF / ~5s Video) */}
       {bannerConfig.showInFooter && activeSlide && (
         <div
-          style={{ width: `${bannerConfig.widthPercent}%`, maxWidth: '100%' }}
+          style={{
+            width: `${bannerConfig.widthPercent}%`,
+            maxWidth: bannerConfig.objectFit === 'auto' ? '920px' : '100%'
+          }}
           className="mx-auto relative rounded-2xl overflow-hidden border border-[var(--season-border-strong)] shadow-sm bg-slate-900 group"
         >
           <div
-            style={footerBannerStyle}
-            className="relative h-[var(--footer-banner-h-mobile)] sm:h-[var(--footer-banner-h-desktop)] w-full overflow-hidden"
+            style={bannerConfig.objectFit === 'auto' ? undefined : footerBannerStyle}
+            className={`relative w-full overflow-hidden ${
+              bannerConfig.objectFit === 'auto'
+                ? 'aspect-video'
+                : 'h-[var(--footer-banner-h-mobile)] sm:h-[var(--footer-banner-h-desktop)]'
+            }`}
           >
             {activeSlide.mediaType === 'video' ? (
               <video

@@ -4016,7 +4016,7 @@ interface StoredBannerConfig {
   heightMobile: number;
   footerHeightDesktop: number;
   footerHeightMobile: number;
-  objectFit: 'cover' | 'contain';
+  objectFit: 'auto' | 'cover' | 'contain';
   objectPosition: 'top' | 'center' | 'bottom';
   displayMode: 'custom_only' | 'merge_default';
   hiddenDefaultIds: string[];
@@ -4033,7 +4033,7 @@ const DEFAULT_STORED_BANNER_CONFIG: StoredBannerConfig = {
   heightMobile: 220,
   footerHeightDesktop: 240,
   footerHeightMobile: 150,
-  objectFit: 'contain',
+  objectFit: 'auto',
   objectPosition: 'center',
   displayMode: 'merge_default',
   hiddenDefaultIds: [],
@@ -4105,7 +4105,8 @@ function sanitizeBannerConfig(raw: any): StoredBannerConfig {
     return Math.min(max, Math.max(min, num));
   };
 
-  const objectFit: 'cover' | 'contain' = raw?.objectFit === 'cover' ? 'cover' : 'contain';
+  const objectFit: 'auto' | 'cover' | 'contain' =
+    raw?.objectFit === 'cover' || raw?.objectFit === 'contain' ? raw.objectFit : 'auto';
   const objectPosition: 'top' | 'center' | 'bottom' =
     raw?.objectPosition === 'top' || raw?.objectPosition === 'bottom' ? raw.objectPosition : 'center';
   const displayMode: 'custom_only' | 'merge_default' =

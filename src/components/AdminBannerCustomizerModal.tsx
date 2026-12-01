@@ -509,6 +509,8 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                 onPointerUp={handlePreviewPointerEnd}
                 onPointerCancel={handlePreviewPointerEnd}
                 className={`mx-auto rounded-2xl overflow-hidden bg-slate-900 border relative transition-[width,height] flex items-center justify-center select-none touch-none ${
+                  draft.objectFit === 'auto' ? 'aspect-video' : ''
+                } ${
                   activePreviewSlide
                     ? isDraggingMedia
                       ? 'cursor-grabbing border-blue-500 ring-2 ring-blue-400/50'
@@ -517,7 +519,7 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
                 }`}
                 style={{
                   width: `${draft.widthPercent}%`,
-                  height: `${scaledPreviewHeight}px`
+                  ...(draft.objectFit === 'auto' ? {} : { height: `${scaledPreviewHeight}px` })
                 }}
                 title={
                   activePreviewSlide
@@ -1122,28 +1124,40 @@ export const AdminBannerCustomizerModal: React.FC<AdminBannerCustomizerModalProp
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-600">Kiểu hiển thị</span>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, objectFit: 'auto' }))}
+                    className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      draft.objectFit === 'auto'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                    title="Tự động giữ chuẩn 16:9 tràn khung 2 bên và không cắt nội dung"
+                  >
+                    Tràn 16:9
+                  </button>
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, objectFit: 'cover' }))}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                    className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                       draft.objectFit === 'cover'
                         ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    Phủ kín tràn viền
+                    Phủ kín
                   </button>
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, objectFit: 'contain' }))}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                    className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                       draft.objectFit === 'contain'
                         ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    Hiện trọn khung
+                    Trọn khung
                   </button>
                 </div>
               </div>

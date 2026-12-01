@@ -31,7 +31,7 @@ export interface BannerCustomConfig {
   heightMobile: number;
   footerHeightDesktop: number;
   footerHeightMobile: number;
-  objectFit: 'cover' | 'contain';
+  objectFit: 'auto' | 'cover' | 'contain';
   objectPosition: 'top' | 'center' | 'bottom';
   displayMode: 'custom_only' | 'merge_default';
   hiddenDefaultIds: string[];
@@ -55,7 +55,7 @@ export const DEFAULT_BANNER_CONFIG: BannerCustomConfig = {
   heightMobile: 220,
   footerHeightDesktop: 240,
   footerHeightMobile: 150,
-  objectFit: 'contain',
+  objectFit: 'auto',
   objectPosition: 'center',
   displayMode: 'merge_default',
   hiddenDefaultIds: [],
@@ -66,7 +66,7 @@ export const DEFAULT_BANNER_CONFIG: BannerCustomConfig = {
   updatedAt: 0
 };
 
-const BANNER_CONFIG_DB_KEY = 'gdtc_custom_banner_config_v3';
+const BANNER_CONFIG_DB_KEY = 'gdtc_custom_banner_config_v4';
 const VALID_DEFAULT_IDS = new Set(['pe_smart_plan', 'xuan', 'ha', 'dong']);
 export const BANNER_CONFIG_EVENT = 'gdtc_banner_config_updated';
 
@@ -192,7 +192,8 @@ export function normalizeBannerConfig(raw: any): BannerCustomConfig {
       260,
       DEFAULT_BANNER_CONFIG.footerHeightMobile
     ),
-    objectFit: raw?.objectFit === 'cover' ? 'cover' : 'contain',
+    objectFit:
+      raw?.objectFit === 'cover' || raw?.objectFit === 'contain' ? raw.objectFit : 'auto',
     objectPosition:
       raw?.objectPosition === 'top' || raw?.objectPosition === 'bottom'
         ? raw.objectPosition
