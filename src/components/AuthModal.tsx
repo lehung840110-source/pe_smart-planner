@@ -42,7 +42,9 @@ import {
   Globe,
   Cloud,
   Phone,
-  MessageSquare
+  MessageSquare,
+  UploadCloud,
+  ExternalLink
 } from 'lucide-react';
 import {
   useAuth,
@@ -54,8 +56,12 @@ import {
 } from '../contexts/AuthContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { detectClientDeviceInfo } from '../utils/deviceInfo';
-import { isDownloadAction } from '../services/cloudActivityService';
-import { signInFirebaseAdminPopup } from '../firebase';
+import {
+  isDownloadAction,
+  getUnsyncedLocalEventsCount,
+  syncPendingAndLocalHistoryToCloud
+} from '../services/cloudActivityService';
+import { signInFirebaseAdminPopup, FIREBASE_AUTHORIZED_DOMAINS_URL } from '../firebase';
 import {
   googleQuickSignIn,
   googleSignIn,
@@ -264,25 +270,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setAdminLessonHistory(histRes.activities || []);
     }
     setNeedsCloudAdminAuth(Boolean(subRes.needsCloudAdminAuth || histRes.needsCloudAdminAuth));
+    setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
     setIsLoadingAdmin(false);
   }, [user, adminGetSubscriptions, adminGetPaymentRequests, adminGetLessonHistory]);
 
   const [sendingQuotaNoticeEmail, setSendingQuotaNoticeEmail] = useState<string | null>(null);
+  const [isUnauthorizedDomainErr, setIsUnauthorizedDomainErr] = useState(false);
+  const [unsyncedLocalCount, setUnsyncedLocalCount] = useState(0);
+  const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState(false);
+  const [adminHistoryDeviceFilter, setAdminHistoryDeviceFilter] = useState<'all' | 'mobile' | 'desktop'>('all');
+
+  const handlePushLocalHistoryToCloud = async () => {
+    setIsSyncingLocalToCloud(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await syncPendingAndLocalHistoryToCloud(40);
+      setUnsyncedLocalCount(res.remaining);
+      await loadAdminData();
+      if (res.quotaHit) {
+        setErrorMsg('Hạn mức ghi miễn phí trong ngày của Firestore tạm đầy — dữ liệu sẽ tự đồng bộ khi đặt lại.');
+      } else if (res.uploaded > 0) {
+        const msg = `✅ Đã đẩy ${res.uploaded} bản ghi tạo/tải từ thiết bị này lên Cloud Firestore!`;
+        setSuccessMsg(msg);
+        showToast(msg);
+      } else {
+        showToast('✅ Toàn bộ lịch sử tạo/tải trên thiết bị này đã đồng bộ lên Cloud.');
+      }
+    } finally {
+      setIsSyncingLocalToCloud(false);
+    }
+  };
 
   const handleConnectCloudAdmin = async () => {
     setIsConnectingCloudAdmin(true);
     setErrorMsg(null);
+    setIsUnauthorizedDomainErr(false);
     try {
       await signInFirebaseAdminPopup();
-      showToast('✅ Đã kết nối dữ liệu Cloud Firestore từ Vercel! Đang tải danh sách giáo viên & lượt tải...');
+      await syncPendingAndLocalHistoryToCloud(25);
+      setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
+      showToast('✅ Đã kết nối Cloud Firestore đa thiết bị (Điện thoại + Máy tính)! Đang tải lịch sử...');
       await loadAdminData();
     } catch (err: any) {
       const code = String(err?.code || '');
       const msg = String(err?.message || '');
       if (code === 'auth/unauthorized-domain' || msg.toLowerCase().includes('unauthorized-domain')) {
         const host = typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+        setIsUnauthorizedDomainErr(true);
         setErrorMsg(
-          `Tên miền "${host}" chưa có trong Authorized Domains của Firebase Auth. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm "${host}".`
+          `Tên miền "${host}" chưa được thêm vào Authorized Domains của Firebase Auth. Bấm "Mở Firebase Authorized Domains" bên dưới để thêm "${host}" (1 lần duy nhất) là cả Điện thoại và Máy tính sẽ đồng bộ chung ngay!`
         );
       } else {
         setErrorMsg(msg || 'Chưa xác nhận được tài khoản Google Quản trị.');
@@ -2202,31 +2239,102 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     )}
                   </form>
 
-                  {/* Cloud Firestore Cross-Origin Activity Sync Banner for Admin */}
-                  {needsCloudAdminAuth && (
-                    <div className="border border-blue-200 bg-blue-50/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="text-[11px] text-blue-950 space-y-0.5">
-                        <p className="font-extrabold flex items-center gap-1.5">
-                          <Cloud className="w-4 h-4 text-blue-600 shrink-0" />
-                          <span>Xem giáo viên, thiết bị &amp; lượt tải trực tiếp từ Vercel (giaoan2018.vercel.app)</span>
-                        </p>
-                        <p className="text-blue-900/80">
-                          Xác nhận Google Quản trị 1 lần để đồng bộ toàn bộ tài khoản &amp; lịch sử tạo/tải từ Cloud Firestore.
-                        </p>
+                  {/* Cloud Firestore Cross-Device Activity Sync Banner for Admin */}
+                  {needsCloudAdminAuth ? (
+                    <div className="border border-blue-200 bg-blue-50/80 rounded-xl p-3 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="text-[11px] text-blue-950 space-y-0.5">
+                          <p className="font-extrabold flex items-center gap-1.5">
+                            <Cloud className="w-4 h-4 text-blue-600 shrink-0" />
+                            <span>Đang chỉ xem dữ liệu cục bộ máy này — Kết nối Cloud để gộp Điện thoại + Máy tính</span>
+                          </p>
+                          <p className="text-blue-900/80">
+                            Xác nhận Google Quản trị 1 lần ngay trên Vercel để dù mở bằng Điện thoại hay Máy tính đều xem được toàn bộ lịch sử tạo/tải của mọi thiết bị.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {unsyncedLocalCount > 0 && (
+                            <button
+                              type="button"
+                              disabled={isSyncingLocalToCloud}
+                              onClick={handlePushLocalHistoryToCloud}
+                              className="px-2.5 py-2 rounded-lg bg-white hover:bg-blue-100 border border-blue-300 text-blue-800 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              {isSyncingLocalToCloud ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <UploadCloud className="w-3.5 h-3.5" />
+                              )}
+                              <span>Đẩy {unsyncedLocalCount} mục lên Cloud</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isConnectingCloudAdmin}
+                            onClick={handleConnectCloudAdmin}
+                            className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                          >
+                            {isConnectingCloudAdmin ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Cloud className="w-3.5 h-3.5" />
+                            )}
+                            <span>Kết nối Cloud Vercel</span>
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={isConnectingCloudAdmin}
-                        onClick={handleConnectCloudAdmin}
-                        className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
-                      >
-                        {isConnectingCloudAdmin ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Cloud className="w-3.5 h-3.5" />
-                        )}
-                        <span>Kết nối Cloud Vercel</span>
-                      </button>
+                      {isUnauthorizedDomainErr && (
+                        <div className="pt-2 border-t border-blue-200 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const host =
+                                typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+                              try {
+                                await navigator.clipboard.writeText(host);
+                                showToast(`📋 Đã sao chép tên miền "${host}"!`);
+                              } catch {}
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>
+                              Chép tên miền ({typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app'})
+                            </span>
+                          </button>
+                          <a
+                            href={FIREBASE_AUTHORIZED_DOMAINS_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Mở Firebase Authorized Domains</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="border border-emerald-200 bg-emerald-50/75 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-950">
+                      <span className="font-bold inline-flex items-center gap-1.5">
+                        <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Đã đồng bộ Cloud đa thiết bị (Điện thoại + Máy tính)</span>
+                      </span>
+                      {unsyncedLocalCount > 0 && (
+                        <button
+                          type="button"
+                          disabled={isSyncingLocalToCloud}
+                          onClick={handlePushLocalHistoryToCloud}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          {isSyncingLocalToCloud ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <UploadCloud className="w-3 h-3" />
+                          )}
+                          <span>Đẩy {unsyncedLocalCount} mục trên máy này lên Cloud</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -2528,13 +2636,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {(() => {
                     const totalCreated = adminLessonHistory.filter((i) => i.action === 'created').length;
                     const totalDownloaded = adminLessonHistory.filter((i) => isDownloadAction(i.action)).length;
-                    const filteredAdminHistory = adminLessonHistory.filter((item) =>
-                      adminHistoryFilter === 'all'
-                        ? true
-                        : adminHistoryFilter === 'created'
-                        ? item.action === 'created'
-                        : isDownloadAction(item.action)
-                    );
+                    const totalMobileHist = adminLessonHistory.filter(
+                      (i) => i.deviceType === 'mobile' || i.deviceType === 'tablet'
+                    ).length;
+                    const totalDesktopHist = adminLessonHistory.length - totalMobileHist;
+                    const filteredAdminHistory = adminLessonHistory.filter((item) => {
+                      const matchesAction =
+                        adminHistoryFilter === 'all'
+                          ? true
+                          : adminHistoryFilter === 'created'
+                          ? item.action === 'created'
+                          : isDownloadAction(item.action);
+                      const isMob = item.deviceType === 'mobile' || item.deviceType === 'tablet';
+                      const matchesDevice =
+                        adminHistoryDeviceFilter === 'all'
+                          ? true
+                          : adminHistoryDeviceFilter === 'mobile'
+                          ? isMob
+                          : !isMob;
+                      return matchesAction && matchesDevice;
+                    });
                     return (
                       <div className="border border-blue-200 rounded-xl p-3.5 space-y-2.5 bg-blue-50/35">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2542,25 +2663,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             <BookOpen className="w-4 h-4 text-blue-600" />
                             <span>Lịch sử Tạo &amp; Tải Giáo án Tuần ({adminLessonHistory.length})</span>
                           </span>
-                          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
-                            {[
-                              { id: 'all', label: `Tất cả (${adminLessonHistory.length})` },
-                              { id: 'created', label: `Đã tạo (${totalCreated})` },
-                              { id: 'downloaded', label: `Đã tải (${totalDownloaded})` }
-                            ].map((tab) => (
-                              <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setAdminHistoryFilter(tab.id as any)}
-                                className={`px-2 py-0.5 rounded ${
-                                  adminHistoryFilter === tab.id
-                                    ? 'bg-slate-900 text-white'
-                                    : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                              >
-                                {tab.label}
-                              </button>
-                            ))}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                              {[
+                                { id: 'all', label: `Tất cả (${adminLessonHistory.length})` },
+                                { id: 'created', label: `Đã tạo (${totalCreated})` },
+                                { id: 'downloaded', label: `Đã tải (${totalDownloaded})` }
+                              ].map((tab) => (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  onClick={() => setAdminHistoryFilter(tab.id as any)}
+                                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                                    adminHistoryFilter === tab.id
+                                      ? 'bg-slate-900 text-white'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {tab.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="inline-flex rounded-lg border border-blue-200 bg-white p-0.5 text-[10px] font-bold">
+                              {[
+                                { id: 'all', label: 'Mọi TB' },
+                                { id: 'mobile', label: `ĐT (${totalMobileHist})` },
+                                { id: 'desktop', label: `MT (${totalDesktopHist})` }
+                              ].map((devTab) => (
+                                <button
+                                  key={devTab.id}
+                                  type="button"
+                                  onClick={() => setAdminHistoryDeviceFilter(devTab.id as any)}
+                                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                                    adminHistoryDeviceFilter === devTab.id
+                                      ? 'bg-blue-600 text-white'
+                                      : 'text-slate-600 hover:text-blue-700'
+                                  }`}
+                                >
+                                  {devTab.label}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         </div>
 

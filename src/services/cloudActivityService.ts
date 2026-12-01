@@ -75,6 +75,26 @@ export interface CloudAccountSummary {
 }
 
 const USAGE_EVENTS_COLLECTION = 'usage_events';
+const PENDING_CLOUD_EVENTS_KEY = 'gdtc_cloud_pending_events_v1';
+const SYNCED_LOCAL_HISTORY_IDS_KEY = 'gdtc_cloud_synced_history_ids_v1';
+const LOCAL_HISTORY_STORAGE_KEY = 'gdtc_lesson_history_v1';
+const MAX_PENDING_QUEUE_SIZE = 40;
+
+interface QueuedCloudEventPayload {
+  eventId: string;
+  eventType: CloudUsageEventType;
+  email: string;
+  fullName: string;
+  schoolName: string;
+  planTier: string;
+  week: number;
+  gradeLabel: string;
+  title: string;
+  source: string;
+  deviceType: ClientDeviceType;
+  deviceLabel: string;
+  host: string;
+}
 
 function timestampToMs(val: unknown): number {
   if (typeof val === 'number' && Number.isFinite(val)) return val;
@@ -92,9 +112,71 @@ function clampWeek(w: number | undefined): number {
   return Math.max(0, Math.min(35, n));
 }
 
+function sanitizeEventId(raw: string): string {
+  const cleaned = String(raw || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 118);
+  return cleaned.length >= 2 ? cleaned : makeEventId();
+}
+
 function makeEventId(): string {
   const rand = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 8) || 'evt';
   return `evt_${Date.now()}_${rand}`;
+}
+
+function readPendingQueue(): QueuedCloudEventPayload[] {
+  try {
+    const raw = localStorage.getItem(PENDING_CLOUD_EVENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingQueue(items: QueuedCloudEventPayload[]): void {
+  try {
+    if (items.length === 0) {
+      localStorage.removeItem(PENDING_CLOUD_EVENTS_KEY);
+    } else {
+      localStorage.setItem(PENDING_CLOUD_EVENTS_KEY, JSON.stringify(items.slice(-MAX_PENDING_QUEUE_SIZE)));
+    }
+  } catch {}
+}
+
+function enqueuePendingCloudEvent(payload: QueuedCloudEventPayload): void {
+  const current = readPendingQueue();
+  if (current.some((x) => x.eventId === payload.eventId)) return;
+  current.push(payload);
+  writePendingQueue(current);
+}
+
+function readSyncedHistoryIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SYNCED_LOCAL_HISTORY_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSyncedHistoryIds(ids: Set<string>): void {
+  try {
+    const arr = Array.from(ids).slice(-400);
+    localStorage.setItem(SYNCED_LOCAL_HISTORY_IDS_KEY, JSON.stringify(arr));
+  } catch {}
+}
+
+export function markLocalHistoryIdSynced(rawId: string): void {
+  if (!rawId) return;
+  const ids = readSyncedHistoryIds();
+  if (ids.has(rawId)) return;
+  ids.add(rawId);
+  saveSyncedHistoryIds(ids);
 }
 
 const ALLOWED_EVENT_TYPES = new Set<CloudUsageEventType>([
@@ -108,9 +190,48 @@ const ALLOWED_EVENT_TYPES = new Set<CloudUsageEventType>([
   'downloaded_free_bonus',
 ]);
 
+async function writeSingleUsageEventDoc(
+  payload: QueuedCloudEventPayload
+): Promise<'ok' | 'already_exists' | 'quota' | 'failed'> {
+  if (isFirestoreWriteQuotaExhausted()) return 'quota';
+  try {
+    await setDoc(doc(db, USAGE_EVENTS_COLLECTION, sanitizeEventId(payload.eventId)), {
+      eventType: payload.eventType,
+      email: payload.email,
+      fullName: payload.fullName,
+      schoolName: payload.schoolName,
+      planTier: payload.planTier,
+      week: clampWeek(payload.week),
+      gradeLabel: payload.gradeLabel,
+      title: payload.title,
+      source: payload.source,
+      deviceType: payload.deviceType,
+      deviceLabel: payload.deviceLabel,
+      host: payload.host,
+      createdAt: serverTimestamp(),
+    });
+    return 'ok';
+  } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreWriteQuotaExhausted();
+      return 'quota';
+    }
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    // Append-only rule (allow update: if false) rejects overwriting an already-uploaded deterministic backfill ID
+    if (
+      payload.eventId.startsWith('loc_') &&
+      (code === 'permission-denied' || msg.includes('permission-denied') || msg.includes('insufficient permissions'))
+    ) {
+      return 'already_exists';
+    }
+    return 'failed';
+  }
+}
+
 /**
  * Append a strictly validated login, create, or download event to Cloud Firestore.
- * Works directly from giaoan2018.vercel.app & AI Studio (fire-and-forget, never blocks UX).
+ * Automatically queues to retry later if the mobile/desktop device is briefly offline or quota-limited.
  */
 export async function pushCloudUsageEvent(params: {
   eventType: CloudUsageEventType;
@@ -122,46 +243,195 @@ export async function pushCloudUsageEvent(params: {
   gradeLabel?: string;
   title?: string;
   source?: string;
+  eventId?: string;
 }): Promise<boolean> {
   const cleanEmail = String(params.email || '').trim().toLowerCase().slice(0, 160);
   if (cleanEmail.length < 3) return false;
-
-  // Circuit breaker: avoid sending writes & triggering Firestore SDK backoff loops when daily quota is exhausted
-  if (isFirestoreWriteQuotaExhausted()) return false;
 
   const eventType: CloudUsageEventType = ALLOWED_EVENT_TYPES.has(params.eventType)
     ? params.eventType
     : 'downloaded_plan';
 
   const device = detectClientDeviceInfo();
-  const eventId = makeEventId();
+  const payload: QueuedCloudEventPayload = {
+    eventId: params.eventId ? sanitizeEventId(params.eventId) : makeEventId(),
+    eventType,
+    email: cleanEmail,
+    fullName: String(params.fullName || cleanEmail.split('@')[0] || 'Giáo viên')
+      .trim()
+      .slice(0, 120),
+    schoolName: String(params.schoolName || '').trim().slice(0, 180),
+    planTier: String(params.planTier || 'trial').trim().slice(0, 40),
+    week: clampWeek(params.week),
+    gradeLabel: String(params.gradeLabel || '').trim().slice(0, 64),
+    title: String(params.title || '').trim().slice(0, 240),
+    source: String(params.source || 'app').trim().slice(0, 64),
+    deviceType: device.deviceType,
+    deviceLabel: device.deviceLabel.slice(0, 120),
+    host: device.host.slice(0, 120),
+  };
 
-  try {
-    await setDoc(doc(db, USAGE_EVENTS_COLLECTION, eventId), {
-      eventType,
-      email: cleanEmail,
-      fullName: String(params.fullName || cleanEmail.split('@')[0] || 'Giáo viên')
-        .trim()
-        .slice(0, 120),
-      schoolName: String(params.schoolName || '').trim().slice(0, 180),
-      planTier: String(params.planTier || 'trial').trim().slice(0, 40),
-      week: clampWeek(params.week),
-      gradeLabel: String(params.gradeLabel || '').trim().slice(0, 64),
-      title: String(params.title || '').trim().slice(0, 240),
-      source: String(params.source || 'app').trim().slice(0, 64),
-      deviceType: device.deviceType,
-      deviceLabel: device.deviceLabel.slice(0, 120),
-      host: device.host.slice(0, 120),
-      createdAt: serverTimestamp(),
-    });
-    return true;
-  } catch (err) {
-    if (isFirestoreQuotaExceededError(err)) {
-      markFirestoreWriteQuotaExhausted();
-    }
-    // Never interrupt user downloads or login when offline or quota-limited
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    enqueuePendingCloudEvent(payload);
     return false;
   }
+
+  const res = await writeSingleUsageEventDoc(payload);
+  if (res === 'ok' || res === 'already_exists') {
+    return true;
+  }
+  enqueuePendingCloudEvent(payload);
+  return false;
+}
+
+/**
+ * Count how many local create/download events on this device have not yet been uploaded to Cloud Firestore.
+ */
+export function getUnsyncedLocalEventsCount(): number {
+  let count = readPendingQueue().length;
+  try {
+    const syncedIds = readSyncedHistoryIds();
+    const raw = localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item?.id && item?.email && !syncedIds.has(String(item.id))) {
+            count++;
+          }
+        }
+      }
+    }
+  } catch {}
+  return count;
+}
+
+let isFlushingLocalToCloud = false;
+
+/**
+ * Flush queued offline events AND backfill older localStorage create/download records on this device
+ * (Phone or PC) up to shared Cloud Firestore so Admin can see every device's history from ANY device.
+ */
+export async function syncPendingAndLocalHistoryToCloud(maxBatch = 15): Promise<{
+  uploaded: number;
+  remaining: number;
+  quotaHit: boolean;
+}> {
+  if (isFlushingLocalToCloud) {
+    return { uploaded: 0, remaining: getUnsyncedLocalEventsCount(), quotaHit: false };
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { uploaded: 0, remaining: getUnsyncedLocalEventsCount(), quotaHit: false };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { uploaded: 0, remaining: getUnsyncedLocalEventsCount(), quotaHit: true };
+  }
+
+  isFlushingLocalToCloud = true;
+  let uploaded = 0;
+  let quotaHit = false;
+
+  try {
+    // 1. Flush retry queue first
+    const pending = readPendingQueue();
+    if (pending.length > 0) {
+      const stillPending: QueuedCloudEventPayload[] = [];
+      for (const item of pending) {
+        if (uploaded >= maxBatch || quotaHit) {
+          stillPending.push(item);
+          continue;
+        }
+        const status = await writeSingleUsageEventDoc(item);
+        if (status === 'ok' || status === 'already_exists') {
+          uploaded++;
+        } else if (status === 'quota') {
+          quotaHit = true;
+          stillPending.push(item);
+        } else {
+          stillPending.push(item);
+        }
+      }
+      writePendingQueue(stillPending);
+    }
+
+    // 2. Backfill unsynced local history records (gdtc_lesson_history_v1) from this device
+    if (!quotaHit && uploaded < maxBatch) {
+      const syncedIds = readSyncedHistoryIds();
+      let localHistory: LessonActivityRecord[] = [];
+      try {
+        const raw = localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) localHistory = parsed;
+      } catch {}
+
+      const currentDevice = detectClientDeviceInfo();
+      let changedSyncedSet = false;
+
+      for (const item of localHistory) {
+        if (uploaded >= maxBatch || quotaHit) break;
+        if (!item || !item.id || !item.email) continue;
+        const rawId = String(item.id);
+        if (syncedIds.has(rawId)) continue;
+
+        const cleanEmail = String(item.email).trim().toLowerCase().slice(0, 160);
+        if (cleanEmail.length < 3) {
+          syncedIds.add(rawId);
+          changedSyncedSet = true;
+          continue;
+        }
+
+        const eventType: CloudUsageEventType = ALLOWED_EVENT_TYPES.has(item.action as CloudUsageEventType)
+          ? (item.action as CloudUsageEventType)
+          : 'downloaded_plan';
+        const dt: ClientDeviceType =
+          item.deviceType === 'mobile' || item.deviceType === 'tablet' || item.deviceType === 'desktop'
+            ? item.deviceType
+            : currentDevice.deviceType;
+        const dl = String(item.deviceLabel || currentDevice.deviceLabel || 'Thiết bị').slice(0, 120);
+        const host = String(item.host || currentDevice.host || 'app').slice(0, 120);
+
+        const payload: QueuedCloudEventPayload = {
+          eventId: sanitizeEventId(`loc_${rawId}`),
+          eventType,
+          email: cleanEmail,
+          fullName: String(item.fullName || cleanEmail.split('@')[0] || 'Giáo viên')
+            .trim()
+            .slice(0, 120),
+          schoolName: '',
+          planTier: cleanEmail === 'lehung840110@gmail.com' ? 'admin_lifetime' : 'trial',
+          week: clampWeek(item.week),
+          gradeLabel: String(item.gradeLabel || 'Khối 1').trim().slice(0, 64),
+          title: String(item.title || `Tuần ${item.week || 0}`).trim().slice(0, 240),
+          source: 'backfill',
+          deviceType: dt,
+          deviceLabel: dl,
+          host,
+        };
+
+        const status = await writeSingleUsageEventDoc(payload);
+        if (status === 'ok' || status === 'already_exists') {
+          syncedIds.add(rawId);
+          changedSyncedSet = true;
+          if (status === 'ok') uploaded++;
+        } else if (status === 'quota') {
+          quotaHit = true;
+          break;
+        }
+      }
+
+      if (changedSyncedSet) {
+        saveSyncedHistoryIds(syncedIds);
+      }
+    }
+  } finally {
+    isFlushingLocalToCloud = false;
+  }
+
+  return {
+    uploaded,
+    remaining: getUnsyncedLocalEventsCount(),
+    quotaHit,
+  };
 }
 
 /**

@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, User } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  browserPopupRedirectResolver,
+  User
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -9,6 +15,7 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 export const ADMIN_CLOUD_EMAIL = 'lehung840110@gmail.com';
+export const FIREBASE_AUTHORIZED_DOMAINS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
 
 export enum OperationType {
   CREATE = 'create',
@@ -130,14 +137,23 @@ export function clearFirestoreWriteQuotaCooldown(): void {
 
 /**
  * 1-click Google popup authentication specifically for Firestore Admin sync.
- * Uses only basic profile/email scopes (no Drive scopes) so consent is instant.
+ * Uses only basic profile/email scopes (no Drive scopes) and browserPopupRedirectResolver
+ * so it works smoothly on both desktop browsers and mobile Chrome/Safari.
  */
 export async function signInFirebaseAdminPopup(): Promise<User> {
+  if (typeof navigator !== 'undefined') {
+    const ua = navigator.userAgent || '';
+    if (/Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|TikTok/i.test(ua)) {
+      throw new Error(
+        'Trình duyệt bên trong Zalo/Facebook chặn đăng nhập Google. Vui lòng bấm dấu ba chấm (⋯) → "Mở bằng trình duyệt" (Chrome hoặc Safari) rồi kết nối lại!'
+      );
+    }
+  }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({
     login_hint: ADMIN_CLOUD_EMAIL,
     prompt: 'select_account',
   });
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
   return result.user;
 }

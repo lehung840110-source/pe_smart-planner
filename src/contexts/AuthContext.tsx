@@ -32,6 +32,8 @@ import {
   aggregateCloudEvents,
   isDownloadAction,
   computeRemainingFreeWeeks,
+  syncPendingAndLocalHistoryToCloud,
+  markLocalHistoryIdSynced,
   type CloudDeviceUsageSummary
 } from '../services/cloudActivityService';
 
@@ -769,10 +771,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     window.addEventListener('focus', handleFocusRefresh);
     document.addEventListener('visibilitychange', handleFocusRefresh);
+
+    // Automatically backfill older local create/download records & retry queued events to Cloud Firestore
+    const backfillTimer = window.setTimeout(() => {
+      void syncPendingAndLocalHistoryToCloud(15);
+    }, 2200);
+    const handleOnlineSync = () => {
+      void syncPendingAndLocalHistoryToCloud(15);
+    };
+    window.addEventListener('online', handleOnlineSync);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(backfillTimer);
       window.removeEventListener('focus', handleFocusRefresh);
       document.removeEventListener('visibilitychange', handleFocusRefresh);
+      window.removeEventListener('online', handleOnlineSync);
     };
   }, [authHeaders, getActiveToken]);
 
@@ -1869,6 +1883,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Push live telemetry to Cloud Firestore so Admin sees creation history from Vercel & AI Studio
       void pushCloudUsageEvent({
+        eventId: `loc_${activity.id}`,
         eventType: 'created',
         email: user.email,
         fullName: user.fullName,
@@ -1878,6 +1893,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         gradeLabel: params.gradeLabel,
         title: params.title,
         source: params.source || 'app'
+      }).then((ok) => {
+        if (ok) markLocalHistoryIdSynced(activity.id);
       });
 
       return { success: true, activity, user: nextUser };
@@ -1956,6 +1973,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Push live telemetry to Cloud Firestore so Admin sees every download & device from Vercel + AI Studio
       void pushCloudUsageEvent({
+        eventId: `loc_${activity.id}`,
         eventType: resolvedAction,
         email: user.email,
         fullName: user.fullName,
@@ -1965,6 +1983,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         gradeLabel: params.gradeLabel,
         title: params.title,
         source: params.source || 'export'
+      }).then((ok) => {
+        if (ok) markLocalHistoryIdSynced(activity.id);
       });
 
       return { success: true, activity, user: nextUser };
@@ -2032,6 +2052,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
           setUser(nextUser);
           void pushCloudUsageEvent({
+            eventId: `loc_${activity.id}`,
             eventType: 'downloaded_free_bonus',
             email: user.email,
             fullName: user.fullName,
@@ -2041,6 +2062,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             gradeLabel: params.gradeLabel,
             title: params.title,
             source: params.source || 'weekly_library'
+          }).then((ok) => {
+            if (ok) markLocalHistoryIdSynced(activity.id);
           });
           return { success: true, action: 'downloaded_free_bonus' as LessonActivityAction, activity, user: nextUser };
         }
@@ -2096,6 +2119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       setUser(nextUser);
       void pushCloudUsageEvent({
+        eventId: `loc_${activity.id}`,
         eventType: resolvedAction,
         email: user.email,
         fullName: user.fullName,
@@ -2105,6 +2129,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         gradeLabel: params.gradeLabel,
         title: params.title,
         source: params.source || 'weekly_library'
+      }).then((ok) => {
+        if (ok) markLocalHistoryIdSynced(activity.id);
       });
       return { success: true, action: resolvedAction, activity, user: nextUser };
     },

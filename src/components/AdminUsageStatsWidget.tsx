@@ -27,10 +27,16 @@ import {
   Copy,
   Check,
   Globe,
-  Loader2
+  Loader2,
+  UploadCloud,
+  ExternalLink
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
-import { auth, signInFirebaseAdminPopup } from '../firebase';
+import { auth, signInFirebaseAdminPopup, FIREBASE_AUTHORIZED_DOMAINS_URL } from '../firebase';
+import {
+  getUnsyncedLocalEventsCount,
+  syncPendingAndLocalHistoryToCloud
+} from '../services/cloudActivityService';
 import {
   AdminUsageStats,
   UsageAccountSnapshot,
@@ -65,6 +71,9 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isConnectingCloud, setIsConnectingCloud] = useState<boolean>(false);
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
+  const [isUnauthorizedDomainErr, setIsUnauthorizedDomainErr] = useState<boolean>(false);
+  const [unsyncedLocalCount, setUnsyncedLocalCount] = useState<number>(0);
+  const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [modalFilter, setModalFilter] = useState<'all' | 'mobile' | 'low_quota' | 'today'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -86,6 +95,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       if (result) {
         setStats(result);
       }
+      setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
     } finally {
       setIsLoading(false);
     }
@@ -132,24 +142,57 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isModalOpen]);
 
+  const handlePushLocalHistoryToCloud = async () => {
+    setIsSyncingLocalToCloud(true);
+    setNoticeBanner(null);
+    try {
+      const res = await syncPendingAndLocalHistoryToCloud(40);
+      setUnsyncedLocalCount(res.remaining);
+      await loadStats();
+      if (res.quotaHit) {
+        setNoticeBanner({
+          type: 'error',
+          text: 'Hạn mức ghi miễn phí trong ngày của Firestore tạm đầy — dữ liệu vẫn an toàn trên máy và sẽ tự đồng bộ khi hạn mức đặt lại.'
+        });
+      } else if (res.uploaded > 0) {
+        setNoticeBanner({
+          type: 'success',
+          text: `Đã đẩy ${res.uploaded} bản ghi tạo/tải từ thiết bị này lên Cloud Firestore thành công! Mọi thiết bị khác đều sẽ thấy ngay.`
+        });
+      } else {
+        setNoticeBanner({
+          type: 'success',
+          text: 'Toàn bộ lịch sử tạo/tải trên thiết bị này đã được đồng bộ lên Cloud Firestore.'
+        });
+      }
+    } finally {
+      setIsSyncingLocalToCloud(false);
+    }
+  };
+
   const handleConnectCloudAdmin = async () => {
     setIsConnectingCloud(true);
     setCloudAuthError(null);
+    setIsUnauthorizedDomainErr(false);
     setNoticeBanner(null);
     try {
       await signInFirebaseAdminPopup();
+      // Also flush any unsynced local history on this device right away so Phone + PC merge immediately
+      await syncPendingAndLocalHistoryToCloud(25);
+      setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
       await loadStats();
       setNoticeBanner({
         type: 'success',
-        text: 'Đã kết nối Cloud Firestore trực tiếp trên Vercel — đang hiển thị đầy đủ thiết bị (điện thoại & máy tính) và lượt tạo/tải.'
+        text: 'Đã kết nối Cloud Firestore trực tiếp — đang gộp đầy đủ lịch sử Điện thoại & Máy tính từ mọi thiết bị!'
       });
     } catch (err: any) {
       const code = String(err?.code || '');
       const msg = String(err?.message || '');
       if (code === 'auth/unauthorized-domain' || msg.toLowerCase().includes('unauthorized-domain')) {
         const host = typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+        setIsUnauthorizedDomainErr(true);
         setCloudAuthError(
-          `Tên miền "${host}" chưa có trong Authorized Domains của Firebase Auth. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm "${host}".`
+          `Tên miền "${host}" chưa được cấp phép đăng nhập Google trên Firebase Auth. Hãy thêm "${host}" vào mục Authorized domains (1 lần duy nhất) để đồng bộ đa thiết bị giữa Điện thoại và Máy tính.`
         );
       } else if (code === 'auth/popup-closed-by-user') {
         setCloudAuthError('Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.');
@@ -601,33 +644,112 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     <Cloud className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <p className="font-extrabold">
-                        Bấm Kết nối Cloud Admin 1 lần ngay trên Vercel để xem toàn bộ điện thoại &amp; lượt tải từ mọi thiết bị
+                        Đang chỉ xem lịch sử cục bộ trên thiết bị này — Bấm Kết nối Cloud Admin 1 lần để gộp Điện thoại + Máy tính
                       </p>
                       <p className="text-[11px] text-blue-900/80">
-                        Chưa xác thực Google Cloud Admin nên mới chỉ hiển thị dữ liệu cục bộ trên máy này. Không cần vào AI Studio.
+                        Khi kết nối Google Quản trị, dù bạn mở trên Điện thoại hay Máy tính đều xem được chung 1 kho lịch sử tạo/tải của tất cả các thiết bị.
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleConnectCloudAdmin}
-                    disabled={isConnectingCloud}
-                    className="min-h-[34px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
-                  >
-                    {isConnectingCloud ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Cloud className="w-3.5 h-3.5" />
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {unsyncedLocalCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handlePushLocalHistoryToCloud}
+                        disabled={isSyncingLocalToCloud}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 border border-blue-300 text-blue-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        {isSyncingLocalToCloud ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>Đẩy {unsyncedLocalCount} mục lên Cloud</span>
+                      </button>
                     )}
-                    <span>Kết nối Cloud Admin (Google)</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleConnectCloudAdmin}
+                      disabled={isConnectingCloud}
+                      className="min-h-[34px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                    >
+                      {isConnectingCloud ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Cloud className="w-3.5 h-3.5" />
+                      )}
+                      <span>Kết nối Cloud Admin (Google)</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Cross-Device Cloud Sync Bar */}
+              {isCloudLive && (
+                <div className="px-4 py-2 bg-emerald-50/80 border-b border-emerald-200 text-emerald-950 text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Đã đồng bộ đa thiết bị (Điện thoại + Máy tính · {stats?.cloudEventsCount || 0} sự kiện Cloud)
+                    </span>
+                  </div>
+                  {unsyncedLocalCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handlePushLocalHistoryToCloud}
+                      disabled={isSyncingLocalToCloud}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      {isSyncingLocalToCloud ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <UploadCloud className="w-3 h-3" />
+                      )}
+                      <span>Đẩy thêm {unsyncedLocalCount} mục cục bộ lên Cloud</span>
+                    </button>
+                  )}
                 </div>
               )}
 
               {cloudAuthError && (
-                <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-rose-900 text-xs font-medium flex items-start gap-2 shrink-0">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{cloudAuthError}</span>
+                <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-900 text-xs font-medium space-y-2 shrink-0">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{cloudAuthError}</span>
+                  </div>
+                  {isUnauthorizedDomainErr && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const host =
+                            typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app';
+                          try {
+                            await navigator.clipboard.writeText(host);
+                            setNoticeBanner({
+                              type: 'success',
+                              text: `Đã sao chép tên miền "${host}" — dán vào mục Authorized domains của Firebase Console rồi tải lại trang!`
+                            });
+                          } catch {}
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>
+                          Chép tên miền ({typeof window !== 'undefined' ? window.location.hostname : 'giaoan2018.vercel.app'})
+                        </span>
+                      </button>
+                      <a
+                        href={FIREBASE_AUTHORIZED_DOMAINS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Mở Firebase Authorized Domains</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
 
