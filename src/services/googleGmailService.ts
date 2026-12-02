@@ -556,7 +556,7 @@ export function buildFreeQuotaNoticePlainText(info: FreeQuotaNoticeInfo): {
     '- Điện thoại / Zalo: 0915900112',
     ...(info.appUrl ? [`- Truy cập ứng dụng: ${info.appUrl}`] : []),
     '',
-    'Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở Tab 9 trong ứng dụng.',
+    'Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở Tab 8 trong ứng dụng.',
     'Trân trọng cảm ơn quý thầy cô!'
   ];
 
@@ -617,7 +617,7 @@ export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): Send
           📞 Điện thoại / Zalo: <strong>0915900112</strong>
         </div>
         <p style="font-size: 13px; color: #475569; margin-bottom: 0;">
-          Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở <strong>Tab 9</strong> trong ứng dụng.<br/>
+          Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở <strong>Tab 8</strong> trong ứng dụng.<br/>
           <strong>Trân trọng cảm ơn quý thầy cô!</strong>
         </p>
       </div>

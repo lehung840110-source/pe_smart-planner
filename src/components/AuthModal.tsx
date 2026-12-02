@@ -1351,7 +1351,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         {isFreeExperienceDownloadOpen ? (
                           <>
-                            Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 9</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
+                            Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 8</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
                           </>
                         ) : (
                           <>
@@ -1390,7 +1390,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 font-bold text-[11px] transition cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Đánh giá &amp; Góp ý (Tab 9)</span>
+                            <span>Đánh giá &amp; Góp ý (Tab 8)</span>
                           </button>
                         )}
                       </div>
@@ -1607,7 +1607,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         {!isAdminOwner && (
                           <div className="mt-2.5 rounded-lg bg-emerald-50/75 border border-emerald-200 p-3 space-y-2 text-[11.5px] leading-relaxed text-emerald-950">
                             <p>
-                              Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 9</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
+                              Tài khoản của Quý thầy cô được <strong>tạo miễn phí và tải về kế hoạch bài dạy trong 4 tuần</strong> để trải nghiệm <strong>PE Smart Plan 2.0</strong>. Nếu quý thầy cô cảm thấy hữu ích hãy đánh giá và góp ý ở <strong>Tab 8</strong>. Quý thầy cô vui lòng liên hệ tác giả qua email (<strong>lehung840110@gmail.com</strong>, điện thoại <strong>0915900112</strong>) để mở lượt tạo giáo án các tuần tiếp theo. Trân trọng cảm ơn quý thầy cô!
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                               {onNavigateToFeedback && (
@@ -1617,7 +1617,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] transition cursor-pointer"
                                 >
                                   <MessageSquare className="w-3 h-3" />
-                                  <span>Đánh giá &amp; Góp ý (Tab 9)</span>
+                                  <span>Đánh giá &amp; Góp ý (Tab 8)</span>
                                 </button>
                               )}
                               <a

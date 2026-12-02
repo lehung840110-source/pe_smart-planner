@@ -56,7 +56,10 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
   savedWeeksCount = 0
 }) => {
   const navTabs = getWorkspaceNavTabs(imageCount);
-  const activeMeta = navTabs.find((t) => t.id === activeTab) || navTabs[4];
+  const activeMeta =
+    navTabs.find((t) => t.id === activeTab) ||
+    navTabs.find((t) => t.id === 'tab-generator') ||
+    navTabs[0];
   const [isDesktopPinned, setIsDesktopPinned] = useState<boolean>(false);
 
   useEffect(() => {
@@ -84,45 +87,64 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
   };
 
   const renderNavList = (isMobile: boolean) => (
-    <nav aria-label="Điều hướng 9 phân hệ chức năng" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+    <nav aria-label="Điều hướng các phân hệ chức năng" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
       {navTabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
         const showLock = isGuest && tab.memberOnly;
+        const hasStepNumber = Boolean(tab.step && tab.step.trim());
         return (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => (isMobile ? handleMobileTabClick(tab.id) : handleDesktopTabClick(tab.id))}
-            title={tab.fullTitle}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-[13px] font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
-              isActive
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-700 hover:text-blue-800 hover:bg-[var(--season-surface-soft)]'
-            }`}
-          >
-            <span
-              className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-[11px] font-extrabold tabular-nums shrink-0 ${
+          <React.Fragment key={tab.id}>
+            <button
+              type="button"
+              onClick={() => (isMobile ? handleMobileTabClick(tab.id) : handleDesktopTabClick(tab.id))}
+              title={tab.fullTitle}
+              className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-[13px] font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
                 isActive
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-100 text-blue-700'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-blue-800 hover:bg-[var(--season-surface-soft)]'
               }`}
             >
-              {tab.step}
-            </span>
-            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-blue-600/85'}`} />
-            <span className="truncate flex-1">{tab.label}</span>
-            {tab.id === 'tab-template-lab' && activeLayoutBlueprintName && (
-              <Check className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-emerald-600'}`} />
+              {hasStepNumber ? (
+                <>
+                  <span
+                    className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-[11px] font-extrabold tabular-nums shrink-0 ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-blue-700'
+                    }`}
+                  >
+                    {tab.step}
+                  </span>
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-blue-600/85'}`} />
+                </>
+              ) : (
+                <span
+                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg shrink-0 ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-blue-50 text-blue-700 border border-blue-200/70'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </span>
+              )}
+              <span className="truncate flex-1">{tab.label}</span>
+              {tab.id === 'tab-template-lab' && activeLayoutBlueprintName && (
+                <Check className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-emerald-600'}`} />
+              )}
+              {showLock && (
+                <Lock className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-amber-200' : 'text-amber-600'}`} />
+              )}
+            </button>
+            {tab.id === 'tab-intro' && (
+              <div className="my-1.5 border-t border-slate-200/80" aria-hidden="true" />
             )}
-            {showLock && (
-              <Lock className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-amber-200' : 'text-amber-600'}`} />
-            )}
-          </button>
+          </React.Fragment>
         );
       })}
 
-      {/* Auth Actions right below 9. Góp Ý */}
+      {/* Auth Actions right below 8. Góp Ý */}
       {(onOpenAuth || onOpenAuthMode) && (
         <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5">
           {authUser ? (
@@ -245,9 +267,9 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
           >
             <div className="px-3 py-3 border-b border-[var(--season-border)] flex items-center justify-between gap-1.5 shrink-0">
               <div className="min-w-0">
-                <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục 9 Phân Hệ</p>
+                <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục Phân Hệ</p>
                 <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                  Bước {activeMeta.step} · {activeMeta.shortLabel}
+                  {activeMeta.step ? `Bước ${activeMeta.step} · ${activeMeta.shortLabel}` : activeMeta.shortLabel}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -288,13 +310,17 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
         <button
           type="button"
           onClick={onToggleDesktop}
-          title={`Mở menu dọc bên trái (đang ở Bước ${activeMeta.step}: ${activeMeta.shortLabel})`}
+          title={
+            activeMeta.step
+              ? `Mở menu dọc bên trái (đang ở Bước ${activeMeta.step}: ${activeMeta.shortLabel})`
+              : `Mở menu dọc bên trái (đang ở ${activeMeta.shortLabel})`
+          }
           aria-label="Mở menu dọc bên trái"
           className="hidden md:flex fixed left-0 top-[112px] z-30 no-print bg-white/90 hover:bg-blue-600 text-slate-700 hover:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 -translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
         >
           <ChevronRight className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
           <span className="text-[10px] font-extrabold tabular-nums leading-none">
-            {activeMeta.step}/9
+            {activeMeta.step ? `${activeMeta.step}/8` : 'HD'}
           </span>
         </button>
       )}
@@ -304,12 +330,12 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
         <button
           type="button"
           onClick={onOpenMobile}
-          title="Mở menu dọc bên trái (9 phân hệ)"
+          title="Mở menu dọc bên trái"
           aria-label="Mở menu dọc bên trái"
           className="md:hidden fixed left-0 top-[76px] z-30 no-print bg-white/80 active:bg-blue-600 text-slate-700 active:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-sm px-1 py-2 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
         >
           <ChevronRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-          <span className="text-[10px] font-extrabold tabular-nums">{activeMeta.step}</span>
+          <span className="text-[10px] font-extrabold tabular-nums">{activeMeta.step || 'HD'}</span>
         </button>
       )}
 
@@ -327,7 +353,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
             <div className="px-4 py-3.5 border-b border-[var(--season-border)] flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <p className="text-sm font-extrabold text-slate-900 truncate">Menu Chức Năng</p>
-                <p className="text-[11px] text-slate-500 truncate">9 bước soạn &amp; xuất giáo án GDTC</p>
+                <p className="text-[11px] text-slate-500 truncate">Giới thiệu &amp; 8 phân hệ soạn giảng GDTC</p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button

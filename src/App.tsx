@@ -4276,6 +4276,26 @@ export default function App() {
             }}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+            onOpenLovableStudio={() => setIsLovableStudioOpen(true)}
+            onOpenFormationLibrary={() =>
+              isAccessLocked
+                ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
+                : setIsGlobalFormationLibraryOpen(true)
+            }
+            onOpenGoogleDrive={() => {
+              if (isAccessLocked) {
+                requireAuth('Đồng bộ & lưu trữ giáo án lên Google Drive');
+                return;
+              }
+              setGoogleDriveBundle(null);
+              setIsGoogleDriveOpen(true);
+            }}
+            onOpenBackupRestore={() => setIsBackupRestoreOpen(true)}
+            onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
+            onOpenPpctManager={() => {
+              handleTabChange('tab-export');
+              showToast('Chuyển đến Xem trước & Rà soát Phân phối chương trình (PPCT) 5 khối!');
+            }}
             savedWeeksCount={savedLibraryWeeksCount}
             showToast={showToast}
             isGuest={isAccessLocked}

@@ -41,11 +41,15 @@ import {
   FolderArchive,
   Compass,
   Wrench,
-  Settings
+  Settings,
+  FlaskConical,
+  Phone,
+  ExternalLink
 } from 'lucide-react';
 import { IntroSlideDeck, IntroSlideLiveStats } from './IntroSlideDeck';
 import { DonationSupportCard } from './DonationSupportCard';
 import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
+import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuideSection';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -57,6 +61,12 @@ interface TabIntroProps {
   onOpenAuthMode?: (mode: 'login' | 'register') => void;
   isGuest?: boolean;
   onOpenFormationStudio?: () => void;
+  onOpenFormationLibrary?: () => void;
+  onOpenLovableStudio?: () => void;
+  onOpenGoogleDrive?: () => void;
+  onOpenBackupRestore?: () => void;
+  onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
+  onOpenPpctManager?: () => void;
   onOpenSettings?: () => void;
   onOpenSemesterBundle?: (grade: GradeLevel, scope: SemesterExportScope) => void;
   onOpenGradeTextbook?: (grade: GradeLevel) => void;
@@ -74,6 +84,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   onOpenAuthMode,
   isGuest = false,
   onOpenFormationStudio,
+  onOpenFormationLibrary,
+  onOpenLovableStudio,
+  onOpenGoogleDrive,
+  onOpenBackupRestore,
+  onOpenRelaxLounge,
+  onOpenPpctManager,
   onOpenSettings,
   onOpenSemesterBundle,
   onOpenGradeTextbook,
@@ -83,6 +99,8 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   showToast,
   liveStats
 }) => {
+  const imageCountLabel =
+    liveStats?.imageCount && liveStats.imageCount > 0 ? `${liveStats.imageCount}+` : '309+';
   const [copiedShareBlock, setCopiedShareBlock] = useState(false);
   const [activeGuideStep, setActiveGuideStep] = useState<number>(0);
   const [showFeaturePlans, setShowFeaturePlans] = useState<boolean>(false);
@@ -138,16 +156,16 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     {
       badge: 'Tab 1',
       memberOnly: true,
-      title: 'Quét & Bóc Tách SGK Điện Tử',
-      desc: 'Nhảy nhanh đến đúng trang SGK Khối 1, 2, 3, 4, 5; khoanh vùng cắt ảnh sắc nét và phân loại vào đúng 6 thư mục (Khởi động, Trò chơi KĐ, Động tác mới, Luyện tập, Trò chơi VĐ, Vận dụng).',
+      title: 'Quét & Bóc Tách SGK Điện Tử (K1–K5)',
+      desc: 'Nhảy nhanh đến đúng trang SGK Khối 1–5; kéo chuột khoanh vùng cắt ảnh sắc nét và phân loại vào đúng 6 thư mục (Khởi động, Trò chơi KĐ, Động tác mới, Luyện tập, Trò chơi VĐ, Vận dụng).',
       icon: ScanLine,
       actionLabel: 'Mở Tab 1',
       onClick: () => onNavigateTab('tab-scan')
     },
     {
       badge: 'Tab 2',
-      title: 'Thư Viện 308+ Ảnh SGK (Khối 1–5)',
-      desc: 'Kho tài nguyên lên tới 308 hình ảnh chuẩn SGK từ Khối 1 đến Khối 5 phân loại theo 6 thư mục, hỗ trợ làm sạch nền và tự động chèn chính xác sau tiêu đề động tác, trò chơi.',
+      title: `Thư Viện ${imageCountLabel} Ảnh SGK & Xử Lý Hàng Loạt`,
+      desc: `Kho ${imageCountLabel} ảnh chuẩn SGK theo Cây thư mục K1–K5; tích hợp AI Đọc động tác, Tái tạo ảnh AI, Tạo sơ đồ trò chơi và xử lý hàng loạt (Cắt căn lề, Tách nền, Tăng nét, Xuất/Nhập ZIP & JSON).`,
       icon: Images,
       actionLabel: 'Mở Tab 2',
       onClick: () => onNavigateTab('tab-img-library')
@@ -155,52 +173,84 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     {
       badge: 'Tab 3',
       memberOnly: true,
-      title: 'Giáo Án Mẫu & Mẫu Mới Từ Người Dùng',
-      desc: 'Chỉnh sửa trực tiếp giáo án mẫu chuẩn hoặc nạp tệp Word (.docx/.doc), PDF, HTML để phân tích đầy đủ các phần I–IV và hiển thị ngay thành mẫu riêng.',
+      title: 'Giáo Án Mẫu & Nạp Phân Tích Mẫu Riêng',
+      desc: 'Chỉnh sửa trực tiếp giáo án mẫu 4 cột, thêm dòng linh hoạt, nạp file Word (.docx/.doc), PDF, HTML để phân tích phần I–IV và sinh tuần tiếp theo kế thừa nguyên bố cục.',
       icon: FileSpreadsheet,
       actionLabel: 'Mở Tab 3',
       onClick: () => onNavigateTab('tab-extract')
     },
     {
       badge: 'Tab 4',
-      title: 'Thư Viện Kịch Bản Sư Phạm',
-      desc: 'Kho kịch bản mở đầu, kỹ thuật động tác, luyện tập, trò chơi và vận dụng được biên soạn gọn súc theo từng khối lớp để chèn 1 chạm vào giáo án.',
+      title: 'Thư Viện Kịch Bản & 85 Bài SGV (Lớp 1–5)',
+      desc: 'Tra cứu toàn văn 85 bài Sách Giáo Viên Lớp 1–5 cùng kho kịch bản khẩu lệnh hô – ứng, kỹ thuật động tác, trò chơi vận động để chèn 1 chạm vào giáo án.',
       icon: BookOpen,
       actionLabel: 'Mở Tab 4',
       onClick: () => onNavigateTab('tab-library')
     },
     {
       badge: 'Tab 5',
-      title: 'Sinh Giáo Án Phân Tích Năng Lực & Đồng Bộ 5 Khối',
-      desc: 'Tự động chia tiết học mới – ôn tập – thể lực theo PPCT & SGV cả 5 khối; phân tích phẩm chất – năng lực riêng từng động tác, phân hóa CHT/HT/HTT và chèn tích hợp đúng địa chỉ.',
+      title: 'Sinh Giáo Án GDPT 2018 & Kéo Viền 4 Cột',
+      desc: 'Tự động chia tiết SGV/PPCT 5 khối, phân tích phẩm chất – năng lực, phân hóa CHT/HT/HTT; hỗ trợ nhảy nhanh hoạt động, xem nguồn SGK và kéo viền chỉnh độ rộng 4 cột (34%–8%–28%–30%).',
       icon: Wand2,
       actionLabel: 'Mở Tab 5',
       onClick: () => onNavigateTab('tab-generator')
     },
     {
       badge: 'Tab 6',
-      title: 'Xem Trước A4, Google Docs & Xuất Word / PDF',
-      desc: 'Xem gộp cả 5 khối kèm lịch tuần 7 cột; kết nối tài liệu Google Docs / Google Drive trực tiếp, xuất Word (.DOC/.DOCX) hoặc in PDF A4 nguyên vẹn.',
+      title: 'Xem Trước A4, Rà Soát SGK/SGV & Xuất Word/PDF',
+      desc: 'Đối chiếu chuẩn SGK/SGV đồng bộ 100% 5 khối, tách 3.1/3.2/3.3, nạp PPCT 5 khối từ Word/Excel, sửa trực tiếp cỡ chữ/cỡ ảnh, lưu lịch sử phiên bản và xuất .DOCX / In A4 / Bộ Học kỳ & Cả năm.',
       icon: Printer,
       actionLabel: 'Mở Tab 6',
       onClick: () => onNavigateTab('tab-export')
     },
     {
-      badge: 'Công cụ',
+      badge: 'Tab 7',
+      title: 'Thử Mẫu Riêng (Tiểu Học · THCS · THPT)',
+      desc: 'Tải lên mẫu Kế hoạch bài dạy riêng của trường hoặc cấp THCS/THPT (.docx, .pdf, .html) để hệ thống tự học cấu trúc bảng và sinh giáo án theo đúng biểu mẫu đơn vị.',
+      icon: FlaskConical,
+      actionLabel: 'Mở Tab 7',
+      onClick: () => onNavigateTab('tab-template-lab')
+    },
+    {
+      badge: 'Tab 8',
+      title: 'Đánh Giá & Góp Ý Trực Tiếp Tới Tác Giả',
+      desc: 'Gửi đánh giá, báo lỗi chính tả hoặc đề xuất bổ sung bài dạy, hình ảnh SGK và mẫu giáo án trực tiếp cho tác giả để cập nhật liên tục.',
+      icon: MessageSquareHeart,
+      actionLabel: 'Mở Tab 8',
+      onClick: () => onNavigateTab('tab-feedback')
+    },
+    {
+      badge: 'Thư viện',
+      title: `Thư Viện & Quản Lý Giáo Án 35 Tuần${savedWeeksCount > 0 ? ` (${savedWeeksCount} tuần)` : ''}`,
+      desc: 'Tự động lưu 35 tuần × 5 khối, ghim tuần quan trọng, thêm ghi chú quản lý, xóa/khôi phục từng khối, sao lưu .JSON và tải nhanh theo chính sách tài khoản.',
+      icon: FolderArchive,
+      actionLabel: 'Mở Thư Viện 35 Tuần',
+      onClick: () => (onOpenWeeklyLibrary ? onOpenWeeklyLibrary() : onNavigateTab('tab-export'))
+    },
+    {
+      badge: 'Studio',
       memberOnly: true,
-      title: 'Studio Tạo Sơ Đồ Đội Hình Mạnh Mẽ & Linh Hoạt',
-      desc: 'Tự vẽ lưới ô vuông (3x3, 1x5...), đường song song, nhóm hình theo mẫu (tròn, tam giác, gấp khúc), nối đối tượng nét liền/nét đứt/mũi tên, xoay góc tùy ý (45°...), lật gương Mirror & canh thẳng hàng tự động.',
+      title: 'Studio Vẽ Sơ Đồ Đội Hình Pro & 77+ Sơ Đồ Mẫu',
+      desc: 'Lưới ô vuông (3×3, 1×5...), đường song song, xếp hình tròn/tam giác/chữ U, nối mũi tên nét liền/đứt, xoay góc tùy ý, lật gương Mirror & canh thẳng hàng tự động.',
       icon: Palette,
       actionLabel: 'Mở Studio Đội Hình',
       onClick: () => (onOpenFormationStudio ? onOpenFormationStudio() : onNavigateTab('tab-export'))
     },
     {
-      badge: 'Hệ thống',
-      title: 'Tài Khoản Giáo Viên & Kết Nối Google Drive',
-      desc: 'Đăng ký miễn phí để mở khóa toàn bộ kho 308+ ảnh, Studio đội hình chuyên sâu, đồng bộ tài liệu Google Docs/Drive và lưu lịch sử mọi phiên bản giáo án.',
-      icon: UserCheck,
-      actionLabel: 'Mở Tài Khoản',
-      onClick: () => (onOpenAuth ? onOpenAuth() : onNavigateTab('tab-generator'))
+      badge: 'Ảnh AI',
+      title: 'Studio Ảnh AI (ChatGPT · Gemini · Dola · Lovable)',
+      desc: 'Tạo câu lệnh chuẩn phong cách tranh SGK GDTC và dán nhanh ảnh minh họa bằng Ctrl+V hoặc kéo-thả trực tiếp vào Thư viện ảnh và giáo án.',
+      icon: Sparkles,
+      actionLabel: 'Mở Studio Ảnh AI',
+      onClick: () => (onOpenLovableStudio ? onOpenLovableStudio() : onNavigateTab('tab-img-library'))
+    },
+    {
+      badge: 'Hệ sinh thái',
+      title: 'Học Liệu Mở OER · 4 Mùa · Thư Giãn · Drive & Offline',
+      desc: 'Tìm hệ thống up giáo án miễn phí, đổi giao diện 4 mùa & ẩn/hiện banner 1 chạm, Góc Thư Giãn, kết nối Google Docs/Drive, cài PWA Offline & sao lưu .JSON.',
+      icon: Compass,
+      actionLabel: 'Tìm Nơi Up Giáo Án Mở',
+      onClick: () => (onOpenOerPlatformSearch ? onOpenOerPlatformSearch() : onOpenBackupRestore?.())
     }
   ];
 
@@ -382,6 +432,17 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  scrollToIntroSection('intro-detailed-handbook');
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold flex items-center gap-2 transition"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>Cẩm Nang HDSD Chi Tiết (PDF)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   handleJumpAndPlayIntroVideo();
                   closeOnMobile();
                 }}
@@ -449,11 +510,11 @@ export const TabIntro: React.FC<TabIntroProps> = ({
             </div>
 
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-snug">
-              PE SmartPlan — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
+              PE SmartPlan 2.0 — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
             </h2>
 
             <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
-              Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (đặc biệt cấp Tiểu học). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>308+ ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong> và xuất Word/PDF A4 gọn đẹp.
+              Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan 2.0 tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (Tiểu học Kết nối tri thức và mở rộng THCS/THPT qua Tab 7). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>{imageCountLabel} ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong>, <strong>Thư viện 35 tuần</strong> và xuất Word/PDF A4 gọn đẹp.
             </p>
 
             {/* Key Value Stats Strip */}
@@ -463,12 +524,14 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                 <div className="text-[11px] text-blue-100/85">Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT</div>
               </div>
               <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">Đồng Bộ 5 Khối · 308+ Ảnh</div>
-                <div className="text-[11px] text-blue-100/85">Chia tiết SGV/PPCT, thể lực &amp; Studio sơ đồ Pro</div>
+                <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">
+                  Đồng Bộ 5 Khối · {imageCountLabel} Ảnh
+                </div>
+                <div className="text-[11px] text-blue-100/85">85 bài SGV · Studio Sơ đồ &amp; Ảnh AI · Thư viện 35 tuần</div>
               </div>
               <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; 6C</div>
-                <div className="text-[11px] text-blue-100/85">Tích hợp đúng địa chỉ · Tùy chỉnh &amp; Xuất A4</div>
+                <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; Offline</div>
+                <div className="text-[11px] text-blue-100/85">Chiến lược 6C · Tích hợp đúng địa chỉ · Xuất A4</div>
               </div>
             </div>
 
@@ -476,23 +539,32 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('tab-generator')}
-                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap"
+                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
               >
                 <Wand2 className="w-4 h-4 shrink-0" />
                 <span>Bắt Đầu Soạn Giáo Án (Tab 5)</span>
               </button>
               <button
                 type="button"
-                onClick={() => onNavigateTab('tab-export')}
+                onClick={() => scrollToIntroSection('intro-detailed-handbook')}
+                className="bg-blue-500/90 hover:bg-blue-500 text-white border border-blue-300/40 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span>Hướng Dẫn Sử Dụng Chi Tiết</span>
+              </button>
+              <a
+                href={USER_GUIDE_PDF_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
               >
-                <Printer className="w-4 h-4 text-sky-300 shrink-0" />
-                <span>Xem &amp; Xuất Word (Tab 6)</span>
-              </button>
+                <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Mở Cẩm Nang PDF</span>
+              </a>
               <button
                 type="button"
                 onClick={toggleIntroDrawer}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition whitespace-nowrap ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition whitespace-nowrap cursor-pointer ${
                   isIntroDrawerOpen
                     ? 'bg-white text-slate-900 border-white shadow-sm'
                     : 'bg-sky-500/90 hover:bg-sky-500 text-white border-sky-400/50 shadow-sm'
@@ -530,7 +602,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <div className="flex items-start gap-2">
                 <Layers className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Chuyên môn:</strong> Bộ môn Giáo dục Thể chất (Khối 1, 2, 3, 4, 5 — GDPT 2018)
+                  <strong>Chuyên môn:</strong> Bộ môn Giáo dục Thể chất (Khối 1–5 &amp; mở rộng THCS/THPT)
                 </span>
               </div>
               <div className="flex items-start gap-2">
@@ -542,7 +614,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <div className="flex items-start gap-2 pt-1.5 border-t border-slate-100">
                 <Mail className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span className="break-all">
-                  <strong>Đóng góp ý kiến:</strong>{' '}
+                  <strong>Email:</strong>{' '}
                   <a
                     href="mailto:lehung840110@gmail.com"
                     className="text-blue-700 hover:underline font-semibold"
@@ -551,10 +623,40 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                   </a>
                 </span>
               </div>
+              <div className="flex items-start gap-2">
+                <Phone className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span className="tabular-nums">
+                  <strong>Điện thoại / Zalo:</strong>{' '}
+                  <a
+                    href="tel:0915900112"
+                    className="text-blue-700 hover:underline font-semibold"
+                  >
+                    0915900112
+                  </a>
+                </span>
+              </div>
             </div>
           </div>
         </div>
       </section>
+
+      {/* 1U. Integrated Detailed User Guide (9-page PDF + Updated 2.0 Features) */}
+      <DetailedUserGuideSection
+        imageCountLabel={imageCountLabel}
+        onNavigateTab={onNavigateTab}
+        onOpenAuth={onOpenAuth}
+        onOpenSettings={onOpenSettings}
+        onOpenImport={onOpenImport}
+        onOpenWeeklyLibrary={onOpenWeeklyLibrary}
+        onOpenOerPlatformSearch={onOpenOerPlatformSearch}
+        onOpenFormationStudio={onOpenFormationStudio}
+        onOpenFormationLibrary={onOpenFormationLibrary}
+        onOpenLovableStudio={onOpenLovableStudio}
+        onOpenGoogleDrive={onOpenGoogleDrive}
+        onOpenBackupRestore={onOpenBackupRestore}
+        onOpenRelaxLounge={onOpenRelaxLounge}
+        onOpenPpctManager={onOpenPpctManager}
+      />
 
       {/* 1V. Official Introduction Video Showcase */}
       <section
@@ -568,10 +670,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug">
-                Video Giới Thiệu Ứng Dụng PE SmartPlan
+                Video Giới Thiệu Ứng Dụng PE SmartPlan 2.0
               </h3>
               <p className="text-[11.5px] text-blue-200/90 mt-0.5">
-                Xem tổng quan trực quan quy trình soạn giáo án GDTC chuẩn GDPT 2018, kho 308+ hình ảnh SGK &amp; Studio sơ đồ đội hình
+                Xem tổng quan trực quan quy trình soạn giáo án GDTC chuẩn GDPT 2018, kho {imageCountLabel} hình ảnh SGK &amp; Studio sơ đồ đội hình
               </p>
             </div>
           </div>
@@ -753,10 +855,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <Shapes className="w-5 h-5" />
             </div>
             <h4 className="font-extrabold text-slate-900 leading-snug">
-              Hệ sinh thái trực quan 308+ ảnh SGK, Studio sơ đồ &amp; Tùy chỉnh tự do
+              Hệ sinh thái trực quan {imageCountLabel} ảnh SGK, Studio sơ đồ &amp; Tùy chỉnh tự do
             </h4>
             <p className="text-slate-600 leading-relaxed text-[11.5px]">
-              Sẵn kho <strong>308+ hình ảnh SGK (Khối 1–5)</strong>, <strong>Studio vẽ sơ đồ đội hình Pro</strong> (nối nét liền/đứt, xoay góc, Mirror, lưới ô), kết nối Google Docs/Drive và cho phép giáo viên chỉnh sửa bổ sung mọi ô theo thực tế lớp học.
+              Sẵn kho <strong>{imageCountLabel} hình ảnh SGK (Khối 1–5)</strong>, <strong>Studio vẽ sơ đồ đội hình Pro</strong> (nối nét liền/đứt, xoay góc, Mirror, lưới ô), <strong>Studio Ảnh AI</strong>, kết nối Google Docs/Drive và cho phép giáo viên chỉnh sửa bổ sung mọi ô theo thực tế lớp học.
             </p>
           </div>
         </div>
@@ -815,103 +917,103 @@ export const TabIntro: React.FC<TabIntroProps> = ({
       <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-emerald-600" />
-              <span>Mở Miễn Phí Hoàn Toàn Trọn 1 Học Kỳ (120 Ngày · Không Cần Mật Khẩu)</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Chia sẻ trọn vẹn cho cộng đồng giáo viên GDTC trải nghiệm thực tế trên sân tập · Cam kết bảo toàn 100% giáo án cũ · Ủng hộ tùy tâm để duy trì máy chủ &amp; API.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowFeaturePlans((v) => !v)}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-200 hover:border-blue-300 text-xs font-bold flex items-center gap-1.5 transition"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>{showFeaturePlans ? 'Ẩn tham khảo tính năng' : 'Tham khảo tính năng'}</span>
-              {showFeaturePlans ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => (onOpenAuthMode ? onOpenAuthMode('register') : onOpenAuth?.())}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{isGuest ? 'Vào Dùng Miễn Phí 1 Học Kỳ' : 'Tài Khoản & Ủng Hộ Duy Trì'}</span>
-            </button>
-            {isGuest && (
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-emerald-600" />
+                <span>Chính Sách Trải Nghiệm Miễn Phí (120 Ngày Trực Tuyến · Không Cần Mật Khẩu) &amp; Bản Quyền</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Trải nghiệm soạn trực tuyến 120 ngày; khi Quản trị viên mở trải nghiệm miễn phí được tạo &amp; tải tối đa 4 tuần (tải trực tiếp trong Thư viện 35 tuần tuân theo cấu hình mở của Quản trị viên) · Bảo toàn 100% dữ liệu giáo án đã soạn.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
-                onClick={() => (onOpenAuthMode ? onOpenAuthMode('login') : onOpenAuth?.())}
-                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
+                onClick={() => setShowFeaturePlans((v) => !v)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-200 hover:border-blue-300 text-xs font-bold flex items-center gap-1.5 transition"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Đăng nhập 1 chạm</span>
+                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                <span>{showFeaturePlans ? 'Ẩn đối chiếu quyền lợi' : 'Xem đối chiếu quyền lợi'}</span>
+                {showFeaturePlans ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
               </button>
-            )}
-          </div>
-        </div>
-
-        {showFeaturePlans && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-1">
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-              <div className="font-bold text-slate-800 flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10.5px] uppercase">Cơ bản</span>
-                <span>Tính năng cơ bản</span>
-              </div>
-              <ul className="space-y-1.5 text-slate-600">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Duyệt, tra cứu Thư viện ảnh SGK (Tab 2) &amp; Kịch bản sư phạm (Tab 4).</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Xem trước bản A4 theo từng khối hoặc gộp cả 5 khối &amp; giữ nguyên 100% giáo án cũ đã tạo.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Không khóa cứng dữ liệu, luôn trân trọng và bảo toàn thành quả soạn giảng của giáo viên.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Sử dụng ổn định hằng ngày cho nhu cầu xem, tra cứu và đối chiếu giáo án GDTC.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2">
-              <div className="font-bold text-emerald-950 flex items-center gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10.5px] uppercase">Nâng cao</span>
-                <span>Tính năng nâng cao</span>
-              </div>
-              <ul className="space-y-1.5 text-emerald-900">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Thư viện 308+ hình ảnh SGK (Khối 1–5)</strong>, quét bóc tách SGK (Tab 1) &amp; làm sạch ảnh AI.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Studio Tạo Sơ Đồ Đội Hình Pro:</strong> lưới ô vuông, đường song song, nhóm hình, nối nét liền/đứt/mũi tên, xoay góc, Mirror &amp; canh thẳng hàng.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>Chỉnh sửa trực tiếp giáo án mẫu 4 cột (Tab 3), nạp mẫu riêng, chốt lịch sử &amp; <strong>kết nối Google Docs / Drive</strong>, xuất Word/PDF.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>Đồng bộ toàn bộ dữ liệu trên tài khoản cá nhân &amp; sao lưu/khôi phục linh hoạt trên mọi thiết bị.</span>
-                </li>
-              </ul>
+              <button
+                type="button"
+                onClick={() => (onOpenAuthMode ? onOpenAuthMode('register') : onOpenAuth?.())}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isGuest ? 'Vào Dùng Miễn Phí 1 Học Kỳ' : 'Tài Khoản & Kích Hoạt'}</span>
+              </button>
+              {isGuest && (
+                <button
+                  type="button"
+                  onClick={() => (onOpenAuthMode ? onOpenAuthMode('login') : onOpenAuth?.())}
+                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Đăng nhập 1 chạm</span>
+                </button>
+              )}
             </div>
           </div>
-        )}
-      </section>
+
+          {showFeaturePlans && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-1">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+                <div className="font-bold text-slate-800 flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10.5px] uppercase">Miễn phí</span>
+                  <span>Tài khoản trải nghiệm miễn phí</span>
+                </div>
+                <ul className="space-y-1.5 text-slate-600">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>Soạn, chỉnh sửa trực tuyến 120 ngày; duyệt Thư viện {imageCountLabel} ảnh SGK (Tab 2) &amp; 85 bài SGV (Tab 4).</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>Khi Quản trị viên bật chế độ trải nghiệm miễn phí: được tạo và tải về tối đa <strong>4 tuần</strong> (tự động đếm số tuần còn lại).</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>Tải Word trực tiếp trong <strong>Thư Viện 35 Tuần</strong> mặc định khóa cho tới khi Quản trị viên cho phép mở và tuân thủ hạn mức miễn phí.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>Luôn bảo toàn 100% giáo án cũ đã tạo &amp; cho phép sao lưu cục bộ ra file .JSON bất cứ lúc nào.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2">
+                <div className="font-bold text-emerald-950 flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10.5px] uppercase">Bản quyền</span>
+                  <span>Tài khoản đã kích hoạt trọn bộ</span>
+                </div>
+                <ul className="space-y-1.5 text-emerald-900">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <span><strong>Không giới hạn lượt tạo &amp; tải</strong> Word (.DOCX/.DOC), In PDF A4, Bộ Học kỳ I/II &amp; Cả năm, tải nhanh trong Thư viện 35 tuần.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <span><strong>Thư viện {imageCountLabel} ảnh SGK (Khối 1–5)</strong>, quét bóc tách SGK (Tab 1), xử lý ảnh hàng loạt &amp; <strong>Studio Sơ Đồ Pro</strong>.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Chỉnh sửa mẫu 4 cột (Tab 3), <strong>Thử Mẫu Riêng THCS/THPT (Tab 7)</strong>, chốt lịch sử &amp; <strong>kết nối Google Docs / Drive</strong>.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>Liên hệ kích hoạt: <strong>lehung840110@gmail.com</strong> · SĐT/Zalo <strong>0915900112</strong>.</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          )}
+        </section>
 
       {/* 3. Core Features Grid */}
       <section className="space-y-3">
@@ -1115,7 +1217,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                 'PE SmartPlan 2.0 – Giải Pháp Thiết Kế Giáo Án GDTC Tiểu Học Lớp 1–5 Chuẩn Tinh Thần GDPT 2018 (KNTT)',
                 '• Tự động phân tích phẩm chất – năng lực cụ thể theo từng động tác, trò chơi & bài tập thể lực (không lặp lại một mẫu mặc định)',
                 '• Lấy học sinh làm trung tâm (6C), phân hóa rõ 3 mức độ (CHT – HT – HTT), chia tiết PPCT/SGV cả 5 khối & tích hợp đúng địa chỉ',
-                '• Kho 308+ hình ảnh SGK GDTC, Studio vẽ sơ đồ đội hình & tải trọn bộ giáo án HK I, HK II, Cả năm (.DOCX / .ZIP)',
+                `• Kho ${imageCountLabel} hình ảnh SGK GDTC, Studio vẽ sơ đồ đội hình, Thư viện 35 tuần & tải trọn bộ giáo án HK I, HK II, Cả năm (.DOCX / .ZIP)`,
                 `• Truy cập miễn phí & hỗ trợ chạy Offline: ${origin}/?tab=intro`
               ].join('\n');
               navigator.clipboard?.writeText(shareText).then(() => {
@@ -1259,21 +1361,33 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <strong className="text-slate-900">Tác giả phát triển:</strong> Lê Quốc Hưng — Giáo viên Trường TH&amp;THCS Nghĩa Hiệp
             </span>
           </div>
-          <div className="flex items-center gap-2 text-slate-700">
-            <Mail className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>
-              Mọi ý kiến đóng góp xin gửi qua hộp thư cá nhân:{' '}
-              <a
-                href="mailto:lehung840110@gmail.com"
-                className="font-bold text-blue-700 hover:underline"
-              >
-                lehung840110@gmail.com
-              </a>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+            <span className="inline-flex items-center gap-1.5">
+              <Mail className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Hộp thư đóng góp:{' '}
+                <a
+                  href="mailto:lehung840110@gmail.com"
+                  className="font-bold text-blue-700 hover:underline"
+                >
+                  lehung840110@gmail.com
+                </a>
+              </span>
+            </span>
+            <span className="text-slate-300">·</span>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Điện thoại / Zalo:{' '}
+                <a href="tel:0915900112" className="font-bold text-blue-700 hover:underline">
+                  0915900112
+                </a>
+              </span>
             </span>
           </div>
         </div>
         <span className="text-[11px] text-slate-500 sm:text-right">
-          PE SmartPlan · Giải pháp tạo Kế hoạch bài dạy thông minh môn Giáo dục Thể chất
+          PE SmartPlan 2.0 · Giải pháp tạo Kế hoạch bài dạy thông minh môn Giáo dục Thể chất
         </span>
       </footer>
     </div>

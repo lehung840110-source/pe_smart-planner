@@ -24,6 +24,15 @@ export interface WorkspaceNavTab {
 export function getWorkspaceNavTabs(imageCount: number): WorkspaceNavTab[] {
   return [
     {
+      id: 'tab-intro',
+      step: '',
+      label: 'Giới Thiệu & HDSD',
+      fullTitle: 'Giới Thiệu & Hướng Dẫn Sử Dụng',
+      shortLabel: 'Giới thiệu',
+      icon: Info,
+      memberOnly: false
+    },
+    {
       id: 'tab-scan',
       step: '1',
       label: 'Quét SGK',
@@ -87,19 +96,10 @@ export function getWorkspaceNavTabs(imageCount: number): WorkspaceNavTab[] {
       memberOnly: false
     },
     {
-      id: 'tab-intro',
-      step: '8',
-      label: 'Giới Thiệu',
-      fullTitle: '8. Giới Thiệu & Hướng Dẫn',
-      shortLabel: 'Hướng dẫn',
-      icon: Info,
-      memberOnly: false
-    },
-    {
       id: 'tab-feedback',
-      step: '9',
+      step: '8',
       label: 'Góp Ý',
-      fullTitle: '9. Đánh Giá & Góp Ý',
+      fullTitle: '8. Đánh Giá & Góp Ý',
       shortLabel: 'Đánh giá',
       icon: MessageSquareHeart,
       memberOnly: false
