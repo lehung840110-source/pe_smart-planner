@@ -182,6 +182,20 @@ import {
   resolveWeekSlotPlan as resolveWeekSlotPlanShared,
   resolveWeekPlansForGrade as resolveWeekPlansForGradeShared
 } from '../utils/weekPlanResolver';
+import {
+  applyBatchFindReplaceToPlans,
+  applyBatchMetaEditToPlans,
+  applyBatchSectionEditToPlans,
+  BATCH_GRADE_PRESETS,
+  BatchFindReplacePayload,
+  BatchMetaEditPayload,
+  BatchSectionEditPayload,
+  formatBatchGradesShort,
+  isSameGradeSet,
+  normalizeBatchGrades,
+  resolvePpctPeriodForWeek
+} from '../utils/batchGradeUtils';
+import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
 
 interface TabExportPrintProps {
   week: number;
@@ -211,6 +225,8 @@ interface TabExportPrintProps {
   onDeletePlanVersion?: (planKey: string, versionId: string) => void;
   onPruneOldVersions?: (targetPlanKey?: string, keepCount?: number) => void;
   onActiveWeekChange?: (w: number) => void;
+  selectedBatchGrades?: GradeLevel[];
+  onChangeBatchGrades?: (grades: GradeLevel[]) => void;
   userCustomTemplates?: UserCustomTemplate[];
   activeCustomTemplateId?: string | null;
   onSelectCustomTemplate?: (id: string | null) => void;
@@ -263,6 +279,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   onDeletePlanVersion,
   onPruneOldVersions,
   onActiveWeekChange,
+  selectedBatchGrades: propBatchGrades,
+  onChangeBatchGrades,
   userCustomTemplates = [],
   activeCustomTemplateId = null,
   onSelectCustomTemplate,
@@ -349,11 +367,20 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   // 2. Official 7-Column Master Timetable Schedule for Page 1 with local persistence
   const [weeklyScheduleRows, setWeeklyScheduleRows] = useState<WeeklyMasterScheduleRow[]>(() => {
     const w = initialWeek || currentMasterPlan?.week || 9;
+    const expectedP1 = (w - 1) * 2 + 1;
+    const expectedP2 = (w - 1) * 2 + 2;
     try {
       const saved = localStorage.getItem(`gdtc_schedule_w${w}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        const hasValidPpctForWeek =
+          Array.isArray(parsed) &&
+          parsed.length > 0 &&
+          parsed.every(
+            (r: WeeklyMasterScheduleRow) =>
+              Number(r.ppct) === expectedP1 || Number(r.ppct) === expectedP2
+          );
+        if (hasValidPpctForWeek) {
           const sanitized = parsed.map((r: WeeklyMasterScheduleRow) => {
             if (r.grade === 5 && r.lessonTitle?.toLowerCase().includes('thăng bằng')) {
               return {
@@ -486,8 +513,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   // View mode
   const [viewMode, setViewMode] = useState<'all_grades' | 'grade_1' | 'grade_2' | 'grade_3' | 'grade_4' | 'grade_5' | 'single' | 'custom_template'>('all_grades');
 
-  // Multi-grade checkboxes for merging selected grades into the weekly lesson plan bundle (default Khối 1, 3, 5)
+  // Multi-grade checkboxes for merging selected grades into the weekly lesson plan bundle (synced with Tab 5)
   const [selectedBundleGrades, setSelectedBundleGrades] = useState<GradeLevel[]>(() => {
+    if (propBatchGrades && propBatchGrades.length > 0) {
+      return normalizeBatchGrades(propBatchGrades);
+    }
     try {
       const saved = localStorage.getItem('gdtc_preview_bundle_grades_v2');
       if (saved) {
@@ -504,6 +534,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     return [1, 3, 5];
   });
   const [includeScheduleInBundle, setIncludeScheduleInBundle] = useState<boolean>(true);
+  const [isBatchEditorOpen, setIsBatchEditorOpen] = useState<boolean>(false);
+
+  // Keep Tab 6 bundle grades synced whenever Tab 5 updates shared batch grades
+  useEffect(() => {
+    if (propBatchGrades && propBatchGrades.length > 0 && !isSameGradeSet(propBatchGrades, selectedBundleGrades)) {
+      setSelectedBundleGrades(normalizeBatchGrades(propBatchGrades));
+    }
+  }, [propBatchGrades]);
 
   useEffect(() => {
     try {
@@ -519,15 +557,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           showToast('Cần giữ chọn ít nhất 1 khối lớp để hiển thị giáo án tuần.');
           return prev;
         }
-        return prev.filter((g) => g !== gradeToToggle);
+        const next = prev.filter((g) => g !== gradeToToggle);
+        onChangeBatchGrades?.(next);
+        return next;
       }
-      return [...prev, gradeToToggle].sort((a, b) => a - b);
+      const next = [...prev, gradeToToggle].sort((a, b) => a - b);
+      onChangeBatchGrades?.(next);
+      return next;
     });
   };
 
   const applyBundleGradePreset = (grades: GradeLevel[]) => {
+    const normalized = normalizeBatchGrades(grades);
     setViewMode('all_grades');
-    setSelectedBundleGrades([...grades].sort((a, b) => a - b));
+    setSelectedBundleGrades(normalized);
+    onChangeBatchGrades?.(normalized);
   };
 
   const activeUserCustomTemplate = useMemo(
@@ -553,10 +597,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     }
   }, [activeUserCustomTemplate?.id, activeUserCustomTemplate?.updatedAt]);
 
-  // Selected plan key for single mode
+  // Selected plan key for single mode (always snapped to selectedWeek's PPCT period)
   const [selectedPlanKey, setSelectedPlanKey] = useState<string>(() => {
-    if (currentMasterPlan) return `k${currentMasterPlan.grade}_t${currentMasterPlan.lessonNum}`;
-    return 'k1_t17';
+    const g = ([1, 2, 3, 4, 5].includes(Number(currentMasterPlan?.grade))
+      ? Number(currentMasterPlan?.grade)
+      : 1) as GradeLevel;
+    const p = resolvePpctPeriodForWeek(g, selectedWeek, currentMasterPlan?.lessonNum);
+    return `k${g}_t${p}`;
   });
 
   // Edit Mode toggle
@@ -758,7 +805,10 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     rawTextOrHtml: string = ''
   ) => {
     const targetWeek = parsedWeek || selectedWeek;
-    if (parsedWeek) setSelectedWeek(parsedWeek);
+    if (parsedWeek) {
+      setSelectedWeek(parsedWeek);
+      onActiveWeekChange?.(parsedWeek);
+    }
     if (parsedDateRange) setCustomDateRange(parsedDateRange);
     setWeeklyScheduleRows(rows);
 
@@ -1023,10 +1073,19 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       setCustomApprovalDate(stripLocationFromApprovalDate(resolvedApprovalDate));
 
       try {
+        const expectedP1 = (selectedWeek - 1) * 2 + 1;
+        const expectedP2 = (selectedWeek - 1) * 2 + 2;
         const savedSchedule = localStorage.getItem(`gdtc_schedule_w${selectedWeek}`);
         if (savedSchedule) {
           const parsed = JSON.parse(savedSchedule);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasValidPpctForWeek =
+            Array.isArray(parsed) &&
+            parsed.length > 0 &&
+            parsed.every(
+              (r: WeeklyMasterScheduleRow) =>
+                Number(r.ppct) === expectedP1 || Number(r.ppct) === expectedP2
+            );
+          if (hasValidPpctForWeek) {
             resolvedSchedule = parsed.map((r: WeeklyMasterScheduleRow) => {
               if (r.grade === 5 && r.lessonTitle?.toLowerCase().includes('thăng bằng')) {
                 return {
@@ -1054,6 +1113,15 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         resolvedThemes = null;
       }
       setCustomWeeklyThemes(resolvedThemes);
+
+      // Auto-jump selectedPlanKey (used in Xem Tiết Lẻ) to the new week's exact PPCT period!
+      setSelectedPlanKey((prevKey) => {
+        const m = prevKey.match(/^k([1-5])_t(\d+)$/);
+        const gNum = (m ? Number(m[1]) : selectedBundleGrades[0] || 1) as GradeLevel;
+        const prevP = m ? Number(m[2]) : undefined;
+        const nextP = resolvePpctPeriodForWeek(gNum, selectedWeek, prevP);
+        return `k${gNum}_t${nextP}`;
+      });
     }
 
     const overrides = {
@@ -2230,6 +2298,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       safeLocalStorageSet(`gdtc_schedule_w${selectedWeek}`, JSON.stringify(weeklyScheduleRows));
       await setAppStateDB('school_settings', localSettings);
       await setAppStateDB('active_week', selectedWeek);
+      await setAppStateDB('active_lesson_num', resolvePpctPeriodForWeek((initialGrade || 1) as GradeLevel, selectedWeek, initialLessonNum));
       await setAppStateDB('custom_date_range', customDateRange);
       await setAppStateDB('custom_approval_date', customApprovalDate);
       safeLocalStorageSet(`gdtc_dates_w${selectedWeek}`, JSON.stringify({
@@ -2852,6 +2921,28 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               type="button"
               onClick={() => {
                 if (isGuest && onRequireAuth) {
+                  onRequireAuth('Sửa đồng loạt 3 khối / 5 khối');
+                  return;
+                }
+                setViewMode('all_grades');
+                setIsBatchEditorOpen((v) => !v);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
+                isBatchEditorOpen
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
+              }`}
+              title={`Mở bảng Sửa đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} không cần chọn riêng từng khối`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Sửa Đồng Loạt ({selectedBundleGrades.length} khối)</span>
+              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isGuest && onRequireAuth) {
                   onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
                   return;
                 }
@@ -2872,7 +2963,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               ) : (
                 <>
                   <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Sửa Giáo Án</span>
+                  <span>Sửa Trực Tiếp</span>
                   {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
                 </>
               )}
@@ -3154,44 +3245,25 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[11px] font-semibold text-slate-500">Chọn nhanh:</span>
-                  <button
-                    type="button"
-                    onClick={() => applyBundleGradePreset([1, 2, 3, 4, 5])}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      viewMode === 'all_grades' && isAllFiveBundleSelected
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                    }`}
-                  >
-                    Cả 5 khối
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyBundleGradePreset([1, 3, 5])}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      viewMode === 'all_grades' &&
-                      selectedBundleGrades.length === 3 &&
-                      selectedBundleGrades.join(',') === '1,3,5'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                    }`}
-                  >
-                    Khối 1, 3, 5
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyBundleGradePreset([2, 4])}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      viewMode === 'all_grades' &&
-                      selectedBundleGrades.length === 2 &&
-                      selectedBundleGrades.join(',') === '2,4'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                    }`}
-                  >
-                    Khối 2, 4
-                  </button>
+                  <span className="text-[11px] font-semibold text-slate-500">Chọn đồng loạt:</span>
+                  {BATCH_GRADE_PRESETS.map((preset) => {
+                    const isPresetActive = viewMode === 'all_grades' && isSameGradeSet(selectedBundleGrades, preset.grades);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyBundleGradePreset(preset.grades)}
+                        title={preset.description}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          isPresetActive
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -3253,6 +3325,81 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 <span>Kèm lịch tuần chung ({filteredWeeklyScheduleRows.length} tiết)</span>
               </label>
             </div>
+          </div>
+        )}
+
+        {/* Batch 3-Grade / 5-Grade Editor Drawer inside Tab 6 */}
+        {isBatchEditorOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <BatchMultiGradeEditorPanel
+              week={selectedWeek}
+              selectedGrades={selectedBundleGrades}
+              onChangeSelectedGrades={applyBundleGradePreset}
+              weekPlans={plansByGrade}
+              compact
+              onUpdateSinglePlanTitleTopic={(targetG, targetP, nextTopic, nextTitle) => {
+                const updated = plansByGrade.map((p) =>
+                  Number(p.grade) === Number(targetG) && Number(p.lessonNum) === Number(targetP)
+                    ? { ...p, topic: nextTopic, title: nextTitle }
+                    : p
+                );
+                recordHistory(updated);
+              }}
+              onApplyBatchSectionEdit={(payload: BatchSectionEditPayload) => {
+                const { updatedPlans, modifiedPlansCount, modifiedRowsCount } = applyBatchSectionEditToPlans(
+                  plansByGrade,
+                  selectedBundleGrades,
+                  payload
+                );
+                if (modifiedPlansCount === 0) {
+                  showToast(`⚠️ Không tìm thấy mục ${payload.sectionTarget} trong ${formatBatchGradesShort(selectedBundleGrades)}.`);
+                  return;
+                }
+                recordHistory(updatedPlans);
+                showToast(
+                  `✅ Đã sửa đồng loạt mục ${payload.sectionTarget} cho ${formatBatchGradesShort(selectedBundleGrades)} (${modifiedPlansCount} tiết · ${modifiedRowsCount} dòng)!`
+                );
+              }}
+              onApplyBatchMetaEdit={(payload: BatchMetaEditPayload) => {
+                const { updatedPlans, modifiedPlansCount } = applyBatchMetaEditToPlans(
+                  plansByGrade,
+                  selectedBundleGrades,
+                  payload
+                );
+                if (modifiedPlansCount === 0) return;
+                if (payload.dateRange) setCustomDateRange(payload.dateRange);
+                recordHistory(updatedPlans);
+                showToast(
+                  `✅ Đã cập nhật thông tin chung đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} (${modifiedPlansCount} tiết)!`
+                );
+              }}
+              onApplyBatchFindReplace={(payload: BatchFindReplacePayload) => {
+                const { updatedPlans, modifiedPlansCount, replacementsCount } = applyBatchFindReplaceToPlans(
+                  plansByGrade,
+                  selectedBundleGrades,
+                  payload
+                );
+                if (replacementsCount === 0) {
+                  showToast(`Không tìm thấy "${payload.findText}" trong ${formatBatchGradesShort(selectedBundleGrades)}.`);
+                  return;
+                }
+                recordHistory(updatedPlans);
+                showToast(
+                  `✅ Đã thay thế đồng loạt ${replacementsCount} vị trí trên ${modifiedPlansCount} tiết của ${formatBatchGradesShort(selectedBundleGrades)}!`
+                );
+              }}
+              onBatchSyncPpctSelectedGrades={() => {
+                handleAutoSyncAllCurriculum();
+              }}
+              onInspectSinglePlan={(targetG, targetP) => {
+                setSelectedPlanKey(`k${targetG}_t${targetP}`);
+                setViewMode('single');
+                setIsEditMode(true);
+                setIsBatchEditorOpen(false);
+              }}
+              isGuest={isGuest}
+              onRequireAuth={onRequireAuth}
+            />
           </div>
         )}
 
@@ -5704,6 +5851,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   onClick={() => {
                     setWeeklyScheduleRows(getDefaultWeeklySchedule(10));
                     setSelectedWeek(10);
+                    onActiveWeekChange?.(10);
                     const w10Info = getWeekDateInfo(10);
                     setCustomDateRange(w10Info.dateRangeText);
                     setCustomApprovalDate(w10Info.approvalDateText);
@@ -5718,6 +5866,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   onClick={() => {
                     setWeeklyScheduleRows(defaultWeek9Schedule);
                     setSelectedWeek(9);
+                    onActiveWeekChange?.(9);
                     setCustomDateRange('Từ ngày 02-06 tháng 11 năm 2026');
                     setCustomApprovalDate('Ngày 06 tháng 11 năm 2026');
                     setIsUploadPlanModalOpen(false);

@@ -117,6 +117,13 @@ import {
 } from './utils/planVersionHistory';
 import { getGradePpctInfo } from './utils/academicCalendar';
 import { getPpctPeriodItem } from './data/defaultPpctData';
+import {
+  loadSavedBatchGrades,
+  normalizeBatchGrades,
+  resolvePpctPeriodForWeek,
+  resolveWeekForPpctPeriod,
+  saveBatchGrades
+} from './utils/batchGradeUtils';
 import { cleanLessonTitleForHeader } from './utils/curriculumAuditSync';
 import { createBalancedGranularLessonRows, stripFabricatedGameRows } from './utils/planAutoMatcher';
 import type { User as FirebaseGoogleUser } from 'firebase/auth';
@@ -502,6 +509,17 @@ export default function App() {
     showToast(`📖 Đang mở SGK Lớp ${targetGrade}${targetPage ? ` (Trang ${targetPage})` : ''} để bóc tách...`);
   };
 
+  // Shared Batch Grade Selection (3 khối / 5 khối) synced seamlessly between Tab 5 & Tab 6
+  const [selectedBatchGrades, setSelectedBatchGrades] = useState<GradeLevel[]>(() =>
+    loadSavedBatchGrades()
+  );
+
+  const handleChangeBatchGrades = useCallback((nextGrades: GradeLevel[]) => {
+    const normalized = normalizeBatchGrades(nextGrades);
+    setSelectedBatchGrades(normalized);
+    saveBatchGrades(normalized);
+  }, []);
+
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const isDbLoadedRef = useRef<boolean>(false);
@@ -564,7 +582,9 @@ export default function App() {
         setScanInitialGrade(validGrade);
       }
       if (tuanParam >= 1 && tuanParam <= 35) {
+        const gForUrl = validGrade || 1;
         setWeek(tuanParam);
+        setLessonNum(resolvePpctPeriodForWeek(gForUrl, tuanParam));
       }
       if (tabParam && tabMap[tabParam]) {
         setActiveTab(tabMap[tabParam]);
@@ -954,12 +974,21 @@ export default function App() {
         await setAppStateDB('gdtc_all_master_plans', normalizedMap);
         setVersionRefreshNonce((n) => n + 1);
 
-        // Restore active week and lesson metadata
-        const savedWeek = await getAppStateDB('active_week', 9);
-        const savedGrade = await getAppStateDB('active_grade', 1);
-        const savedLessonNum = await getAppStateDB('active_lesson_num', 17);
-        const savedTopic = await getAppStateDB('active_topic', 'CHỦ ĐỀ 2: BÀI THỂ DỤC');
-        const savedTitle = await getAppStateDB('active_title', 'BÀI 2: ĐỘNG TÁC CHÂN, ĐỘNG TÁC BỤNG (TIẾT 1)');
+        // Restore active week and lesson metadata (auto-repair stale PPCT period if out of sync with week)
+        const rawSavedWeek = await getAppStateDB('active_week', 9);
+        const savedWeek = Math.min(35, Math.max(1, Number(rawSavedWeek) || 9));
+        const rawSavedGrade = await getAppStateDB('active_grade', 1);
+        const savedGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(rawSavedGrade))
+          ? Number(rawSavedGrade)
+          : 1) as GradeLevel;
+        const rawSavedLessonNum = await getAppStateDB('active_lesson_num', (savedWeek - 1) * 2 + 1);
+        const savedLessonNum = resolvePpctPeriodForWeek(savedGrade, savedWeek, Number(rawSavedLessonNum) || undefined);
+        const savedPpctPeriod = getPpctPeriodItem(savedGrade, savedLessonNum);
+        const savedTopic = await getAppStateDB('active_topic', savedPpctPeriod?.topic || 'CHỦ ĐỀ 2: BÀI THỂ DỤC');
+        const savedTitle = await getAppStateDB(
+          'active_title',
+          savedPpctPeriod?.lessonTitle || 'BÀI 2: ĐỘNG TÁC CHÂN, ĐỘNG TÁC BỤNG (TIẾT 1)'
+        );
 
         const storedMasterPlan = await getAppStateDB<MasterPlanItem | null>('master_plan', null);
         const storedRows = await getAppStateDB<LessonRow[] | null>('current_lesson_rows', null);
@@ -2433,12 +2462,39 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [lessonRows]);
 
-  // Context switching in Tab 5: load last edited version when switching (week, grade, lessonNum)
+  // Context switching in Tab 5 & Tab 6: always keep (week <-> lessonNum PPCT) strictly synced
   const handleChangeGeneratorContext = (
-    nextWeek: number,
-    nextGrade: number,
-    nextLessonNum: number
+    rawNextWeek: number,
+    rawNextGrade: number,
+    rawNextLessonNum?: number
   ) => {
+    const safeNextGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(rawNextGrade))
+      ? Number(rawNextGrade)
+      : 1) as GradeLevel;
+    const safeNextWeek = Math.min(35, Math.max(1, Math.round(rawNextWeek || 1)));
+    const expectedP1 = (safeNextWeek - 1) * 2 + 1;
+    const expectedP2 = (safeNextWeek - 1) * 2 + 2;
+
+    // If caller changed lessonNum directly outside current week's pair without changing week, jump week to match;
+    // otherwise snap lessonNum strictly to the target week's PPCT pair [2w-1, 2w].
+    let nextWeek = safeNextWeek;
+    let nextLessonNum: number;
+    if (
+      typeof rawNextLessonNum === 'number' &&
+      rawNextLessonNum >= 1 &&
+      rawNextLessonNum <= 70 &&
+      rawNextWeek === week &&
+      rawNextLessonNum !== lessonNum &&
+      rawNextLessonNum !== expectedP1 &&
+      rawNextLessonNum !== expectedP2
+    ) {
+      nextLessonNum = Math.round(rawNextLessonNum);
+      nextWeek = resolveWeekForPpctPeriod(nextLessonNum);
+    } else {
+      nextLessonNum = resolvePpctPeriodForWeek(safeNextGrade, safeNextWeek, rawNextLessonNum ?? lessonNum);
+    }
+    const nextGrade = safeNextGrade;
+
     const targetKey = getPlanVersionKey(nextWeek, nextGrade, nextLessonNum);
     if (loadedPlanKeyRef.current !== targetKey) {
       // Flush current active plan draft before switching context
@@ -2695,6 +2751,55 @@ export default function App() {
       },
       grades
     );
+  };
+
+  // Batch-save multiple grade plans (3 khối / 5 khối) from Tab 5 simultaneously into Version Store, Master Dictionary & Weekly Library
+  const handleBatchSavePlansFromGenerator = (
+    plans: MasterPlanItem[],
+    actionKind: WeekLibraryActionKind = 'edited'
+  ) => {
+    if (!plans || plans.length === 0) return;
+    let nextStore = planVersionStoreRef.current;
+    const dictUpdates: Record<string, MasterPlanItem> = {};
+    const normalizedPlans: MasterPlanItem[] = [];
+
+    plans.forEach((p) => {
+      const normalized = normalizeMasterPlan(p);
+      normalizedPlans.push(normalized);
+      const res = commitOfficialVersion(nextStore, normalized, 'tab-generator', {
+        forceNewVersion: false
+      });
+      nextStore = res.store;
+      const snap = normalizeMasterPlan(res.savedVersion.snapshot);
+      dictUpdates[`k${snap.grade}_t${snap.lessonNum}`] = snap;
+      dictUpdates[`k${snap.grade}_t${snap.lessonNum}_w${snap.week}`] = snap;
+    });
+
+    planVersionStoreRef.current = nextStore;
+    setPlanVersionStore(nextStore);
+    savePlanVersionStoreDB(nextStore).catch(() => {});
+
+    allMasterPlansRef.current = { ...allMasterPlansRef.current, ...dictUpdates };
+    setAllMasterPlans(allMasterPlansRef.current);
+    setAppStateDB('gdtc_all_master_plans', allMasterPlansRef.current).catch(() => {});
+
+    // Keep currently inspected Tab 5 single lesson synced if it is part of the saved batch
+    const matchingCurrent = normalizedPlans.find(
+      (p) =>
+        Number(p.week) === Number(week) &&
+        Number(p.grade) === Number(grade) &&
+        Number(p.lessonNum) === Number(lessonNum)
+    );
+    if (matchingCurrent) {
+      skipNextAutoDraftRef.current = true;
+      setCurrentMasterPlan(matchingCurrent);
+      setTopic(matchingCurrent.topic);
+      setTitle(matchingCurrent.title);
+      setLessonRows(JSON.parse(JSON.stringify(matchingCurrent.rows)));
+    }
+
+    updateLibraryMetaForPlans(normalizedPlans, actionKind);
+    setVersionRefreshNonce((n) => n + 1);
   };
 
   const savedLibraryWeeksCount = React.useMemo(() => {
@@ -4107,6 +4212,11 @@ export default function App() {
             onNavigateToScan={handleNavigateToScanFromLesson}
             onAutoSaveGeneratedPlan={handleAutoSaveGeneratedPlan}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+            selectedBatchGrades={selectedBatchGrades}
+            onChangeBatchGrades={handleChangeBatchGrades}
+            resolveWeekPlansForBatch={(targetW, grades) => resolveFullWeekPlansApp(targetW, grades).plans}
+            onBatchSavePlans={handleBatchSavePlansFromGenerator}
+            versionRefreshNonce={versionRefreshNonce}
             showToast={showToast}
             onOpenImport={() =>
               isAccessLocked ? requireAuth('Nạp & phân tích đa nhiệm file Giáo án mới') : setIsImportModalOpen(true)
@@ -4172,7 +4282,12 @@ export default function App() {
               handleDeletePlanVersion(planKey, versionId);
             }}
             onPruneOldVersions={handlePrunePlanVersions}
-            onActiveWeekChange={(nw) => setWeek(nw)}
+            onActiveWeekChange={(nw) => {
+              const nextPeriod = resolvePpctPeriodForWeek(safeGradeLevel, nw, lessonNum);
+              handleChangeGeneratorContext(nw, safeGradeLevel, nextPeriod);
+            }}
+            selectedBatchGrades={selectedBatchGrades}
+            onChangeBatchGrades={handleChangeBatchGrades}
             userCustomTemplates={userCustomTemplates}
             activeCustomTemplateId={activeCustomTemplateId}
             onSelectCustomTemplate={(id) => {
@@ -4652,7 +4767,13 @@ export default function App() {
                 const { parseLessonFile } = await import('./utils/documentParser');
                 const parsed = await parseLessonFile(file);
                 if (parsed && parsed.rows && parsed.rows.length > 0) {
-                  if (parsed.week) setWeek(parsed.week);
+                  const importedGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(parsed.grade))
+                    ? Number(parsed.grade)
+                    : safeGradeLevel) as GradeLevel;
+                  if (parsed.week) {
+                    setWeek(parsed.week);
+                    setLessonNum(resolvePpctPeriodForWeek(importedGrade, parsed.week));
+                  }
                   if (parsed.grade) setGrade(parsed.grade);
                   if (parsed.topic) setTopic(parsed.topic);
                   if (parsed.title) setTitle(parsed.title);
@@ -4715,9 +4836,18 @@ export default function App() {
               if (data.activeCustomTemplateId !== undefined) {
                 setActiveCustomTemplateId(data.activeCustomTemplateId);
               }
-              if (data.activeWeek) setWeek(data.activeWeek);
+              if (data.activeWeek) {
+                const restoredGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(data.activeGrade))
+                  ? Number(data.activeGrade)
+                  : safeGradeLevel) as GradeLevel;
+                setWeek(data.activeWeek);
+                setLessonNum(
+                  resolvePpctPeriodForWeek(restoredGrade, data.activeWeek, data.activeLessonNum)
+                );
+              } else if (data.activeLessonNum) {
+                setLessonNum(data.activeLessonNum);
+              }
               if (data.activeGrade) setGrade(data.activeGrade);
-              if (data.activeLessonNum) setLessonNum(data.activeLessonNum);
               if (data.activeTopic) setTopic(data.activeTopic);
               if (data.activeTitle) setTitle(data.activeTitle);
               setVersionRefreshNonce((n) => n + 1);

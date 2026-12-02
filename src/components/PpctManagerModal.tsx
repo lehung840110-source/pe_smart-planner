@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Upload,
@@ -60,6 +60,12 @@ export const PpctManagerModal: React.FC<PpctManagerModalProps> = ({
   const [pastePpctText, setPastePpctText] = useState<string>('');
   const [isProcessingFile, setIsProcessingFile] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFilterWeek(currentWeek);
+    }
+  }, [currentWeek, isOpen]);
 
   if (!isOpen) return null;
 

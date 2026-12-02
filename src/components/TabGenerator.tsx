@@ -115,7 +115,22 @@ import { splitColumn1ContentForMedia } from '../utils/column1MediaLayout';
 import { FormationDiagram, saveCustomFormationToStorage } from '../data/formationDiagrams';
 import { downloadSvgAsPng } from '../utils/imageProcessing';
 import { getSgkPageForLesson } from '../data/sgkCurriculumTree';
-import { getPpctWeekItems } from '../data/defaultPpctData';
+import { getPpctWeekItems, getPpctPeriodItem } from '../data/defaultPpctData';
+import { getGradePpctInfo } from '../utils/academicCalendar';
+import {
+  applyBatchFindReplaceToPlans,
+  applyBatchMetaEditToPlans,
+  applyBatchSectionEditToPlans,
+  BatchFindReplacePayload,
+  BatchMetaEditPayload,
+  BatchSectionEditPayload,
+  formatBatchGradesShort,
+  loadSavedBatchGrades,
+  normalizeBatchGrades,
+  resolvePpctPeriodForWeek,
+  resolveWeekForPpctPeriod
+} from '../utils/batchGradeUtils';
+import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
 import { useResizableTableColumns } from '../utils/tableColumnWidths';
 import { ColumnResizeHandle, ColumnWidthToolbar } from './ResizableColumnControls';
 import { LvdDualInput } from './LvdDualInput';
@@ -158,6 +173,11 @@ interface TabGeneratorProps {
   onNavigateToScan?: (targetGrade: GradeLevel, targetPage?: number) => void;
   onAutoSaveGeneratedPlan?: (plan: MasterPlanItem, actionKind?: WeekLibraryActionKind) => void;
   onOpenWeeklyLibrary?: () => void;
+  selectedBatchGrades?: GradeLevel[];
+  onChangeBatchGrades?: (grades: GradeLevel[]) => void;
+  resolveWeekPlansForBatch?: (targetW: number, grades: GradeLevel[]) => MasterPlanItem[];
+  onBatchSavePlans?: (plans: MasterPlanItem[], actionKind?: WeekLibraryActionKind) => void;
+  versionRefreshNonce?: number;
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
@@ -195,6 +215,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   onNavigateToScan,
   onAutoSaveGeneratedPlan,
   onOpenWeeklyLibrary,
+  selectedBatchGrades: propBatchGrades,
+  onChangeBatchGrades,
+  resolveWeekPlansForBatch,
+  onBatchSavePlans,
+  versionRefreshNonce = 0,
   isGuest = false,
   onRequireAuth,
   showToast,
@@ -205,6 +230,218 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   const [isVersionModalOpen, setIsVersionModalOpen] = useState<boolean>(false);
   const [isSgvModalOpen, setIsSgvModalOpen] = useState<boolean>(false);
   const [sgvRefreshTick, setSgvRefreshTick] = useState<number>(0);
+
+  // Batch 3-grade / 5-grade workflow state (default to batch mode so teacher doesn't have to pick 1 grade at a time)
+  const [localBatchGrades, setLocalBatchGrades] = useState<GradeLevel[]>(() =>
+    propBatchGrades && propBatchGrades.length > 0 ? normalizeBatchGrades(propBatchGrades) : loadSavedBatchGrades()
+  );
+  const activeBatchGrades = propBatchGrades && propBatchGrades.length > 0 ? propBatchGrades : localBatchGrades;
+  const handleUpdateBatchGrades = (next: GradeLevel[]) => {
+    const normalized = normalizeBatchGrades(next);
+    setLocalBatchGrades(normalized);
+    onChangeBatchGrades?.(normalized);
+  };
+  const [workScopeMode, setWorkScopeMode] = useState<'batch' | 'single'>('batch');
+  const [batchRefreshTick, setBatchRefreshTick] = useState<number>(0);
+
+  const safeGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(grade)) ? Number(grade) : 1) as GradeLevel;
+  const currentWeekPpct = useMemo(() => getGradePpctInfo(safeGrade, week), [safeGrade, week]);
+
+  // Safety net: keep lessonNum strictly synchronized with the selected week's PPCT period pair
+  useEffect(() => {
+    const p1 = currentWeekPpct.periods[0];
+    const p2 = currentWeekPpct.periods[1];
+    if (lessonNum !== p1 && lessonNum !== p2) {
+      const snapped = resolvePpctPeriodForWeek(safeGrade, week, lessonNum);
+      if (onChangeLessonContext) {
+        onChangeLessonContext(week, safeGrade, snapped);
+      } else {
+        setLessonNum(snapped);
+      }
+    }
+  }, [week, safeGrade]);
+
+  // Resolve live plans for all selected grades (3 khối or 5 khối) in the active week
+  const batchWeekPlans = useMemo<MasterPlanItem[]>(() => {
+    if (!resolveWeekPlansForBatch) return [];
+    return resolveWeekPlansForBatch(week, [1, 2, 3, 4, 5]);
+  }, [resolveWeekPlansForBatch, week, planVersionStore, versionRefreshNonce, batchRefreshTick, activeBatchGrades]);
+
+  const handleBatchUpdateSingleTitleTopic = (
+    targetGrade: GradeLevel,
+    targetLessonNum: number,
+    nextTopic: string,
+    nextTitle: string
+  ) => {
+    const targetPlan = batchWeekPlans.find(
+      (p) => Number(p.grade) === Number(targetGrade) && Number(p.lessonNum) === Number(targetLessonNum)
+    );
+    if (!targetPlan) return;
+    const updated: MasterPlanItem = normalizeMasterPlan({
+      ...targetPlan,
+      topic: nextTopic,
+      title: nextTitle,
+      integrations: buildMasterPlanIntegrationsFromAddress(targetGrade, week, targetLessonNum, nextTitle)
+    });
+    onBatchSavePlans?.([updated], 'edited');
+    setBatchRefreshTick((t) => t + 1);
+  };
+
+  const handleBatchApplySectionEdit = (payload: BatchSectionEditPayload) => {
+    const { updatedPlans, modifiedPlansCount, modifiedRowsCount } = applyBatchSectionEditToPlans(
+      batchWeekPlans,
+      activeBatchGrades,
+      payload
+    );
+    if (modifiedPlansCount === 0) {
+      showToast(`⚠️ Không tìm thấy mục ${payload.sectionTarget} phù hợp trong ${formatBatchGradesShort(activeBatchGrades)}.`);
+      return;
+    }
+    const changed = updatedPlans.filter((p) => activeBatchGrades.includes(p.grade as GradeLevel));
+    onBatchSavePlans?.(changed, 'edited');
+    setBatchRefreshTick((t) => t + 1);
+    showToast(
+      `✅ Đã sửa đồng loạt mục ${payload.sectionTarget} cho ${formatBatchGradesShort(activeBatchGrades)} (${modifiedPlansCount} tiết · ${modifiedRowsCount} dòng hoạt động)!`
+    );
+  };
+
+  const handleBatchApplyMetaEdit = (payload: BatchMetaEditPayload) => {
+    const { updatedPlans, modifiedPlansCount } = applyBatchMetaEditToPlans(
+      batchWeekPlans,
+      activeBatchGrades,
+      payload
+    );
+    if (modifiedPlansCount === 0) return;
+    const changed = updatedPlans.filter((p) => activeBatchGrades.includes(p.grade as GradeLevel));
+    onBatchSavePlans?.(changed, 'edited');
+    setBatchRefreshTick((t) => t + 1);
+    showToast(
+      `✅ Đã cập nhật thông tin chung đồng loạt cho ${formatBatchGradesShort(activeBatchGrades)} (${modifiedPlansCount} tiết)!`
+    );
+  };
+
+  const handleBatchApplyFindReplace = (payload: BatchFindReplacePayload) => {
+    const { updatedPlans, modifiedPlansCount, replacementsCount } = applyBatchFindReplaceToPlans(
+      batchWeekPlans,
+      activeBatchGrades,
+      payload
+    );
+    if (replacementsCount === 0) {
+      showToast(`Không tìm thấy cụm từ "${payload.findText}" trong ${formatBatchGradesShort(activeBatchGrades)} (Tuần ${week}).`);
+      return;
+    }
+    const changed = updatedPlans.filter((p) => activeBatchGrades.includes(p.grade as GradeLevel));
+    onBatchSavePlans?.(changed, 'edited');
+    setBatchRefreshTick((t) => t + 1);
+    showToast(
+      `✅ Đã thay thế đồng loạt ${replacementsCount} vị trí trên ${modifiedPlansCount} tiết của ${formatBatchGradesShort(activeBatchGrades)}!`
+    );
+  };
+
+  const handleBatchGenerateSelectedGrades = () => {
+    const generated: MasterPlanItem[] = [];
+    activeBatchGrades.forEach((g) => {
+      const ppct = getGradePpctInfo(g, week);
+      ppct.periods.forEach((pNum, idx) => {
+        const existing = batchWeekPlans.find((p) => Number(p.grade) === g && Number(p.lessonNum) === pNum);
+        const ppctItem = getPpctPeriodItem(g, pNum);
+        const targetTopic =
+          existing?.topic ||
+          ppctItem?.topic ||
+          (idx === 1 ? ppct.period2Topic : ppct.period1Topic) ||
+          ppct.defaultTopic;
+        const targetTitle =
+          existing?.title ||
+          ppctItem?.lessonTitle ||
+          (idx === 1 ? ppct.period2Title : ppct.period1Title) ||
+          ppct.defaultTitle;
+        const baseTemplate = existing || currentMasterPlan;
+        const match = generateNextWeekPlan(g, week, pNum, targetTopic, targetTitle, baseTemplate, images);
+        const rowsWithInteg = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(
+            applyOfficialIntegrationsToLessonRows(match.newRows, g, week, pNum, targetTitle),
+            g,
+            targetTitle,
+            targetTopic,
+            week,
+            pNum
+          ),
+          g
+        );
+        const officialInteg = buildMasterPlanIntegrationsFromAddress(g, week, pNum, targetTitle);
+        generated.push(
+          normalizeMasterPlan({
+            ...baseTemplate,
+            id: `plan_k${g}_t${pNum}_w${week}`,
+            grade: g,
+            week,
+            lessonNum: pNum,
+            topic: targetTopic,
+            title: targetTitle,
+            integrations: officialInteg,
+            rows: rowsWithInteg
+          })
+        );
+      });
+    });
+
+    if (generated.length > 0) {
+      onBatchSavePlans?.(generated, 'generated');
+      setBatchRefreshTick((t) => t + 1);
+      showToast(
+        `⚡ Đã sinh & tự lưu đồng loạt ${generated.length} tiết giáo án chuẩn SGK cho ${formatBatchGradesShort(activeBatchGrades)} (Tuần ${week})!`
+      );
+    }
+  };
+
+  const handleBatchSyncPpctSelectedGrades = () => {
+    const synced: MasterPlanItem[] = [];
+    activeBatchGrades.forEach((g) => {
+      const ppct = getGradePpctInfo(g, week);
+      ppct.periods.forEach((pNum, idx) => {
+        const existing = batchWeekPlans.find((p) => Number(p.grade) === g && Number(p.lessonNum) === pNum);
+        const ppctItem = getPpctPeriodItem(g, pNum);
+        const nextTopic =
+          ppctItem?.topic || (idx === 1 ? ppct.period2Topic : ppct.period1Topic) || ppct.defaultTopic;
+        const nextTitle =
+          ppctItem?.lessonTitle || (idx === 1 ? ppct.period2Title : ppct.period1Title) || ppct.defaultTitle;
+        const baseRows = createBalancedGranularLessonRows(g, nextTitle, images, undefined, undefined, week, pNum);
+        const finalRows = enforceStrict3ColumnSeparation(
+          ensureWeeklyFitnessRowInRows(
+            applyOfficialIntegrationsToLessonRows(baseRows, g, week, pNum, nextTitle),
+            g,
+            nextTitle,
+            nextTopic,
+            week,
+            pNum
+          ),
+          g
+        );
+        const officialInteg = buildMasterPlanIntegrationsFromAddress(g, week, pNum, nextTitle);
+        synced.push(
+          normalizeMasterPlan({
+            ...(existing || currentMasterPlan),
+            id: `plan_k${g}_t${pNum}_w${week}`,
+            grade: g,
+            week,
+            lessonNum: pNum,
+            topic: nextTopic,
+            title: nextTitle,
+            integrations: officialInteg,
+            rows: finalRows
+          })
+        );
+      });
+    });
+
+    if (synced.length > 0) {
+      onBatchSavePlans?.(synced, 'edited');
+      setBatchRefreshTick((t) => t + 1);
+      showToast(
+        `🛡️ Đã đồng bộ đúng Tiết PPCT (${(week - 1) * 2 + 1}–${(week - 1) * 2 + 2}), tên bài SGK & tích hợp Tuần ${week} cho ${formatBatchGradesShort(activeBatchGrades)}!`
+      );
+    }
+  };
 
   const persistGeneratedSnapshot = (
     targetGrade: number,
@@ -599,8 +836,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   }, [grade, week]);
 
   const handleSelectPresetLesson = (preset: typeof nextWeeksSyllabusPresets[0]) => {
-    setWeek(preset.week);
-    setLessonNum(preset.lessonNum);
+    if (onChangeLessonContext) {
+      onChangeLessonContext(preset.week, preset.grade, preset.lessonNum);
+    } else {
+      setWeek(preset.week);
+      setGrade(preset.grade);
+      setLessonNum(preset.lessonNum);
+    }
     setTopic(preset.topic);
     setTitle(preset.title);
 
@@ -1451,85 +1693,156 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
 
       {/* Week & Lesson Setup Card */}
       <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide flex items-center gap-2 min-w-0">
             <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
-            <span className="truncate">Thông Tin Tiết Dạy (T.{week} · K.{grade} · Tiết {lessonNum})</span>
+            <span className="truncate tabular-nums">
+              {workScopeMode === 'batch'
+                ? `Tuần ${week} · PPCT Tiết ${currentWeekPpct.periods[0]}–${currentWeekPpct.periods[1]} · Đồng loạt ${formatBatchGradesShort(activeBatchGrades)}`
+                : `Thông Tin Tiết Dạy (Tuần ${week} · Khối ${grade} · Tiết PPCT ${lessonNum})`}
+            </span>
           </h3>
-          <button
-            type="button"
-            onClick={() => setIsLessonMetaOpen((v) => !v)}
-            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <span>{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
-            {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {/* Mode Toggle: Batch 3/5 Grades vs Single 4-Column Detail */}
+            <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setWorkScopeMode('batch')}
+                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                  workScopeMode === 'batch'
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Đồng loạt ({activeBatchGrades.length} khối)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkScopeMode('single')}
+                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                  workScopeMode === 'single'
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Chi tiết 4 cột (K{grade} · T.{lessonNum})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsLessonMetaOpen((v) => !v)}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <span>{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
+              {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
         {isLessonMetaOpen && (
           <>
 
-        {/* Inputs */}
+        {/* Inputs: Always show Week selector + live PPCT period auto-jump */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {/* Tuần */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Tuần Học:
+              Tuần Học (tự nhảy Tiết PPCT):
             </label>
             <select
               value={week}
               onChange={(e) => {
                 const nw = parseInt(e.target.value, 10);
-                const nl = (nw - 1) * 2 + (lessonNum % 2 === 0 ? 2 : 1);
-                if (onChangeLessonContext) onChangeLessonContext(nw, grade, nl);
-                else setWeek(nw);
+                const nl = resolvePpctPeriodForWeek(safeGrade, nw, lessonNum);
+                if (onChangeLessonContext) {
+                  onChangeLessonContext(nw, safeGrade, nl);
+                } else {
+                  setWeek(nw);
+                  setLessonNum(nl);
+                }
               }}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
             >
               {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
                 <option key={w} value={w}>
-                  Tuần {w}
+                  Tuần {w} (PPCT Tiết {(w - 1) * 2 + 1}–{(w - 1) * 2 + 2})
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Khối lớp */}
+          {/* Khối lớp (chi tiết đang xem) */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Khối Lớp:
+              Khối Đang Mở Bảng 4 Cột:
             </label>
             <select
               value={grade}
               onChange={(e) => {
-                const ng = parseInt(e.target.value, 10);
-                if (onChangeLessonContext) onChangeLessonContext(week, ng, lessonNum);
-                else setGrade(ng);
+                const ng = parseInt(e.target.value, 10) as GradeLevel;
+                const nl = resolvePpctPeriodForWeek(ng, week, lessonNum);
+                if (onChangeLessonContext) onChangeLessonContext(week, ng, nl);
+                else {
+                  setGrade(ng);
+                  setLessonNum(nl);
+                }
               }}
               className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
             >
-              <option value={1}>Khối 1</option>
-              <option value={2}>Khối 2</option>
-              <option value={3}>Khối 3</option>
-              <option value={4}>Khối 4</option>
-              <option value={5}>Khối 5</option>
+              <option value={1}>Khối 1 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+              <option value={2}>Khối 2 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+              <option value={3}>Khối 3 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+              <option value={4}>Khối 4 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+              <option value={5}>Khối 5 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
             </select>
           </div>
 
-          {/* Tiết PPCT */}
+          {/* Tiết PPCT with instant 2-period chips */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Tiết PPCT:
-            </label>
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Tiết PPCT:
+              </label>
+              <div className="inline-flex items-center gap-1">
+                {currentWeekPpct.periods.map((pVal, idx) => (
+                  <button
+                    key={pVal}
+                    type="button"
+                    onClick={() => {
+                      if (onChangeLessonContext) onChangeLessonContext(week, safeGrade, pVal);
+                      else setLessonNum(pVal);
+                    }}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums transition cursor-pointer ${
+                      lessonNum === pVal
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700'
+                    }`}
+                    title={`Chuyển sang Tiết ${idx + 1} của Tuần ${week} (PPCT Tiết ${pVal})`}
+                  >
+                    T.{pVal}
+                  </button>
+                ))}
+              </div>
+            </div>
             <input
               type="number"
+              min={1}
+              max={70}
               value={lessonNum}
               onChange={(e) => {
-                const nl = parseInt(e.target.value, 10) || 1;
-                if (onChangeLessonContext) onChangeLessonContext(week, grade, nl);
-                else setLessonNum(nl);
+                const raw = parseInt(e.target.value, 10);
+                if (Number.isNaN(raw)) return;
+                const nl = Math.min(70, Math.max(1, raw));
+                const syncedWeek = resolveWeekForPpctPeriod(nl);
+                if (onChangeLessonContext) onChangeLessonContext(syncedWeek, safeGrade, nl);
+                else {
+                  setWeek(syncedWeek);
+                  setLessonNum(nl);
+                }
               }}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
             />
           </div>
 
@@ -1765,6 +2078,34 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </>
         )}
       </div>
+
+      {/* Batch 3-Grade / 5-Grade Multi-Grade Selector & Batch Editor Panel */}
+      {workScopeMode === 'batch' && resolveWeekPlansForBatch && (
+        <BatchMultiGradeEditorPanel
+          week={week}
+          selectedGrades={activeBatchGrades}
+          onChangeSelectedGrades={handleUpdateBatchGrades}
+          weekPlans={batchWeekPlans}
+          onUpdateSinglePlanTitleTopic={handleBatchUpdateSingleTitleTopic}
+          onApplyBatchSectionEdit={handleBatchApplySectionEdit}
+          onApplyBatchMetaEdit={handleBatchApplyMetaEdit}
+          onApplyBatchFindReplace={handleBatchApplyFindReplace}
+          onBatchGenerateSelectedGrades={handleBatchGenerateSelectedGrades}
+          onBatchSyncPpctSelectedGrades={handleBatchSyncPpctSelectedGrades}
+          onSaveBatchAndOpenExport={onSwitchToExport}
+          onInspectSinglePlan={(targetG, targetP) => {
+            if (onChangeLessonContext) {
+              onChangeLessonContext(week, targetG, targetP);
+            } else {
+              setGrade(targetG);
+              setLessonNum(targetP);
+            }
+            setWorkScopeMode('single');
+          }}
+          isGuest={isGuest}
+          onRequireAuth={onRequireAuth}
+        />
+      )}
 
       {/* Collapsible 100% SGK & PPCT Compliance Audit Bar + Version History */}
       {isOverviewExpanded && (
