@@ -1,11 +1,14 @@
 import {
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
   Timestamp,
+  DocumentReference,
+  DocumentSnapshot,
 } from 'firebase/firestore';
 import { SgkImageItem } from '../types/gdtc';
 import {
@@ -54,6 +57,81 @@ const CATALOG_DOC_ID = 'latest';
 const CHUNKS_SUBCOLLECTION = 'chunks';
 const CLOUD_FP_CACHE_KEY = 'gdtc_cloud_sgk_catalog_fp_v1';
 const CLOUD_COUNT_CACHE_KEY = 'gdtc_cloud_sgk_catalog_count_v1';
+const CLOUD_SYNC_LOCK_KEY = 'gdtc_cloud_sgk_sync_lock_v1';
+const CLOUD_SYNC_LOCK_TTL_MS = 45_000;
+
+function acquireCrossTabSyncLock(ownerId: string): boolean {
+  try {
+    const raw = localStorage.getItem(CLOUD_SYNC_LOCK_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { ownerId?: string; expiresAt?: number };
+      if (
+        parsed &&
+        parsed.ownerId &&
+        parsed.ownerId !== ownerId &&
+        typeof parsed.expiresAt === 'number' &&
+        parsed.expiresAt > Date.now()
+      ) {
+        return false;
+      }
+    }
+    localStorage.setItem(
+      CLOUD_SYNC_LOCK_KEY,
+      JSON.stringify({ ownerId, expiresAt: Date.now() + CLOUD_SYNC_LOCK_TTL_MS })
+    );
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function refreshCrossTabSyncLock(ownerId: string): void {
+  try {
+    localStorage.setItem(
+      CLOUD_SYNC_LOCK_KEY,
+      JSON.stringify({ ownerId, expiresAt: Date.now() + CLOUD_SYNC_LOCK_TTL_MS })
+    );
+  } catch {}
+}
+
+function releaseCrossTabSyncLock(ownerId: string): void {
+  try {
+    const raw = localStorage.getItem(CLOUD_SYNC_LOCK_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { ownerId?: string };
+    if (!parsed?.ownerId || parsed.ownerId === ownerId) {
+      localStorage.removeItem(CLOUD_SYNC_LOCK_KEY);
+    }
+  } catch {}
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const code = typeof (err as any)?.code === 'string' ? (err as any).code.toLowerCase() : '';
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return code === 'not-found' || msg.includes('no document to update') || msg.includes('not-found');
+}
+
+async function readDocFromServerSafe(
+  ref: DocumentReference
+): Promise<DocumentSnapshot> {
+  try {
+    return await getDocFromServer(ref);
+  } catch (firstErr) {
+    if (isFirestoreQuotaExceededError(firstErr) || isPermissionError(firstErr)) {
+      throw firstErr;
+    }
+    // Retry once against server after brief backoff before falling back to regular getDoc
+    await new Promise((r) => setTimeout(r, 350));
+    try {
+      return await getDocFromServer(ref);
+    } catch (secondErr) {
+      if (isFirestoreQuotaExceededError(secondErr) || isPermissionError(secondErr)) {
+        throw secondErr;
+      }
+      return await getDoc(ref);
+    }
+  }
+}
 
 const MAX_ITEMS_PER_CHUNK = 22; // Strictly <= 25 (blueprint & firestore.rules limit)
 const MAX_CHUNK_BYTES = 520_000; // Compact chunk size to minimize Firestore write units
@@ -613,111 +691,444 @@ export async function publishImagesToCloudFirestore(
   }
 
   const adminUid = fbUser!.uid;
-  const removedDefaultIds = computeRemovedDefaultIds(images, defaultImages);
-  const fingerprint = computeLibraryFingerprint(images, removedDefaultIds);
+  const syncOwnerId = `${adminUid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  const metaRef = doc(db, CATALOG_COLLECTION, CATALOG_DOC_ID);
-  const metaPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}`;
-
-  let existingMetaExists = false;
-  let existingMetaData: Record<string, any> | null = null;
-  try {
-    const snap = await getDoc(metaRef);
-    if (snap.exists()) {
-      existingMetaExists = true;
-      existingMetaData = snap.data() as Record<string, any>;
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, metaPath);
-  }
-
-  if (
-    !options?.force &&
-    existingMetaData &&
-    existingMetaData.fingerprint === fingerprint &&
-    Number(existingMetaData.totalCount) === images.length &&
-    Number(existingMetaData.chunkCount) > 0
-  ) {
-    try {
-      localStorage.setItem(CLOUD_FP_CACHE_KEY, fingerprint);
-      localStorage.setItem(CLOUD_COUNT_CACHE_KEY, String(images.length));
-    } catch {}
+  // Avoid concurrent multi-tab admin writes racing on the same chunk documents
+  if (!acquireCrossTabSyncLock(syncOwnerId)) {
     return {
       alreadySynced: true,
-      syncedCount: Number(existingMetaData.totalCount) || images.length,
-      chunkCount: Number(existingMetaData.chunkCount) || 0,
-      updatedAt: timestampToMs(existingMetaData.updatedAt),
-      fingerprint,
+      syncedCount: images.length,
+      chunkCount: 0,
+      updatedAt: Date.now(),
+      fingerprint: computeLibraryFingerprint(images, computeRemovedDefaultIds(images, defaultImages)),
     };
   }
 
-  // Step 1: Optimize oversized images and pack into byte-safe chunks (<= 22 items & <= 660 KB each)
-  const validSourceImages = images.filter((img) => Boolean(img?.id && img?.imgUrl));
-  const chunks: Array<Record<string, unknown>[]> = [];
-  let currentChunk: Record<string, unknown>[] = [];
-  let currentBytes = 0;
+  try {
+    // Ensure fresh Firebase Auth ID token before writing protected admin paths
+    try {
+      await fbUser!.getIdToken();
+    } catch {}
 
-  for (let i = 0; i < validSourceImages.length; i++) {
-    const img = validSourceImages[i];
-    if (i % 10 === 0 || i === validSourceImages.length - 1) {
-      onProgress?.({ current: i + 1, total: validSourceImages.length, stage: 'prepare' });
-    }
-    const optimizedUrl = await optimizeImageUrlForCloud(img.imgUrl);
-    if (!optimizedUrl) continue;
-    const cleanItem = sanitizeImageForFirestore(img, optimizedUrl);
-    const itemBytes = estimateUtf8Bytes(cleanItem) + 64;
+    const removedDefaultIds = computeRemovedDefaultIds(images, defaultImages);
+    const fingerprint = computeLibraryFingerprint(images, removedDefaultIds);
 
-    // Skip single corrupt/massive item if still somehow above Firestore document limit
-    if (itemBytes > MAX_CHUNK_BYTES) {
-      console.warn('Skipping oversized image item for Firestore:', img.id, itemBytes);
-      continue;
+    const metaRef = doc(db, CATALOG_COLLECTION, CATALOG_DOC_ID);
+    const metaPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}`;
+
+    const QUOTA_ERROR_MSG =
+      'Hạn mức ghi miễn phí trong ngày của Cloud Firestore đã hết (tự động cấp lại vào ngày mai). Kho ảnh hiện tại vẫn được lưu an toàn trên máy này; vui lòng thử đồng bộ lại sau khi hạn mức được đặt lại.';
+
+    let existingMetaExists = false;
+    let existingMetaData: Record<string, any> | null = null;
+    try {
+      const snap = await readDocFromServerSafe(metaRef);
+      if (snap.exists()) {
+        existingMetaExists = true;
+        existingMetaData = snap.data() as Record<string, any>;
+      }
+    } catch (err) {
+      if (isFirestoreQuotaExceededError(err)) {
+        markFirestoreWriteQuotaExhausted();
+        return {
+          syncedCount: 0,
+          chunkCount: 0,
+          updatedAt: 0,
+          fingerprint,
+          error: QUOTA_ERROR_MSG,
+        };
+      }
+      handleFirestoreError(err, OperationType.GET, metaPath);
     }
 
     if (
-      currentChunk.length >= MAX_ITEMS_PER_CHUNK ||
-      (currentChunk.length > 0 && currentBytes + itemBytes > MAX_CHUNK_BYTES)
+      !options?.force &&
+      existingMetaData &&
+      existingMetaData.fingerprint === fingerprint &&
+      Number(existingMetaData.totalCount) === images.length &&
+      Number(existingMetaData.chunkCount) > 0
     ) {
-      chunks.push(currentChunk);
-      currentChunk = [];
-      currentBytes = 0;
+      try {
+        localStorage.setItem(CLOUD_FP_CACHE_KEY, fingerprint);
+        localStorage.setItem(CLOUD_COUNT_CACHE_KEY, String(images.length));
+      } catch {}
+      return {
+        alreadySynced: true,
+        syncedCount: Number(existingMetaData.totalCount) || images.length,
+        chunkCount: Number(existingMetaData.chunkCount) || 0,
+        updatedAt: timestampToMs(existingMetaData.updatedAt),
+        fingerprint,
+      };
     }
 
-    currentChunk.push(cleanItem);
-    currentBytes += itemBytes;
-  }
-  if (currentChunk.length > 0) {
-    chunks.push(currentChunk);
-  }
+    // Step 1: Optimize oversized images and pack into byte-safe chunks (<= 22 items & <= 520 KB each)
+    const validSourceImages = images.filter((img) => Boolean(img?.id && img?.imgUrl));
+    const chunks: Array<Record<string, unknown>[]> = [];
+    let currentChunk: Record<string, unknown>[] = [];
+    let currentBytes = 0;
 
-  if (chunks.length > 120) {
-    return {
-      syncedCount: 0,
-      chunkCount: chunks.length,
-      updatedAt: 0,
-      fingerprint,
-      error: 'Thư viện ảnh vượt quá giới hạn 120 gói dữ liệu đám mây.',
+    for (let i = 0; i < validSourceImages.length; i++) {
+      const img = validSourceImages[i];
+      if (i % 10 === 0 || i === validSourceImages.length - 1) {
+        refreshCrossTabSyncLock(syncOwnerId);
+        onProgress?.({ current: i + 1, total: validSourceImages.length, stage: 'prepare' });
+      }
+      const optimizedUrl = await optimizeImageUrlForCloud(img.imgUrl);
+      if (!optimizedUrl) continue;
+      const cleanItem = sanitizeImageForFirestore(img, optimizedUrl);
+      const itemBytes = estimateUtf8Bytes(cleanItem) + 64;
+
+      // Skip single corrupt/massive item if still somehow above Firestore document limit
+      if (itemBytes > MAX_CHUNK_BYTES) {
+        console.warn('Skipping oversized image item for Firestore:', img.id, itemBytes);
+        continue;
+      }
+
+      if (
+        currentChunk.length >= MAX_ITEMS_PER_CHUNK ||
+        (currentChunk.length > 0 && currentBytes + itemBytes > MAX_CHUNK_BYTES)
+      ) {
+        chunks.push(currentChunk);
+        currentChunk = [];
+        currentBytes = 0;
+      }
+
+      currentChunk.push(cleanItem);
+      currentBytes += itemBytes;
+    }
+    if (currentChunk.length > 0) {
+      chunks.push(currentChunk);
+    }
+
+    if (chunks.length > 120) {
+      return {
+        syncedCount: 0,
+        chunkCount: chunks.length,
+        updatedAt: 0,
+        fingerprint,
+        error: 'Thư viện ảnh vượt quá giới hạn 120 gói dữ liệu đám mây.',
+      };
+    }
+
+    const totalPackedItems = chunks.reduce((acc, c) => acc + c.length, 0);
+
+    const ensureParentMetaExists = async (): Promise<boolean> => {
+      if (existingMetaExists) return true;
+      try {
+        await setDoc(metaRef, {
+          version: 1,
+          fingerprint: 'initializing',
+          totalCount: 0,
+          chunkCount: 0,
+          removedDefaultIds: [],
+          updatedByUid: adminUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        existingMetaExists = true;
+        return true;
+      } catch (err) {
+        if (isFirestoreQuotaExceededError(err)) {
+          markFirestoreWriteQuotaExhausted();
+          return false;
+        }
+        // If another tab created `latest` concurrently, setDoc triggers `allow update` and fails immutable `createdAt`.
+        if (isPermissionError(err)) {
+          try {
+            const recheck = await readDocFromServerSafe(metaRef);
+            if (recheck.exists()) {
+              existingMetaExists = true;
+              existingMetaData = recheck.data() as Record<string, any>;
+              return true;
+            }
+          } catch {}
+        }
+        handleFirestoreError(err, OperationType.CREATE, metaPath);
+      }
     };
-  }
 
-  const totalPackedItems = chunks.reduce((acc, c) => acc + c.length, 0);
+    // Step 2: Ensure parent catalog document exists FIRST (satisfies Master Gate in firestore.rules)
+    if (!existingMetaExists) {
+      const parentOk = await ensureParentMetaExists();
+      if (!parentOk) {
+        return {
+          syncedCount: 0,
+          chunkCount: chunks.length,
+          updatedAt: 0,
+          fingerprint,
+          error: QUOTA_ERROR_MSG,
+        };
+      }
+    }
 
-  const QUOTA_ERROR_MSG =
-    'Hạn mức ghi miễn phí trong ngày của Cloud Firestore đã hết (tự động cấp lại vào ngày mai). Kho ảnh hiện tại vẫn được lưu an toàn trên máy này; vui lòng thử đồng bộ lại sau khi hạn mức được đặt lại.';
+    // Step 3: Write chunks sequentially with server-authoritative existence check & create/update reconciliation
+    const prevChunkCount = Number(existingMetaData?.chunkCount) || 0;
+    let completedChunks = 0;
+    onProgress?.({ current: 0, total: chunks.length, stage: 'upload' });
 
-  // Step 2: Ensure parent catalog document exists FIRST (satisfies Master Gate in firestore.rules)
-  if (!existingMetaExists) {
-    try {
-      await setDoc(metaRef, {
-        version: 1,
-        fingerprint: 'initializing',
-        totalCount: 0,
-        chunkCount: 0,
-        removedDefaultIds: [],
+    for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+      refreshCrossTabSyncLock(syncOwnerId);
+      const items = chunks[chunkIndex];
+      const chunkId = `chunk_${chunkIndex}`;
+      const chunkPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}/${CHUNKS_SUBCOLLECTION}/${chunkId}`;
+      const chunkRef = doc(
+        db,
+        CATALOG_COLLECTION,
+        CATALOG_DOC_ID,
+        CHUNKS_SUBCOLLECTION,
+        chunkId
+      );
+
+      let chunkExists = false;
+      let existingChunkItemsJson = '';
+      try {
+        const snap = await readDocFromServerSafe(chunkRef);
+        if (snap.exists()) {
+          chunkExists = true;
+          const existingData = snap.data() as Record<string, any>;
+          if (Array.isArray(existingData?.items)) {
+            existingChunkItemsJson = JSON.stringify(existingData.items);
+          }
+        }
+      } catch (readErr) {
+        if (isFirestoreQuotaExceededError(readErr)) {
+          markFirestoreWriteQuotaExhausted();
+          return {
+            syncedCount: 0,
+            chunkCount: chunks.length,
+            updatedAt: 0,
+            fingerprint,
+            error: QUOTA_ERROR_MSG,
+          };
+        }
+        // Do not silently swallow read failures; try reconciling on write below
+        chunkExists = false;
+      }
+
+      // Zero-write optimization: skip chunk if identical to what is already stored in Firestore
+      const nextItemsJson = JSON.stringify(items);
+      if (chunkExists && existingChunkItemsJson && existingChunkItemsJson === nextItemsJson) {
+        completedChunks++;
+        onProgress?.({ current: completedChunks, total: chunks.length, stage: 'upload' });
+        continue;
+      }
+
+      const createPayload = {
+        catalogId: CATALOG_DOC_ID,
+        chunkIndex,
+        fingerprint,
+        items,
         updatedByUid: adminUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      };
+
+      const updatePayload = {
+        chunkIndex,
+        fingerprint,
+        items,
+        updatedByUid: adminUid,
+        updatedAt: serverTimestamp(),
+      };
+
+      const healExistingChunk = async (): Promise<'ok' | 'quota'> => {
+        try {
+          await deleteDoc(chunkRef);
+          await setDoc(chunkRef, createPayload);
+          return 'ok';
+        } catch (healErr) {
+          if (isFirestoreQuotaExceededError(healErr)) {
+            markFirestoreWriteQuotaExhausted();
+            return 'quota';
+          }
+          handleFirestoreError(healErr, OperationType.WRITE, chunkPath);
+        }
+      };
+
+      if (chunkExists) {
+        try {
+          await updateDoc(chunkRef, updatePayload);
+        } catch (err) {
+          if (isFirestoreQuotaExceededError(err)) {
+            markFirestoreWriteQuotaExhausted();
+            return {
+              syncedCount: 0,
+              chunkCount: chunks.length,
+              updatedAt: 0,
+              fingerprint,
+              error: QUOTA_ERROR_MSG,
+            };
+          }
+          if (isNotFoundError(err)) {
+            try {
+              await setDoc(chunkRef, createPayload);
+            } catch (createErr) {
+              if (isFirestoreQuotaExceededError(createErr)) {
+                markFirestoreWriteQuotaExhausted();
+                return {
+                  syncedCount: 0,
+                  chunkCount: chunks.length,
+                  updatedAt: 0,
+                  fingerprint,
+                  error: QUOTA_ERROR_MSG,
+                };
+              }
+              handleFirestoreError(createErr, OperationType.CREATE, chunkPath);
+            }
+          } else if (isPermissionError(err)) {
+            // Re-verify token, parent existence, and legacy chunk schema before failing
+            try {
+              await fbUser!.getIdToken(true);
+            } catch {}
+            const recheck = await readDocFromServerSafe(chunkRef).catch(() => null);
+            if (recheck && !recheck.exists()) {
+              existingMetaExists = false;
+              const parentOk = await ensureParentMetaExists();
+              if (!parentOk) {
+                return {
+                  syncedCount: 0,
+                  chunkCount: chunks.length,
+                  updatedAt: 0,
+                  fingerprint,
+                  error: QUOTA_ERROR_MSG,
+                };
+              }
+              await setDoc(chunkRef, createPayload);
+            } else {
+              const healed = await healExistingChunk();
+              if (healed === 'quota') {
+                return {
+                  syncedCount: 0,
+                  chunkCount: chunks.length,
+                  updatedAt: 0,
+                  fingerprint,
+                  error: QUOTA_ERROR_MSG,
+                };
+              }
+            }
+          } else {
+            handleFirestoreError(err, OperationType.UPDATE, chunkPath);
+          }
+        }
+      } else {
+        try {
+          await setDoc(chunkRef, createPayload);
+        } catch (err) {
+          if (isFirestoreQuotaExceededError(err)) {
+            markFirestoreWriteQuotaExhausted();
+            return {
+              syncedCount: 0,
+              chunkCount: chunks.length,
+              updatedAt: 0,
+              fingerprint,
+              error: QUOTA_ERROR_MSG,
+            };
+          }
+          if (isPermissionError(err)) {
+            // Common cause: chunk ALREADY existed on server (stale/failed getDoc or concurrent tab write),
+            // so setDoc triggered `allow update` and violated immutable `createdAt`. Reconcile cleanly!
+            try {
+              await fbUser!.getIdToken(true);
+            } catch {}
+
+            let serverSnap: DocumentSnapshot | null = null;
+            try {
+              serverSnap = await readDocFromServerSafe(chunkRef);
+            } catch (reReadErr) {
+              if (isFirestoreQuotaExceededError(reReadErr)) {
+                markFirestoreWriteQuotaExhausted();
+                return {
+                  syncedCount: 0,
+                  chunkCount: chunks.length,
+                  updatedAt: 0,
+                  fingerprint,
+                  error: QUOTA_ERROR_MSG,
+                };
+              }
+            }
+
+            if (serverSnap?.exists()) {
+              try {
+                await updateDoc(chunkRef, updatePayload);
+              } catch (updErr) {
+                if (isFirestoreQuotaExceededError(updErr)) {
+                  markFirestoreWriteQuotaExhausted();
+                  return {
+                    syncedCount: 0,
+                    chunkCount: chunks.length,
+                    updatedAt: 0,
+                    fingerprint,
+                    error: QUOTA_ERROR_MSG,
+                  };
+                }
+                if (isPermissionError(updErr)) {
+                  const healed = await healExistingChunk();
+                  if (healed === 'quota') {
+                    return {
+                      syncedCount: 0,
+                      chunkCount: chunks.length,
+                      updatedAt: 0,
+                      fingerprint,
+                      error: QUOTA_ERROR_MSG,
+                    };
+                  }
+                } else {
+                  handleFirestoreError(updErr, OperationType.UPDATE, chunkPath);
+                }
+              }
+            } else {
+              // Ensure parent catalog document exists on server, then retry create once
+              const metaRecheck = await readDocFromServerSafe(metaRef).catch(() => null);
+              if (!metaRecheck || !metaRecheck.exists()) {
+                existingMetaExists = false;
+                const parentOk = await ensureParentMetaExists();
+                if (!parentOk) {
+                  return {
+                    syncedCount: 0,
+                    chunkCount: chunks.length,
+                    updatedAt: 0,
+                    fingerprint,
+                    error: QUOTA_ERROR_MSG,
+                  };
+                }
+              }
+              try {
+                await setDoc(chunkRef, createPayload);
+              } catch (retryErr) {
+                if (isFirestoreQuotaExceededError(retryErr)) {
+                  markFirestoreWriteQuotaExhausted();
+                  return {
+                    syncedCount: 0,
+                    chunkCount: chunks.length,
+                    updatedAt: 0,
+                    fingerprint,
+                    error: QUOTA_ERROR_MSG,
+                  };
+                }
+                handleFirestoreError(retryErr, OperationType.CREATE, chunkPath);
+              }
+            }
+          } else {
+            handleFirestoreError(err, OperationType.CREATE, chunkPath);
+          }
+        }
+      }
+
+      completedChunks++;
+      onProgress?.({ current: completedChunks, total: chunks.length, stage: 'upload' });
+    }
+
+    // Step 4: Atomically update catalog metadata with the new fingerprint, totalCount & chunkCount
+    try {
+      await updateDoc(metaRef, {
+        version: 1,
+        fingerprint,
+        totalCount: totalPackedItems,
+        chunkCount: chunks.length,
+        removedDefaultIds,
+        updatedByUid: adminUid,
+        updatedAt: serverTimestamp(),
       });
-      existingMetaExists = true;
     } catch (err) {
       if (isFirestoreQuotaExceededError(err)) {
         markFirestoreWriteQuotaExhausted();
@@ -729,157 +1140,57 @@ export async function publishImagesToCloudFirestore(
           error: QUOTA_ERROR_MSG,
         };
       }
-      handleFirestoreError(err, OperationType.CREATE, metaPath);
-    }
-  }
-
-  // Step 3: Write chunks sequentially, skipping unchanged chunks and aborting immediately if quota hits
-  const prevChunkCount = Number(existingMetaData?.chunkCount) || 0;
-  let completedChunks = 0;
-  onProgress?.({ current: 0, total: chunks.length, stage: 'upload' });
-
-  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
-    const items = chunks[chunkIndex];
-    const chunkId = `chunk_${chunkIndex}`;
-    const chunkPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}/${CHUNKS_SUBCOLLECTION}/${chunkId}`;
-    const chunkRef = doc(
-      db,
-      CATALOG_COLLECTION,
-      CATALOG_DOC_ID,
-      CHUNKS_SUBCOLLECTION,
-      chunkId
-    );
-
-    let chunkExists = false;
-    let existingChunkItemsJson = '';
-    try {
-      const snap = await getDoc(chunkRef);
-      if (snap.exists()) {
-        chunkExists = true;
-        const existingData = snap.data() as Record<string, any>;
-        if (Array.isArray(existingData?.items)) {
-          existingChunkItemsJson = JSON.stringify(existingData.items);
-        }
-      }
-    } catch {}
-
-    // Zero-write optimization: skip chunk if identical to what is already stored in Firestore
-    const nextItemsJson = JSON.stringify(items);
-    if (chunkExists && existingChunkItemsJson && existingChunkItemsJson === nextItemsJson) {
-      completedChunks++;
-      onProgress?.({ current: completedChunks, total: chunks.length, stage: 'upload' });
-      continue;
-    }
-
-    if (chunkExists) {
-      try {
-        await updateDoc(chunkRef, {
-          chunkIndex,
+      if (isNotFoundError(err)) {
+        await setDoc(metaRef, {
+          version: 1,
           fingerprint,
-          items,
-          updatedByUid: adminUid,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        if (isFirestoreQuotaExceededError(err)) {
-          markFirestoreWriteQuotaExhausted();
-          return {
-            syncedCount: 0,
-            chunkCount: chunks.length,
-            updatedAt: 0,
-            fingerprint,
-            error: QUOTA_ERROR_MSG,
-          };
-        }
-        handleFirestoreError(err, OperationType.UPDATE, chunkPath);
-      }
-    } else {
-      try {
-        await setDoc(chunkRef, {
-          catalogId: CATALOG_DOC_ID,
-          chunkIndex,
-          fingerprint,
-          items,
+          totalCount: totalPackedItems,
+          chunkCount: chunks.length,
+          removedDefaultIds,
           updatedByUid: adminUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      } catch (err) {
-        if (isFirestoreQuotaExceededError(err)) {
-          markFirestoreWriteQuotaExhausted();
-          return {
-            syncedCount: 0,
-            chunkCount: chunks.length,
-            updatedAt: 0,
-            fingerprint,
-            error: QUOTA_ERROR_MSG,
-          };
-        }
-        handleFirestoreError(err, OperationType.CREATE, chunkPath);
+      } else {
+        handleFirestoreError(err, OperationType.UPDATE, metaPath);
       }
     }
 
-    completedChunks++;
-    onProgress?.({ current: completedChunks, total: chunks.length, stage: 'upload' });
-  }
+    // Step 5: Clean up any stale trailing chunks from a previous larger library
+    if (prevChunkCount > chunks.length) {
+      for (let idx = chunks.length; idx < prevChunkCount; idx++) {
+        const chunkId = `chunk_${idx}`;
+        const chunkPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}/${CHUNKS_SUBCOLLECTION}/${chunkId}`;
+        try {
+          await deleteDoc(
+            doc(db, CATALOG_COLLECTION, CATALOG_DOC_ID, CHUNKS_SUBCOLLECTION, chunkId)
+          );
+        } catch (err) {
+          if (isFirestoreQuotaExceededError(err)) {
+            markFirestoreWriteQuotaExhausted();
+            break;
+          }
+          if (isPermissionError(err)) {
+            handleFirestoreError(err, OperationType.DELETE, chunkPath);
+          }
+        }
+      }
+    }
 
-  // Step 4: Atomically update catalog metadata with the new fingerprint, totalCount & chunkCount
-  try {
-    await updateDoc(metaRef, {
-      version: 1,
-      fingerprint,
-      totalCount: totalPackedItems,
+    clearFirestoreWriteQuotaCooldown();
+    try {
+      localStorage.setItem(CLOUD_FP_CACHE_KEY, fingerprint);
+      localStorage.setItem(CLOUD_COUNT_CACHE_KEY, String(totalPackedItems));
+    } catch {}
+
+    return {
+      alreadySynced: false,
+      syncedCount: totalPackedItems,
       chunkCount: chunks.length,
-      removedDefaultIds,
-      updatedByUid: adminUid,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    if (isFirestoreQuotaExceededError(err)) {
-      markFirestoreWriteQuotaExhausted();
-      return {
-        syncedCount: 0,
-        chunkCount: chunks.length,
-        updatedAt: 0,
-        fingerprint,
-        error: QUOTA_ERROR_MSG,
-      };
-    }
-    handleFirestoreError(err, OperationType.UPDATE, metaPath);
+      updatedAt: Date.now(),
+      fingerprint,
+    };
+  } finally {
+    releaseCrossTabSyncLock(syncOwnerId);
   }
-
-  // Step 5: Clean up any stale trailing chunks from a previous larger library
-  if (prevChunkCount > chunks.length) {
-    for (let idx = chunks.length; idx < prevChunkCount; idx++) {
-      const chunkId = `chunk_${idx}`;
-      const chunkPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}/${CHUNKS_SUBCOLLECTION}/${chunkId}`;
-      try {
-        await deleteDoc(
-          doc(db, CATALOG_COLLECTION, CATALOG_DOC_ID, CHUNKS_SUBCOLLECTION, chunkId)
-        );
-      } catch (err) {
-        if (isFirestoreQuotaExceededError(err)) {
-          markFirestoreWriteQuotaExhausted();
-          break;
-        }
-        if (isPermissionError(err)) {
-          handleFirestoreError(err, OperationType.DELETE, chunkPath);
-        }
-      }
-    }
-  }
-
-  clearFirestoreWriteQuotaCooldown();
-  try {
-    localStorage.setItem(CLOUD_FP_CACHE_KEY, fingerprint);
-    localStorage.setItem(CLOUD_COUNT_CACHE_KEY, String(totalPackedItems));
-  } catch {}
-
-  return {
-    alreadySynced: false,
-    syncedCount: totalPackedItems,
-    chunkCount: chunks.length,
-    updatedAt: Date.now(),
-    fingerprint,
-  };
 }
