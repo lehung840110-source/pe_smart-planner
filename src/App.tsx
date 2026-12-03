@@ -56,6 +56,9 @@ const SemesterBundleExportModal = lazy(() => import('./components/SemesterBundle
 const WeeklyPlanLibraryModal = lazy(() => import('./components/WeeklyPlanLibraryModal').then((m) => ({ default: m.WeeklyPlanLibraryModal })));
 const OerPlatformSearchModal = lazy(() => import('./components/OerPlatformSearchModal').then((m) => ({ default: m.OerPlatformSearchModal })));
 const RelaxationLoungeModal = lazy(() => import('./components/RelaxationLoungeModal').then((m) => ({ default: m.RelaxationLoungeModal })));
+const RealTeacherRainyDemoModal = lazy(() =>
+  import('./components/RealTeacherRainyDemoModal').then((m) => ({ default: m.RealTeacherRainyDemoModal }))
+);
 import {
   findMatchingGameSlotsAcrossPlans,
   applyGameImageToMatchingPlans,
@@ -216,6 +219,7 @@ export default function App() {
   const googleAuthModRef = useRef<typeof import('./services/googleAuth') | null>(null);
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+  const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
 
   // Keep instant highlight tab synced whenever activeTab changes programmatically
   useEffect(() => {
@@ -3797,6 +3801,7 @@ export default function App() {
         onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
         onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
         onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+        onOpenRainyTeacherDemo={() => setIsRainyTeacherDemoOpen(true)}
         savedWeeksCount={savedLibraryWeeksCount}
         isLeftSidebarOpen={isLeftSidebarOpen}
         onToggleLeftSidebar={toggleLeftSidebar}
@@ -5024,6 +5029,15 @@ export default function App() {
             isOpen={relaxLoungeState.isOpen}
             initialTab={relaxLoungeState.tab}
             onClose={() => setRelaxLoungeState((prev) => ({ ...prev, isOpen: false }))}
+            showToast={showToast}
+          />
+        )}
+
+        {/* Rainy-Day Real Human PE Teacher Interactive TV Prototype Modal */}
+        {isRainyTeacherDemoOpen && (
+          <RealTeacherRainyDemoModal
+            isOpen={isRainyTeacherDemoOpen}
+            onClose={() => setIsRainyTeacherDemoOpen(false)}
             showToast={showToast}
           />
         )}

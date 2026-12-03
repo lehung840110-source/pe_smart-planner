@@ -16,7 +16,10 @@ export type TabGuideChapterId =
   | 'tab_generator'
   | 'tab_export'
   | 'tab_template_lab'
-  | 'tab_feedback';
+  | 'tab_feedback'
+  | 'demo-vuon-tho-teach'
+  | 'demo-vuon-tho-teach-qh'
+  | 'demo-vuon-tho-cadence';
 
 export type AudioGuideChapterId = IntroChapterId | TabGuideChapterId;
 
@@ -459,6 +462,65 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
   }
 ];
 
+export const DEMO_LESSON_AUDIO_CHAPTERS: TabAudioGuideChapter[] = [
+  {
+    id: 'demo-vuon-tho-teach-qh',
+    tabId: 'demo-vuon-tho-teach',
+    stepNumber: 'Demo',
+    title: 'Thầy Quốc Hưng hướng dẫn kỹ thuật Động tác Vươn thở',
+    shortTitle: 'Động tác Vươn thở',
+    estimatedDuration: '~32 giây',
+    summary: 'Phân tích tư thế chuẩn bị, nhịp 1–4, cách hít thở sâu và lưu ý an toàn khi tập trong lớp.',
+    monologueText:
+      'Chào các em! Thầy Quốc Hưng đây. Hôm nay trời mưa, thầy trò mình cùng tập ngay trong lớp học nhé. Các em đứng gọn cạnh bàn, giữ khoảng cách an toàn. Chúng ta học Động tác Vươn thở. Tư thế chuẩn bị: đứng nghiêm, mắt nhìn thẳng. Nhịp một: bước chân trái sang ngang rộng bằng vai, đồng thời đưa hai tay lên cao hình chữ Vê, lòng bàn tay hướng vào nhau, ưỡn ngực và hít sâu bằng mũi. Nhịp hai: hạ hai tay xuống bắt chéo phía trước bụng, cúi nhẹ đầu, thở ra từ từ bằng miệng. Nhịp ba: đưa hai tay dang ngang bàn tay ngửa, mở rộng lồng ngực và hít thật sâu. Nhịp bốn: thu chân trái về tư thế chuẩn bị, thở ra nhẹ nhàng. Các em nhớ hít vào thật đều, không nín thở nhé!',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Thầy Quốc Hưng',
+        text: 'Chào cả lớp! Thầy Quốc Hưng đây. Hôm nay trời mưa, chúng ta cùng tập Động tác Vươn thở ngay tại chỗ cạnh bàn học nhé. Tư thế chuẩn bị: đứng nghiêm!'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Cô Minh Anh',
+        text: 'Nhịp một, các em bước chân trái sang ngang rộng bằng vai, vươn hai tay lên cao chữ Vê, hít thật sâu bằng mũi.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Thầy Quốc Hưng',
+        text: 'Nhịp hai, hạ hai tay xuống bắt chéo nhẹ trước bụng, cúi nhẹ đầu và thở ra chậm bằng miệng.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Cô Minh Anh',
+        text: 'Nhịp ba, dang hai tay ngang vai bàn tay ngửa, ưỡn ngực hít sâu. Nhịp bốn, thu chân về đứng nghiêm thở ra. Thật đều và nhẹ nhàng nhé!'
+      }
+    ]
+  },
+  {
+    id: 'demo-vuon-tho-cadence',
+    tabId: 'demo-vuon-tho-cadence',
+    stepNumber: 'Demo',
+    title: 'Thầy Quốc Hưng hô khẩu lệnh tập Động tác Vươn thở (2 lần 8 nhịp)',
+    shortTitle: 'Hô nhịp 2x8',
+    estimatedDuration: '~28 giây',
+    summary: 'Khẩu lệnh chuẩn GDTC hô 2 lần 8 nhịp đều đặn để cả lớp tập đồng loạt theo màn hình.',
+    monologueText:
+      'Cả lớp chú ý! Tư thế chuẩn bị... Động tác Vươn thở, bắt đầu! Một... hít sâu... Hai... thở ra... Ba... dang ngang hít vào... Bốn... về nghiêm... Năm... bước chân phải hít sâu... Sáu... thở chậm... Bảy... mở ngực hít vào... Tám... thu về... Hai... vươn cao... Hai... thở đều... Ba... dang tay ngửa... Bốn... về nghiêm... Năm... hít sâu... Sáu... thở hết... Bảy... ưỡn ngực... Tám... Thôi! Cả lớp vỗ tay khen mình nào!',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Thầy Quốc Hưng',
+        text: 'Cả lớp sẵn sàng! Động tác Vươn thở, hai lần tám nhịp, bắt đầu! Một... hít sâu... Hai... thở ra... Ba... dang ngang... Bốn... về nghiêm!'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Cô Minh Anh',
+        text: 'Năm... vươn tay... Sáu... thở chậm... Bảy... mở ngực... Tám... thu về! Lần hai đều hơn nào: Hai... Hai... Ba... Bốn... Năm... Sáu... Bảy... Tám... Thôi! Tuyệt vời!'
+      }
+    ]
+  }
+];
+
 export const TAB_ID_TO_AUDIO_CHAPTER_MAP: Record<string, TabAudioGuideChapter> =
   TAB_AUDIO_GUIDE_CHAPTERS.reduce(
     (acc, ch) => {
@@ -475,6 +537,7 @@ export function getTabAudioGuideChapter(tabId: string): TabAudioGuideChapter | u
 export function getIntroAudioChapter(chapterId: string): AnyAudioGuideChapter | undefined {
   return (
     INTRO_AUDIO_CHAPTERS.find((c) => c.id === chapterId) ||
-    TAB_AUDIO_GUIDE_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId)
+    TAB_AUDIO_GUIDE_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId) ||
+    DEMO_LESSON_AUDIO_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId)
   );
 }

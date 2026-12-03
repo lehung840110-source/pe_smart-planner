@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { lazy, Suspense, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -31,6 +31,7 @@ import {
   UserPlus,
   Mail,
   Cloud,
+  CloudRain,
   Shapes,
   MessageSquareHeart,
   Download,
@@ -55,6 +56,10 @@ import { IntroAudioGuidePlayer, IntroAudioGuidePlayerHandle } from './IntroAudio
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
+
+const RealTeacherRainyDemoModal = lazy(() =>
+  import('./RealTeacherRainyDemoModal').then((m) => ({ default: m.RealTeacherRainyDemoModal }))
+);
 
 interface TabIntroProps {
   onNavigateTab: (tabId: string) => void;
@@ -106,6 +111,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   const [copiedShareBlock, setCopiedShareBlock] = useState(false);
   const [activeGuideStep, setActiveGuideStep] = useState<number>(0);
   const [showFeaturePlans, setShowFeaturePlans] = useState<boolean>(false);
+  const [isRainyDemoOpen, setIsRainyDemoOpen] = useState<boolean>(false);
   const [isIntroDrawerOpen, setIsIntroDrawerOpen, toggleIntroDrawer] = useFloatingToolsOpenState(
     'gdtc_tab_intro_tools_open',
     false
@@ -451,6 +457,17 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setIsRainyDemoOpen(true);
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-bold flex items-center gap-2 transition"
+              >
+                <CloudRain className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>Thử Giáo Viên Người Thật (Trời Mưa)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   scrollToIntroSection('intro-detailed-handbook');
                   closeOnMobile();
                 }}
@@ -571,6 +588,15 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               >
                 <Headphones className="w-4 h-4 shrink-0" />
                 <span>Nghe AI Giới Thiệu (Nam/Nữ)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRainyDemoOpen(true)}
+                className="bg-sky-400 hover:bg-sky-300 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
+                title="Thử nghiệm mẫu giáo viên GDTC hình người thật dạy động tác Vươn thở trên màn hình TV lớp học khi trời mưa"
+              >
+                <CloudRain className="w-4 h-4 shrink-0" />
+                <span>Thử Giáo Viên Người Thật (Trời Mưa)</span>
               </button>
               <button
                 type="button"
@@ -1424,6 +1450,16 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           PE SmartPlan 2.0 · Giải pháp tạo Kế hoạch bài dạy thông minh môn Giáo dục Thể chất
         </span>
       </footer>
+
+      {isRainyDemoOpen && (
+        <Suspense fallback={null}>
+          <RealTeacherRainyDemoModal
+            isOpen={isRainyDemoOpen}
+            onClose={() => setIsRainyDemoOpen(false)}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

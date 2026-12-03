@@ -32,7 +32,8 @@ import {
   Type,
   Music2,
   FolderArchive,
-  Compass
+  Compass,
+  CloudRain
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -65,6 +66,7 @@ interface HeaderProps {
   onOpenRelaxLounge?: (initialTab?: 'audio' | 'video' | 'break') => void;
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
+  onOpenRainyTeacherDemo?: () => void;
   savedWeeksCount?: number;
   isLeftSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
@@ -102,6 +104,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onOpenRelaxLounge,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
+  onOpenRainyTeacherDemo,
   savedWeeksCount = 0,
   isLeftSidebarOpen = false,
   onToggleLeftSidebar,
@@ -212,6 +215,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   const ActiveSeasonIcon = SEASON_ICON_MAP[season];
 
   const utilityTools = [
+    onOpenRainyTeacherDemo
+      ? {
+          id: 'rainy-teacher-demo',
+          label: 'GV Người Thật (Trời Mưa)',
+          desc: 'Thử mẫu giáo viên người thật dạy Vươn thở chiếu TV lớp',
+          icon: CloudRain,
+          onClick: onOpenRainyTeacherDemo,
+          locked: false,
+        }
+      : null,
     onOpenWeeklyLibrary
       ? {
           id: 'weekly-library',
@@ -365,6 +378,18 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <ActiveSeasonIcon className="w-4 h-4 shrink-0" />
                 <span>{seasonMeta.shortLabel}</span>
               </button>
+
+              {onOpenRainyTeacherDemo && (
+                <button
+                  type="button"
+                  onClick={onOpenRainyTeacherDemo}
+                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-sky-600 active:bg-sky-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                  title="Mở bản thử nghiệm Giáo viên GDTC hình người thật dạy trong lớp khi trời mưa"
+                >
+                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                  <span>GV Ảo</span>
+                </button>
+              )}
 
               {onOpenWeeklyLibrary && (
                 <button
@@ -598,6 +623,19 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
             {/* Zone 3: Crisp Action Cluster (Weekly Library · Primary Week CTA · Tools Popover · Account · School Settings) */}
             <div className="flex items-center gap-2 shrink-0">
+              {onOpenRainyTeacherDemo && (
+                <button
+                  type="button"
+                  onClick={onOpenRainyTeacherDemo}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm cursor-pointer"
+                  title="Mở bản thử nghiệm Giáo viên GDTC hình người thật hướng dẫn động tác Vươn thở chiếu TV lớp học khi trời mưa"
+                >
+                  <CloudRain className="w-4 h-4 shrink-0" />
+                  <span className="hidden xl:inline">GV Người Thật (Mưa)</span>
+                  <span className="xl:hidden">GV Mưa</span>
+                </button>
+              )}
+
               {onOpenWeeklyLibrary && (
                 <button
                   type="button"
