@@ -52,11 +52,35 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          clientsClaim: true,
+          skipWaiting: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['assets/aistudio/**', 'sgk-library/**'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//],
+          globPatterns: [
+            '**/*.{js,css,html,ico,svg,woff,woff2}',
+            'pwa-*.png',
+            'apple-touch-icon.png',
+          ],
+          globIgnores: ['assets/aistudio/**', 'assets/extracted_sgk/**', 'assets/sgk_chuan/**', 'sgk-library/**'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//, /^\/assets\//],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/assets/sgk_chuan/') ||
+                url.pathname.startsWith('/assets/extracted_sgk/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'smartplan-sgk-core-images',
+                expiration: {
+                  maxEntries: 350,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: ({ url }) => url.pathname === '/sgk-library/catalog.json',
               handler: 'NetworkFirst',
@@ -87,6 +111,20 @@ export default defineConfig(() => {
               },
             },
             {
+              urlPattern: ({ url }) => url.pathname.startsWith('/assets/aistudio/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'smartplan-sgk-assets-cache',
+                expiration: {
+                  maxEntries: 500,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -106,22 +144,8 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: ({ url }) => url.pathname.startsWith('/assets/aistudio/'),
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'smartplan-sgk-assets-cache',
-                expiration: {
-                  maxEntries: 120,
-                  maxAgeSeconds: 60 * 60 * 24 * 90,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
