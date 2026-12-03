@@ -381,44 +381,74 @@ export function computeDraggedSlidePosition(params: {
   };
 }
 
+let cachedBannerConfigMem: BannerCustomConfig | null = null;
+let cachedBannerLoadPromise: Promise<BannerCustomConfig> | null = null;
+let serverBannerFetchPromise: Promise<BannerCustomConfig | null> | null = null;
+let lastServerBannerFetchAt = 0;
+
 export function broadcastBannerConfigUpdated(config: BannerCustomConfig) {
+  cachedBannerConfigMem = config;
+  lastServerBannerFetchAt = Date.now();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(BANNER_CONFIG_EVENT, { detail: config }));
   }
 }
 
 export async function loadCachedBannerConfig(): Promise<BannerCustomConfig> {
-  try {
-    const cached = await getAppStateDB<BannerCustomConfig | null>(BANNER_CONFIG_DB_KEY, null);
-    if (cached) return normalizeBannerConfig(cached);
-  } catch {}
-  return { ...DEFAULT_BANNER_CONFIG };
+  if (cachedBannerConfigMem) return cachedBannerConfigMem;
+  if (!cachedBannerLoadPromise) {
+    cachedBannerLoadPromise = (async () => {
+      try {
+        const cached = await getAppStateDB<BannerCustomConfig | null>(BANNER_CONFIG_DB_KEY, null);
+        if (cached) {
+          cachedBannerConfigMem = normalizeBannerConfig(cached);
+          return cachedBannerConfigMem;
+        }
+      } catch {}
+      return { ...DEFAULT_BANNER_CONFIG };
+    })().finally(() => {
+      cachedBannerLoadPromise = null;
+    });
+  }
+  return cachedBannerLoadPromise;
 }
 
 export async function fetchServerBannerConfig(): Promise<BannerCustomConfig | null> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return null;
   }
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
-  try {
-    const res = await fetch('/api/banner-config', {
-      method: 'GET',
-      credentials: 'include',
-      ...(controller ? { signal: controller.signal } : {})
-    });
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    if (!res.ok || !contentType.includes('application/json')) return null;
-    const data = await res.json();
-    if (!data?.success || !data?.config) return null;
-    const normalized = normalizeBannerConfig(data.config);
-    await setAppStateDB(BANNER_CONFIG_DB_KEY, normalized).catch(() => {});
-    return normalized;
-  } catch {
-    return null;
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
+  if (cachedBannerConfigMem && Date.now() - lastServerBannerFetchAt < 30_000) {
+    return cachedBannerConfigMem;
   }
+  if (serverBannerFetchPromise) {
+    return serverBannerFetchPromise;
+  }
+  serverBannerFetchPromise = (async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    try {
+      const res = await fetch('/api/banner-config', {
+        method: 'GET',
+        credentials: 'include',
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !contentType.includes('application/json')) return null;
+      const data = await res.json();
+      if (!data?.success || !data?.config) return null;
+      const normalized = normalizeBannerConfig(data.config);
+      cachedBannerConfigMem = normalized;
+      lastServerBannerFetchAt = Date.now();
+      await setAppStateDB(BANNER_CONFIG_DB_KEY, normalized).catch(() => {});
+      return normalized;
+    } catch {
+      return null;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      serverBannerFetchPromise = null;
+    }
+  })();
+  return serverBannerFetchPromise;
 }
 
 export async function saveAdminBannerConfig(

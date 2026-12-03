@@ -282,9 +282,33 @@ export default function App() {
     };
   }, [authLoading, authUser?.id, authToken, activeTab]);
 
-  const toggleLeftSidebar = () => {
+  const toggleLeftSidebar = useCallback(() => {
     setIsLeftSidebarOpen((prev) => !prev);
-  };
+  }, []);
+
+  const handleCloseMobileSidebar = useCallback(() => {
+    setIsMobileSidebarOpen(false);
+  }, []);
+
+  const handleOpenMobileSidebar = useCallback(() => {
+    setIsMobileSidebarOpen(true);
+  }, []);
+
+  const handleOpenRelaxLounge = useCallback((tab?: 'audio' | 'video' | 'break') => {
+    setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' });
+  }, []);
+
+  const handleOpenSettingsCallback = useCallback(() => {
+    setIsSettingsOpen(true);
+  }, []);
+
+  const handleOpenWeeklyLibraryCallback = useCallback(() => {
+    setIsWeeklyLibraryOpen(true);
+  }, []);
+
+  const handleOpenOerSearchCallback = useCallback(() => {
+    setIsOerSearchOpen(true);
+  }, []);
 
   const [semesterBundleTrigger, setSemesterBundleTrigger] = useState<{
     grade: GradeLevel;
@@ -544,11 +568,16 @@ export default function App() {
   const lastCloudPullCheckRef = useRef<number>(0);
 
   useEffect(() => {
-    testFirestoreConnection();
+    const connTimer = window.setTimeout(() => {
+      testFirestoreConnection();
+    }, 900);
     const unsub = onAuthStateChanged(firebaseAuth, (fbUser) => {
       setFirebaseAdminReady(isFirebaseAdminUser(fbUser));
     });
-    return () => unsub();
+    return () => {
+      window.clearTimeout(connTimer);
+      unsub();
+    };
   }, []);
 
   // Dynamic SEO metadata (title, description, canonical, OpenGraph) synced with current tab, grade & week
@@ -780,18 +809,56 @@ export default function App() {
   const skipNextAutoDraftRef = useRef<boolean>(false);
   const [versionRefreshNonce, setVersionRefreshNonce] = useState<number>(0);
 
-  // 1. Initial Load from IndexedDB + Automatic Live Cloud Firestore Hydration (Vercel & AI Studio)
+  // 1. Fast Parallel Local IndexedDB Hydration + Non-Blocking Background Cloud Sync
   useEffect(() => {
+    let alive = true;
+    let cloudTimer: number | null = null;
+
     async function loadIndexedDB() {
       try {
-        const storedImages = await getAllImagesDB();
+        // Read all local IndexedDB stores in parallel (~30-50ms) instead of blocking sequentially behind network calls
+        const [
+          storedImages,
+          storedScenarios,
+          storedSettings,
+          loadedVersionStore,
+          loadedLibraryMeta,
+          storedCustomTemplates,
+          storedActiveCustomId,
+          storedAllPlans,
+          rawSavedWeek,
+          rawSavedGrade,
+          rawSavedLessonNum,
+          rawSavedTopic,
+          rawSavedTitle,
+          storedMasterPlan,
+          storedRows
+        ] = await Promise.all([
+          getAllImagesDB(),
+          getAllScenariosDB(),
+          getAppStateDB('school_settings', defaultSchoolSettings),
+          loadPlanVersionStoreDB(),
+          loadWeeklyLibraryMetaDB(),
+          getAppStateDB<UserCustomTemplate[]>('user_custom_templates', []),
+          getAppStateDB<string | null>('active_custom_template_id', null),
+          getAppStateDB<Record<string, MasterPlanItem> | null>('gdtc_all_master_plans', null),
+          getAppStateDB('active_week', 9),
+          getAppStateDB('active_grade', 1),
+          getAppStateDB<number | null>('active_lesson_num', null),
+          getAppStateDB<string | null>('active_topic', null),
+          getAppStateDB<string | null>('active_title', null),
+          getAppStateDB<MasterPlanItem | null>('master_plan', null),
+          getAppStateDB<LessonRow[] | null>('current_lesson_rows', null),
+          hydrateCustomFormationsFromDB()
+        ]);
+
+        if (!alive) return;
 
         let localBaseImages: SgkImageItem[] = [];
         let hadStoredImages = false;
 
         if (storedImages && storedImages.length > 0) {
           hadStoredImages = true;
-          // Auto-heal legacy mislabeled default entries in IndexedDB without touching teacher-cropped images
           const legacyFakeIds = new Set([
             'img_sgk_k3_tc_kd_chui_ham',
             'img_sgk_k3_tc_kd_meo_duoi_chuot',
@@ -800,7 +867,7 @@ export default function App() {
             'img_sgk_k1_tc_vd_tho',
             'img_sgk_k5_chuyen_gay'
           ]);
-          const triangleRealDiagram = standardFormationDiagrams.find(f => f.id === 'f_tro_choi_tam_giac')?.svgDataUrl;
+          const triangleRealDiagram = standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_tam_giac')?.svgDataUrl;
           localBaseImages = storedImages
             .filter((img: SgkImageItem) => !legacyFakeIds.has(img.id))
             .map((img: SgkImageItem) => {
@@ -831,18 +898,16 @@ export default function App() {
               return img;
             });
         } else {
-          // Check if user had old localStorage items
           const legacy = localStorage.getItem('gdtc_sgk_images');
           if (legacy) {
             try {
               const parsed = JSON.parse(legacy);
               if (Array.isArray(parsed)) localBaseImages = parsed;
             } catch {}
-            localStorage.removeItem('gdtc_sgk_images'); // Free up localStorage quota
+            localStorage.removeItem('gdtc_sgk_images');
           }
         }
 
-        // Paint local IndexedDB immediately so UI feels 0ms instant, then hydrate Cloud Firestore
         const initialLocalMerge = mergePublishedLibraryWithLocal(
           localBaseImages,
           null,
@@ -851,112 +916,48 @@ export default function App() {
         imagesRef.current = initialLocalMerge.mergedImages;
         setImages(initialLocalMerge.mergedImages);
         if (!hadStoredImages || initialLocalMerge.changed) {
-          await saveImagesDB(initialLocalMerge.mergedImages);
+          saveImagesDB(initialLocalMerge.mergedImages).catch(() => {});
         }
 
-        // Fetch live Cloud Firestore shared catalog (works for all users on Vercel without Google login!)
-        lastCloudPullCheckRef.current = Date.now();
-        const cloudRes = await fetchCloudSharedLibrary({
-          localImageCount: initialLocalMerge.mergedImages.length
-        });
-
-        let publishedCatalog = cloudRes.catalog;
-        if (!publishedCatalog && !cloudRes.upToDate && cloudRes.cloudCount === 0) {
-          publishedCatalog = await fetchPublishedSharedLibrary();
-        }
-
-        const effectiveCloudCount = cloudRes.cloudCount || publishedCatalog?.totalCount || 0;
-        if (effectiveCloudCount > 0) {
-          publishedCatalogCountRef.current = effectiveCloudCount;
-        }
-
-        if (publishedCatalog && publishedCatalog.totalCount > 0) {
-          const { mergedImages, changed, addedCount, updatedCount } = mergePublishedLibraryWithLocal(
-            imagesRef.current,
-            publishedCatalog,
-            defaultSgkImages
-          );
-          if (changed) {
-            imagesRef.current = mergedImages;
-            setImages(mergedImages);
-            await saveImagesDB(mergedImages);
-            if (addedCount > 0 || updatedCount > 0) {
-              showToast(`✨ Đã tự động đồng bộ kho ảnh SGK mới nhất từ đám mây (${mergedImages.length} ảnh).`);
-            }
-          }
-          setRepoSyncState({
-            phase: 'vercel_synced',
-            publishedCount: effectiveCloudCount,
-            totalCount: mergedImages.length,
-            uploadedCount: 0,
-            progressCurrent: 0,
-            progressTotal: 0,
-            lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
-          });
-        } else if (cloudRes.upToDate && effectiveCloudCount > 0) {
-          lastPublishedFpRef.current = cloudRes.cloudFingerprint;
-          setRepoSyncState({
-            phase: 'vercel_synced',
-            publishedCount: effectiveCloudCount,
-            totalCount: imagesRef.current.length,
-            uploadedCount: 0,
-            progressCurrent: 0,
-            progressTotal: 0,
-            lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
-          });
-        }
-
-        const storedScenarios = await getAllScenariosDB();
         if (storedScenarios && storedScenarios.length > 0) {
           setScenarios(storedScenarios);
         } else {
           const legacy = localStorage.getItem('gdtc_scenarios');
           const initial = legacy ? JSON.parse(legacy) : defaultScenarios;
           setScenarios(initial);
-          await saveScenariosDB(initial);
+          saveScenariosDB(initial).catch(() => {});
         }
 
-        const storedSettings = await getAppStateDB('school_settings', defaultSchoolSettings);
         if (!schoolSettingsSyncedByAuthRef.current) {
           setSchoolSettings(storedSettings);
         }
 
-        // Hydrate all custom formations & grade formation presets from IndexedDB mirror
-        await hydrateCustomFormationsFromDB();
-
-        const loadedVersionStore = await loadPlanVersionStoreDB();
         planVersionStoreRef.current = loadedVersionStore;
         setPlanVersionStore(loadedVersionStore);
 
-        const loadedLibraryMeta = await loadWeeklyLibraryMetaDB();
         weeklyLibraryMetaRef.current = loadedLibraryMeta;
         setWeeklyLibraryMeta(loadedLibraryMeta);
 
-        const storedCustomTemplates = await getAppStateDB<UserCustomTemplate[]>('user_custom_templates', []);
         const safeCustomTemplates = Array.isArray(storedCustomTemplates) ? storedCustomTemplates : [];
         userCustomTemplatesRef.current = safeCustomTemplates;
         setUserCustomTemplates(safeCustomTemplates);
 
-        const storedActiveCustomId = await getAppStateDB<string | null>('active_custom_template_id', null);
         setActiveCustomTemplateId(
           storedActiveCustomId && safeCustomTemplates.some((t) => t.id === storedActiveCustomId)
             ? storedActiveCustomId
             : safeCustomTemplates[0]?.id || null
         );
 
-        const storedAllPlans = await getAppStateDB('gdtc_all_master_plans', null);
         const normalizedMap: Record<string, MasterPlanItem> = {
           ...masterPlansTuan8,
           ...masterPlansTuan9
         };
+        let shouldPersistMap = !storedAllPlans || Object.keys(storedAllPlans).length === 0;
         if (storedAllPlans && typeof storedAllPlans === 'object' && Object.keys(storedAllPlans).length > 0) {
-          // User's edited plans in IndexedDB MUST have absolute priority over default templates!
           Object.keys(storedAllPlans).forEach((key) => {
-            const plan = normalizeMasterPlan(storedAllPlans[key]);
-            normalizedMap[key] = plan;
+            normalizedMap[key] = normalizeMasterPlan(storedAllPlans[key]);
           });
         }
-        // Ensure latest edited version from versionStore also wins in normalizedMap
         Object.keys(loadedVersionStore.versionsByPlanKey || {}).forEach((pKey) => {
           const versions = loadedVersionStore.versionsByPlanKey[pKey] || [];
           const activeId = loadedVersionStore.activeVersionIdByPlanKey?.[pKey];
@@ -966,34 +967,36 @@ export default function App() {
           if (chosen?.snapshot) {
             const snap = normalizeMasterPlan(chosen.snapshot);
             const shortKey = `k${snap.grade}_t${snap.lessonNum}`;
-            normalizedMap[`${shortKey}_w${snap.week}`] = snap;
+            const fullKey = `${shortKey}_w${snap.week}`;
+            if (!storedAllPlans?.[fullKey]) shouldPersistMap = true;
+            normalizedMap[fullKey] = snap;
             normalizedMap[shortKey] = snap;
           }
         });
+        allMasterPlansRef.current = normalizedMap;
         setAllMasterPlans(normalizedMap);
-        await setAppStateDB('gdtc_all_master_plans', normalizedMap);
+        if (shouldPersistMap) {
+          setAppStateDB('gdtc_all_master_plans', normalizedMap).catch(() => {});
+        }
         setVersionRefreshNonce((n) => n + 1);
 
-        // Restore active week and lesson metadata (auto-repair stale PPCT period if out of sync with week)
-        const rawSavedWeek = await getAppStateDB('active_week', 9);
         const savedWeek = Math.min(35, Math.max(1, Number(rawSavedWeek) || 9));
-        const rawSavedGrade = await getAppStateDB('active_grade', 1);
         const savedGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(rawSavedGrade))
           ? Number(rawSavedGrade)
           : 1) as GradeLevel;
-        const rawSavedLessonNum = await getAppStateDB('active_lesson_num', (savedWeek - 1) * 2 + 1);
-        const savedLessonNum = resolvePpctPeriodForWeek(savedGrade, savedWeek, Number(rawSavedLessonNum) || undefined);
-        const savedPpctPeriod = getPpctPeriodItem(savedGrade, savedLessonNum);
-        const savedTopic = await getAppStateDB('active_topic', savedPpctPeriod?.topic || 'CHỦ ĐỀ 2: BÀI THỂ DỤC');
-        const savedTitle = await getAppStateDB(
-          'active_title',
-          savedPpctPeriod?.lessonTitle || 'BÀI 2: ĐỘNG TÁC CHÂN, ĐỘNG TÁC BỤNG (TIẾT 1)'
+        const fallbackPeriod = (savedWeek - 1) * 2 + 1;
+        const savedLessonNum = resolvePpctPeriodForWeek(
+          savedGrade,
+          savedWeek,
+          Number(rawSavedLessonNum) || fallbackPeriod
         );
+        const savedPpctPeriod = getPpctPeriodItem(savedGrade, savedLessonNum);
+        const savedTopic = rawSavedTopic || savedPpctPeriod?.topic || 'CHỦ ĐỀ 2: BÀI THỂ DỤC';
+        const savedTitle =
+          rawSavedTitle ||
+          savedPpctPeriod?.lessonTitle ||
+          'BÀI 2: ĐỘNG TÁC CHÂN, ĐỘNG TÁC BỤNG (TIẾT 1)';
 
-        const storedMasterPlan = await getAppStateDB<MasterPlanItem | null>('master_plan', null);
-        const storedRows = await getAppStateDB<LessonRow[] | null>('current_lesson_rows', null);
-
-        // CRITICAL: Always default to the last edited version if available!
         const latestVer = getPreferredVersionForPlan(loadedVersionStore, savedWeek, savedGrade, savedLessonNum);
         loadedPlanKeyRef.current = getPlanVersionKey(savedWeek, savedGrade, savedLessonNum);
         skipNextAutoDraftRef.current = true;
@@ -1056,15 +1059,82 @@ export default function App() {
           setTopic(savedTopic);
           setTitle(savedTitle);
         }
+
+        // Schedule live Cloud Firestore shared catalog pull in background AFTER first paint so mobile boot never stalls
+        cloudTimer = window.setTimeout(async () => {
+          if (!alive) return;
+          try {
+            lastCloudPullCheckRef.current = Date.now();
+            const cloudRes = await fetchCloudSharedLibrary({
+              localImageCount: imagesRef.current.length
+            });
+            if (!alive) return;
+
+            let publishedCatalog = cloudRes.catalog;
+            if (!publishedCatalog && !cloudRes.upToDate && cloudRes.cloudCount === 0) {
+              publishedCatalog = await fetchPublishedSharedLibrary();
+            }
+            if (!alive) return;
+
+            const effectiveCloudCount = cloudRes.cloudCount || publishedCatalog?.totalCount || 0;
+            if (effectiveCloudCount > 0) {
+              publishedCatalogCountRef.current = effectiveCloudCount;
+            }
+
+            if (publishedCatalog && publishedCatalog.totalCount > 0) {
+              const { mergedImages, changed, addedCount, updatedCount } = mergePublishedLibraryWithLocal(
+                imagesRef.current,
+                publishedCatalog,
+                defaultSgkImages
+              );
+              if (changed) {
+                imagesRef.current = mergedImages;
+                setImages(mergedImages);
+                saveImagesDB(mergedImages).catch(() => {});
+                if (addedCount > 0 || updatedCount > 0) {
+                  showToast(`✨ Đã tự động đồng bộ kho ảnh SGK mới nhất từ đám mây (${mergedImages.length} ảnh).`);
+                }
+              }
+              setRepoSyncState({
+                phase: 'vercel_synced',
+                publishedCount: effectiveCloudCount,
+                totalCount: mergedImages.length,
+                uploadedCount: 0,
+                progressCurrent: 0,
+                progressTotal: 0,
+                lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+              });
+            } else if (cloudRes.upToDate && effectiveCloudCount > 0) {
+              lastPublishedFpRef.current = cloudRes.cloudFingerprint;
+              setRepoSyncState({
+                phase: 'vercel_synced',
+                publishedCount: effectiveCloudCount,
+                totalCount: imagesRef.current.length,
+                uploadedCount: 0,
+                progressCurrent: 0,
+                progressTotal: 0,
+                lastPublishedAt: cloudRes.cloudUpdatedAt || Date.now()
+              });
+            }
+          } catch {
+            // Non-blocking background sync failure
+          }
+        }, 700);
       } catch (err) {
         console.warn('IndexedDB initialization notice:', err);
       } finally {
-        isDbLoadedRef.current = true;
-        setDbReadyNonce((n) => n + 1);
+        if (alive) {
+          isDbLoadedRef.current = true;
+          setDbReadyNonce((n) => n + 1);
+        }
       }
     }
 
     loadIndexedDB();
+    return () => {
+      alive = false;
+      if (cloudTimer !== null) window.clearTimeout(cloudTimer);
+    };
   }, []);
 
   // 2. Persist to IndexedDB on state changes (Debounced to keep mobile UI & typing silky-smooth)
@@ -2727,31 +2797,38 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [lessonRows, week, grade, lessonNum, topic, title, currentMasterPlan, isSubscriptionExpired]);
 
-  // Shared resolvers + Weekly Library handlers (callable from anywhere without entering Tab 5 / Tab 6)
-  const resolveWeekPlansForGradeApp = (targetW: number, targetGrade: GradeLevel): ResolvedWeekBundle => {
+  // Shared resolvers + Weekly Library handlers (stable useCallback via refs so child useMemo never thrashes)
+  const resolveWeekPlansForGradeApp = useCallback((targetW: number, targetGrade: GradeLevel): ResolvedWeekBundle => {
     return resolveWeekPlansForGradeShared(targetW, targetGrade, {
       planVersionStore: planVersionStoreRef.current,
       allMasterPlans: allMasterPlansRef.current,
       images: imagesRef.current,
       schoolSettings: schoolSettingsRef.current
     });
-  };
+  }, []);
 
-  const resolveFullWeekPlansApp = (
-    targetW: number,
-    grades: GradeLevel[] = [1, 2, 3, 4, 5]
-  ): ResolvedWeekBundle => {
-    return resolveFullWeekPlansShared(
-      targetW,
-      {
-        planVersionStore: planVersionStoreRef.current,
-        allMasterPlans: allMasterPlansRef.current,
-        images: imagesRef.current,
-        schoolSettings: schoolSettingsRef.current
-      },
-      grades
-    );
-  };
+  const resolveFullWeekPlansApp = useCallback(
+    (targetW: number, grades: GradeLevel[] = [1, 2, 3, 4, 5]): ResolvedWeekBundle => {
+      return resolveFullWeekPlansShared(
+        targetW,
+        {
+          planVersionStore: planVersionStoreRef.current,
+          allMasterPlans: allMasterPlansRef.current,
+          images: imagesRef.current,
+          schoolSettings: schoolSettingsRef.current
+        },
+        grades
+      );
+    },
+    []
+  );
+
+  const resolveWeekPlansForBatchApp = useCallback(
+    (targetW: number, grades: GradeLevel[]): MasterPlanItem[] => {
+      return resolveFullWeekPlansApp(targetW, grades).plans;
+    },
+    [resolveFullWeekPlansApp]
+  );
 
   // Batch-save multiple grade plans (3 khối / 5 khối) from Tab 5 simultaneously into Version Store, Master Dictionary & Weekly Library
   const handleBatchSavePlansFromGenerator = (
@@ -3957,8 +4034,8 @@ export default function App() {
           isDesktopOpen={isLeftSidebarOpen}
           onToggleDesktop={toggleLeftSidebar}
           isMobileOpen={isMobileSidebarOpen}
-          onCloseMobile={() => setIsMobileSidebarOpen(false)}
-          onOpenMobile={() => setIsMobileSidebarOpen(true)}
+          onCloseMobile={handleCloseMobileSidebar}
+          onOpenMobile={handleOpenMobileSidebar}
           imageCount={images.length}
           isGuest={isAccessLocked}
           authUser={authUser}
@@ -3966,8 +4043,8 @@ export default function App() {
           onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
           onOpenAuthMode={(mode) => openAuthModal(isSubscriptionExpired ? 'billing' : mode, null)}
           activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
-          onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
-          onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+          onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
+          onOpenOerPlatformSearch={handleOpenOerSearchCallback}
           savedWeeksCount={savedLibraryWeeksCount}
         />
 
@@ -3982,7 +4059,7 @@ export default function App() {
           {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
           <SeasonalHeroBanner
           currentWeek={week}
-          onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
+          onOpenRelaxLounge={handleOpenRelaxLounge}
           onQuickActionGenerator={() => handleTabChange('tab-generator')}
           showToast={showToast}
           authUser={authUser}
@@ -4214,7 +4291,7 @@ export default function App() {
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             selectedBatchGrades={selectedBatchGrades}
             onChangeBatchGrades={handleChangeBatchGrades}
-            resolveWeekPlansForBatch={(targetW, grades) => resolveFullWeekPlansApp(targetW, grades).plans}
+            resolveWeekPlansForBatch={resolveWeekPlansForBatchApp}
             onBatchSavePlans={handleBatchSavePlansFromGenerator}
             versionRefreshNonce={versionRefreshNonce}
             showToast={showToast}
@@ -4442,8 +4519,8 @@ export default function App() {
           currentWeek={week}
           imageCount={images.length}
           savedWeeksCount={savedLibraryWeeksCount}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
+          onOpenSettings={handleOpenSettingsCallback}
+          onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
           onSelectTab={handleTabChange}
         />
         </main>

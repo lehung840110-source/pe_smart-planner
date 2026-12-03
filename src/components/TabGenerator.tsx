@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue, lazy, Suspense } from 'react';
 import {
   Sparkles,
   Wand2,
@@ -183,7 +183,7 @@ interface TabGeneratorProps {
   showToast: (msg: string) => void;
 }
 
-export const TabGenerator: React.FC<TabGeneratorProps> = ({
+export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   week,
   setWeek,
   grade,
@@ -261,11 +261,17 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
     }
   }, [week, safeGrade]);
 
-  // Resolve live plans for all selected grades (3 khối or 5 khối) in the active week
+  // Defer non-urgent plan store & row snapshots so typing & mobile taps respond in <16ms
+  const deferredPlanVersionStore = useDeferredValue(planVersionStore);
+  const deferredLessonRows = useDeferredValue(lessonRows);
+  const activeBatchGradesKey = activeBatchGrades.join(',');
+
+  // Resolve live plans ONLY for active selected grades (3 khối or 5 khối) when batch mode is active
   const batchWeekPlans = useMemo<MasterPlanItem[]>(() => {
-    if (!resolveWeekPlansForBatch) return [];
-    return resolveWeekPlansForBatch(week, [1, 2, 3, 4, 5]);
-  }, [resolveWeekPlansForBatch, week, planVersionStore, versionRefreshNonce, batchRefreshTick, activeBatchGrades]);
+    if (!resolveWeekPlansForBatch || workScopeMode !== 'batch') return [];
+    return resolveWeekPlansForBatch(week, activeBatchGrades);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolveWeekPlansForBatch, week, workScopeMode, activeBatchGradesKey, deferredPlanVersionStore, versionRefreshNonce, batchRefreshTick]);
 
   const handleBatchUpdateSingleTitleTopic = (
     targetGrade: GradeLevel,
@@ -543,9 +549,9 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         lessonNum,
         topic,
         title,
-        rows: lessonRows
+        rows: deferredLessonRows
       }),
-    [currentMasterPlan, grade, lessonNum, week, topic, title, lessonRows]
+    [currentMasterPlan, grade, lessonNum, week, topic, title, deferredLessonRows]
   );
 
   const [justSavedFeedback, setJustSavedFeedback] = useState<boolean>(false);
@@ -629,10 +635,10 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   // Compute textbook PDF page for current lesson
   const sgkInfo = useMemo(() => getSgkPageForLesson(grade, title, topic), [grade, title, topic]);
 
-  // Real-time MoET & SGK Compliance Audit (Check 100% match)
+  // Real-time MoET & SGK Compliance Audit (deferred so typing & tapping never janks)
   const auditReport: ComplianceAuditReport = useMemo(() => {
-    return auditPlanAgainstCurriculum(grade, week, lessonNum, title, lessonRows);
-  }, [grade, week, lessonNum, title, lessonRows]);
+    return auditPlanAgainstCurriculum(grade, week, lessonNum, title, deferredLessonRows);
+  }, [grade, week, lessonNum, title, deferredLessonRows]);
 
   // Modals for manual picking
   const [targetRowForFormation, setTargetRowForFormation] = useState<number | null>(null);
@@ -3917,4 +3923,5 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       </Suspense>
     </div>
   );
-};
+});
+TabGenerator.displayName = 'TabGenerator';

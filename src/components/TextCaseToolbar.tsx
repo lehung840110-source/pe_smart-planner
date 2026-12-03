@@ -122,42 +122,60 @@ interface FloatingSelectionState {
  * Global floating quick-case bar + Shift+F3 keyboard shortcut that activates automatically
  * whenever the teacher highlights text inside ANY <textarea> or <input type="text"> in the app.
  */
-export const GlobalFloatingTextCaseBar: React.FC = () => {
+export const GlobalFloatingTextCaseBar: React.FC = React.memo(() => {
   const [selectionState, setSelectionState] = useState<FloatingSelectionState | null>(null);
   const activeTargetRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+  const lastSelKeyRef = useRef<string>('');
 
   useEffect(() => {
     const isEditableTextControl = (el: Element | null): el is HTMLTextAreaElement | HTMLInputElement => {
       if (!el) return false;
-      if (el instanceof HTMLTextAreaElement) {
-        return !el.readOnly && !el.disabled;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') {
+        const ta = el as HTMLTextAreaElement;
+        return !ta.readOnly && !ta.disabled;
       }
-      if (el instanceof HTMLInputElement) {
-        const t = (el.type || 'text').toLowerCase();
-        return (t === 'text' || t === 'search') && !el.readOnly && !el.disabled;
+      if (tag === 'INPUT') {
+        const inp = el as HTMLInputElement;
+        const t = (inp.type || 'text').toLowerCase();
+        return (t === 'text' || t === 'search') && !inp.readOnly && !inp.disabled;
       }
       return false;
+    };
+
+    const clearSelectionBar = () => {
+      if (!lastSelKeyRef.current) return;
+      lastSelKeyRef.current = '';
+      activeTargetRef.current = null;
+      setSelectionState(null);
     };
 
     const refreshSelectionBar = () => {
       const active = document.activeElement;
       if (!isEditableTextControl(active)) {
-        activeTargetRef.current = null;
-        setSelectionState(null);
+        clearSelectionBar();
         return;
       }
 
       const start = active.selectionStart ?? 0;
       const end = active.selectionEnd ?? 0;
-      const selected = active.value.slice(start, end);
-
-      if (end <= start || !selected.trim()) {
-        activeTargetRef.current = active;
-        setSelectionState(null);
+      if (end <= start) {
+        clearSelectionBar();
         return;
       }
 
+      const selected = active.value.slice(start, end);
+      if (!selected.trim()) {
+        clearSelectionBar();
+        return;
+      }
+
+      const nextKey = `${start}:${end}:${selected.length}`;
+      if (activeTargetRef.current === active && lastSelKeyRef.current === nextKey) {
+        return;
+      }
       activeTargetRef.current = active;
+      lastSelKeyRef.current = nextKey;
       setSelectionState({
         target: active,
         selectedLength: selected.length
@@ -175,9 +193,9 @@ export const GlobalFloatingTextCaseBar: React.FC = () => {
       }
     };
 
-    document.addEventListener('selectionchange', refreshSelectionBar);
-    document.addEventListener('mouseup', refreshSelectionBar);
-    document.addEventListener('keyup', refreshSelectionBar);
+    document.addEventListener('selectionchange', refreshSelectionBar, { passive: true });
+    document.addEventListener('mouseup', refreshSelectionBar, { passive: true });
+    document.addEventListener('keyup', refreshSelectionBar, { passive: true });
     document.addEventListener('keydown', handleGlobalKeyDown);
 
     return () => {
@@ -196,7 +214,7 @@ export const GlobalFloatingTextCaseBar: React.FC = () => {
         // Prevent losing highlight selection when clicking anywhere on the bar
         e.preventDefault();
       }}
-      className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/95 text-white shadow-2xl border border-slate-700/90 backdrop-blur-xs"
+      className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/95 text-white shadow-2xl border border-slate-700/90"
     >
       <span className="text-[11px] font-semibold text-slate-300 pr-1.5 border-r border-slate-700 whitespace-nowrap">
         Đổi HOA/thường ({selectionState.selectedLength} ký tự)
@@ -220,4 +238,5 @@ export const GlobalFloatingTextCaseBar: React.FC = () => {
       </span>
     </div>
   );
-};
+});
+GlobalFloatingTextCaseBar.displayName = 'GlobalFloatingTextCaseBar';

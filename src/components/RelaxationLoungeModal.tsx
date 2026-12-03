@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
   Music2,
@@ -274,12 +273,9 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
       className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 no-print"
       onClick={onClose}
     >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[90vh] bg-white rounded-3xl border border-[var(--season-border-strong)] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-5xl max-h-[90vh] bg-white rounded-3xl border border-[var(--season-border-strong)] shadow-2xl flex flex-col overflow-hidden hero-slide-fade"
       >
         {/* Top Modal Header */}
         <div
@@ -652,19 +648,14 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 </div>
 
                 <div className="relative rounded-2xl overflow-hidden aspect-video bg-slate-900 border border-[var(--season-border)]">
-                  <AnimatePresence mode="wait">
-                    <motion.img
-                      key={currentGallery.id}
-                      src={currentGallery.bannerImage}
-                      alt={currentGallery.heroTitle}
-                      referrerPolicy="no-referrer"
-                      initial={{ opacity: 0.2, scale: 1.02 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0.2 }}
-                      transition={{ duration: 0.3 }}
-                      className="w-full h-full object-cover"
-                    />
-                  </AnimatePresence>
+                  <img
+                    key={currentGallery.id}
+                    src={currentGallery.bannerImage}
+                    alt={currentGallery.heroTitle}
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    className="w-full h-full object-cover hero-slide-fade"
+                  />
                   <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white flex flex-wrap items-end justify-between gap-3">
                     <div className="max-w-xl">
                       <p className="text-xs font-bold text-amber-300">{currentGallery.name}</p>
@@ -725,25 +716,20 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 </div>
 
                 <div className="relative w-52 h-52 flex items-center justify-center my-2">
-                  <motion.div
-                    animate={{
-                      scale: !breathRunning
-                        ? 0.92
-                        : breathPhase === 'inhale'
-                        ? 1.25
-                        : breathPhase === 'hold'
-                        ? 1.25
-                        : 0.82,
-                      opacity: breathRunning ? 0.95 : 0.75,
-                    }}
-                    transition={{
-                      duration: breathPhase === 'exhale' ? 5.5 : 3.6,
-                      ease: 'easeInOut',
-                    }}
+                  <div
                     className="absolute w-36 h-36 rounded-full"
                     style={{
                       background: `radial-gradient(circle, var(--season-primary) 0%, var(--season-hero-to) 100%)`,
                       boxShadow: '0 12px 35px rgba(15, 23, 42, 0.16)',
+                      transform: `scale(${
+                        !breathRunning
+                          ? 0.92
+                          : breathPhase === 'inhale' || breathPhase === 'hold'
+                          ? 1.25
+                          : 0.82
+                      })`,
+                      opacity: breathRunning ? 0.95 : 0.75,
+                      transition: `transform ${breathPhase === 'exhale' ? 5.5 : 3.6}s ease-in-out, opacity 0.6s ease-in-out`,
                     }}
                   />
                   <div className="relative z-10 text-white">
@@ -880,7 +866,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
             </div>
           )}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 };

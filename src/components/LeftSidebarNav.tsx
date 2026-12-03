@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo, lazy, Suspense } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
-import { AdminUsageStatsWidget } from './AdminUsageStatsWidget';
+
+const AdminUsageStatsWidget = lazy(() =>
+  import('./AdminUsageStatsWidget').then((m) => ({ default: m.AdminUsageStatsWidget }))
+);
 
 interface LeftSidebarNavProps {
   activeTab: string;
@@ -36,7 +39,7 @@ interface LeftSidebarNavProps {
   savedWeeksCount?: number;
 }
 
-export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
+export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
   activeTab,
   onSelectTab,
   isDesktopOpen,
@@ -55,12 +58,13 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
   onOpenOerPlatformSearch,
   savedWeeksCount = 0
 }) => {
-  const navTabs = getWorkspaceNavTabs(imageCount);
+  const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount), [imageCount]);
   const activeMeta =
     navTabs.find((t) => t.id === activeTab) ||
     navTabs.find((t) => t.id === 'tab-generator') ||
     navTabs[0];
   const [isDesktopPinned, setIsDesktopPinned] = useState<boolean>(false);
+  const isAdminAccount = authUser?.planTier === 'admin_lifetime';
 
   useEffect(() => {
     if (!isMobileOpen && !isDesktopOpen) return;
@@ -87,7 +91,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
   };
 
   const renderNavList = (isMobile: boolean) => (
-    <nav aria-label="Điều hướng các phân hệ chức năng" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+    <nav aria-label="Điều hướng các phân hệ chức năng" className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-1">
       {navTabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
@@ -236,12 +240,16 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
         </div>
       )}
 
-      {/* Admin-only Usage Stats & Active Accounts (below Thư viện Giáo án & Đăng nhập) */}
-      <AdminUsageStatsWidget
-        authUser={authUser}
-        authToken={authToken}
-        activeTab={activeTab}
-      />
+      {/* Admin-only Usage Stats & Active Accounts (lazy-loaded only when Admin opens drawer) */}
+      {isAdminAccount && (isMobile ? isMobileOpen : isDesktopOpen) && (
+        <Suspense fallback={null}>
+          <AdminUsageStatsWidget
+            authUser={authUser}
+            authToken={authToken}
+            activeTab={activeTab}
+          />
+        </Suspense>
+      )}
     </nav>
   );
 
@@ -381,4 +389,5 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = ({
       )}
     </>
   );
-};
+});
+LeftSidebarNav.displayName = 'LeftSidebarNav';

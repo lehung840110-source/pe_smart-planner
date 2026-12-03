@@ -334,18 +334,63 @@ html[data-ui-scale="large"] {
   html,
   body {
     background-attachment: scroll;
+    background-image: none;
+  }
+
+  .season-header-glass,
+  .backdrop-blur-xs,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .season-header-glass {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     background-color: var(--season-surface);
+  }
+
+  button,
+  [role="button"],
+  select,
+  input,
+  textarea {
+    transition-duration: 75ms;
   }
 
   .season-particle-fall,
   .season-particle-mote {
     will-change: auto;
   }
+}
+
+@media (pointer: coarse) {
+  button:active:not(:disabled),
+  [role="button"]:active {
+    opacity: 0.86;
+    transform: scale(0.985);
+  }
+}
+
+/* Lightweight GPU-only fade for hero banner slide transitions (replaces heavy JS motion runtime) */
+@keyframes hero-slide-fade {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hero-slide-fade {
+  animation: hero-slide-fade 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Defer layout & paint of offscreen below-the-fold sections for faster first paint & smooth scroll */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
 }
 
 .season-nav-strip {

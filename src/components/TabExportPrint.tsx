@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue, lazy, Suspense } from 'react';
 import {
   Printer,
   FileDown,
@@ -257,7 +257,7 @@ interface TabExportPrintProps {
   semesterBundleTrigger?: { grade: GradeLevel; scope: SemesterExportScope; nonce: number } | null;
 }
 
-export const TabExportPrint: React.FC<TabExportPrintProps> = ({
+export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   week: initialWeek,
   grade: initialGrade,
   lessonNum: initialLessonNum,
@@ -780,10 +780,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   // Audit Modal State & Authoritative Curriculum Check
   const [isAuditModalOpen, setIsAuditModalOpen] = useState<boolean>(false);
 
-  // Compute curriculum audit across all 3 grades
+  // Compute curriculum audit across all grades (deferred so typing & taps never block the main thread)
+  const deferredPlansForAudit = useDeferredValue(plansByGrade);
+  const deferredScheduleForAudit = useDeferredValue(weeklyScheduleRows);
   const auditReport: AuditReport = useMemo(() => {
-    return auditCurriculumSync(plansByGrade, weeklyScheduleRows, selectedWeek);
-  }, [plansByGrade, weeklyScheduleRows, selectedWeek]);
+    return auditCurriculumSync(deferredPlansForAudit, deferredScheduleForAudit, selectedWeek);
+  }, [deferredPlansForAudit, deferredScheduleForAudit, selectedWeek]);
 
   // 1-Click: Automatically synchronize curriculum, lesson titles, movements, games, and disabled students accommodations
   const handleAutoSyncAllCurriculum = () => {
@@ -6326,4 +6328,4 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       )}
     </div>
   );
-};
+});

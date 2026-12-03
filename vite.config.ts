@@ -144,15 +144,28 @@ export default defineConfig(() => {
         output: {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('pdfjs-dist')) return 'vendor-pdf';
-            if (id.includes('mammoth')) return 'vendor-mammoth';
-            if (id.includes('jszip')) return 'vendor-jszip';
-            if (id.includes('firebase')) return 'vendor-firebase';
-            if (id.includes('motion')) return 'vendor-motion';
-            if (id.includes('lucide-react')) return 'vendor-icons';
-            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/')
+            ) {
               return 'vendor-react';
             }
+            if (id.includes('/node_modules/pdfjs-dist/')) return 'vendor-pdf';
+            if (id.includes('/node_modules/mammoth/')) return 'vendor-mammoth';
+            if (id.includes('/node_modules/jszip/')) return 'vendor-jszip';
+            if (id.includes('/node_modules/firebase/') || id.includes('/node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (
+              id.includes('/node_modules/motion/') ||
+              id.includes('/node_modules/motion-dom/') ||
+              id.includes('/node_modules/motion-utils/') ||
+              id.includes('/node_modules/framer-motion/')
+            ) {
+              return 'vendor-motion';
+            }
+            if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons';
             return undefined;
           },
         },

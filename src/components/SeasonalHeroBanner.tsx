@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -72,7 +71,7 @@ const SEASON_ICONS: Record<SeasonThemeId, React.ComponentType<{ className?: stri
   dong: Snowflake
 };
 
-export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
+export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(({
   currentWeek,
   onOpenRelaxLounge,
   onQuickActionGenerator,
@@ -167,7 +166,6 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
   }, [bannerConfig, season, seasonMeta]);
 
   const [slideIdx, setSlideIdx] = useState<number>(0);
-  const [direction, setDirection] = useState<number>(1);
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(true);
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [isCornerToolbarOpen, setIsCornerToolbarOpen] = useState<boolean>(false);
@@ -204,10 +202,9 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
       const total = effectiveSlides.length;
       if (total <= 1) return;
       const wrapped = ((nextIndex % total) + total) % total;
-      setDirection(wrapped >= slideIdx ? 1 : -1);
       setSlideIdx(wrapped);
     },
-    [slideIdx, effectiveSlides.length]
+    [effectiveSlides.length]
   );
 
   useEffect(() => {
@@ -221,7 +218,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
       return;
     }
     const timer = window.setInterval(() => {
-      setDirection(1);
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       setSlideIdx((prev) => (prev + 1) % effectiveSlides.length);
     }, 6500);
     return () => window.clearInterval(timer);
@@ -538,82 +535,66 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
               : ''
           }`}
         >
-          <AnimatePresence initial={false} mode="wait" custom={direction}>
-            <motion.div
-              key={currentSlide.id}
-              custom={direction}
-              initial={{ opacity: 0.3, x: direction > 0 ? 40 : -40 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0.3, x: direction > 0 ? -40 : 40 }}
-              transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute inset-0"
-              style={{
-                background:
-                  currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain'
-                    ? 'linear-gradient(135deg, #e6f4fc 0%, #dbeefa 55%, #d6f5ec 100%)'
-                    : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
-              }}
-            >
-              {!brokenImages[currentSlide.id] &&
-                (currentSlide.mediaType === 'video' ? (
-                  <video
-                    ref={heroVideoRef}
-                    src={currentSlide.bannerImage}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    draggable={false}
-                    style={activeMediaStyle}
-                    onError={() =>
-                      setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
-                    }
-                    className={`w-full h-full pointer-events-none select-none ${
-                      bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
-                    }`}
-                  />
-                ) : currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain' ? (
-                  <>
-                    <img
-                      src={currentSlide.bannerImage}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      decoding="async"
-                      draggable={false}
-                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none select-none"
-                    />
-                    <img
-                      ref={heroImgRef}
-                      src={currentSlide.bannerImage}
-                      alt={currentSlide.alt}
-                      referrerPolicy="no-referrer"
-                      decoding="async"
-                      draggable={false}
-                      style={activeMediaStyle}
-                      onError={() =>
-                        setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
-                      }
-                      className="relative z-[1] w-full h-full object-contain pointer-events-none select-none drop-shadow-sm"
-                    />
-                  </>
-                ) : (
-                  <img
-                    ref={heroImgRef}
-                    src={currentSlide.bannerImage}
-                    alt={currentSlide.alt}
-                    referrerPolicy="no-referrer"
-                    decoding="async"
-                    draggable={false}
-                    style={activeMediaStyle}
-                    onError={() =>
-                      setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
-                    }
-                    className="w-full h-full object-cover pointer-events-none select-none"
-                  />
-                ))}
-            </motion.div>
-          </AnimatePresence>
+          <div
+            key={currentSlide.id}
+            className="absolute inset-0 hero-slide-fade"
+            style={{
+              background:
+                currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain'
+                  ? 'linear-gradient(135deg, #e6f4fc 0%, #dbeefa 55%, #d6f5ec 100%)'
+                  : `linear-gradient(125deg, ${currentSlide.swatchPrimary} 0%, ${currentSlide.swatchSecondary} 100%)`
+            }}
+          >
+            {!brokenImages[currentSlide.id] &&
+              (currentSlide.mediaType === 'video' ? (
+                <video
+                  ref={heroVideoRef}
+                  src={currentSlide.bannerImage}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  draggable={false}
+                  style={activeMediaStyle}
+                  onError={() =>
+                    setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
+                  }
+                  className={`w-full h-full pointer-events-none select-none ${
+                    bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
+                  }`}
+                />
+              ) : currentSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain' ? (
+                <img
+                  ref={heroImgRef}
+                  src={currentSlide.bannerImage}
+                  alt={currentSlide.alt}
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  fetchPriority={slideIdx === 0 ? 'high' : 'auto'}
+                  draggable={false}
+                  style={activeMediaStyle}
+                  onError={() =>
+                    setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
+                  }
+                  className="relative z-[1] w-full h-full object-contain pointer-events-none select-none"
+                />
+              ) : (
+                <img
+                  ref={heroImgRef}
+                  src={currentSlide.bannerImage}
+                  alt={currentSlide.alt}
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  fetchPriority={slideIdx === 0 ? 'high' : 'auto'}
+                  draggable={false}
+                  style={activeMediaStyle}
+                  onError={() =>
+                    setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))
+                  }
+                  className="w-full h-full object-cover pointer-events-none select-none"
+                />
+              ))}
+          </div>
 
           {/* Live Hand-Reposition Overlay Controls for Admin */}
           {isRepositionMode && (
@@ -976,4 +957,5 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = ({
       )}
     </>
   );
-};
+});
+SeasonalHeroBanner.displayName = 'SeasonalHeroBanner';

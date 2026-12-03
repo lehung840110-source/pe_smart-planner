@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   APP_CONFIG_UPDATED_EVENT,
   DEFAULT_APP_CONFIG,
@@ -54,19 +54,24 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   useEffect(() => {
     let alive = true;
-    fetchServerAppConfig().then((remote) => {
-      if (alive && remote) {
-        setAppConfig(remote);
-        setIsConfigSynced(true);
-      }
-    });
+    let unsubscribeCloud: (() => void) | null = null;
 
-    const unsubscribeCloud = subscribeFirestoreAppConfig((cloudConfig) => {
-      if (alive) {
-        setAppConfig(cloudConfig);
-        setIsConfigSynced(true);
-      }
-    });
+    const initTimer = window.setTimeout(() => {
+      if (!alive) return;
+      fetchServerAppConfig().then((remote) => {
+        if (alive && remote) {
+          setAppConfig(remote);
+          setIsConfigSynced(true);
+        }
+      });
+
+      unsubscribeCloud = subscribeFirestoreAppConfig((cloudConfig) => {
+        if (alive) {
+          setAppConfig(cloudConfig);
+          setIsConfigSynced(true);
+        }
+      });
+    }, 350);
 
     const handleSync = (ev: Event) => {
       const detail = (ev as CustomEvent<LiveAppConfig>).detail;
@@ -87,7 +92,8 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     window.addEventListener('online', handleOnline);
     return () => {
       alive = false;
-      unsubscribeCloud();
+      window.clearTimeout(initTimer);
+      unsubscribeCloud?.();
       window.removeEventListener(APP_CONFIG_UPDATED_EVENT, handleSync);
       window.removeEventListener('online', handleOnline);
     };
@@ -117,16 +123,19 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     []
   );
 
+  const contextValue = useMemo<AppConfigContextValue>(
+    () => ({
+      appConfig,
+      isConfigSynced,
+      refreshAppConfig,
+      updateAppConfig,
+      resetAppConfigToDefault
+    }),
+    [appConfig, isConfigSynced, refreshAppConfig, updateAppConfig, resetAppConfigToDefault]
+  );
+
   return (
-    <AppConfigContext.Provider
-      value={{
-        appConfig,
-        isConfigSynced,
-        refreshAppConfig,
-        updateAppConfig,
-        resetAppConfigToDefault
-      }}
-    >
+    <AppConfigContext.Provider value={contextValue}>
       {children}
     </AppConfigContext.Provider>
   );

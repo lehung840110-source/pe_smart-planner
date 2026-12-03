@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   isLocalSessionToken,
   localRegister,
@@ -23,7 +23,6 @@ import {
 } from '../utils/localAuthFallback';
 import type { PlanTier, SubscriptionPlanId } from '../utils/subscriptionPlans';
 import { loadCachedAppConfig } from '../services/appConfigService';
-import { logoutGoogle, consumeGoogleRedirectResult } from '../services/googleAuth';
 import { safeLocalStorageSet } from '../utils/db';
 import { detectClientDeviceInfo, ClientDeviceType } from '../utils/deviceInfo';
 import {
@@ -905,6 +904,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {}
     }
     try {
+      const { logoutGoogle } = await import('../services/googleAuth');
       await logoutGoogle();
     } catch {}
     clearStoredToken();
@@ -1254,39 +1254,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [upsertRememberedAccount]);
 
-  // Complete mobile Google signInWithRedirect seamlessly when returning to the app
-  useEffect(() => {
-    let cancelled = false;
-    async function handleMobileGoogleRedirectReturn() {
-      const redirectRes = await consumeGoogleRedirectResult();
-      if (cancelled) return;
-      if (redirectRes.profile) {
-        const res = await passwordlessSignIn({
-          email: redirectRes.profile.email,
-          fullName: redirectRes.profile.displayName,
-          provider: 'google',
-          rememberMe: true
-        });
-        if (!cancelled && res.success && res.user && typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('gdtc_google_redirect_login_success', {
-              detail: { user: res.user, isNewUser: Boolean(res.isNewUser) }
-            })
-          );
-        }
-      } else if (redirectRes.error && typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('gdtc_google_redirect_login_error', {
-            detail: { error: redirectRes.error }
-          })
-        );
-      }
-    }
-    handleMobileGoogleRedirectReturn();
-    return () => {
-      cancelled = true;
-    };
-  }, [passwordlessSignIn]);
+  // Note: Google login uses signInWithPopup (no cross-origin redirect flow), avoiding eager Firebase Auth boot on startup.
 
   const redeemLicenseKey = useCallback(
     async (code: string) => {
@@ -2213,48 +2181,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [authHeaders, getActiveToken]);
 
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      token,
+      isLoading,
+      isSyncing,
+      lastSyncedAt,
+      rememberedAccounts,
+      removeRememberedAccount,
+      login,
+      register,
+      passwordlessSignIn,
+      redeemLicenseKey,
+      consumeWeekDownload,
+      submitPaymentProof,
+      getMyPaymentRequests,
+      adminGetPaymentRequests,
+      adminApprovePaymentRequest,
+      adminMarkPaymentRequestEmailed,
+      adminGetSubscriptions,
+      adminCreateLicenseKey,
+      adminExtendUser,
+      getMyLessonHistory,
+      adminGetLessonHistory,
+      adminMarkLessonHistoryEmailed,
+      recordCreatedWeek,
+      recordDownloadActivity,
+      consumeWeeklyDownload,
+      refreshUser,
+      logout,
+      findAccount,
+      requestPasswordReset,
+      resetPassword,
+      changePassword,
+      getRegistrationNotifications,
+      markNotificationSent,
+      confirmRegistrationNotification,
+      pullWorkspace,
+      pushWorkspace
+    }),
+    // Only recompute provider value when reactive auth state changes (methods read fresh closure values via those same deps)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user, token, isLoading, isSyncing, lastSyncedAt, rememberedAccounts]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isLoading,
-        isSyncing,
-        lastSyncedAt,
-        rememberedAccounts,
-        removeRememberedAccount,
-        login,
-        register,
-        passwordlessSignIn,
-        redeemLicenseKey,
-        consumeWeekDownload,
-        submitPaymentProof,
-        getMyPaymentRequests,
-        adminGetPaymentRequests,
-        adminApprovePaymentRequest,
-        adminMarkPaymentRequestEmailed,
-        adminGetSubscriptions,
-        adminCreateLicenseKey,
-        adminExtendUser,
-        getMyLessonHistory,
-        adminGetLessonHistory,
-        adminMarkLessonHistoryEmailed,
-        recordCreatedWeek,
-        recordDownloadActivity,
-        consumeWeeklyDownload,
-        refreshUser,
-        logout,
-        findAccount,
-        requestPasswordReset,
-        resetPassword,
-        changePassword,
-        getRegistrationNotifications,
-        markNotificationSent,
-        confirmRegistrationNotification,
-        pullWorkspace,
-        pushWorkspace
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   School,
   Mail,
@@ -48,7 +48,7 @@ interface FooterSlideItem {
   preserveFullGraphic?: boolean;
 }
 
-export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
+export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
   authUser,
   schoolSettings,
   currentWeek,
@@ -63,6 +63,8 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
   const isAdmin = isAdminUser(authUser);
   const [bannerConfig, setBannerConfig] = useState<BannerCustomConfig>(DEFAULT_BANNER_CONFIG);
   const [slideIdx, setSlideIdx] = useState<number>(0);
+  const [isFooterVisible, setIsFooterVisible] = useState<boolean>(false);
+  const footerRef = useRef<HTMLElement | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
@@ -130,12 +132,29 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
   }, [slides.length, slideIdx]);
 
   useEffect(() => {
-    if (!bannerConfig.showInFooter || slides.length <= 1) return;
+    const el = footerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsFooterVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsFooterVisible(Boolean(entries[0]?.isIntersecting));
+      },
+      { rootMargin: '120px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!bannerConfig.showInFooter || slides.length <= 1 || !isFooterVisible) return;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       setSlideIdx((prev) => (prev + 1) % slides.length);
     }, 8000);
     return () => window.clearInterval(timer);
-  }, [bannerConfig.showInFooter, slides.length]);
+  }, [bannerConfig.showInFooter, slides.length, isFooterVisible]);
 
   const activeSlide = slides[slideIdx] || slides[0] || null;
   const activeSlideMediaStyle = activeSlide
@@ -155,8 +174,9 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
 
   return (
     <footer
+      ref={footerRef}
       aria-label="Chân trang và thông tin ứng dụng PE SmartPlan GDTC Pro"
-      className="mt-8 pt-4 border-t border-[var(--season-border)] space-y-4 no-print"
+      className="mt-8 pt-4 border-t border-[var(--season-border)] space-y-4 no-print cv-auto"
     >
       {/* Footer Visual Banner (synced with Admin Customizer: Image / GIF / ~5s Video) */}
       {bannerConfig.showInFooter && activeSlide && (
@@ -198,21 +218,12 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
               >
                 <img
                   src={activeSlide.imageUrl}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none select-none"
-                />
-                <img
-                  src={activeSlide.imageUrl}
                   alt={activeSlide.label}
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
                   style={activeSlideMediaStyle}
-                  className="relative z-[1] w-full h-full object-contain drop-shadow-sm"
+                  className="relative z-[1] w-full h-full object-contain"
                 />
               </div>
             ) : (
@@ -400,4 +411,5 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = ({
       </div>
     </footer>
   );
-};
+});
+AppFooterBanner.displayName = 'AppFooterBanner';

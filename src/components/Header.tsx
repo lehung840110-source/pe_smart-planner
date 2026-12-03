@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Images,
   BookOpen,
@@ -79,7 +79,7 @@ const SEASON_ICON_MAP: Record<SeasonThemeId, React.ComponentType<{ className?: s
   dong: Snowflake,
 };
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
   activeTab,
   setActiveTab,
   imageCount,
@@ -152,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [isToolsMenuOpen]);
 
-  const navTabs = getWorkspaceNavTabs(imageCount);
+  const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount), [imageCount]);
 
   const mobileBottomTabs = [
     { id: 'tab-generator', label: 'Sinh GA', icon: Wand2 },
@@ -859,7 +859,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            <div className="overflow-y-auto px-4 py-4 space-y-5">
+            <div className="overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
               {/* 4-Season Theme Picker Grid + Text Size Toggle */}
               <div>
                 <div className="flex items-center justify-between mb-2.5">
@@ -1039,4 +1039,4 @@ export const Header: React.FC<HeaderProps> = ({
       )}
     </>
   );
-};
+});
