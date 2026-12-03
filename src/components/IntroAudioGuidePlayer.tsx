@@ -32,6 +32,11 @@ import {
   IntroVoiceMode
 } from '../data/introAudioScripts';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
+import {
+  getStoredVoiceMode,
+  saveStoredVoiceMode,
+  subscribeVoiceModeChange
+} from '../utils/aiAudioEngine';
 
 export interface IntroAudioGuidePlayerHandle {
   playCurrentTrack: () => void;
@@ -152,7 +157,7 @@ function formatSeconds(sec: number): string {
 export const IntroAudioGuidePlayer = React.memo(
   forwardRef<IntroAudioGuidePlayerHandle, IntroAudioGuidePlayerProps>(
     function IntroAudioGuidePlayerInner({ playTriggerNonce = 0, showToast }, ref) {
-      const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>('female');
+      const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>(() => getStoredVoiceMode());
       const [activeChapterId, setActiveChapterId] = useState<IntroAudioChapter['id']>('overview');
       const [playbackRate, setPlaybackRate] = useState<number>(1.0);
       const [autoPlayNext, setAutoPlayNext] = useState<boolean>(true);
@@ -921,6 +926,13 @@ export const IntroAudioGuidePlayer = React.memo(
         [loadAndPlayTrack]
       );
 
+      // Sync voice mode changes made in other tabs
+      useEffect(() => {
+        return subscribeVoiceModeChange((nextVoice) => {
+          setVoiceMode(nextVoice);
+        });
+      }, []);
+
       // Backward-compatible fallback for playTriggerNonce prop
       useEffect(() => {
         if (playTriggerNonce > 0 && playTriggerNonce !== lastHandledTriggerRef.current) {
@@ -969,6 +981,7 @@ export const IntroAudioGuidePlayer = React.memo(
         setDuration(0);
         setErrorMessage(null);
         setVoiceMode(nextVoice);
+        saveStoredVoiceMode(nextVoice);
         if (wasPlaying) {
           loadAndPlayTrack(activeChapterId, nextVoice);
         }

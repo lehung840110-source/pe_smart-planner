@@ -10,6 +10,7 @@ import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay'
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
 import { AppFooterBanner } from './components/AppFooterBanner';
 import { FloatingMiniAudioBar } from './components/FloatingMiniAudioBar';
+import { TabAudioGuideBar } from './components/TabAudioGuideBar';
 import {
   FormationDiagram,
   CUSTOM_FORMATIONS_CHANGED_EVENT,
@@ -4065,6 +4066,10 @@ export default function App() {
           authUser={authUser}
           authToken={authToken}
         />
+
+        {activeTab !== 'tab-intro' && (
+          <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
+        )}
 
         <div key={activeTab} className={`flex-1 flex flex-col transition-opacity duration-150 ${isTabPending ? 'opacity-85' : 'opacity-100'}`}>
         <Suspense

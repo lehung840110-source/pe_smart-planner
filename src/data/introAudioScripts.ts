@@ -6,8 +6,22 @@ export interface IntroDialogueTurn {
   text: string;
 }
 
+export type IntroChapterId = 'overview' | 'highlights' | 'quick_guide' | 'tips';
+
+export type TabGuideChapterId =
+  | 'tab_scan'
+  | 'tab_img_library'
+  | 'tab_extract'
+  | 'tab_library'
+  | 'tab_generator'
+  | 'tab_export'
+  | 'tab_template_lab'
+  | 'tab_feedback';
+
+export type AudioGuideChapterId = IntroChapterId | TabGuideChapterId;
+
 export interface IntroAudioChapter {
-  id: 'overview' | 'highlights' | 'quick_guide' | 'tips';
+  id: IntroChapterId;
   order: number;
   title: string;
   shortTitle: string;
@@ -17,11 +31,26 @@ export interface IntroAudioChapter {
   dialogueTurns: IntroDialogueTurn[];
 }
 
+export interface TabAudioGuideChapter {
+  id: TabGuideChapterId;
+  tabId: string;
+  stepNumber: string;
+  title: string;
+  shortTitle: string;
+  estimatedDuration: string;
+  summary: string;
+  monologueText: string;
+  dialogueTurns: IntroDialogueTurn[];
+}
+
+export type AnyAudioGuideChapter = IntroAudioChapter | TabAudioGuideChapter;
+
 export const INTRO_AUDIO_SCRIPT_VERSION = 'v1';
 
 export const INTRO_VOICE_OPTIONS: Array<{
   id: IntroVoiceMode;
   label: string;
+  shortLabel: string;
   persona: string;
   badge: string;
   description: string;
@@ -29,6 +58,7 @@ export const INTRO_VOICE_OPTIONS: Array<{
   {
     id: 'female',
     label: 'Giọng Nữ (25–30 tuổi)',
+    shortLabel: 'Nữ',
     persona: 'Minh Anh',
     badge: 'Trong trẻo · Tự nhiên',
     description: 'Giọng nữ trẻ 26 tuổi, phát âm tiếng Việt rõ ràng, truyền cảm, tốc độ vừa phải dễ nghe.'
@@ -36,6 +66,7 @@ export const INTRO_VOICE_OPTIONS: Array<{
   {
     id: 'male',
     label: 'Giọng Nam (25–30 tuổi)',
+    shortLabel: 'Nam',
     persona: 'Quốc Bảo',
     badge: 'Trầm ấm · Mạch lạc',
     description: 'Giọng nam trẻ 28 tuổi, trầm ấm, tự tin, nhấn nhá rõ ý theo phong cách hướng dẫn chuyên nghiệp.'
@@ -43,6 +74,7 @@ export const INTRO_VOICE_OPTIONS: Array<{
   {
     id: 'dialogue',
     label: 'Đối thoại Nam – Nữ',
+    shortLabel: '2 giọng',
     persona: 'Minh Anh & Quốc Bảo',
     badge: 'Podcast 2 giọng',
     description: 'Hai giọng nam và nữ độ tuổi 25–30 trao đổi tự nhiên như chương trình phát thanh hướng dẫn nhanh.'
@@ -180,6 +212,269 @@ export const INTRO_AUDIO_CHAPTERS: IntroAudioChapter[] = [
   }
 ];
 
-export function getIntroAudioChapter(chapterId: string): IntroAudioChapter | undefined {
-  return INTRO_AUDIO_CHAPTERS.find((c) => c.id === chapterId);
+export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
+  {
+    id: 'tab_scan',
+    tabId: 'tab-scan',
+    stepNumber: '1',
+    title: 'Hướng dẫn thao tác Tab 1: Quét & Bóc Tách Ảnh SGK',
+    shortTitle: 'Tab 1 · Quét SGK',
+    estimatedDuration: '~35 giây',
+    summary: 'Tải file PDF/ảnh sách giáo khoa, khoanh vùng cắt động tác và phân đúng 6 nhóm ảnh.',
+    monologueText:
+      'Chào thầy cô đến với Tab một, Quét và Bóc tách ảnh sách giáo khoa. Để bổ sung tranh minh họa mới, thầy cô làm theo ba bước gọn nhẹ sau. Bước một: Bấm chọn tệp Pê Đê Ép sách giáo khoa điện tử hoặc tải ảnh trang sách lên màn hình. Bước hai: Dùng chuột hoặc ngón tay khoanh trực tiếp khung hình động tác cần lấy, sau đó đặt tên động tác và chọn đúng khối lớp cùng phân loại trong sáu thư mục như Khởi động, Hình thành kiến thức, Luyện tập, Trò chơi hay Hồi tĩnh. Bước ba: Bấm lưu vào kho ảnh, hoặc dùng nút làm sạch nền thông minh để ảnh sắc nét trước khi tự động gắn vào giáo án.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Chào thầy cô! Ở Tab một Quét sách giáo khoa này, nếu muốn tự cắt thêm tranh động tác riêng thì thao tác ra sao hả Quốc Bảo?'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Rất đơn giản Minh Anh! Bước một, thầy cô tải trang ảnh hoặc file Pê Đê Ép sách giáo khoa lên. Bước hai, kéo khung khoanh đúng hình động tác muốn cắt.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Nhớ chọn đúng khối lớp và một trong sáu nhóm phân loại như Khởi động, Luyện tập hay Trò chơi để lúc sinh giáo án hệ thống ghép chuẩn xác nhé thầy cô.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Cuối cùng bấm Lưu ảnh là tranh sẽ vào thẳng Thư viện ảnh, sẵn sàng chèn vào mọi tiết dạy luôn!'
+      }
+    ]
+  },
+  {
+    id: 'tab_img_library',
+    tabId: 'tab-img-library',
+    stepNumber: '2',
+    title: 'Hướng dẫn thao tác Tab 2: Thư Viện Ảnh SGK',
+    shortTitle: 'Tab 2 · Thư viện Ảnh',
+    estimatedDuration: '~35 giây',
+    summary: 'Lọc ảnh theo khối lớp và phân mục, tìm kiếm nhanh, tải ảnh mới hoặc dọn ảnh thừa.',
+    monologueText:
+      'Đây là Tab hai, Thư viện ảnh sách giáo khoa với hơn ba trăm hình ảnh kỹ thuật chuẩn đã phân sẵn cho năm khối. Để tìm ảnh nhanh, thầy cô chọn bộ lọc theo Khối lớp từ Khối một đến Khối năm, lọc theo nhóm hoạt động hoặc gõ tên động tác vào ô tìm kiếm phía trên. Thầy cô có thể bấm tải lên ảnh mới từ máy tính, điện thoại, chỉnh sửa lại tên gọi và thẻ phân loại, hoặc xóa những ảnh không dùng nữa. Mọi ảnh thầy cô thêm vào đây đều được lưu an toàn và tự động gợi ý khi soạn giáo án ở Tab năm.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Tab hai này là kho báu tranh kỹ thuật với hơn ba trăm ảnh sẵn cho cả năm khối rồi. Thầy cô tìm nhanh bằng cách nào cho đỡ phải cuộn dài nhỉ?'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Thầy cô chỉ cần bấm lọc đúng Khối lớp ở thanh trên cùng, chọn nhóm hoạt động như Khởi động hay Trò chơi, hoặc gõ vài chữ tên động tác vào ô tìm kiếm là hiện ra ngay.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thầy cô cũng có thể tải thêm ảnh riêng từ điện thoại, sửa lại tên thẻ hoặc xóa bớt ảnh trùng ngay trên từng khung hình.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Mọi thay đổi đều đồng bộ tức thì sang phần sinh giáo án, rất gọn và dễ quản lý!'
+      }
+    ]
+  },
+  {
+    id: 'tab_extract',
+    tabId: 'tab-extract',
+    stepNumber: '3',
+    title: 'Hướng dẫn thao tác Tab 3: Giáo Án Mẫu & Sửa Trực Tiếp',
+    shortTitle: 'Tab 3 · Giáo án Mẫu',
+    estimatedDuration: '~35 giây',
+    summary: 'Mở giáo án chuẩn theo khối, tinh chỉnh từng hoạt động mẫu và lưu thành chuẩn riêng của bạn.',
+    monologueText:
+      'Chào thầy cô đến với Tab ba, Giáo án mẫu và sửa trực tiếp. Đây là nơi thầy cô xem và tùy biến bộ khung mẫu chuẩn Công văn năm năm một hai trước khi sinh bài hàng loạt. Thầy cô hãy chọn khối lớp hoặc nạp một tệp giáo án mẫu Word, Pê Đê Ép của nhà trường vào hệ thống. Sau đó, bấm trực tiếp vào từng ô nội dung hoạt động của giáo viên và học sinh để chỉnh sửa câu chữ theo phong cách riêng của mình. Khi ưng ý, bấm lưu mẫu để các tuần sau hệ thống kế thừa đúng định dạng và cách diễn đạt mà thầy cô mong muốn.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Nhiều thầy cô muốn giáo án mang đúng dấu ấn câu chữ và quy chuẩn riêng của trường mình. Tab ba Giáo án mẫu này giải quyết đúng nhu cầu đó luôn!'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Đúng vậy! Thầy cô chỉ cần mở bộ mẫu theo khối hoặc nạp file mẫu sẵn có của trường, rồi bấm trực tiếp vào từng ô cột để sửa lời dẫn của giáo viên và học sinh.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Sửa xong thầy cô nhớ bấm Lưu lại nhé, các tuần sau khi sinh giáo án hệ thống sẽ tự động kế thừa cấu trúc và lời văn chuẩn ấy.'
+      }
+    ]
+  },
+  {
+    id: 'tab_library',
+    tabId: 'tab-library',
+    stepNumber: '4',
+    title: 'Hướng dẫn thao tác Tab 4: Thư Viện Kịch Bản Giảng Dạy',
+    shortTitle: 'Tab 4 · Kịch bản',
+    estimatedDuration: '~35 giây',
+    summary: 'Tra cứu, thêm mới và chỉnh sửa kịch bản khởi động, trò chơi vận động, hồi tĩnh dùng lại nhiều lần.',
+    monologueText:
+      'Đây là Tab bốn, Thư viện kịch bản giảng dạy dùng chung. Tại đây lưu sẵn các kịch bản chi tiết cho phần Khởi động, Trò chơi vận động, Bài tập thể lực và Hồi tĩnh để thầy cô tái sử dụng xuyên suốt cả năm học. Thầy cô có thể lọc theo loại hoạt động hoặc khối lớp, bấm vào nút thêm kịch bản mới để nhập các trò chơi sở trường của mình, hoặc sửa trực tiếp luật chơi, đội hình và định lượng thời gian. Mỗi khi chỉnh sửa xong, kịch bản mới sẽ sẵn sàng để chèn nhanh vào giáo án ở Tab năm và Tab sáu.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Trong giờ Thể chất có rất nhiều trò chơi vận động và bài khởi động quen thuộc lặp lại giữa các khối. Tab bốn Thư viện kịch bản giúp ích thế nào hả Minh Anh?'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Thay vì gõ đi gõ lại mỗi tuần, thầy cô chỉ cần lưu sẵn trò chơi, bài khởi động hay bài hồi tĩnh tâm đắc vào đây một lần duy nhất.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thầy cô có thể lọc nhanh theo nhóm, bấm Thêm kịch bản mới hoặc sửa trực tiếp luật chơi và thời lượng ngay tại chỗ, rồi gọi ra chèn vào giáo án chỉ bằng một chạm!'
+      }
+    ]
+  },
+  {
+    id: 'tab_generator',
+    tabId: 'tab-generator',
+    stepNumber: '5',
+    title: 'Hướng dẫn thao tác Tab 5: Sinh Giáo Án Tuần Mới',
+    shortTitle: 'Tab 5 · Sinh Giáo án',
+    estimatedDuration: '~45 giây',
+    summary: 'Chọn tuần tự nhảy tiết PPCT, tick đồng loạt 3 khối hoặc 5 khối, sinh bài và sửa nhanh hàng loạt.',
+    monologueText:
+      'Chào thầy cô đến với Tab năm, trái tim của ứng dụng — Sinh Giáo Án Tuần Mới. Để soạn nhanh trọn tuần, thầy cô làm đúng ba bước sau. Bước một: Chọn Tuần học từ tuần một đến tuần ba mươi lăm ở thanh trên cùng; hệ thống sẽ tự động nhảy chính xác số tiết phân phối chương trình và tên bài sách giáo khoa cho tất cả các khối. Bước hai: Bấm nút chọn nhanh nhóm ba khối hoặc cả năm khối mà thầy cô đang giảng dạy, rồi bấm nút Sinh đồng loạt để tạo đầy đủ bảng bốn cột kèm ảnh kỹ thuật và sơ đồ đội hình. Bước ba: Nếu cần sửa chung phần khởi động, hồi tĩnh hoặc tìm và thay thế từ ngữ cho nhiều khối cùng lúc, hãy mở khung Chỉnh sửa đồng loạt ngay bên dưới rồi chuyển sang Tab sáu để xuất bản in.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Tab năm Sinh Giáo Án là nơi thầy cô thao tác nhiều nhất mỗi tuần. Điểm sướng nhất ở bản mới này là gì Quốc Bảo nhỉ?'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thứ nhất là chỉ cần chọn Tuần học, ứng dụng tự động nhảy đúng số tiết phân phối chương trình và tên bài của cả năm khối, không lo lệch tiết.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Thứ hai là có nút tick chọn nhanh ba khối hoặc cả năm khối, bấm một lần Sinh đồng loạt là ra đủ toàn bộ mười tiết trong tuần kèm ảnh động tác và sơ đồ!'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Và nếu muốn sửa chung phần khởi động hay thay thế cụm từ trên nhiều khối một lúc, thầy cô chỉ việc dùng bảng Sửa đồng loạt ngay trong tab này là xong gọn!'
+      }
+    ]
+  },
+  {
+    id: 'tab_export',
+    tabId: 'tab-export',
+    stepNumber: '6',
+    title: 'Hướng dẫn thao tác Tab 6: Xem Trước, Xuất Word & In A4',
+    shortTitle: 'Tab 6 · Xem & In Word',
+    estimatedDuration: '~40 giây',
+    summary: 'Rà soát bảng lịch tuần 7 cột, sửa trực tiếp trên bản xem trước, lưu thư viện và xuất Word/PDF A4.',
+    monologueText:
+      'Đây là Tab sáu, Xem trước, Xuất tệp Word và In khổ A bốn. Tại đây thầy cô sẽ nhìn thấy toàn bộ giáo án hoàn chỉnh giống hệt bản in nộp Ban giám hiệu, bao gồm bảng kế hoạch dạy học chung bảy cột và chi tiết từng tiết dạy. Thầy cô có thể bấm thẳng vào bất kỳ đoạn chữ, ảnh minh họa hay sơ đồ nào để chỉnh sửa trực tiếp, đổi ảnh khác hoặc vẽ lại sơ đồ đội hình ngay trên bản xem trước. Khi đã ưng ý, đừng quên bấm Lưu vào Thư viện ba mươi lăm tuần để lưu trữ lâu dài, sau đó bấm Xuất tệp Word hoặc In Pê Đê Ép khổ A bốn chuẩn căn lề.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Sau khi sinh bài ở Tab năm xong, sang Tab sáu Xem và In Word này thầy cô cần chú ý ba nút quan trọng nhất nào Minh Anh?'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Đầu tiên là thầy cô có thể bấm trực tiếp lên bảng xem trước để sửa nhanh câu chữ, đổi ảnh kỹ thuật hoặc chỉnh lại lịch tuần bảy cột ngay tại chỗ.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thứ hai là bấm nút Lưu tuần để cất giáo án gọn gàng vào Thư viện ba mươi lăm tuần, cần mở lại hay đối chiếu rất tiện.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Và cuối cùng là bấm Xuất file Word hoặc In Pê Đê Ép khổ A bốn sắc nét để gửi ký duyệt ngay lập tức!'
+      }
+    ]
+  },
+  {
+    id: 'tab_template_lab',
+    tabId: 'tab-template-lab',
+    stepNumber: '7',
+    title: 'Hướng dẫn thao tác Tab 7: Thử Nghiệm Mẫu Giáo Án Riêng',
+    shortTitle: 'Tab 7 · Thử mẫu riêng',
+    estimatedDuration: '~35 giây',
+    summary: 'Tải giáo án Word/PDF của trường để phân tích cấu trúc bố cục và áp dụng thử không ảnh hưởng bản gốc.',
+    monologueText:
+      'Chào thầy cô đến với Tab bảy, Phòng thử nghiệm mẫu giáo án riêng. Nếu tổ chuyên môn hoặc nhà trường có biểu mẫu trình bày giáo án đặc thù khác với mẫu mặc định, thầy cô hãy tải tệp Word hoặc Pê Đê Ép mẫu của trường vào đây. Hệ thống sẽ tự động đọc hiểu cấu trúc tiêu đề, số cột bảng và bố cục ký duyệt để tạo thành một bản thiết kế mẫu mới của riêng bạn. Thầy cô có thể xem thử kết quả ngay trên màn hình và bấm Áp dụng mẫu này cho toàn ứng dụng mà hoàn toàn không làm ảnh hưởng đến dữ liệu giáo án cũ.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Quốc Bảo ơi, nếu trường của thầy cô yêu cầu khung bảng hay tiêu đề giáo án hơi khác một chút thì Tab bảy này giúp được gì?'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Quá chuẩn luôn Minh Anh! Thầy cô chỉ cần tải một file giáo án mẫu Word hoặc Pê Đê Ép của trường vào Tab bảy này.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Hệ thống sẽ tự động phân tích bố cục cột và khung ký duyệt để thầy cô xem thử trực tiếp. Ưng ý rồi mới bấm Áp dụng, rất an toàn vì không làm hỏng bản gốc!'
+      }
+    ]
+  },
+  {
+    id: 'tab_feedback',
+    tabId: 'tab-feedback',
+    stepNumber: '8',
+    title: 'Hướng dẫn thao tác Tab 8: Đánh Giá & Góp Ý',
+    shortTitle: 'Tab 8 · Góp ý',
+    estimatedDuration: '~30 giây',
+    summary: 'Đánh giá mức độ hài lòng, gửi báo lỗi nhanh hoặc đề xuất tính năng mới trực tiếp tới tác giả.',
+    monologueText:
+      'Đây là Tab tám, Đánh giá và Góp ý gửi trực tiếp tới tác giả Lê Quốc Hưng. Nếu trong quá trình soạn giảng thầy cô gặp bất kỳ lỗi nhỏ nào, thiếu hình ảnh động tác, hay muốn đề xuất thêm tính năng mới cho bộ môn Giáo dục Thể chất, hãy chọn mức đánh giá sao, nhập ngắn gọn nội dung góp ý rồi bấm Gửi phản hồi. Mọi ý kiến đóng góp của thầy cô đều được ghi nhận để nâng cấp PE SmartPlan ngày càng thông minh và sát thực tế giảng dạy hơn. Cảm ơn quý thầy cô đã đồng hành!',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Cuối cùng là Tab tám Đánh giá và Góp ý. Trong quá trình sử dụng, nếu thầy cô muốn đề xuất thêm tính năng hay báo lỗi nhỏ thì cứ gửi ngay tại đây.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Thầy cô chỉ cần chọn số sao đánh giá, viết vài dòng góp ý hoặc mô tả nhu cầu rồi bấm Gửi phản hồi là thông tin sẽ tới thẳng tác giả Lê Quốc Hưng để sớm cập nhật trong bản tiếp theo.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Chúc quý thầy cô sử dụng PE SmartPlan thật thuận tay và tiết kiệm thật nhiều thời gian soạn bài!'
+      }
+    ]
+  }
+];
+
+export const TAB_ID_TO_AUDIO_CHAPTER_MAP: Record<string, TabAudioGuideChapter> =
+  TAB_AUDIO_GUIDE_CHAPTERS.reduce(
+    (acc, ch) => {
+      acc[ch.tabId] = ch;
+      return acc;
+    },
+    {} as Record<string, TabAudioGuideChapter>
+  );
+
+export function getTabAudioGuideChapter(tabId: string): TabAudioGuideChapter | undefined {
+  return TAB_ID_TO_AUDIO_CHAPTER_MAP[tabId];
+}
+
+export function getIntroAudioChapter(chapterId: string): AnyAudioGuideChapter | undefined {
+  return (
+    INTRO_AUDIO_CHAPTERS.find((c) => c.id === chapterId) ||
+    TAB_AUDIO_GUIDE_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId)
+  );
 }
