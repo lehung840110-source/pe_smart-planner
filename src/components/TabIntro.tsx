@@ -44,12 +44,14 @@ import {
   Settings,
   FlaskConical,
   Phone,
-  ExternalLink
+  ExternalLink,
+  Headphones
 } from 'lucide-react';
 import { IntroSlideDeck, IntroSlideLiveStats } from './IntroSlideDeck';
 import { DonationSupportCard } from './DonationSupportCard';
 import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuideSection';
+import { IntroAudioGuidePlayer } from './IntroAudioGuidePlayer';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -108,7 +110,13 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     'gdtc_tab_intro_tools_open',
     false
   );
+  const [audioPlayTrigger, setAudioPlayTrigger] = useState<number>(0);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const handleJumpAndPlayAudioGuide = () => {
+    document.getElementById('intro-ai-audio-guide')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setAudioPlayTrigger((n) => n + 1);
+  };
 
   const handleJumpAndPlayIntroVideo = () => {
     document.getElementById('intro-video-showcase')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -432,6 +440,17 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  handleJumpAndPlayAudioGuide();
+                  closeOnMobile();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-bold flex items-center gap-2 transition"
+              >
+                <Headphones className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Nghe AI Đọc Giới Thiệu (Nam/Nữ)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   scrollToIntroSection('intro-detailed-handbook');
                   closeOnMobile();
                 }}
@@ -546,6 +565,15 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               </button>
               <button
                 type="button"
+                onClick={handleJumpAndPlayAudioGuide}
+                className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
+                title="Nghe trợ lý AI đọc trang giới thiệu và hướng dẫn nhanh bằng giọng Nam/Nữ tiếng Việt"
+              >
+                <Headphones className="w-4 h-4 shrink-0" />
+                <span>Nghe AI Giới Thiệu (Nam/Nữ)</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToIntroSection('intro-detailed-handbook')}
                 className="bg-blue-500/90 hover:bg-blue-500 text-white border border-blue-300/40 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
               >
@@ -639,6 +667,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 1A. AI Vietnamese Audio Guide Player (Female / Male 25–30 & Dual-Speaker Podcast) */}
+      <IntroAudioGuidePlayer
+        playTriggerNonce={audioPlayTrigger}
+        showToast={showToast}
+      />
 
       {/* 1U. Integrated Detailed User Guide (9-page PDF + Updated 2.0 Features) */}
       <DetailedUserGuideSection
