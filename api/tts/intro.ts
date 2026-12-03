@@ -3,10 +3,16 @@ import {
   getIntroAudioChapter,
   INTRO_AUDIO_SCRIPT_VERSION,
   IntroVoiceMode
-} from '../../src/data/introAudioScripts';
+} from '../../src/data/introAudioScripts.js';
+
+export const maxDuration = 60;
 
 // Dedicated module-scope Gemini TTS client (v1beta required for speechMetadata & speechConfig)
-const apiKey = process.env.GEMINI_API_KEY;
+const apiKey =
+  process.env.GEMINI_API_KEY ||
+  process.env.GOOGLE_API_KEY ||
+  process.env.VITE_GEMINI_API_KEY;
+
 const ttsAi =
   apiKey && apiKey !== 'MY_GEMINI_API_KEY'
     ? new GoogleGenAI({
@@ -23,34 +29,70 @@ const ttsAi =
 const ttsMemoryCache = new Map<string, { wav: Buffer; createdAt: number }>();
 const ttsInFlight = new Map<string, Promise<Buffer>>();
 
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST' && req.method !== 'GET') {
-    res.setHeader('Allow', 'GET, POST');
-    return res.status(405).json({ error: 'Method Not Allowed' });
-  }
+function createWavBufferFromPcm(
+  pcmData: Buffer,
+  sampleRate = 24000,
+  numChannels = 1,
+  bitsPerSample = 16
+): Buffer {
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmData.length, 40);
+  return Buffer.concat([header, pcmData]);
+}
 
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+async function handleIntroTts(request: Request): Promise<Response> {
   try {
-    const body =
-      req.method === 'POST'
-        ? typeof req.body === 'string'
-          ? JSON.parse(req.body)
-          : req.body || {}
-        : {};
-    const chapterId = String(body.chapterId || req.query?.chapterId || 'overview');
-    const voiceMode = String(body.voiceMode || req.query?.voiceMode || 'female') as IntroVoiceMode;
+    const url = new URL(request.url);
+    let body: Record<string, any> = {};
+    if (request.method === 'POST') {
+      try {
+        body = (await request.json()) || {};
+      } catch {
+        body = {};
+      }
+    }
+
+    const chapterId = String(body.chapterId || url.searchParams.get('chapterId') || 'overview');
+    const voiceMode = String(
+      body.voiceMode || url.searchParams.get('voiceMode') || 'female'
+    ) as IntroVoiceMode;
 
     if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
-      return res.status(400).json({ error: 'Chế độ giọng đọc không hợp lệ.' });
+      return jsonResponse({ error: 'Chế độ giọng đọc không hợp lệ.' }, 400);
     }
 
     const chapter = getIntroAudioChapter(chapterId);
     if (!chapter) {
-      return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
+      return jsonResponse({ error: 'Không tìm thấy mục nội dung cần đọc.' }, 404);
     }
 
     const wantsBinaryWav =
-      String(req.headers?.accept || '').includes('audio/wav') ||
-      String(req.query?.format || body.format || '').toLowerCase() === 'wav';
+      (request.headers.get('accept') || '').includes('audio/wav') ||
+      String(url.searchParams.get('format') || body.format || '').toLowerCase() === 'wav';
 
     const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
     let wavBuf = ttsMemoryCache.get(cacheKey)?.wav || null;
@@ -63,9 +105,13 @@ export default async function handler(req: any, res: any) {
         cached = true;
       } else {
         if (!ttsAi) {
-          return res.status(503).json({
-            error: 'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
-          });
+          return jsonResponse(
+            {
+              error:
+                'Chưa cấu hình biến môi trường GEMINI_API_KEY trên Vercel (Vào Vercel → Settings → Environment Variables → thêm GEMINI_API_KEY rồi Redeploy).'
+            },
+            503
+          );
         }
 
         const job = (async () => {
@@ -149,9 +195,13 @@ export default async function handler(req: any, res: any) {
             err.status = 502;
             throw err;
           }
-          const buf = Buffer.from(base64Audio, 'base64');
-          ttsMemoryCache.set(cacheKey, { wav: buf, createdAt: Date.now() });
-          return buf;
+          const rawBuf = Buffer.from(base64Audio, 'base64');
+          const finalWav =
+            rawBuf.length > 44 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF'
+              ? rawBuf
+              : createWavBufferFromPcm(rawBuf, 24000, 1, 16);
+          ttsMemoryCache.set(cacheKey, { wav: finalWav, createdAt: Date.now() });
+          return finalWav;
         })();
 
         ttsInFlight.set(cacheKey, job);
@@ -164,14 +214,18 @@ export default async function handler(req: any, res: any) {
     }
 
     if (wantsBinaryWav) {
-      res.setHeader('Content-Type', 'audio/wav');
-      res.setHeader('Content-Length', String(wavBuf.length));
-      res.setHeader('X-Audio-Cached', cached ? '1' : '0');
-      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800');
-      return res.status(200).send(wavBuf);
+      return new Response(new Uint8Array(wavBuf), {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Content-Length': String(wavBuf.length),
+          'X-Audio-Cached': cached ? '1' : '0',
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'
+        }
+      });
     }
 
-    return res.status(200).json({
+    return jsonResponse({
       success: true,
       chapterId: chapter.id,
       voiceMode,
@@ -183,12 +237,22 @@ export default async function handler(req: any, res: any) {
     const status = Number(err?.status || err?.code) || 500;
     const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
     if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
-      return res.status(429).json({
-        error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.'
-      });
+      return jsonResponse(
+        { error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.' },
+        429
+      );
     }
-    return res.status(status >= 400 && status < 600 ? status : 500).json({
-      error: `Không thể tạo giọng đọc AI: ${msg}`
-    });
+    return jsonResponse(
+      { error: `Không thể tạo giọng đọc AI: ${msg}` },
+      status >= 400 && status < 600 ? status : 500
+    );
   }
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return handleIntroTts(request);
+}
+
+export async function POST(request: Request): Promise<Response> {
+  return handleIntroTts(request);
 }

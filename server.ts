@@ -307,7 +307,7 @@ async function getOrGenerateIntroWav(
 }
 
 // API: Streaming PCM TTS cho trang Giới thiệu & Hướng dẫn nhanh (phát âm thanh ngay sau ~1 giây!)
-app.post('/api/tts/intro/stream', async (req: Request, res: Response) => {
+app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request, res: Response) => {
   try {
     const chapterId = String(req.body?.chapterId || 'overview');
     const voiceMode = String(req.body?.voiceMode || 'female') as IntroVoiceMode;

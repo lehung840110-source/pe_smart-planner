@@ -578,7 +578,7 @@ export const IntroAudioGuidePlayer = React.memo(
             }, STREAM_FIRST_CHUNK_TIMEOUT_MS);
 
             try {
-              const streamResp = await fetch('/api/tts/intro/stream', {
+              const streamResp = await fetch('/api/tts/intro-stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -593,23 +593,29 @@ export const IntroAudioGuidePlayer = React.memo(
                 return;
               }
 
-              // If server returned a clear API error (e.g. 429 / 503), surface it immediately
-              if (!streamResp.ok && streamResp.status !== 404) {
+              // Surface explicit client/quota/config errors (400/429/503) immediately;
+              // fall back to /api/tts/intro if stream route hits 404 or transient 5xx/504 on serverless
+              if (!streamResp.ok) {
                 window.clearTimeout(firstChunkTimer);
-                const errData = await streamResp.json().catch(() => ({}));
-                throw new Error(errData?.error || 'Không thể tạo giọng đọc AI lúc này.');
-              }
-
-              const isPcmStream =
-                streamResp.ok &&
-                Boolean(streamResp.body) &&
-                (streamResp.headers.get('x-audio-format') === 'pcm-s16le' ||
-                  (streamResp.headers.get('content-type') || '').includes('application/octet-stream'));
-
-              if (!isPcmStream || !streamResp.body) {
-                window.clearTimeout(firstChunkTimer);
+                const errData = await streamResp.json().catch(() => null);
+                if (
+                  streamResp.status === 429 ||
+                  streamResp.status === 503 ||
+                  streamResp.status === 400
+                ) {
+                  throw new Error(errData?.error || 'Không thể tạo giọng đọc AI lúc này.');
+                }
                 shouldFallbackToWav = true;
               } else {
+                const isPcmStream =
+                  Boolean(streamResp.body) &&
+                  (streamResp.headers.get('x-audio-format') === 'pcm-s16le' ||
+                    (streamResp.headers.get('content-type') || '').includes('application/octet-stream'));
+
+                if (!isPcmStream || !streamResp.body) {
+                  window.clearTimeout(firstChunkTimer);
+                  shouldFallbackToWav = true;
+                } else {
                 const sampleRate =
                   Number(streamResp.headers.get('x-audio-sample-rate')) || STREAM_SAMPLE_RATE;
                 const reader = streamResp.body.getReader();
@@ -779,6 +785,7 @@ export const IntroAudioGuidePlayer = React.memo(
                     finishStreamPlayback();
                   }
                   return;
+                }
                 }
               }
             } catch (streamErr: any) {
