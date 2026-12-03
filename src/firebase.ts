@@ -6,12 +6,36 @@ import {
   browserPopupRedirectResolver,
   User
 } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  doc,
+  getDocFromServer,
+  Firestore,
+  FirestoreSettings
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreDb(): Firestore {
+  const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
+    localCache: memoryLocalCache(),
+    experimentalForceLongPolling: true,
+    useFetchStreams: false,
+    experimentalLongPollingOptions: {
+      timeoutSeconds: 15,
+    },
+  };
+  try {
+    return initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
 
 export const ADMIN_CLOUD_EMAIL = 'lehung840110@gmail.com';
@@ -73,6 +97,7 @@ let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

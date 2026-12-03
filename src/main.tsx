@@ -7,12 +7,23 @@ import { AppConfigProvider } from './contexts/AppConfigContext';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
-    immediate: true,
-    onRegisterError(error) {
-      console.warn('PWA service worker registration skipped:', error);
-    },
-  });
+  if (import.meta.env.PROD) {
+    registerSW({
+      immediate: true,
+      onRegisterError(error) {
+        console.warn('PWA service worker registration skipped:', error);
+      },
+    });
+  } else {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => {
+          reg.unregister().catch(() => {});
+        });
+      })
+      .catch(() => {});
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

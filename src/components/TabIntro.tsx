@@ -51,7 +51,7 @@ import { IntroSlideDeck, IntroSlideLiveStats } from './IntroSlideDeck';
 import { DonationSupportCard } from './DonationSupportCard';
 import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuideSection';
-import { IntroAudioGuidePlayer } from './IntroAudioGuidePlayer';
+import { IntroAudioGuidePlayer, IntroAudioGuidePlayerHandle } from './IntroAudioGuidePlayer';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -110,12 +110,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     'gdtc_tab_intro_tools_open',
     false
   );
-  const [audioPlayTrigger, setAudioPlayTrigger] = useState<number>(0);
+  const audioGuideRef = useRef<IntroAudioGuidePlayerHandle | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const handleJumpAndPlayAudioGuide = () => {
     document.getElementById('intro-ai-audio-guide')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setAudioPlayTrigger((n) => n + 1);
+    audioGuideRef.current?.playCurrentTrack();
   };
 
   const handleJumpAndPlayIntroVideo = () => {
@@ -670,7 +670,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
       {/* 1A. AI Vietnamese Audio Guide Player (Female / Male 25–30 & Dual-Speaker Podcast) */}
       <IntroAudioGuidePlayer
-        playTriggerNonce={audioPlayTrigger}
+        ref={audioGuideRef}
         showToast={showToast}
       />
 

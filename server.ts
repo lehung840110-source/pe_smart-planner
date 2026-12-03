@@ -80,6 +80,10 @@ app.use(
   compression({
     threshold: 1024,
     level: 6,
+    filter: (req, res) => {
+      if (req.path.startsWith('/api/tts/')) return false;
+      return compression.filter(req, res);
+    }
   })
 );
 app.use(express.json({ limit: '25mb' }));
@@ -109,10 +113,201 @@ if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
   });
 }
 
-const introTtsCache = new Map<string, { audioBase64: string; mimeType: string; createdAt: number }>();
+const INTRO_TTS_CACHE_DIR = path.join(__dirname, '.cache', 'intro-tts');
+const introTtsWavCache = new Map<string, { wav: Buffer; mimeType: string; createdAt: number }>();
+const introTtsInFlight = new Map<string, Promise<Buffer>>();
 
-// API: Đọc trang Giới thiệu & Hướng dẫn nhanh bằng giọng AI tiếng Việt (Nam/Nữ 25–30 tuổi & Đối thoại 2 giọng)
-app.post('/api/tts/intro', async (req: Request, res: Response) => {
+function createWavBufferFromPcm(
+  pcmData: Buffer,
+  sampleRate = 24000,
+  numChannels = 1,
+  bitsPerSample = 16
+): Buffer {
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmData.length, 40);
+  return Buffer.concat([header, pcmData]);
+}
+
+function getIntroTtsDiskPath(cacheKey: string): string {
+  const safeKey = cacheKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(INTRO_TTS_CACHE_DIR, `${safeKey}.wav`);
+}
+
+function readCachedIntroWav(cacheKey: string): Buffer | null {
+  const mem = introTtsWavCache.get(cacheKey);
+  if (mem) return mem.wav;
+  try {
+    const filePath = getIntroTtsDiskPath(cacheKey);
+    if (fs.existsSync(filePath)) {
+      const wav = fs.readFileSync(filePath);
+      if (wav.length > 44 && wav.subarray(0, 4).toString('ascii') === 'RIFF') {
+        introTtsWavCache.set(cacheKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
+        return wav;
+      }
+    }
+  } catch {
+    // ignore disk cache read errors
+  }
+  return null;
+}
+
+function saveCachedIntroWav(cacheKey: string, wav: Buffer): void {
+  if (!wav || wav.length <= 44) return;
+  introTtsWavCache.set(cacheKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
+  try {
+    if (!fs.existsSync(INTRO_TTS_CACHE_DIR)) {
+      fs.mkdirSync(INTRO_TTS_CACHE_DIR, { recursive: true });
+    }
+    fs.writeFileSync(getIntroTtsDiskPath(cacheKey), wav);
+  } catch {
+    // ignore disk cache write errors
+  }
+}
+
+function buildIntroTtsRequest(
+  chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
+  voiceMode: IntroVoiceMode
+) {
+  if (voiceMode === 'dialogue') {
+    return {
+      model: 'gemini-3.8-flash-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: chapter.dialogueTurns.map((turn) => ({
+            text: `${turn.speaker}: ${turn.text}`,
+            speechMetadata: {
+              speaker: turn.speaker,
+              style:
+                turn.speaker === 'MinhAnh'
+                  ? 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
+                  : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
+            }
+          }))
+        }
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          multiSpeakerVoiceConfig: {
+            speakerVoiceConfigs: [
+              {
+                speaker: 'MinhAnh',
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Kore' }
+                }
+              },
+              {
+                speaker: 'QuocBao',
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Puck' }
+                }
+              }
+            ]
+          }
+        }
+      }
+    };
+  }
+
+  const isFemale = voiceMode === 'female';
+  return {
+    model: 'gemini-3.8-flash-lite-tts',
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: chapter.monologueText,
+            speechMetadata: {
+              style: isFemale
+                ? 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
+                : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
+            }
+          }
+        ]
+      }
+    ],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName: isFemale ? 'Kore' : 'Puck'
+          }
+        }
+      }
+    }
+  };
+}
+
+async function getOrGenerateIntroWav(
+  chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
+  voiceMode: IntroVoiceMode
+): Promise<{ wav: Buffer; cached: boolean }> {
+  const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+  const cachedWav = readCachedIntroWav(cacheKey);
+  if (cachedWav) {
+    return { wav: cachedWav, cached: true };
+  }
+
+  const pending = introTtsInFlight.get(cacheKey);
+  if (pending) {
+    const wav = await pending;
+    return { wav, cached: true };
+  }
+
+  if (!ttsAi) {
+    const err: any = new Error(
+      'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
+    );
+    err.status = 503;
+    throw err;
+  }
+
+  const job = (async () => {
+    const response: any = await ttsAi!.models.generateContent(buildIntroTtsRequest(chapter, voiceMode) as any);
+    const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    const base64Audio = inlinePart?.data;
+    if (!base64Audio) {
+      const err: any = new Error('AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.');
+      err.status = 502;
+      throw err;
+    }
+    const rawBuf = Buffer.from(base64Audio, 'base64');
+    const wavBuf =
+      rawBuf.length > 44 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF'
+        ? rawBuf
+        : createWavBufferFromPcm(rawBuf, 24000, 1, 16);
+    saveCachedIntroWav(cacheKey, wavBuf);
+    return wavBuf;
+  })();
+
+  introTtsInFlight.set(cacheKey, job);
+  try {
+    const wav = await job;
+    return { wav, cached: false };
+  } finally {
+    introTtsInFlight.delete(cacheKey);
+  }
+}
+
+// API: Streaming PCM TTS cho trang Giới thiệu & Hướng dẫn nhanh (phát âm thanh ngay sau ~1 giây!)
+app.post('/api/tts/intro/stream', async (req: Request, res: Response) => {
   try {
     const chapterId = String(req.body?.chapterId || 'overview');
     const voiceMode = String(req.body?.voiceMode || 'female') as IntroVoiceMode;
@@ -127,16 +322,14 @@ app.post('/api/tts/intro', async (req: Request, res: Response) => {
     }
 
     const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
-    const cached = introTtsCache.get(cacheKey);
-    if (cached) {
-      return res.json({
-        success: true,
-        chapterId: chapter.id,
-        voiceMode,
-        mimeType: cached.mimeType,
-        audioBase64: cached.audioBase64,
-        cached: true
-      });
+    const cachedWav = readCachedIntroWav(cacheKey);
+    if (cachedWav) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('X-Audio-Format', 'pcm-s16le');
+      res.setHeader('X-Audio-Sample-Rate', '24000');
+      res.setHeader('X-Audio-Cached', '1');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.status(200).send(cachedWav.subarray(44));
     }
 
     if (!ttsAi) {
@@ -145,101 +338,124 @@ app.post('/api/tts/intro', async (req: Request, res: Response) => {
       });
     }
 
-    let response: any;
-    if (voiceMode === 'dialogue') {
-      response = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: chapter.dialogueTurns.map((turn) => ({
-              text: `${turn.speaker}: ${turn.text}`,
-              speechMetadata: {
-                speaker: turn.speaker,
-                style:
-                  turn.speaker === 'MinhAnh'
-                    ? 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
-                    : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
-              }
-            }))
-          }
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            multiSpeakerVoiceConfig: {
-              speakerVoiceConfigs: [
-                {
-                  speaker: 'MinhAnh',
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: 'Kore' }
-                  }
-                },
-                {
-                  speaker: 'QuocBao',
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: 'Puck' }
-                  }
-                }
-              ]
-            }
-          }
-        }
-      });
-    } else {
-      const isFemale = voiceMode === 'female';
-      response = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: chapter.monologueText,
-                speechMetadata: {
-                  style: isFemale
-                    ? 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
-                    : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
-                }
-              }
-            ]
-          }
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: isFemale ? 'Kore' : 'Puck'
-              }
-            }
-          }
-        }
-      });
+    const stream = await ttsAi.models.generateContentStream(
+      buildIntroTtsRequest(chapter, voiceMode) as any
+    );
+
+    const pcmChunks: Buffer[] = [];
+    let headersSent = false;
+    let clientClosed = false;
+    // IMPORTANT: Never use req.on('close') in Node 18+/HTTP2 proxies because req closes as soon
+    // as the POST JSON body finishes reading, BEFORE the streaming response is sent!
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+      }
+    });
+
+    for await (const chunk of stream) {
+      const part = (chunk as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      const b64 = part?.data;
+      if (!b64) continue;
+
+      let pcmBuf = Buffer.from(b64, 'base64');
+      // Strip WAV header if first chunk ever includes RIFF header
+      if (pcmChunks.length === 0 && pcmBuf.length > 44 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+        pcmBuf = pcmBuf.subarray(44);
+      }
+      if (pcmBuf.length === 0) continue;
+
+      pcmChunks.push(pcmBuf);
+
+      if (!headersSent && !clientClosed && !res.writableEnded) {
+        headersSent = true;
+        res.socket?.setNoDelay?.(true);
+        res.status(200);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('X-Audio-Format', 'pcm-s16le');
+        res.setHeader('X-Audio-Sample-Rate', '24000');
+        res.setHeader('X-Audio-Cached', '0');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders?.();
+      }
+
+      if (!clientClosed && !res.writableEnded) {
+        res.write(pcmBuf);
+      }
     }
 
-    const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    const base64Audio = inlinePart?.data;
-    if (!base64Audio) {
+    if (!headersSent && !clientClosed && !res.writableEnded) {
       return res.status(502).json({
         error: 'AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.'
       });
     }
 
-    const mimeType = inlinePart?.mimeType || 'audio/wav';
-    introTtsCache.set(cacheKey, {
-      audioBase64: base64Audio,
-      mimeType,
-      createdAt: Date.now()
+    if (!res.writableEnded) {
+      res.end();
+    }
+
+    if (pcmChunks.length > 0) {
+      const fullPcm = Buffer.concat(pcmChunks);
+      saveCachedIntroWav(cacheKey, createWavBufferFromPcm(fullPcm, 24000, 1, 16));
+    }
+  } catch (err: any) {
+    console.error('[TTS Intro Stream Error]', err);
+    if (res.headersSent) {
+      try {
+        if (!res.writableEnded) res.end();
+      } catch {}
+      return;
+    }
+    const status = Number(err?.status || err?.code) || 500;
+    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
+    if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+      return res.status(429).json({
+        error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.'
+      });
+    }
+    return res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: `Không thể tạo giọng đọc AI: ${msg}`
     });
+  }
+});
+
+// API: Đọc trang Giới thiệu & Hướng dẫn nhanh bằng giọng AI tiếng Việt (hỗ trợ cả binary audio/wav lẫn JSON)
+const handleIntroTtsRequest = async (req: Request, res: Response) => {
+  try {
+    const chapterId = String(req.body?.chapterId || req.query?.chapterId || 'overview');
+    const voiceMode = String(req.body?.voiceMode || req.query?.voiceMode || 'female') as IntroVoiceMode;
+
+    if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
+      return res.status(400).json({ error: 'Chế độ giọng đọc không hợp lệ.' });
+    }
+
+    const chapter = getIntroAudioChapter(chapterId);
+    if (!chapter) {
+      return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
+    }
+
+    const { wav, cached } = await getOrGenerateIntroWav(chapter, voiceMode);
+
+    const wantsBinaryWav =
+      req.headers.accept?.includes('audio/wav') ||
+      String(req.query?.format || req.body?.format || '').toLowerCase() === 'wav';
+
+    if (wantsBinaryWav) {
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(wav.length));
+      res.setHeader('X-Audio-Cached', cached ? '1' : '0');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.status(200).send(wav);
+    }
 
     return res.json({
       success: true,
       chapterId: chapter.id,
       voiceMode,
-      mimeType,
-      audioBase64: base64Audio,
-      cached: false
+      mimeType: 'audio/wav',
+      audioBase64: wav.toString('base64'),
+      cached
     });
   } catch (err: any) {
     console.error('[TTS Intro Error]', err);
@@ -254,7 +470,10 @@ app.post('/api/tts/intro', async (req: Request, res: Response) => {
       error: `Không thể tạo giọng đọc AI: ${msg}`
     });
   }
-});
+};
+
+app.post('/api/tts/intro', handleIntroTtsRequest);
+app.get('/api/tts/intro', handleIntroTtsRequest);
 
 // API: Sinh kế hoạch bài dạy GDTC thông minh bằng Gemini AI
 app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {

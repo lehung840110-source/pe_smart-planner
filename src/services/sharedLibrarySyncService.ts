@@ -385,6 +385,15 @@ export async function fetchCloudSharedLibrary(options?: {
   cloudUpdatedAt: number;
   cloudFingerprint: string;
 }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      catalog: null,
+      upToDate: false,
+      cloudCount: 0,
+      cloudUpdatedAt: 0,
+      cloudFingerprint: '',
+    };
+  }
   const metaPath = `${CATALOG_COLLECTION}/${CATALOG_DOC_ID}`;
   try {
     const metaRef = doc(db, CATALOG_COLLECTION, CATALOG_DOC_ID);

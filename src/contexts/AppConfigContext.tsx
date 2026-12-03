@@ -58,19 +58,23 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const initTimer = window.setTimeout(() => {
       if (!alive) return;
-      fetchServerAppConfig().then((remote) => {
-        if (alive && remote) {
-          setAppConfig(remote);
-          setIsConfigSynced(true);
-        }
-      });
-
-      unsubscribeCloud = subscribeFirestoreAppConfig((cloudConfig) => {
-        if (alive) {
-          setAppConfig(cloudConfig);
-          setIsConfigSynced(true);
-        }
-      });
+      fetchServerAppConfig()
+        .then((remote) => {
+          if (alive && remote) {
+            setAppConfig(remote);
+            setIsConfigSynced(true);
+          }
+        })
+        .finally(() => {
+          if (!alive) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          unsubscribeCloud = subscribeFirestoreAppConfig((cloudConfig) => {
+            if (alive) {
+              setAppConfig(cloudConfig);
+              setIsConfigSynced(true);
+            }
+          });
+        });
     }, 350);
 
     const handleSync = (ev: Event) => {
