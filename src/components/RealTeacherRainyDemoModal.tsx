@@ -23,7 +23,10 @@ import {
   ExternalLink,
   BookOpen,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Repeat,
+  GraduationCap,
+  Video
 } from 'lucide-react';
 import teacherReadyImg from '../assets/images/quoc_hung_ready_1796305401942.jpg';
 import teacherBeat1Img from '../assets/images/quoc_hung_beat1_1796305402585.jpg';
@@ -31,6 +34,12 @@ import teacherBeat2Img from '../assets/images/quoc_hung_beat2_sgk_1796307783460.
 import teacherBeat3Img from '../assets/images/quoc_hung_beat3_sgk_1796307783904.jpg';
 import { getIntroAudioChapter, IntroVoiceMode } from '../data/introAudioScripts';
 import { SgkGradeKey, SgkHalfKey, VUON_THO_SGK_SPECS } from '../data/vuonThoSgkSpecs';
+import {
+  normalizeVirtualTeacherGrade,
+  VIRTUAL_TEACHER_GRADE_LIST,
+  VIRTUAL_TEACHER_GRADE_VIDEOS,
+  VirtualTeacherGradeId
+} from '../data/virtualTeacherGradeVideos';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import {
   AUDIO_CTX_RESUME_TIMEOUT_MS,
@@ -39,6 +48,7 @@ import {
   CachedTtsPayload,
   fetchSavedTtsKeys,
   findSavedVoiceFallbackForChapter,
+  formatAudioSeconds,
   getClientTtsCacheKey,
   IDB_READ_TIMEOUT_MS,
   markServerTtsKeySaved,
@@ -55,6 +65,7 @@ interface RealTeacherRainyDemoModalProps {
   isOpen: boolean;
   onClose: () => void;
   showToast?: (msg: string) => void;
+  initialGrade?: number;
 }
 
 type DemoPoseKey = 'ready' | 'beat1' | 'beat2' | 'beat3' | 'beat4';
@@ -213,8 +224,18 @@ function playMetronomeTick(ctx: AudioContext | null, accent: boolean) {
 export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps> = ({
   isOpen,
   onClose,
-  showToast
+  showToast,
+  initialGrade
 }) => {
+  const [modalView, setModalView] = useState<'gradeVideos' | 'vuonThoDemo'>('gradeVideos');
+  const [selectedGrade, setSelectedGrade] = useState<VirtualTeacherGradeId>(() =>
+    normalizeVirtualTeacherGrade(initialGrade)
+  );
+  const [gradeVideoTime, setGradeVideoTime] = useState<number>(0);
+  const [isGradeVideoPlaying, setIsGradeVideoPlaying] = useState<boolean>(false);
+  const [gradeVideoRate, setGradeVideoRate] = useState<number>(1.0);
+  const [loopChapterIdx, setLoopChapterIdx] = useState<number | null>(null);
+
   const [activePoseIdx, setActivePoseIdx] = useState<number>(0);
   const [demoMode, setDemoMode] = useState<DemoMode>('teach');
   const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>('male');
@@ -238,6 +259,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
   const [showFlowSgkBreakdown, setShowFlowSgkBreakdown] = useState<boolean>(true);
 
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const gradeVideoRef = useRef<HTMLVideoElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const customVideoUrlRef = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -249,9 +271,38 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
   const reqSeqRef = useRef<number>(0);
 
+  const activeGradeVideo = VIRTUAL_TEACHER_GRADE_VIDEOS[selectedGrade];
+  const activeGradeChapterIdx = useMemo(() => {
+    const chs = activeGradeVideo.chapters;
+    for (let i = chs.length - 1; i >= 0; i -= 1) {
+      if (gradeVideoTime >= chs[i].startSec - 0.25) {
+        return i;
+      }
+    }
+    return 0;
+  }, [activeGradeVideo, gradeVideoTime]);
+  const activeGradeChapter =
+    activeGradeVideo.chapters[activeGradeChapterIdx] || activeGradeVideo.chapters[0];
+
   const activePose = VUON_THO_POSES[activePoseIdx] || VUON_THO_POSES[0];
   const currentCadenceItem = CADENCE_SEQUENCE[cadenceStepIdx] || CADENCE_SEQUENCE[0];
   const activeAvatarImages = POSE_IMAGES;
+
+  // Sync selected grade when modal opens from a specific grade workspace
+  useEffect(() => {
+    if (isOpen && initialGrade) {
+      setSelectedGrade(normalizeVirtualTeacherGrade(initialGrade));
+      setGradeVideoTime(0);
+      setLoopChapterIdx(null);
+    }
+  }, [isOpen, initialGrade]);
+
+  // Keep grade video playback rate in sync
+  useEffect(() => {
+    if (gradeVideoRef.current) {
+      gradeVideoRef.current.playbackRate = gradeVideoRate;
+    }
+  }, [gradeVideoRate, selectedGrade, modalView]);
 
   const ensureAudioContext = useCallback((): AudioContext | null => {
     if (typeof window === 'undefined') return null;
@@ -293,6 +344,9 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     if (audioRef.current) {
       audioRef.current.pause();
     }
+    if (gradeVideoRef.current) {
+      gradeVideoRef.current.pause();
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -301,6 +355,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     setIsLoadingVoice(false);
     setIsVoicePlaying(false);
     setIsCadenceRunning(false);
+    setIsGradeVideoPlaying(false);
   }, []);
 
   // Cleanup when modal closes or unmounts
@@ -1374,6 +1429,87 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     }
   };
 
+  const handleSelectGradeVideo = (nextGrade: VirtualTeacherGradeId) => {
+    if (nextGrade === selectedGrade && modalView === 'gradeVideos') return;
+    stopAllMedia();
+    setSelectedGrade(nextGrade);
+    setGradeVideoTime(0);
+    setLoopChapterIdx(null);
+    setModalView('gradeVideos');
+  };
+
+  const handleJumpToGradeChapter = (chapterIdx: number) => {
+    const ch = activeGradeVideo.chapters[chapterIdx];
+    if (!ch) return;
+    const vid = gradeVideoRef.current;
+    if (vid) {
+      vid.currentTime = ch.startSec;
+      vid.playbackRate = gradeVideoRate;
+      vid.play().catch(() => {});
+    }
+    setGradeVideoTime(ch.startSec);
+    if (loopChapterIdx !== null) {
+      setLoopChapterIdx(chapterIdx);
+    }
+  };
+
+  const handleToggleGradeVideoPlay = () => {
+    const vid = gradeVideoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      vid.playbackRate = gradeVideoRate;
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  };
+
+  const handleToggleLoopActiveChapter = () => {
+    if (loopChapterIdx !== null) {
+      setLoopChapterIdx(null);
+      showToast?.('Đã tắt chế độ lặp riêng 1 động tác — video phát liên tục trọn bài.');
+      return;
+    }
+    setLoopChapterIdx(activeGradeChapterIdx);
+    const ch = activeGradeVideo.chapters[activeGradeChapterIdx];
+    if (ch && gradeVideoRef.current) {
+      if (
+        gradeVideoRef.current.currentTime < ch.startSec ||
+        gradeVideoRef.current.currentTime >= ch.endSec
+      ) {
+        gradeVideoRef.current.currentTime = ch.startSec;
+      }
+      gradeVideoRef.current.playbackRate = gradeVideoRate;
+      gradeVideoRef.current.play().catch(() => {});
+    }
+    showToast?.(`Đang bật lặp liên tục ${ch?.name || 'động tác hiện tại'} để học sinh tập theo.`);
+  };
+
+  const handleGradeVideoTimeUpdate = () => {
+    const vid = gradeVideoRef.current;
+    if (!vid) return;
+    const t = vid.currentTime || 0;
+    if (loopChapterIdx !== null) {
+      const ch = activeGradeVideo.chapters[loopChapterIdx];
+      if (ch && t >= ch.endSec - 0.15) {
+        vid.currentTime = ch.startSec;
+        setGradeVideoTime(ch.startSec);
+        return;
+      }
+    }
+    setGradeVideoTime(t);
+  };
+
+  const handleDownloadActiveGradeVideo = () => {
+    const a = document.createElement('a');
+    a.href = activeGradeVideo.videoUrl;
+    a.download = activeGradeVideo.downloadName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast?.(`Đang tải video ${activeGradeVideo.gradeLabel} (.mp4) về máy...`);
+  };
+
   const paceLabel = useMemo(
     () => (cadenceSpeed === 'slow' ? 'Chậm (Khối 1–2)' : cadenceSpeed === 'fast' ? 'Nhanh (Khối 4–5)' : 'Chuẩn (1.0x)'),
     [cadenceSpeed]
@@ -1395,19 +1531,62 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
         <div className="px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <CloudRain className="w-5 h-5" />
+              {modalView === 'gradeVideos' ? (
+                <GraduationCap className="w-5 h-5" />
+              ) : (
+                <CloudRain className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                Thầy Quốc Hưng — Hướng Dẫn GDTC Trong Lớp Khi Trời Mưa
+                {modalView === 'gradeVideos'
+                  ? `GV Ảo GDTC 5 Khối — ${activeGradeVideo.title}`
+                  : 'Thầy Quốc Hưng — Hướng Dẫn GDTC Trong Lớp Khi Trời Mưa'}
               </h2>
               <p className="text-xs text-slate-400 truncate">
-                Động tác Vươn thở (Khối 1–5) · Tập an toàn cạnh bàn học · Chiếu trực tiếp lên Tivi lớp
+                {modalView === 'gradeVideos'
+                  ? `${activeGradeVideo.gradeLabel} · ${activeGradeVideo.movementCount} động tác (${activeGradeVideo.equipment}) · Chiếu trực tiếp lên Tivi lớp học`
+                  : 'Động tác Vươn thở (Khối 1–5) · Tập an toàn cạnh bàn học · Chiếu trực tiếp lên Tivi lớp'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* Switch between 5-Grade Exercise Videos & Interactive Vươn Thở Demo */}
+            <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  stopAllMedia();
+                  setModalView('gradeVideos');
+                }}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  modalView === 'gradeVideos'
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Video Bài TD 5 Khối</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopAllMedia();
+                  setModalView('vuonThoDemo');
+                }}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  modalView === 'vuonThoDemo'
+                    ? 'bg-sky-600 text-white shadow-2xs'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <CloudRain className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">GV Người Thật (Vươn thở)</span>
+                <span className="sm:hidden">Vươn thở</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={handleToggleFullscreen}
@@ -1421,14 +1600,285 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
               type="button"
               onClick={onClose}
               className="p-2 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white transition cursor-pointer"
-              aria-label="Đóng bản thử nghiệm"
+              aria-label="Đóng GV Ảo"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {/* 5-Grade Quick Switcher Strip (Visible in 5-Grade Videos Mode) */}
+        {modalView === 'gradeVideos' && (
+          <div className="px-4 sm:px-6 py-2.5 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {VIRTUAL_TEACHER_GRADE_LIST.map((gv) => {
+                const isSelected = gv.grade === selectedGrade;
+                return (
+                  <button
+                    key={gv.grade}
+                    type="button"
+                    onClick={() => handleSelectGradeVideo(gv.grade)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                        : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
+                    }`}
+                  >
+                    <span>{gv.shortLabel}</span>
+                    <span
+                      className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded-md ${
+                        isSelected
+                          ? 'bg-white/15 text-blue-50'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {gv.movementCount} ĐT{gv.equipment !== 'Tay không' ? ` · ${gv.equipment}` : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] font-semibold text-slate-400 hidden md:inline">
+              Lưu sẵn offline trong ứng dụng · Đầy đủ 5 khối tiểu học (Lớp 1 – Lớp 5)
+            </span>
+          </div>
+        )}
+
         {/* Main Split Classroom TV Stage */}
+        {modalView === 'gradeVideos' ? (
+          <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 sm:p-6">
+            {/* LEFT: Dedicated Portrait Classroom TV Video Stage */}
+            <div className="lg:col-span-7 flex flex-col gap-3">
+              <div className="relative w-full h-[430px] sm:h-[520px] rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 shadow-lg flex items-center justify-center">
+                <video
+                  ref={gradeVideoRef}
+                  key={activeGradeVideo.videoUrl}
+                  src={activeGradeVideo.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  onTimeUpdate={handleGradeVideoTimeUpdate}
+                  onPlay={() => setIsGradeVideoPlaying(true)}
+                  onPause={() => setIsGradeVideoPlaying(false)}
+                  onEnded={() => setIsGradeVideoPlaying(false)}
+                  onLoadedMetadata={() => {
+                    if (gradeVideoRef.current) {
+                      gradeVideoRef.current.playbackRate = gradeVideoRate;
+                    }
+                  }}
+                  className="h-full w-auto max-w-full object-contain bg-black"
+                />
+
+                {/* Top-left Active Grade & Movement Overlay */}
+                <div className="pointer-events-none absolute top-3 left-3 z-20 bg-slate-950/85 backdrop-blur-xs border border-white/15 rounded-xl px-3 py-2 max-w-[68%]">
+                  <div className="text-[10.5px] font-bold text-sky-300 uppercase tracking-wide">
+                    {activeGradeVideo.gradeLabel} · {activeGradeVideo.equipment}
+                  </div>
+                  <div className="text-xs sm:text-sm font-extrabold text-white leading-snug truncate">
+                    {activeGradeChapter.index}. {activeGradeChapter.name}
+                  </div>
+                </div>
+
+                {/* Top-right Loop Badge (only when single-movement loop is enabled) */}
+                {loopChapterIdx !== null && (
+                  <div className="pointer-events-none absolute top-3 right-3 z-20 bg-emerald-600/95 border border-emerald-400/50 rounded-xl px-3 py-1.5 text-[11px] font-bold text-white flex items-center gap-1.5 shadow-sm">
+                    <Repeat className="w-3.5 h-3.5" />
+                    <span>Đang lặp riêng ĐT {loopChapterIdx + 1}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Playback Transport, Single-Movement Loop, Speed & Download Controls */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleGradeVideoPlay}
+                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    {isGradeVideoPlaying ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Tạm dừng</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Phát video {activeGradeVideo.shortLabel}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleLoopActiveChapter}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
+                      loopChapterIdx !== null
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    }`}
+                    title="Lặp liên tục chỉ riêng động tác đang chọn để học sinh tập thuần thục"
+                  >
+                    <Repeat className="w-3.5 h-3.5" />
+                    <span>
+                      {loopChapterIdx !== null
+                        ? `Đang lặp ĐT ${loopChapterIdx + 1}`
+                        : 'Lặp riêng động tác này'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoopChapterIdx(null);
+                      if (gradeVideoRef.current) {
+                        gradeVideoRef.current.currentTime = 0;
+                        gradeVideoRef.current.play().catch(() => {});
+                      }
+                      setGradeVideoTime(0);
+                    }}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+                    title="Phát lại từ đầu bài thể dục"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 tabular-nums">
+                    {[
+                      { rate: 0.75, label: '0.75x Chậm' },
+                      { rate: 1.0, label: '1.0x' },
+                      { rate: 1.15, label: '1.15x' }
+                    ].map((sp) => (
+                      <button
+                        key={sp.rate}
+                        type="button"
+                        onClick={() => setGradeVideoRate(sp.rate)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                          gradeVideoRate === sp.rate
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sp.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadActiveGradeVideo}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                    title={`Tải file video ${activeGradeVideo.gradeLabel} (.mp4) về máy`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Tải .MP4</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT: Movement Chapters Navigator + Classroom Team Scoreboard */}
+            <div className="lg:col-span-5 flex flex-col justify-between gap-4">
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-white">
+                      Mục lục {activeGradeVideo.movementCount} động tác — {activeGradeVideo.gradeLabel}
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Bấm trực tiếp vào từng động tác để nhảy đúng đoạn thị phạm trên video
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold text-sky-300 bg-sky-950/70 border border-sky-800/70 px-2 py-1 rounded-lg tabular-nums shrink-0">
+                    {activeGradeVideo.durationLabel}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
+                  {activeGradeVideo.chapters.map((ch, idx) => {
+                    const isActive = idx === activeGradeChapterIdx;
+                    const isLooped = loopChapterIdx === idx;
+                    return (
+                      <button
+                        key={ch.index}
+                        type="button"
+                        onClick={() => handleJumpToGradeChapter(idx)}
+                        className={`w-full text-left px-3 py-2.5 rounded-xl border transition flex items-start justify-between gap-2.5 cursor-pointer ${
+                          isActive
+                            ? 'bg-blue-600/20 border-blue-500/80 text-white'
+                            : 'bg-slate-950/70 hover:bg-slate-800/80 border-slate-800/90 text-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums ${
+                              isActive
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {ch.index}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-[13px] font-bold leading-snug flex items-center gap-1.5 flex-wrap">
+                              <span>{ch.name}</span>
+                              {isLooped && (
+                                <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950 border border-emerald-700/70 px-1.5 py-0.5 rounded">
+                                  Đang lặp
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                              {ch.cue}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0 mt-0.5">
+                          {formatAudioSeconds(ch.startSec)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Classroom Team Scoreboard */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                    <span>Chấm điểm thi đua tập đều trong lớp</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTeamScores([0, 0, 0, 0])}
+                    className="text-[11px] text-slate-400 hover:text-white transition cursor-pointer"
+                  >
+                    Đặt lại điểm
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {teamScores.map((score, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => addTeamPoint(idx)}
+                      className="rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-blue-500/60 p-2.5 text-center transition cursor-pointer group"
+                    >
+                      <div className="text-[11px] font-semibold text-slate-400">Tổ {idx + 1}</div>
+                      <div className="text-lg font-extrabold text-white tabular-nums mt-0.5 flex items-center justify-center gap-1">
+                        <span>{score}</span>
+                        <Plus className="w-3.5 h-3.5 text-emerald-400 opacity-70 group-hover:opacity-100" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 sm:p-6">
           {/* LEFT: Photorealistic Human PE Teacher Stage (16:9 Widescreen TV Frame) */}
           <div className="lg:col-span-7 flex flex-col gap-3">
@@ -1994,6 +2444,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

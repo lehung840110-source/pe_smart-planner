@@ -5048,6 +5048,7 @@ export default function App() {
             isOpen={isRainyTeacherDemoOpen}
             onClose={() => setIsRainyTeacherDemoOpen(false)}
             showToast={showToast}
+            initialGrade={grade}
           />
         )}
       </Suspense>

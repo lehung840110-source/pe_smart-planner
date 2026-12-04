@@ -141,7 +141,9 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: ({ url }) => url.pathname.startsWith('/assets/aistudio/'),
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/assets/aistudio/') &&
+                !url.pathname.toLowerCase().endsWith('.mp4'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'smartplan-sgk-assets-cache',

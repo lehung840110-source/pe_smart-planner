@@ -218,8 +218,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     onOpenRainyTeacherDemo
       ? {
           id: 'rainy-teacher-demo',
-          label: 'GV Người Thật (Trời Mưa)',
-          desc: 'Thử mẫu giáo viên người thật dạy Vươn thở chiếu TV lớp',
+          label: 'GV Ảo 5 Khối (Lớp 1–5)',
+          desc: 'Video GV ảo bài thể dục 5 khối lớp & thị phạm Vươn thở chiếu TV lớp',
           icon: CloudRain,
           onClick: onOpenRainyTeacherDemo,
           locked: false,
@@ -384,7 +384,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   type="button"
                   onClick={onOpenRainyTeacherDemo}
                   className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-sky-600 active:bg-sky-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
-                  title="Mở bản thử nghiệm Giáo viên GDTC hình người thật dạy trong lớp khi trời mưa"
+                  title="Mở GV Ảo 5 khối lớp (Video bài thể dục Lớp 1–5 & thị phạm chiếu Tivi lớp)"
                 >
                   <CloudRain className="w-3.5 h-3.5 shrink-0" />
                   <span>GV Ảo</span>
@@ -631,8 +631,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   title="Mở bản thử nghiệm Giáo viên GDTC hình người thật hướng dẫn động tác Vươn thở chiếu TV lớp học khi trời mưa"
                 >
                   <CloudRain className="w-4 h-4 shrink-0" />
-                  <span className="hidden xl:inline">GV Người Thật (Mưa)</span>
-                  <span className="xl:hidden">GV Mưa</span>
+                  <span className="hidden xl:inline">GV Ảo 5 Khối</span>
+                  <span className="xl:hidden">GV Ảo</span>
                 </button>
               )}
 
