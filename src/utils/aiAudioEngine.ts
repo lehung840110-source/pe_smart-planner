@@ -21,6 +21,163 @@ export function getClientTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMod
   return `gdtc_intro_tts_${INTRO_AUDIO_SCRIPT_VERSION}_${chapterId}_${voiceMode}`;
 }
 
+export function getServerTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
+  return `${INTRO_AUDIO_SCRIPT_VERSION}_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+export function getStaticTtsAudioUrl(chapterId: string, voiceMode: IntroVoiceMode): string {
+  return `/audio/intro-tts/${encodeURIComponent(getServerTtsCacheKey(chapterId, voiceMode))}.wav`;
+}
+
+export function isQuotaErrorMessage(message?: string | null): boolean {
+  if (!message) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('hạn mức') ||
+    lower.includes('quota') ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted')
+  );
+}
+
+let cachedSavedKeysSet: Set<string> | null = null;
+let savedKeysFetchPromise: Promise<Set<string>> | null = null;
+
+export function getCachedSavedTtsKeys(): Set<string> | null {
+  return cachedSavedKeysSet ? new Set(cachedSavedKeysSet) : null;
+}
+
+export function markServerTtsKeySaved(chapterId: string, voiceMode: IntroVoiceMode): void {
+  const key = getServerTtsCacheKey(chapterId, voiceMode);
+  if (!cachedSavedKeysSet) {
+    cachedSavedKeysSet = new Set<string>();
+  }
+  cachedSavedKeysSet.add(key);
+}
+
+export async function fetchSavedTtsKeys(forceRefresh = false): Promise<Set<string>> {
+  if (!forceRefresh && cachedSavedKeysSet) {
+    return new Set(cachedSavedKeysSet);
+  }
+  if (!forceRefresh && savedKeysFetchPromise) {
+    const result = await savedKeysFetchPromise;
+    return new Set(result);
+  }
+
+  const job = (async () => {
+    const keys = new Set<string>(cachedSavedKeysSet || []);
+    const endpoints = ['/api/tts/saved', '/audio/intro-tts/manifest.json'];
+
+    for (const url of endpoints) {
+      try {
+        const resp = await raceWithTimeout(
+          fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }),
+          3500,
+          null
+        );
+        if (!resp || !resp.ok) continue;
+        const data = await resp.json().catch(() => null);
+        if (Array.isArray(data?.savedKeys)) {
+          for (const item of data.savedKeys) {
+            if (typeof item === 'string' && item.trim()) {
+              keys.add(item.trim());
+            }
+          }
+          break;
+        }
+      } catch {
+        // try next fallback
+      }
+    }
+
+    cachedSavedKeysSet = keys;
+    return keys;
+  })();
+
+  savedKeysFetchPromise = job;
+  try {
+    const res = await job;
+    return new Set(res);
+  } finally {
+    if (savedKeysFetchPromise === job) {
+      savedKeysFetchPromise = null;
+    }
+  }
+}
+
+export function findSavedVoiceFallbackForChapter(
+  chapterId: string,
+  preferredVoice: IntroVoiceMode,
+  savedKeys: Set<string> | null | undefined
+): IntroVoiceMode | null {
+  if (!savedKeys || savedKeys.size === 0) return null;
+  const order: IntroVoiceMode[] = ['female', 'male', 'dialogue'];
+  for (const voice of order) {
+    if (voice === preferredVoice) continue;
+    if (savedKeys.has(getServerTtsCacheKey(chapterId, voice))) {
+      return voice;
+    }
+  }
+  return null;
+}
+
+export async function tryFetchPermanentStaticWav(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  knownSavedKeys?: Set<string> | null
+): Promise<Blob | null> {
+  const serverKey = getServerTtsCacheKey(chapterId, voiceMode);
+  const keySet = knownSavedKeys ?? cachedSavedKeysSet;
+  if (keySet && keySet.size > 0 && !keySet.has(serverKey)) {
+    return null;
+  }
+
+  try {
+    const resp = await raceWithTimeout(
+      fetch(getStaticTtsAudioUrl(chapterId, voiceMode), {
+        headers: { Accept: 'audio/wav' }
+      }),
+      12000,
+      null
+    );
+    if (!resp || !resp.ok) return null;
+
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    // Guard against SPA index.html fallback when file doesn't exist
+    if (ct.includes('text/html')) return null;
+
+    const blob = await resp.blob();
+    if (!blob || blob.size <= 44) return null;
+
+    // Verify RIFF/WAVE magic header
+    const headBuf = await blob.slice(0, 4).arrayBuffer();
+    const headBytes = new Uint8Array(headBuf);
+    const isRiff =
+      headBytes[0] === 0x52 &&
+      headBytes[1] === 0x49 &&
+      headBytes[2] === 0x46 &&
+      headBytes[3] === 0x46;
+    if (!isRiff) return null;
+
+    markServerTtsKeySaved(chapterId, voiceMode);
+    return blob.type ? blob : new Blob([blob], { type: 'audio/wav' });
+  } catch {
+    return null;
+  }
+}
+
+export function downloadAudioBlob(blob: Blob, filename: string): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.wav') ? filename : `${filename}.wav`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export function getStoredVoiceMode(): IntroVoiceMode {
   if (typeof window === 'undefined') return 'female';
   try {
@@ -92,6 +249,16 @@ export function base64ToBlobUrl(base64: string, mimeType: string = 'audio/wav'):
   }
   const blob = new Blob([bytes], { type: mimeType });
   return URL.createObjectURL(blob);
+}
+
+export function base64ToBlob(base64: string, mimeType: string = 'audio/wav'): Blob {
+  const binary = window.atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
 }
 
 export function buildWavBlobFromPcmChunks(

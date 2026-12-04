@@ -114,8 +114,40 @@ if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
 }
 
 const INTRO_TTS_CACHE_DIR = path.join(__dirname, '.cache', 'intro-tts');
+const PERMANENT_INTRO_TTS_DIR = path.join(__dirname, 'public', 'audio', 'intro-tts');
+const DIST_INTRO_TTS_DIR = path.join(__dirname, 'dist', 'audio', 'intro-tts');
+const PERMANENT_INTRO_TTS_MANIFEST = path.join(PERMANENT_INTRO_TTS_DIR, 'manifest.json');
 const introTtsWavCache = new Map<string, { wav: Buffer; mimeType: string; createdAt: number }>();
 const introTtsInFlight = new Map<string, Promise<Buffer>>();
+const ttsModelCooldownUntil = new Map<string, number>();
+
+const TTS_QUOTA_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes cooldown after 429 RESOURCE_EXHAUSTED
+const TTS_QUOTA_USER_MESSAGE =
+  'Hạn mức giọng đọc AI miễn phí trong ngày đã hết (10 lượt/ngày). Bạn vẫn có thể nghe các bản ghi âm đã lưu sẵn trong ứng dụng hoặc nâng cấp API Key trong Settings > Secrets để tạo thêm giọng mới.';
+
+function isQuotaExhaustedError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || '');
+  return (
+    status === 429 ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('"code":429') ||
+    msg.includes('exceeded your current quota')
+  );
+}
+
+function getCandidateTtsModels(voiceMode: IntroVoiceMode): string[] {
+  const ordered =
+    voiceMode === 'dialogue'
+      ? ['gemini-3.8-flash-tts']
+      : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const now = Date.now();
+  return ordered.filter((m) => (ttsModelCooldownUntil.get(m) || 0) <= now);
+}
+
+function markTtsModelCooldown(model: string): void {
+  ttsModelCooldownUntil.set(model, Date.now() + TTS_QUOTA_COOLDOWN_MS);
+}
 
 function createWavBufferFromPcm(
   pcmData: Buffer,
@@ -142,49 +174,147 @@ function createWavBufferFromPcm(
   return Buffer.concat([header, pcmData]);
 }
 
-function getIntroTtsDiskPath(cacheKey: string): string {
-  const safeKey = cacheKey.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.join(INTRO_TTS_CACHE_DIR, `${safeKey}.wav`);
+function getSafeIntroTtsKey(cacheKey: string): string {
+  return cacheKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function getIntroTtsDiskPath(cacheKey: string, dir = INTRO_TTS_CACHE_DIR): string {
+  return path.join(dir, `${getSafeIntroTtsKey(cacheKey)}.wav`);
+}
+
+function isValidWavFile(filePath: string): boolean {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size <= 44) return false;
+    const fd = fs.openSync(filePath, 'r');
+    const head = Buffer.alloc(4);
+    fs.readSync(fd, head, 0, 4, 0);
+    fs.closeSync(fd);
+    return head.toString('ascii') === 'RIFF';
+  } catch {
+    return false;
+  }
+}
+
+function listAllSavedIntroTtsFiles(): Array<{ key: string; sizeBytes: number; url: string }> {
+  const seen = new Map<string, { key: string; sizeBytes: number; url: string }>();
+  const dirs = [PERMANENT_INTRO_TTS_DIR, DIST_INTRO_TTS_DIR, INTRO_TTS_CACHE_DIR];
+
+  for (const dir of dirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.toLowerCase().endsWith('.wav')) continue;
+        const key = name.slice(0, -4);
+        if (seen.has(key)) continue;
+        const fullPath = path.join(dir, name);
+        if (!isValidWavFile(fullPath)) continue;
+        const stat = fs.statSync(fullPath);
+        seen.set(key, {
+          key,
+          sizeBytes: stat.size,
+          url: `/audio/intro-tts/${encodeURIComponent(key)}.wav`
+        });
+      }
+    } catch {
+      // ignore unreadable dirs
+    }
+  }
+
+  return Array.from(seen.values()).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function syncPermanentIntroTtsManifest(): void {
+  try {
+    if (!fs.existsSync(PERMANENT_INTRO_TTS_DIR)) {
+      fs.mkdirSync(PERMANENT_INTRO_TTS_DIR, { recursive: true });
+    }
+    const files = listAllSavedIntroTtsFiles();
+    const payload = {
+      version: INTRO_AUDIO_SCRIPT_VERSION,
+      updatedAt: new Date().toISOString(),
+      savedKeys: files.map((f) => f.key)
+    };
+    fs.writeFileSync(PERMANENT_INTRO_TTS_MANIFEST, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  } catch {
+    // ignore manifest write errors in read-only runtimes
+  }
 }
 
 function readCachedIntroWav(cacheKey: string): Buffer | null {
-  const mem = introTtsWavCache.get(cacheKey);
+  const safeKey = getSafeIntroTtsKey(cacheKey);
+  const mem = introTtsWavCache.get(safeKey);
   if (mem) return mem.wav;
-  try {
-    const filePath = getIntroTtsDiskPath(cacheKey);
-    if (fs.existsSync(filePath)) {
-      const wav = fs.readFileSync(filePath);
-      if (wav.length > 44 && wav.subarray(0, 4).toString('ascii') === 'RIFF') {
-        introTtsWavCache.set(cacheKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
-        return wav;
+
+  const candidateDirs = [PERMANENT_INTRO_TTS_DIR, DIST_INTRO_TTS_DIR, INTRO_TTS_CACHE_DIR];
+  for (const dir of candidateDirs) {
+    try {
+      const filePath = getIntroTtsDiskPath(safeKey, dir);
+      if (fs.existsSync(filePath)) {
+        const wav = fs.readFileSync(filePath);
+        if (wav.length > 44 && wav.subarray(0, 4).toString('ascii') === 'RIFF') {
+          introTtsWavCache.set(safeKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
+          // Auto-mirror legacy .cache files into permanent public/audio/intro-tts so they survive restarts/builds
+          if (dir === INTRO_TTS_CACHE_DIR) {
+            try {
+              if (!fs.existsSync(PERMANENT_INTRO_TTS_DIR)) {
+                fs.mkdirSync(PERMANENT_INTRO_TTS_DIR, { recursive: true });
+              }
+              const permPath = getIntroTtsDiskPath(safeKey, PERMANENT_INTRO_TTS_DIR);
+              if (!fs.existsSync(permPath)) {
+                fs.writeFileSync(permPath, wav);
+                syncPermanentIntroTtsManifest();
+              }
+            } catch {
+              // ignore mirror errors
+            }
+          }
+          return wav;
+        }
       }
+    } catch {
+      // ignore disk cache read errors
     }
-  } catch {
-    // ignore disk cache read errors
   }
   return null;
 }
 
 function saveCachedIntroWav(cacheKey: string, wav: Buffer): void {
   if (!wav || wav.length <= 44) return;
-  introTtsWavCache.set(cacheKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
+  const safeKey = getSafeIntroTtsKey(cacheKey);
+  introTtsWavCache.set(safeKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
+
+  // 1. Save into ephemeral cache dir
   try {
     if (!fs.existsSync(INTRO_TTS_CACHE_DIR)) {
       fs.mkdirSync(INTRO_TTS_CACHE_DIR, { recursive: true });
     }
-    fs.writeFileSync(getIntroTtsDiskPath(cacheKey), wav);
+    fs.writeFileSync(getIntroTtsDiskPath(safeKey, INTRO_TTS_CACHE_DIR), wav);
   } catch {
-    // ignore disk cache write errors
+    // ignore cache write errors
+  }
+
+  // 2. Persist permanently into public/audio/intro-tts so audio remains playable even when API quota is exhausted
+  try {
+    if (!fs.existsSync(PERMANENT_INTRO_TTS_DIR)) {
+      fs.mkdirSync(PERMANENT_INTRO_TTS_DIR, { recursive: true });
+    }
+    fs.writeFileSync(getIntroTtsDiskPath(safeKey, PERMANENT_INTRO_TTS_DIR), wav);
+    syncPermanentIntroTtsManifest();
+  } catch {
+    // ignore permanent write errors in read-only runtimes
   }
 }
 
 function buildIntroTtsRequest(
   chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
-  voiceMode: IntroVoiceMode
+  voiceMode: IntroVoiceMode,
+  modelOverride?: string
 ) {
   if (voiceMode === 'dialogue') {
     return {
-      model: 'gemini-3.8-flash-tts',
+      model: modelOverride || 'gemini-3.8-flash-tts',
       contents: [
         {
           role: 'user',
@@ -226,7 +356,7 @@ function buildIntroTtsRequest(
 
   const isFemale = voiceMode === 'female';
   return {
-    model: 'gemini-3.8-flash-lite-tts',
+    model: modelOverride || 'gemini-3.8-flash-lite-tts',
     contents: [
       {
         role: 'user',
@@ -279,22 +409,52 @@ async function getOrGenerateIntroWav(
     throw err;
   }
 
+  const candidates = getCandidateTtsModels(voiceMode);
+  if (candidates.length === 0) {
+    const err: any = new Error(TTS_QUOTA_USER_MESSAGE);
+    err.status = 429;
+    err.code = 'QUOTA_EXHAUSTED';
+    throw err;
+  }
+
   const job = (async () => {
-    const response: any = await ttsAi!.models.generateContent(buildIntroTtsRequest(chapter, voiceMode) as any);
-    const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    const base64Audio = inlinePart?.data;
-    if (!base64Audio) {
-      const err: any = new Error('AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.');
-      err.status = 502;
-      throw err;
+    let lastErr: any = null;
+    for (const modelName of candidates) {
+      try {
+        const response: any = await ttsAi!.models.generateContent(
+          buildIntroTtsRequest(chapter, voiceMode, modelName) as any
+        );
+        const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        const base64Audio = inlinePart?.data;
+        if (!base64Audio) {
+          const err: any = new Error('AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.');
+          err.status = 502;
+          throw err;
+        }
+        const rawBuf = Buffer.from(base64Audio, 'base64');
+        const wavBuf =
+          rawBuf.length > 44 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF'
+            ? rawBuf
+            : createWavBufferFromPcm(rawBuf, 24000, 1, 16);
+        saveCachedIntroWav(cacheKey, wavBuf);
+        return wavBuf;
+      } catch (err: any) {
+        lastErr = err;
+        if (isQuotaExhaustedError(err)) {
+          markTtsModelCooldown(modelName);
+          console.warn(`[TTS Quota] Model ${modelName} hit 429 quota limit; trying fallback if available.`);
+          continue;
+        }
+        throw err;
+      }
     }
-    const rawBuf = Buffer.from(base64Audio, 'base64');
-    const wavBuf =
-      rawBuf.length > 44 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF'
-        ? rawBuf
-        : createWavBufferFromPcm(rawBuf, 24000, 1, 16);
-    saveCachedIntroWav(cacheKey, wavBuf);
-    return wavBuf;
+    if (lastErr && isQuotaExhaustedError(lastErr)) {
+      const qErr: any = new Error(TTS_QUOTA_USER_MESSAGE);
+      qErr.status = 429;
+      qErr.code = 'QUOTA_EXHAUSTED';
+      throw qErr;
+    }
+    throw lastErr || new Error('Không thể tạo giọng đọc AI lúc này.');
   })();
 
   introTtsInFlight.set(cacheKey, job);
@@ -338,9 +498,44 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
       });
     }
 
-    const stream = await ttsAi.models.generateContentStream(
-      buildIntroTtsRequest(chapter, voiceMode) as any
-    );
+    const candidates = getCandidateTtsModels(voiceMode);
+    if (candidates.length === 0) {
+      return res.status(429).json({
+        error: TTS_QUOTA_USER_MESSAGE,
+        code: 'QUOTA_EXHAUSTED'
+      });
+    }
+
+    let stream: any = null;
+    let activeModel = candidates[0];
+    let lastErr: any = null;
+    for (const modelName of candidates) {
+      try {
+        activeModel = modelName;
+        stream = await ttsAi.models.generateContentStream(
+          buildIntroTtsRequest(chapter, voiceMode, modelName) as any
+        );
+        break;
+      } catch (err: any) {
+        lastErr = err;
+        if (isQuotaExhaustedError(err)) {
+          markTtsModelCooldown(modelName);
+          console.warn(`[TTS Stream Quota] Model ${modelName} hit 429 quota limit; trying fallback if available.`);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!stream) {
+      if (lastErr && isQuotaExhaustedError(lastErr)) {
+        return res.status(429).json({
+          error: TTS_QUOTA_USER_MESSAGE,
+          code: 'QUOTA_EXHAUSTED'
+        });
+      }
+      throw lastErr || new Error('Không thể khởi tạo luồng âm thanh AI.');
+    }
 
     const pcmChunks: Buffer[] = [];
     let headersSent = false;
@@ -353,36 +548,43 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
       }
     });
 
-    for await (const chunk of stream) {
-      const part = (chunk as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      const b64 = part?.data;
-      if (!b64) continue;
+    try {
+      for await (const chunk of stream) {
+        const part = (chunk as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        const b64 = part?.data;
+        if (!b64) continue;
 
-      let pcmBuf = Buffer.from(b64, 'base64');
-      // Strip WAV header if first chunk ever includes RIFF header
-      if (pcmChunks.length === 0 && pcmBuf.length > 44 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
-        pcmBuf = pcmBuf.subarray(44);
+        let pcmBuf = Buffer.from(b64, 'base64');
+        // Strip WAV header if first chunk ever includes RIFF header
+        if (pcmChunks.length === 0 && pcmBuf.length > 44 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+          pcmBuf = pcmBuf.subarray(44);
+        }
+        if (pcmBuf.length === 0) continue;
+
+        pcmChunks.push(pcmBuf);
+
+        if (!headersSent && !clientClosed && !res.writableEnded) {
+          headersSent = true;
+          res.socket?.setNoDelay?.(true);
+          res.status(200);
+          res.setHeader('Content-Type', 'application/octet-stream');
+          res.setHeader('X-Audio-Format', 'pcm-s16le');
+          res.setHeader('X-Audio-Sample-Rate', '24000');
+          res.setHeader('X-Audio-Cached', '0');
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('X-Accel-Buffering', 'no');
+          res.flushHeaders?.();
+        }
+
+        if (!clientClosed && !res.writableEnded) {
+          res.write(pcmBuf);
+        }
       }
-      if (pcmBuf.length === 0) continue;
-
-      pcmChunks.push(pcmBuf);
-
-      if (!headersSent && !clientClosed && !res.writableEnded) {
-        headersSent = true;
-        res.socket?.setNoDelay?.(true);
-        res.status(200);
-        res.setHeader('Content-Type', 'application/octet-stream');
-        res.setHeader('X-Audio-Format', 'pcm-s16le');
-        res.setHeader('X-Audio-Sample-Rate', '24000');
-        res.setHeader('X-Audio-Cached', '0');
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('X-Accel-Buffering', 'no');
-        res.flushHeaders?.();
+    } catch (streamIterErr: any) {
+      if (isQuotaExhaustedError(streamIterErr)) {
+        markTtsModelCooldown(activeModel);
       }
-
-      if (!clientClosed && !res.writableEnded) {
-        res.write(pcmBuf);
-      }
+      throw streamIterErr;
     }
 
     if (!headersSent && !clientClosed && !res.writableEnded) {
@@ -400,20 +602,22 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
       saveCachedIntroWav(cacheKey, createWavBufferFromPcm(fullPcm, 24000, 1, 16));
     }
   } catch (err: any) {
-    console.error('[TTS Intro Stream Error]', err);
     if (res.headersSent) {
       try {
         if (!res.writableEnded) res.end();
       } catch {}
       return;
     }
-    const status = Number(err?.status || err?.code) || 500;
-    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
-    if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+    if (isQuotaExhaustedError(err) || err?.code === 'QUOTA_EXHAUSTED') {
+      console.warn('[TTS Intro Stream Quota] All Gemini TTS models temporarily quota-exhausted (429).');
       return res.status(429).json({
-        error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.'
+        error: TTS_QUOTA_USER_MESSAGE,
+        code: 'QUOTA_EXHAUSTED'
       });
     }
+    console.error('[TTS Intro Stream Error]', err?.message || err);
+    const status = Number(err?.status || err?.code) || 500;
+    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
     return res.status(status >= 400 && status < 600 ? status : 500).json({
       error: `Không thể tạo giọng đọc AI: ${msg}`
     });
@@ -425,6 +629,8 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
   try {
     const chapterId = String(req.body?.chapterId || req.query?.chapterId || 'overview');
     const voiceMode = String(req.body?.voiceMode || req.query?.voiceMode || 'female') as IntroVoiceMode;
+    const cacheOnly =
+      req.body?.cacheOnly === true || String(req.query?.cacheOnly || '').toLowerCase() === 'true';
 
     if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
       return res.status(400).json({ error: 'Chế độ giọng đọc không hợp lệ.' });
@@ -433,6 +639,19 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
     const chapter = getIntroAudioChapter(chapterId);
     if (!chapter) {
       return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
+    }
+
+    if (cacheOnly) {
+      const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+      const cachedWav = readCachedIntroWav(cacheKey);
+      if (!cachedWav) {
+        return res.status(204).end();
+      }
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(cachedWav.length));
+      res.setHeader('X-Audio-Cached', '1');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.status(200).send(cachedWav);
     }
 
     const { wav, cached } = await getOrGenerateIntroWav(chapter, voiceMode);
@@ -458,14 +677,16 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
       cached
     });
   } catch (err: any) {
-    console.error('[TTS Intro Error]', err);
-    const status = Number(err?.status || err?.code) || 500;
-    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
-    if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+    if (isQuotaExhaustedError(err) || err?.code === 'QUOTA_EXHAUSTED') {
+      console.warn('[TTS Intro Quota] All Gemini TTS models temporarily quota-exhausted (429).');
       return res.status(429).json({
-        error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.'
+        error: TTS_QUOTA_USER_MESSAGE,
+        code: 'QUOTA_EXHAUSTED'
       });
     }
+    console.error('[TTS Intro Error]', err?.message || err);
+    const status = Number(err?.status || err?.code) || 500;
+    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
     return res.status(status >= 400 && status < 600 ? status : 500).json({
       error: `Không thể tạo giọng đọc AI: ${msg}`
     });
@@ -475,9 +696,26 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
 app.post('/api/tts/intro', handleIntroTtsRequest);
 app.get('/api/tts/intro', handleIntroTtsRequest);
 
+// API: Danh sách các bản ghi âm AI đã được lưu vĩnh viễn trên máy chủ (phát ngay 0 tốn hạn mức)
+app.get('/api/tts/saved', (_req: Request, res: Response) => {
+  const files = listAllSavedIntroTtsFiles();
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return res.json({
+    version: INTRO_AUDIO_SCRIPT_VERSION,
+    count: files.length,
+    savedKeys: files.map((f) => f.key),
+    files
+  });
+});
+
 // API: Sinh kế hoạch bài dạy GDTC thông minh bằng Gemini AI
 app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
   const { grade, week, lessonNum, topic, title, focusMovement, sgvContext } = req.body;
+  const combinedTitleText = `${title || ''} ${focusMovement || ''}`;
+  const isPeriodGt1 = /\(\s*tiết\s*[2-9](?:\s*\/\s*\d+)?\s*\)/i.test(combinedTitleText);
+  const isReviewOrPracticePeriod =
+    (/(?:ôn tập|ôn luyện|luyện tập|tập luyện|củng cố|hoàn thiện)/i.test(combinedTitleText) || isPeriodGt1) &&
+    !/học\s+mới/i.test(combinedTitleText);
 
   if (!aiClient) {
     // Graceful offline fallback with pedagogically sound GDPT 2018 structure
@@ -491,32 +729,50 @@ app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
           {
             content: "1. HOẠT ĐỘNG MỞ ĐẦU\n- Nhận lớp, kiểm tra sức khỏe và trang phục\n- Khởi động chung: Xoay các khớp cổ tay, chân, vai, hông\n- Khởi động chuyên môn: Chạy bước nhỏ, nâng cao đùi tại chỗ",
             lvd: "10 phút",
-            gv: "- GV nhận lớp, thăm hỏi sức khỏe học sinh.\n- Phổ biến mục tiêu, yêu cầu cần đạt của tiết học.\n- Quan sát, nhắc nhở học sinh khởi động đúng biên độ và đủ nhịp.",
-            hs: "- Cán sự tập hợp 4 hàng ngang, kiểm tra sĩ số và báo cáo GV.\n- Cả lớp thực hiện bài khởi động nhịp nhàng theo nhịp đếm.\n- Tác phong khẩn trương, hào hứng."
+            gv: "- Nhận lớp, thăm hỏi sức khỏe, phổ biến ngắn gọn mục tiêu tiết học.\n- Điều hành khởi động xoay kỹ các khớp vừa sức, bảo đảm an toàn.",
+            hs: "- Cán sự tập hợp 4 hàng ngang, kiểm tra sĩ số và báo cáo.\n- Cả lớp thực hiện bài khởi động nhịp nhàng theo nhịp đếm."
           },
           {
-            content: `2. HÌNH THÀNH KIẾN THỨC MỚI\n- Khám phá kỹ thuật: ${focusMovement || 'Động tác mới của bài học'}\n- Phân tích kỹ thuật từng nhịp và tư thế thân người`,
+            content: isReviewOrPracticePeriod
+              ? `2. HOẠT ĐỘNG ÔN TẬP & CỦNG CỐ KỸ THUẬT\n2.1. Ôn tập nội dung đã học:\n* Ôn tập: ${focusMovement || title || 'Động tác đã học'}.\n- Trọng tâm: Củng cố tư thế, biên độ, nhịp điệu và sửa lỗi sai thường gặp (không mô tả lại chi tiết kỹ thuật).`
+              : `2. HÌNH THÀNH KIẾN THỨC MỚI\n- Khám phá kỹ thuật: ${focusMovement || 'Động tác mới của bài học'}\n- Diễn đạt rõ TTCB, kỹ thuật từng nhịp và tư thế thân người theo SGK`,
             lvd: "5 phút",
-            gv: "- Làm mẫu chuẩn xác 2-3 lần kết hợp giải thích chậm kỹ thuật từng nhịp.\n- Cho HS quan sát hình ảnh kỹ thuật SGK đính kèm.\n- Hô nhịp chậm cho học sinh tập mô phỏng từng nhịp.\n- Chỉ ra các sai sót thường gặp: cúi đầu, cong gối, tay chưa thẳng.",
-            hs: "- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Chú ý quan sát động tác mẫu của thầy/cô.\n- Thực hiện tập mô phỏng theo khẩu lệnh."
+            gv: isReviewOrPracticePeriod
+              ? "- Nhắc ngắn gọn trọng tâm ôn tập và các lỗi sai cần khắc phục.\n- Kèm sát nhóm còn chậm, chuyển nhanh sang luyện tập."
+              : "- Làm mẫu chuẩn xác 2-3 lần kết hợp giải thích chậm kỹ thuật từng nhịp.\n- Cho quan sát hình ảnh kỹ thuật SGK đính kèm; hô nhịp chậm tập mô phỏng và sửa sai.",
+            hs: isReviewOrPracticePeriod
+              ? "- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Ghi nhớ trọng tâm sửa lỗi, sẵn sàng vào luyện tập."
+              : "- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Chú ý quan sát động tác mẫu và thực hiện tập mô phỏng theo khẩu lệnh."
           },
           {
             content: "3. HOẠT ĐỘNG LUYỆN TẬP\n3.1 Luyện tập đồng loạt cả lớp\n3.2 Luyện tập phân hóa theo tổ & Trình diễn động tác\n3.3 Luyện tập cặp đôi sửa sai cho nhau",
             lvd: "15 phút",
-            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định.\n- GV đi từng tổ uốn nắn, sửa sai cụ thể cho từng em.\n- Tổ chức trình diễn động tác sau khi tập nhóm, biểu dương tổ tập đều, đẹp.",
-            hs: "- Lớp trưởng hô nhịp cho cả lớp tập luyện.\n- Về khu vực tổ luyện tập dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn.\n- Tham gia trình diễn với tinh thần đoàn kết, tích cực."
+            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định; đi từng tổ uốn nắn, sửa sai.\n- Tổ chức trình diễn động tác sau khi tập nhóm, biểu dương tổ tập đều, đẹp.",
+            hs: "- Tập luyện đồng loạt, tập theo tổ dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn; tham gia trình diễn tích cực."
           },
           {
-            content: "3.4 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
+            content: isReviewOrPracticePeriod
+              ? "3.4 Trò chơi vận động bổ trợ\n- Chơi ôn luyện, thi đua nâng nhịp độ theo tổ/nhóm (chuẩn bị, cách chơi, luật chơi như tiết 1)."
+              : "3.4 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
             lvd: "2 - 3 lượt",
-            gv: "- GV phổ biến tên trò chơi, luật chơi rõ ràng và tổ chức chơi thử.\n- Điều hành học sinh chơi 2-3 hiệp, nhắc nhở giữ an toàn tuyệt đối.",
-            hs: "- HS nắm vững luật chơi, tham gia nhiệt tình, vui tươi.\n- Giữ cự ly an toàn, cổ vũ văn minh."
+            gv: isReviewOrPracticePeriod
+              ? "- Nhắc nhanh luật chơi, quy tắc an toàn và tổ chức chơi thi đua ngay theo tổ/nhóm."
+              : "- Phổ biến tên trò chơi, luật chơi rõ ràng và tổ chức chơi thử.\n- Điều hành chơi 2-3 hiệp, nhắc nhở giữ an toàn tuyệt đối.",
+            hs: isReviewOrPracticePeriod
+              ? "- Nhớ lại luật chơi, nhanh chóng vào vị trí thi đua tích cực, an toàn và cổ vũ văn minh."
+              : "- Nắm vững luật chơi, tham gia nhiệt tình, vui tươi, giữ cự ly an toàn."
           },
           {
-            content: "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n- Thả lỏng toàn thân, hồi phục nhịp thở\n- Câu hỏi vận dụng sách giáo khoa; nhắc HS giữ vệ sinh sân tập, lau mồ hôi, rửa tay, uống nước.",
+            content: isReviewOrPracticePeriod
+              ? "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng: Tiếp tục vận dụng nội dung bài học vào tự tập hằng ngày và sinh hoạt tập thể.\n4.3. Nhận xét & Xuống lớp."
+              : "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hồi phục nhịp thở.\n4.2. Vận dụng: Câu hỏi và bài tập vận dụng sách giáo khoa.\n4.3. Nhận xét & Xuống lớp.",
             lvd: "5 phút",
-            gv: "- Hướng dẫn học sinh thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Tổ chức HS trả lời câu hỏi vận dụng SGK và nhận xét giờ học.",
-            hs: "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Trả lời câu hỏi vận dụng SGK, thu dọn dụng cụ, giải tán: KHỎE!"
+            gv: isReviewOrPracticePeriod
+              ? "- Điều hành thả lỏng, hít thở sâu.\n- Nhắc tiếp tục tự tập luyện hằng ngày; nhận xét, tuyên dương và xuống lớp."
+              : "- Hướng dẫn thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Tổ chức trả lời câu hỏi vận dụng SGK và nhận xét giờ học.",
+            hs: isReviewOrPracticePeriod
+              ? "- Thả lỏng tay chân, hít thở sâu.\n- Duy trì tự tập hằng ngày, thu dọn dụng cụ và xuống lớp."
+              : "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Trả lời câu hỏi vận dụng SGK, thu dọn dụng cụ, giải tán: KHỎE!"
           }
         ]
       }
@@ -529,7 +785,7 @@ app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
 - Nguồn SGV: Lớp ${sgvContext.grade} (${sgvContext.sgvPages || ''}) — ${sgvContext.title || ''}
 - Khởi động SGV: ${sgvContext.warmupExercises || ''}
 - Trò chơi bổ trợ khởi động SGV: ${sgvContext.warmupGame?.name || ''} | Chuẩn bị: ${sgvContext.warmupGame?.preparation || ''} | Cách chơi: ${sgvContext.warmupGame?.rules || ''}
-- Kỹ thuật động tác NGUYÊN VĂN SGV (giữ nguyên TTCB, khẩu lệnh, nhịp 1-8 / cách thực hiện):
+- Kỹ thuật động tác NGUYÊN VĂN SGV (chỉ dùng chi tiết TTCB, khẩu lệnh, nhịp 1-8 cho ĐỘNG TÁC HỌC MỚI):
 ${(sgvContext.movements || [])
   .map((m: any) => `  * ${m.name}: ${m.ttcb ? `TTCB: ${m.ttcb}. ` : ''}${m.command ? `${m.command}. ` : ''}${m.execution || ''}`)
   .join('\n')}
@@ -537,14 +793,32 @@ ${(sgvContext.movements || [])
 CHỈ sử dụng đúng kỹ thuật động tác và đúng trò chơi nêu trên, tuyệt đối không bịa thêm động tác hay trò chơi khác!`
       : '';
 
+    const pedagogyConciseRule = `
+QUY TẮC SƯ PHẠM BẮT BUỘC VỀ MỨC ĐỘ CHI TIẾT (GIẢM TRÙNG LẶP CHO GIÁO VIÊN):
+1. ĐỘNG TÁC:
+   - CHỈ diễn đạt chi tiết kỹ thuật động tác (TTCB, khẩu lệnh, từng nhịp 1-8 / từng bước thực hiện) đối với NỘI DUNG HỌC ĐỘNG TÁC MỚI.
+   - Đối với TIẾT ÔN TẬP / TẬP LUYỆN (hoặc phần ôn động tác cũ của tiết trước): TUYỆT ĐỐI KHÔNG mô tả lại chi tiết kỹ thuật động tác! Chỉ ghi tên các động tác ôn tập và 1 dòng ngắn gọn nêu trọng tâm củng cố/sửa lỗi sai/ghép nối.
+2. TRÒ CHƠI (1.3 Khởi động & 3.4 Trò chơi vận động):
+   - CHỈ mô tả chi tiết (Mục đích, Chuẩn bị, Cách chơi, Luật chơi) ở TIẾT 1 (lần đầu phổ biến trò chơi).
+   - Ở tiết ôn tập / tập luyện (từ tiết 2 trở đi): CHỈ nêu tên trò chơi và 1 dòng ngắn gọn (ví dụ: "Chơi ôn luyện, thi đua nâng nhịp độ và bảo đảm an toàn — chuẩn bị, cách chơi, luật chơi như tiết 1"). Cột 3/Cột 4 chỉ ghi nhắc nhanh luật, không phổ biến lại từ đầu.
+3. VẬN DỤNG (4.2):
+   - Tiết học mới: nêu rõ yêu cầu/câu hỏi vận dụng ngắn gọn theo SGK.
+   - Tiết ôn tập / tập luyện (từ tiết 2 trở đi): KHÔNG mô tả dài dòng lại, chỉ ghi 1 dòng ngắn gọn (ví dụ: "Tiếp tục vận dụng nội dung bài học vào tự tập hằng ngày và sinh hoạt tập thể.").
+- Trạng thái tiết học hiện tại nhận diện được: ${
+      isReviewOrPracticePeriod
+        ? 'TIẾT ÔN TẬP / TẬP LUYỆN (áp dụng chế độ ngắn gọn cho động tác ôn, trò chơi và vận dụng; KHÔNG mô tả chi tiết lại kỹ thuật/luật chơi).'
+        : 'TIẾT HỌC MỚI HOẶC CÓ ĐỘNG TÁC MỚI (chỉ diễn đạt chi tiết kỹ thuật cho động tác học mới; nếu là tiết 2 trở đi thì không lặp lại chi tiết động tác cũ, trò chơi và vận dụng).'
+    }`;
+
     const prompt = `Bạn là chuyên gia giảng dạy môn Giáo dục Thể chất (GDTC) tiểu học theo Chương trình GDPT 2018 tại Việt Nam.
-Hãy soạn kế hoạch bài dạy chi tiết, cô đọng cho tiết học sau:
+Hãy soạn kế hoạch bài dạy chuẩn mực, cô đọng cho tiết học sau:
 - Khối lớp: ${grade}
 - Tuần học: ${week}
 - Tiết PPCT: ${lessonNum}
 - Chủ đề: ${topic}
 - Tên bài: ${title}
 - Động tác trọng tâm / Nội dung: ${focusMovement || 'Theo đúng phân phối chương trình và Sách Giáo Viên'}${sgvStrictBlock}
+${pedagogyConciseRule}
 
 Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown bọc ngoài khác), theo schema:
 {
@@ -560,11 +834,11 @@ Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown b
   ]
 }
 Yêu cầu gồm đủ 5 hàng:
-1. Hoạt động mở đầu (10 phút: Nhận lớp, Khởi động, Trò chơi bổ trợ khởi động đúng SGV)
-2. Hình thành kiến thức mới (5 phút: giữ nguyên văn kỹ thuật động tác TTCB/khẩu lệnh/nhịp 1-8 từ SGV)
+1. Hoạt động mở đầu (10 phút: Nhận lớp, Khởi động, Trò chơi bổ trợ khởi động đúng SGV — chỉ mô tả chi tiết luật ở tiết 1)
+2. Hình thành kiến thức mới / Ôn tập củng cố (5 phút: CHỈ diễn đạt chi tiết kỹ thuật TTCB/khẩu lệnh/nhịp 1-8 cho động tác HỌC MỚI; tiết ôn tập/tập luyện ghi ngắn gọn không lặp lại kỹ thuật)
 3. Hoạt động luyện tập (15 phút chung cho cả luyện tập + trò chơi: 3.1 Đồng loạt, 3.2 Theo tổ & Trình diễn động tác, 3.3 Cặp đôi)
-4. 3.4 Trò chơi vận động (đúng tên, mục đích, chuẩn bị, cách chơi từ SGV)
-5. Hoạt động vận dụng & Hồi tĩnh (5 phút: 4.1 Hồi tĩnh, 4.2 Vận dụng SGK & nhắc vệ sinh/uống nước, 4.3 Nhận xét & Xuống lớp)
+4. 3.4 Trò chơi vận động (đúng tên SGV; chỉ ghi chi tiết mục đích/chuẩn bị/cách chơi/luật chơi ở tiết 1, tiết ôn tập/tập luyện ghi ngắn gọn 1 dòng)
+5. Hoạt động vận dụng & Hồi tĩnh (5 phút: 4.1 Hồi tĩnh, 4.2 Vận dụng gọn nhẹ không lặp chi tiết ở tiết ôn tập, 4.3 Nhận xét & Xuống lớp)
 Lời văn sư phạm chuẩn mực, cô đọng, phù hợp với giáo viên thể dục tiểu học Việt Nam.`;
 
     const response = await aiClient.models.generateContent({
@@ -6375,6 +6649,21 @@ export class ErrorOverlay extends BaseErrorOverlay {}
       })
     );
 
+    // Serve permanently saved AI intro/demo audio files (zero API quota usage even when quota is exhausted)
+    app.use(
+      '/audio/intro-tts',
+      express.static(PERMANENT_INTRO_TTS_DIR, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'manifest.json') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
+          }
+        },
+      })
+    );
+
     // Serve synced SGK library catalog (always fresh) & static image files (immutable edge cache)
     app.use(
       '/sgk-library',
@@ -6392,6 +6681,20 @@ export class ErrorOverlay extends BaseErrorOverlay {}
 
     app.use(vite.middlewares);
   } else {
+    // Serve permanently saved AI audio from public/audio/intro-tts first so runtime-saved clips are immediately reachable
+    app.use(
+      '/audio/intro-tts',
+      express.static(PERMANENT_INTRO_TTS_DIR, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'manifest.json') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
+          }
+        },
+      })
+    );
     const distDir = path.resolve(__dirname, 'dist');
     app.use(
       express.static(distDir, {
@@ -6403,7 +6706,8 @@ export class ErrorOverlay extends BaseErrorOverlay {}
             base === 'sw.js' ||
             base === 'registerSW.js' ||
             base === 'manifest.webmanifest' ||
-            base === 'catalog.json'
+            base === 'catalog.json' ||
+            base === 'manifest.json'
           ) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           } else if (

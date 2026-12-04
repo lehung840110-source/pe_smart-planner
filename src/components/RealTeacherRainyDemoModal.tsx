@@ -20,26 +20,34 @@ import {
   Trash2,
   Copy,
   Check,
-  ExternalLink
+  ExternalLink,
+  BookOpen,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import teacherReadyImg from '../assets/images/quoc_hung_ready_1796305401942.jpg';
 import teacherBeat1Img from '../assets/images/quoc_hung_beat1_1796305402585.jpg';
-import teacherBeat2Img from '../assets/images/quoc_hung_beat2_1796305406780.jpg';
-import teacherBeat3Img from '../assets/images/quoc_hung_beat3_1796305405531.jpg';
-import { IntroVoiceMode } from '../data/introAudioScripts';
+import teacherBeat2Img from '../assets/images/quoc_hung_beat2_sgk_1796307783460.jpg';
+import teacherBeat3Img from '../assets/images/quoc_hung_beat3_sgk_1796307783904.jpg';
+import { getIntroAudioChapter, IntroVoiceMode } from '../data/introAudioScripts';
+import { SgkGradeKey, SgkHalfKey, VUON_THO_SGK_SPECS } from '../data/vuonThoSgkSpecs';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import {
   AUDIO_CTX_RESUME_TIMEOUT_MS,
   base64ToBlobUrl,
   buildWavBlobFromPcmChunks,
   CachedTtsPayload,
+  fetchSavedTtsKeys,
+  findSavedVoiceFallbackForChapter,
   getClientTtsCacheKey,
   IDB_READ_TIMEOUT_MS,
+  markServerTtsKeySaved,
   pcmInt16ToFloat32,
   raceWithTimeout,
   STREAM_CHUNK_READ_TIMEOUT_MS,
   STREAM_FIRST_CHUNK_TIMEOUT_MS,
   STREAM_SAMPLE_RATE,
+  tryFetchPermanentStaticWav,
   WAV_FALLBACK_TIMEOUT_MS
 } from '../utils/aiAudioEngine';
 
@@ -100,33 +108,33 @@ const VUON_THO_POSES: PoseStepMeta[] = [
     beatLabel: 'Nhịp 2 / 6',
     shortLabel: 'Nhịp 2',
     image: teacherBeat2Img,
-    command: 'Hạ hai tay xuống bắt chéo nhẹ phía trước bụng, thả lỏng vai, cúi nhẹ đầu.',
+    command: 'Giữ nguyên chân rộng bằng vai, hai tay chuyển động sang hai bên rồi bắt chéo trước bụng, cúi đầu.',
     breathCue: 'Thở ra chậm (bằng miệng)',
     breathType: 'exhale',
-    techniqueDetail: 'Thả lỏng cổ tay và khớp vai, thở hết hơi từ từ qua miệng để thư giãn cơ thể.',
-    commonMistake: 'Gập lưng quá sâu về phía trước thay vì chỉ cúi nhẹ đầu.'
+    techniqueDetail: 'Hai chân giữ nguyên rộng bằng vai (không thu chân), tay vòng hai bên xuống bắt chéo trước bụng, cúi đầu thở hết hơi chậm rãi qua miệng.',
+    commonMistake: 'Thu chân về quá sớm hoặc gập lưng quá sâu thay vì giữ chân rộng và chỉ cúi nhẹ đầu.'
   },
   {
     key: 'beat3',
     beatLabel: 'Nhịp 3 / 7',
     shortLabel: 'Nhịp 3',
     image: teacherBeat3Img,
-    command: 'Đưa hai tay dang ngang cao bằng vai, bàn tay ngửa lên trên, ưỡn ngực.',
+    command: 'Giữ nguyên chân rộng bằng vai, đưa hai tay dang ngang cao bằng vai, bàn tay úp.',
     breathCue: 'Hít vào sâu (bằng mũi)',
     breathType: 'inhale',
-    techniqueDetail: 'Giữ hai cánh tay thẳng hàng ngang vai, lòng bàn tay ngửa hẳn lên trần, hít sâu bằng mũi.',
-    commonMistake: 'Đưa tay thấp dưới vai hoặc úp lòng bàn tay xuống.'
+    techniqueDetail: 'Chân vẫn đứng rộng bằng vai vững vàng, hai cánh tay duỗi thẳng ngang vai, lòng bàn tay úp xuống sàn, mở ngực hít sâu bằng mũi.',
+    commonMistake: 'Để tay thấp dưới vai, thu chân lại hoặc ngửa lòng bàn tay thay vì bàn tay úp.'
   },
   {
     key: 'beat4',
     beatLabel: 'Nhịp 4 / 8',
     shortLabel: 'Nhịp 4',
     image: teacherReadyImg,
-    command: 'Thu chân về tư thế đứng nghiêm ban đầu, hạ hai tay sát đùi nhẹ nhàng.',
+    command: 'Thu chân về tư thế chuẩn bị đứng nghiêm ban đầu, hạ hai tay sát đùi nhẹ nhàng.',
     breathCue: 'Thở ra chậm (bằng miệng)',
     breathType: 'exhale',
-    techniqueDetail: 'Giữ thân người thẳng ổn định, thở ra êm dịu để chuẩn bị sang nhịp 5 đổi chân phải.',
-    commonMistake: 'Thu chân vội vàng gây mất thăng bằng hoặc đập gót mạnh xuống sàn.'
+    techniqueDetail: 'Nhịp 4 thu chân trái về TTCB; nhịp 5–8 làm giống nhịp 1–4 nhưng đổi chân phải bước sang ngang và nhịp 8 thu chân phải về TTCB.',
+    commonMistake: 'Thu chân vội vàng gây mất thăng bằng hoặc quên đổi sang chân phải ở nhịp 5.'
   }
 ];
 
@@ -225,6 +233,9 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [exportVideoProgress, setExportVideoProgress] = useState<number>(0);
   const [copiedFlowPrompt, setCopiedFlowPrompt] = useState<boolean>(false);
+  const [flowSgkGrade, setFlowSgkGrade] = useState<SgkGradeKey>('chuan_thay');
+  const [flowSgkHalf, setFlowSgkHalf] = useState<SgkHalfKey>('beats1to4');
+  const [showFlowSgkBreakdown, setShowFlowSgkBreakdown] = useState<boolean>(true);
 
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -281,6 +292,11 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     streamSourcesRef.current = [];
     if (audioRef.current) {
       audioRef.current.pause();
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
     }
     setIsLoadingVoice(false);
     setIsVoicePlaying(false);
@@ -365,6 +381,51 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     }, 180);
   }, []);
 
+  const speakWithBrowserFallback = useCallback(
+    (chapterId: string, mode: DemoMode, reqId: number): boolean => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+      const chapter = getIntroAudioChapter(chapterId);
+      if (!chapter?.monologueText) return false;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(chapter.monologueText);
+        utter.lang = 'vi-VN';
+        utter.rate = mode === 'cadence' ? 0.96 : 1.0;
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const viVoice = voices.find((v) => v.lang?.toLowerCase().startsWith('vi'));
+        if (viVoice) utter.voice = viVoice;
+        utter.onstart = () => {
+          if (reqId !== reqSeqRef.current) return;
+          setIsLoadingVoice(false);
+          setIsVoicePlaying(true);
+          startPoseChoreography(mode, Date.now());
+        };
+        utter.onend = () => {
+          if (reqId !== reqSeqRef.current) return;
+          if (poseSyncTimerRef.current !== null) {
+            window.clearInterval(poseSyncTimerRef.current);
+            poseSyncTimerRef.current = null;
+          }
+          setIsVoicePlaying(false);
+          setActivePoseIdx(0);
+        };
+        utter.onerror = () => {
+          if (reqId !== reqSeqRef.current) return;
+          setIsLoadingVoice(false);
+          setIsVoicePlaying(false);
+        };
+        setIsLoadingVoice(false);
+        setIsVoicePlaying(true);
+        startPoseChoreography(mode, Date.now());
+        window.speechSynthesis.speak(utter);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [startPoseChoreography]
+  );
+
   const playVoiceLesson = useCallback(
     async (mode: DemoMode, targetVoice: IntroVoiceMode) => {
       stopAllMedia();
@@ -373,7 +434,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
       setActivePoseIdx(0);
       setCadenceStepIdx(0);
 
-      const chapterId = mode === 'teach' ? 'demo-vuon-tho-teach-qh' : 'demo-vuon-tho-cadence';
+      const chapterId = mode === 'teach' ? 'demo-vuon-tho-teach-qh2' : 'demo-vuon-tho-cadence-qh2';
       const cacheKey = getClientTtsCacheKey(chapterId, targetVoice);
       const reqId = ++reqSeqRef.current;
 
@@ -437,6 +498,40 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
         return;
       }
 
+      // 2.5. Permanently saved static WAV on server (/audio/intro-tts/<key>.wav) — 0 API calls!
+      const savedKeys = await fetchSavedTtsKeys();
+      if (reqId !== reqSeqRef.current) return;
+
+      const tryPlaySavedStaticFallback = async (
+        fallbackChapterId: string,
+        fallbackVoice: IntroVoiceMode,
+        notice?: string
+      ): Promise<boolean> => {
+        const staticBlob = await tryFetchPermanentStaticWav(
+          fallbackChapterId,
+          fallbackVoice,
+          savedKeys
+        );
+        if (reqId !== reqSeqRef.current) return true;
+        if (!staticBlob || staticBlob.size <= 44) return false;
+        const fbKey = getClientTtsCacheKey(fallbackChapterId, fallbackVoice);
+        const url = URL.createObjectURL(staticBlob);
+        blobUrlCacheRef.current.set(fbKey, url);
+        setAppStateDB(fbKey, {
+          audioBlob: staticBlob,
+          mimeType: 'audio/wav',
+          savedAt: Date.now()
+        }).catch(() => {});
+        setIsLoadingVoice(false);
+        if (notice) setVoiceError(notice);
+        await playBlobUrl(url);
+        return true;
+      };
+
+      if (await tryPlaySavedStaticFallback(chapterId, targetVoice)) {
+        return;
+      }
+
       // 3. Stream live PCM (~0.7s TTFA)
       let canStream = false;
       if (audioCtx) {
@@ -452,6 +547,40 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
       if (reqId !== reqSeqRef.current) return;
 
       let shouldFallback = !canStream;
+
+      const handleQuotaFallback = async (): Promise<boolean> => {
+        // 1. Try another saved voice of the exact same chapter
+        const altVoice = findSavedVoiceFallbackForChapter(chapterId, targetVoice, savedKeys);
+        if (
+          altVoice &&
+          (await tryPlaySavedStaticFallback(
+            chapterId,
+            altVoice,
+            'Hạn mức tạo giọng mới tạm hết — đang phát bản ghi âm AI đã lưu sẵn cho bài này.'
+          ))
+        ) {
+          return true;
+        }
+        // 2. If teaching demo v2 hasn't been generated yet, fall back to saved v1 AI teaching voice
+        if (
+          chapterId === 'demo-vuon-tho-teach-qh2' &&
+          (await tryPlaySavedStaticFallback(
+            'demo-vuon-tho-teach',
+            'male',
+            'Hạn mức tạo giọng mới tạm hết — đang phát bản thuyết minh AI Thầy hướng dẫn đã lưu sẵn.'
+          ))
+        ) {
+          return true;
+        }
+        // 3. Final fallback: browser Vietnamese TTS
+        if (speakWithBrowserFallback(chapterId, mode, reqId)) {
+          setVoiceError(
+            'Hạn mức giọng AI miễn phí hôm nay đã hết (10 lượt/ngày) — đang phát tạm bằng giọng đọc tiếng Việt của trình duyệt.'
+          );
+          return true;
+        }
+        return false;
+      };
 
       if (canStream && audioCtx) {
         const abortCtrl = new AbortController();
@@ -477,7 +606,13 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
           if (!resp.ok) {
             window.clearTimeout(firstTimer);
             const errJson = await resp.json().catch(() => null);
-            if (resp.status === 429 || resp.status === 503 || resp.status === 400) {
+            if (resp.status === 429) {
+              if (await handleQuotaFallback()) {
+                return;
+              }
+              throw new Error(errJson?.error || 'Hạn mức giọng đọc AI miễn phí tạm thời đã hết.');
+            }
+            if (resp.status === 503 || resp.status === 400) {
               throw new Error(errJson?.error || 'Không thể tạo giọng thầy hướng dẫn lúc này.');
             }
             shouldFallback = true;
@@ -569,6 +704,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
               const wavBlob = buildWavBlobFromPcmChunks(collected, sampleRate, 1, 16);
               const cachedUrl = URL.createObjectURL(wavBlob);
               blobUrlCacheRef.current.set(cacheKey, cachedUrl);
+              markServerTtsKeySaved(chapterId, targetVoice);
               setAppStateDB(cacheKey, {
                 audioBlob: wavBlob,
                 mimeType: 'audio/wav',
@@ -625,12 +761,16 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
           const blob = await resp.blob();
           const url = URL.createObjectURL(blob);
           blobUrlCacheRef.current.set(cacheKey, url);
+          markServerTtsKeySaved(chapterId, targetVoice);
           setAppStateDB(cacheKey, { audioBlob: blob, mimeType: 'audio/wav', savedAt: Date.now() }).catch(() => {});
           setIsLoadingVoice(false);
           await playBlobUrl(url);
           return;
         }
         const errJson = await resp.json().catch(() => ({}));
+        if (resp.status === 429 && (await handleQuotaFallback())) {
+          return;
+        }
         throw new Error(errJson?.error || 'Không thể tạo giọng thầy hướng dẫn lúc này.');
       } catch (err: any) {
         window.clearTimeout(wavTimer);
@@ -641,7 +781,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
         }
       }
     },
-    [ensureAudioContext, startPoseChoreography, stopAllMedia]
+    [ensureAudioContext, speakWithBrowserFallback, startPoseChoreography, stopAllMedia]
   );
 
   // Offline rhythmic drill with sports whistle + visual beat cadence (works 100% offline with 0 API calls!)
@@ -800,16 +940,27 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
     showToast?.('Đang tải xuống đủ 4 ảnh nhịp chuẩn (TTCB, Nhịp 1, 2, 3) của Thầy Quốc Hưng.');
   };
 
-  const GOOGLE_FLOW_VEO3_PROMPT =
-    'Locked static tripod camera at chest height inside a bright Vietnamese elementary classroom with a completely blank green chalkboard behind the teacher, no text on the board. The Vietnamese male PE teacher in the exact same royal blue athletic polo shirt, navy track pants, and white sneakers performs the Vietnamese "Vuon Tho" breathing exercise smoothly and continuously at a steady 4-beat cadence: starting from standing at attention, smoothly stepping his left foot back on the ball of the foot while lifting both straight arms overhead into a high V-shape with palms facing inward as he inhales deeply and gazes slightly upward (Beat 1); then smoothly lowering both arms down and crossing them softly in front of his lower abdomen while tucking his chin slightly and exhaling (Beat 2); then smoothly spreading both arms straight out horizontally to the sides with palms facing upward and chest open while inhaling deeply (Beat 3); finally smoothly stepping his left foot back together and lowering both arms to his sides to return to standing at attention (Beat 4). Natural soft daylight, realistic continuous human body movement, stable facial identity, consistent uniform and background, zero camera shake, no text overlays, no watermarks.';
+  const activeFlowSpec = VUON_THO_SGK_SPECS[flowSgkGrade];
+  const activeFlowHalfSpec = activeFlowSpec.halves[flowSgkHalf];
+
+  const handleDownloadReadyFrame = () => {
+    const a = document.createElement('a');
+    a.href = activeAvatarImages.ready;
+    a.download = `thay_quoc_hung_TTCB_start_frame_${flowSgkGrade}.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast?.('Đã tải ảnh gốc TTCB (Đứng nghiêm) — dùng làm First Frame (Start Frame) trong Google Flow.');
+  };
 
   const handleCopyFlowPrompt = async () => {
+    const promptText = activeFlowHalfSpec.veo3Prompt;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(GOOGLE_FLOW_VEO3_PROMPT);
+        await navigator.clipboard.writeText(promptText);
       } else {
         const ta = document.createElement('textarea');
-        ta.value = GOOGLE_FLOW_VEO3_PROMPT;
+        ta.value = promptText;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
@@ -819,7 +970,9 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
       }
       setCopiedFlowPrompt(true);
       window.setTimeout(() => setCopiedFlowPrompt(false), 2600);
-      showToast?.('Đã copy Prompt chuẩn Veo 3! Mở Google Flow → dán vào mục Frames/Ingredients to Video.');
+      showToast?.(
+        `Đã copy Prompt chuẩn ${activeFlowSpec.label} (${activeFlowHalfSpec.shortLabel})! Nạp duy nhất ảnh TTCB làm First Frame trong Google Flow rồi dán.`
+      );
     } catch {
       showToast?.('Không copy tự động được. Vui lòng thử lại.');
     }
@@ -867,7 +1020,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
       let voiceBuffer: AudioBuffer | null = null;
       if (exportAudioCtx) {
         try {
-          const cacheKey = getClientTtsCacheKey('demo-vuon-tho-cadence', voiceMode);
+          const cacheKey = getClientTtsCacheKey('demo-vuon-tho-cadence-qh2', voiceMode);
           const stored = await raceWithTimeout(
             getAppStateDB<CachedTtsPayload | null>(cacheKey, null),
             IDB_READ_TIMEOUT_MS,
@@ -877,31 +1030,53 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
           let rawArrayBuf: ArrayBuffer | null = null;
           if (stored?.audioBlob instanceof Blob && stored.audioBlob.size > 44) {
             rawArrayBuf = await stored.audioBlob.arrayBuffer();
-          } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-            const resp = await raceWithTimeout(
-              fetch('/api/tts/intro', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chapterId: 'demo-vuon-tho-cadence', voiceMode })
-              }),
-              12000,
-              null
+          } else {
+            const savedKeys = await fetchSavedTtsKeys();
+            let staticBlob = await tryFetchPermanentStaticWav(
+              'demo-vuon-tho-cadence-qh2',
+              voiceMode,
+              savedKeys
             );
-            if (resp && resp.ok) {
-              const data = await resp.json().catch(() => null);
-              if (data?.audioBase64) {
-                const binStr = atob(data.audioBase64);
-                const rawBytes = new Uint8Array(binStr.length);
-                for (let i = 0; i < binStr.length; i += 1) {
-                  rawBytes[i] = binStr.charCodeAt(i);
+            if (!staticBlob && voiceMode !== 'male') {
+              staticBlob = await tryFetchPermanentStaticWav(
+                'demo-vuon-tho-cadence-qh2',
+                'male',
+                savedKeys
+              );
+            }
+            if (staticBlob && staticBlob.size > 44) {
+              rawArrayBuf = await staticBlob.arrayBuffer();
+              setAppStateDB(cacheKey, {
+                audioBlob: staticBlob,
+                mimeType: 'audio/wav',
+                savedAt: Date.now()
+              } satisfies CachedTtsPayload).catch(() => {});
+            } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+              const resp = await raceWithTimeout(
+                fetch('/api/tts/intro', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ chapterId: 'demo-vuon-tho-cadence-qh2', voiceMode })
+                }),
+                12000,
+                null
+              );
+              if (resp && resp.ok) {
+                const data = await resp.json().catch(() => null);
+                if (data?.audioBase64) {
+                  const binStr = atob(data.audioBase64);
+                  const rawBytes = new Uint8Array(binStr.length);
+                  for (let i = 0; i < binStr.length; i += 1) {
+                    rawBytes[i] = binStr.charCodeAt(i);
+                  }
+                  const blob = new Blob([rawBytes], { type: data.mimeType || 'audio/wav' });
+                  rawArrayBuf = rawBytes.buffer.slice(0);
+                  setAppStateDB(cacheKey, {
+                    audioBlob: blob,
+                    mimeType: data.mimeType || 'audio/wav',
+                    savedAt: Date.now()
+                  } satisfies CachedTtsPayload).catch(() => {});
                 }
-                const blob = new Blob([rawBytes], { type: data.mimeType || 'audio/wav' });
-                rawArrayBuf = rawBytes.buffer.slice(0);
-                setAppStateDB(cacheKey, {
-                  audioBlob: blob,
-                  mimeType: data.mimeType || 'audio/wav',
-                  savedAt: Date.now()
-                } satisfies CachedTtsPayload).catch(() => {});
               }
             }
           }
@@ -1443,46 +1618,158 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
                 )}
               </div>
 
-              {/* Google Flow (Veo 3) Zero-Extra-Cost Bridge */}
-              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-slate-400 leading-snug">
-                  <span className="text-sky-300 font-semibold">Google Flow (Veo 3):</span>{' '}
-                  Tải 4 ảnh nhịp → dán Prompt vào Flow (Frames/Ingredients to Video) → tải MP4 về nạp lại đây.
-                </p>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCopyFlowPrompt}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                      copiedFlowPrompt
-                        ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                    }`}
-                    title="Copy câu lệnh tiếng Anh chuẩn Veo 3 cho 4 nhịp Vươn thở của Thầy Quốc Hưng"
-                  >
-                    {copiedFlowPrompt ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span>Đã copy Prompt</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 text-sky-400" />
-                        <span>Copy Prompt Veo 3</span>
-                      </>
-                    )}
-                  </button>
-                  <a
-                    href="https://labs.google/fx/tools/flow"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/40 text-[11px] font-semibold flex items-center gap-1 transition"
-                    title="Mở Google Flow trong tab mới để dùng tín dụng gói trả phí sẵn có"
-                  >
-                    <span>Mở Google Flow</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+              {/* Google Flow (Veo 3) SGK-Accurate Biomechanical Prompt Builder */}
+              <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-300">
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Prompt Google Flow chuẩn SGK:</span>
+                    </span>
+                    <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+                      {(['chuan_thay', 'lop1', 'lop2', 'lop3'] as SgkGradeKey[]).map((gk) => {
+                        const spec = VUON_THO_SGK_SPECS[gk];
+                        const isActive = flowSgkGrade === gk;
+                        return (
+                          <button
+                            key={gk}
+                            type="button"
+                            onClick={() => {
+                              setFlowSgkGrade(gk);
+                              setCopiedFlowPrompt(false);
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                              isActive
+                                ? 'bg-sky-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {spec.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+                      {(['beats1to4', 'beats5to8'] as SgkHalfKey[]).map((hk) => {
+                        const isActive = flowSgkHalf === hk;
+                        return (
+                          <button
+                            key={hk}
+                            type="button"
+                            onClick={() => {
+                              setFlowSgkHalf(hk);
+                              setCopiedFlowPrompt(false);
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                              isActive
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {hk === 'beats1to4' ? 'Nhịp 1–4' : 'Nhịp 5–8'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleDownloadReadyFrame}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      title="Tải duy nhất 1 ảnh gốc TTCB (Đứng nghiêm) làm First Frame trên Google Flow"
+                    >
+                      <Download className="w-3 h-3 text-amber-400" />
+                      <span>Ảnh TTCB gốc</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyFlowPrompt}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                        copiedFlowPrompt
+                          ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
+                      title={`Copy câu lệnh phân tích kỹ thuật Chân–Tay + thầy tự đếm nhịp tiếng Việt chuẩn ${activeFlowSpec.label}`}
+                    >
+                      {copiedFlowPrompt ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Đã copy Prompt</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy Prompt ({activeFlowSpec.shortLabel})</span>
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href="https://labs.google/fx/tools/flow"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/40 text-[11px] font-semibold flex items-center gap-1 transition"
+                      title="Mở Google Flow trong tab mới"
+                    >
+                      <span>Mở Flow</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowFlowSgkBreakdown((v) => !v)}
+                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+                      title={showFlowSgkBreakdown ? 'Thu gọn bảng phân tích nhịp SGK' : 'Mở bảng phân tích Chân–Tay từng nhịp SGK'}
+                    >
+                      {showFlowSgkBreakdown ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
+
+                {showFlowSgkBreakdown && (
+                  <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                      <span className="font-bold text-slate-200">
+                        {activeFlowSpec.sourceNote} — {activeFlowHalfSpec.label}
+                      </span>
+                      <span className="text-amber-300/90 font-medium">
+                        Mẹo Flow: nạp 1 ảnh TTCB gốc (First Frame) · Veo 3 tự khớp tiếng thầy đếm nhịp
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-[11px]">
+                        <thead>
+                          <tr className="border-b border-slate-800 text-slate-400">
+                            <th className="py-1.5 pr-2 font-semibold whitespace-nowrap">Nhịp / Đếm</th>
+                            <th className="py-1.5 px-2 font-semibold">Kỹ thuật Chân</th>
+                            <th className="py-1.5 px-2 font-semibold">Kỹ thuật Tay &amp; Bàn tay</th>
+                            <th className="py-1.5 pl-2 font-semibold">Đầu &amp; Hô hấp</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70">
+                          {activeFlowHalfSpec.beats.map((b) => (
+                            <tr key={b.beatLabel} className="align-top text-slate-300">
+                              <td className="py-1.5 pr-2 whitespace-nowrap">
+                                <div className="font-bold text-sky-300">{b.beatLabel}</div>
+                                <div className="text-[10px] font-semibold text-amber-300">{b.spokenCount}</div>
+                                <div className="text-[10px] text-slate-500 tabular-nums">{b.timeRange}</div>
+                              </td>
+                              <td className="py-1.5 px-2 leading-snug">{b.feet}</td>
+                              <td className="py-1.5 px-2 leading-snug">{b.arms}</td>
+                              <td className="py-1.5 pl-2 leading-snug text-emerald-300/90">{b.headAndBreath}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

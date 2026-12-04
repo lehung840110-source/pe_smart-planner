@@ -527,6 +527,12 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   const reviewStage = detectReviewStage(content, phase);
   const v = pickNaturalActivityVariant(`${role}|${phase}|${mv}|${gm}|${content.slice(0, 80)}`);
 
+  const isRepeatGame =
+    phase === 'review_consolidate' ||
+    phase === 'synthesis_assessment' ||
+    phase === 'new_and_review' ||
+    /như tiết 1|như tiết trước|\(tiết\s*[2-9]/i.test(c);
+
   if (role === 'opening') {
     const hasWarmup = c.includes('1.2.') || c.includes('khởi động');
     const hasGame = c.includes('1.3.') || c.includes('trò chơi');
@@ -540,10 +546,13 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
         : 'giao lưu ngắn đầu giờ, khơi gợi hứng thú vận động';
 
     if (hasWarmup && hasGame) {
+      const gameTeacherLine = isRepeatGame
+        ? `- Nhắc nhanh luật, an toàn ${gm}, tổ chức chơi ôn luyện sôi nổi và kịp thời cổ vũ.`
+        : `- Phổ biến ngắn luật ${gm}, tổ chức chơi thử ngay và kịp thời cổ vũ, khen ngợi.`;
       return [
         `- Nhận lớp, kiểm tra sức khỏe – sân bãi; ${greetCue}.`,
         `- Điều hành khởi động xoay kỹ các khớp vừa sức, bảo đảm an toàn.`,
-        `- Phổ biến ngắn luật ${gm}, tổ chức chơi thử ngay và kịp thời cổ vũ, khen ngợi.`
+        gameTeacherLine
       ].join('\n');
     }
     if (hasWarmup) {
@@ -565,6 +574,12 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   }
 
   if (role === 'warmup_game') {
+    if (isRepeatGame) {
+      return [
+        `- Nhắc nhanh luật, an toàn ${gm} và tổ chức chơi ôn luyện ngay.`,
+        `- Quan sát nâng nhịp độ phản xạ, cổ vũ và khen ngợi sự nhiệt tình.`
+      ].join('\n');
+    }
     const gameRoleCue =
       v % 2 === 0
         ? `tổ chức chơi thử ngay, khích lệ cả lớp cổ vũ hào hứng.`
@@ -600,24 +615,24 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
     if (phase === 'review_consolidate') {
       if (reviewStage === 2) {
         return [
-          `- Thị phạm ngắn điểm chuyển nhịp ghép liên hoàn ${mv} (${mp.bodyControlCue}).`,
+          `- Nhắc ngắn gọn điểm chuyển nhịp ghép liên hoàn ${mv} (${mp.bodyControlCue}).`,
           `- Gợi mở chọn nhịp ghép phù hợp và tuyên dương những nhóm phối hợp đều.`
         ].join('\n');
       }
       if (reviewStage === 3) {
         return [
-          `- Nêu gọn tiêu chí chất lượng ${mv} (${mp.bodyControlCue}), định hướng tự soi lỗi ${mp.typicalErrorCue}.`,
+          `- Nêu gọn tiêu chí chất lượng ${mv}, định hướng tự soi lỗi ${mp.typicalErrorCue}.`,
           `- Mời đóng góp ý kiến nhận xét bạn và ghi nhận tiến bộ rõ nét.`
         ].join('\n');
       }
       return [
-        `- Thị phạm chuẩn ${mv} (${mp.bodyControlCue}), nêu nhanh lỗi cần tránh (${mp.typicalErrorCue}).`,
-        `- Kèm sát nhóm còn chậm, động viên mạnh dạn thử lại rồi chuyển nhanh sang luyện tập.`
+        `- Nhắc ngắn gọn trọng tâm ôn tập ${mv} và lỗi sai cần khắc phục (${mp.typicalErrorCue}).`,
+        `- Kèm sát nhóm còn chậm, chuyển nhanh sang luyện tập để tăng thời lượng vận động.`
       ].join('\n');
     }
     if (phase === 'synthesis_assessment') {
       return [
-        `- Hệ thống ngắn gọn toàn bài ${mv} (${mp.bodyControlCue}) và tiêu chí đánh giá theo TT27.`,
+        `- Hệ thống ngắn gọn toàn bài ${mv} và tiêu chí đánh giá theo TT27.`,
         `- Nhắc sửa lỗi ${mp.typicalErrorCue}, công nhận nỗ lực hoàn thiện của từng cá nhân.`
       ].join('\n');
     }
@@ -726,6 +741,12 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   }
 
   if (role === 'practice_game') {
+    if (isRepeatGame) {
+      return [
+        `- Nhắc nhanh luật, quy tắc an toàn ${gm} và tổ chức chơi thi đua ngay theo tổ/nhóm.`,
+        `- Điều hành công bằng, nâng nhịp độ chơi; tuyên dương đội chơi tốt và động viên tinh thần nỗ lực.`
+      ].join('\n');
+    }
     const gameOrg =
       v === 1
         ? `để các đội tự bàn bạc phân công vị trí, lựa chọn chiến thuật và cử bạn hỗ trợ trọng tài/xếp dụng cụ`
@@ -764,15 +785,20 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   }
 
   const isMergedEnd = c.includes('4.1.') || c.includes('hồi tĩnh');
+  const isRepeatApp = phase === 'review_consolidate' || phase === 'synthesis_assessment' || /tiếp tục vận dụng|như hướng dẫn tiết 1/i.test(c);
   if (isMergedEnd) {
     return [
       `- Điều hành thả lỏng toàn thân, hít thở sâu hồi phục thể lực.`,
-      `- Gợi mở liên hệ thực tế (${mp.realLifeTransfer}) và tự chọn thời điểm rèn luyện thêm ngoài giờ.`,
+      isRepeatApp
+        ? `- Nhắc tiếp tục tự tập luyện ngoài giờ và vận dụng vào sinh hoạt hằng ngày.`
+        : `- Gợi mở liên hệ thực tế (${mp.realLifeTransfer}) và tự chọn thời điểm rèn luyện thêm ngoài giờ.`,
       `- Mời nhận xét, tuyên dương khen thưởng tiến bộ theo TT27; nhắc thu dụng cụ và xuống lớp.`
     ].join('\n');
   }
   return [
-    `- Gợi mở vận dụng thực tế (${mp.realLifeTransfer}) và chọn cách tự tập phù hợp ngoài giờ.`,
+    isRepeatApp
+      ? `- Nhắc tiếp tục duy trì tự tập luyện hằng ngày và sinh hoạt tập thể.`
+      : `- Gợi mở vận dụng thực tế (${mp.realLifeTransfer}) và chọn cách tự tập phù hợp ngoài giờ.`,
     `- Mời nhận xét, tuyên dương khen thưởng nỗ lực theo TT27; nhắc thu dụng cụ và xuống lớp.`
   ].join('\n');
 }
@@ -793,6 +819,12 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
   const reviewStage = detectReviewStage(content, phase);
   const v = pickNaturalActivityVariant(`${role}|${phase}|${mv}|${gm}|${content.slice(0, 80)}`);
 
+  const isRepeatGame =
+    phase === 'review_consolidate' ||
+    phase === 'synthesis_assessment' ||
+    phase === 'new_and_review' ||
+    /như tiết 1|như tiết trước|\(tiết\s*[2-9]/i.test(c);
+
   if (role === 'opening') {
     const hasWarmup = c.includes('1.2.') || c.includes('khởi động');
     const hasGame = c.includes('1.3.') || c.includes('trò chơi');
@@ -804,10 +836,13 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
         : 'tự quản hàng ngũ nhanh, xác định rõ mục tiêu tiết học';
 
     if (hasWarmup && hasGame) {
+      const gameStudentLine = isRepeatGame
+        ? `- Nhớ lại luật ${gm}, vào đội hình chơi ôn luyện ngay; rèn ${gp.gameSkillCue} và ${gp.gameQualityCue}.`
+        : `- Chơi thử nắm nhanh luật ${gm}; rèn ${gp.gameSkillCue} và ${gp.gameQualityCue}.`;
       return [
         `- Tập trung 4 hàng ngang, báo cáo sĩ số; ${openingSkill}.`,
         `- Giãn cách xoay kỹ các khớp vừa sức, bảo đảm an toàn.`,
-        `- Chơi thử nắm nhanh luật ${gm}; rèn ${gp.gameSkillCue} và ${gp.gameQualityCue}.`
+        gameStudentLine
       ].join('\n');
     }
     if (hasWarmup) {
@@ -829,6 +864,12 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
   }
 
   if (role === 'warmup_game') {
+    if (isRepeatGame) {
+      return [
+        `- Nhớ lại luật ${gm}, nhanh chóng vào đội hình chơi ôn luyện an toàn.`,
+        `- Rèn ${gp.gameSkillCue}, ${gp.gameQualityCue} và nhiệt tình cổ vũ bạn.`
+      ].join('\n');
+    }
     const extraCue =
       v % 2 === 0
         ? `nhiệt tình cổ vũ bạn.`
@@ -962,6 +1003,12 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
   }
 
   if (role === 'practice_game') {
+    if (isRepeatGame) {
+      return [
+        `- Nhớ lại luật ${gm}, nhanh chóng xếp đội hình, phối hợp chiến thuật thi đua; rèn ${gp.gameSkillCue}.`,
+        `- Chấp hành luật an toàn, cổ vũ sôi nổi và động viên nhau cố gắng; ${gp.studentDiffCue}.`
+      ].join('\n');
+    }
     const teamChoice =
       v === 1
         ? `tự bầu đội trưởng, lựa chọn chiến thuật và phân công vị trí (chơi, xếp dụng cụ, trọng tài)`
@@ -998,15 +1045,20 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
   }
 
   const isMergedEnd = c.includes('4.1.') || c.includes('hồi tĩnh');
+  const isRepeatApp = phase === 'review_consolidate' || phase === 'synthesis_assessment' || /tiếp tục vận dụng|như hướng dẫn tiết 1/i.test(c);
   if (isMergedEnd) {
     return [
       `- Thả lỏng toàn thân, hít thở sâu giúp cơ thể hồi phục nhẹ nhàng.`,
-      `- Tự chọn cách rèn luyện thêm ngoài giờ (cùng bạn/gia đình) để ${mp.realLifeTransfer}.`,
+      isRepeatApp
+        ? `- Duy trì tự tập luyện hằng ngày và vận dụng vào sinh hoạt tập thể.`
+        : `- Tự chọn cách rèn luyện thêm ngoài giờ (cùng bạn/gia đình) để ${mp.realLifeTransfer}.`,
       `- Tự nhận xét (CHT – HT – HTT), khen bạn tiến bộ, thu dụng cụ gọn; rèn ${mp.qualitiesCue}.`
     ].join('\n');
   }
   return [
-    `- Tự chọn cách rèn luyện thêm ngoài giờ (cùng bạn/gia đình) để ${mp.realLifeTransfer}.`,
+    isRepeatApp
+      ? `- Duy trì tự tập luyện hằng ngày và vận dụng vào sinh hoạt tập thể.`
+      : `- Tự chọn cách rèn luyện thêm ngoài giờ (cùng bạn/gia đình) để ${mp.realLifeTransfer}.`,
     `- Tự nhận xét tiến bộ, khen bạn, thu dụng cụ gọn; rèn ${mp.qualitiesCue}.`
   ].join('\n');
 }

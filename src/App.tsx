@@ -1031,7 +1031,8 @@ export default function App() {
             : cloned;
           return enforceStrict3ColumnSeparation(
             ensureWeeklyFitnessRowInRows(withInteg, g, t, tp, w, p),
-            g
+            g,
+            t
           );
         };
 
@@ -1685,7 +1686,8 @@ export default function App() {
         : snap.rows;
       snap.rows = enforceStrict3ColumnSeparation(
         ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
-        snap.grade
+        snap.grade,
+        snap.title
       );
       skipNextAutoDraftRef.current = true;
       setCurrentMasterPlan(snap);
@@ -1956,7 +1958,8 @@ export default function App() {
         : snap.rows;
       snap.rows = enforceStrict3ColumnSeparation(
         ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
-        snap.grade
+        snap.grade,
+        snap.title
       );
       skipNextAutoDraftRef.current = true;
       setCurrentMasterPlan(snap);
@@ -2473,7 +2476,8 @@ export default function App() {
       : snap.rows;
     snap.rows = enforceStrict3ColumnSeparation(
       ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
-      snap.grade
+      snap.grade,
+      snap.title
     );
     upsertMasterPlanInDictionary(snap);
 
@@ -2640,7 +2644,8 @@ export default function App() {
             nextWeek,
             nextLessonNum
           ),
-          nextGrade
+          nextGrade,
+          snap.title
         );
         snap.rows = hydratedRows;
         setCurrentMasterPlan(snap);
@@ -2674,7 +2679,8 @@ export default function App() {
             nextWeek,
             nextLessonNum
           ),
-          nextGrade
+          nextGrade,
+          snap.title
         );
         snap.rows = hydratedRows;
         setCurrentMasterPlan(snap);
@@ -2736,7 +2742,8 @@ export default function App() {
           : cleanedSnapRows;
         snap.rows = enforceStrict3ColumnSeparation(
           ensureWeeklyFitnessRowInRows(snapRowsWithInteg, snap.grade, snap.title, snap.topic, snap.week, snap.lessonNum),
-          snap.grade
+          snap.grade,
+          snap.title
         );
         setCurrentMasterPlan(snap);
         setTopic(snap.topic);
@@ -3114,7 +3121,8 @@ export default function App() {
             : snap.rows;
           const hydratedRows = enforceStrict3ColumnSeparation(
             ensureWeeklyFitnessRowInRows(baseRows, grade, snap.title, snap.topic, week, lessonNum),
-            grade
+            grade,
+            snap.title
           );
           snap.rows = hydratedRows;
           skipNextAutoDraftRef.current = true;
@@ -3139,7 +3147,8 @@ export default function App() {
                 week,
                 lessonNum
               ),
-              grade
+              grade,
+              title
             );
           });
         }

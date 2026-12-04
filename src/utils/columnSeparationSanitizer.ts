@@ -131,13 +131,13 @@ export function detectRowPhase(content: string = ''): LessonRowPhase {
   if (/tiết kiểm tra|kiểm tra cuối|đánh giá cuối kỳ|đánh giá định kỳ/i.test(c)) {
     return 'assessment';
   }
+  if (/ôn cũ\s*\+\s*(?:học\s*)?mới|ôn tập nội dung cũ\s*&\s*học mới|học mới\s*&\s*ôn tập|học mới\s*\+\s*ôn/i.test(c)) {
+    return 'new_and_review';
+  }
   if (/ôn tổng hợp|tổng hợp & đánh giá|tổng hợp\s*[—–-]/i.test(c)) {
     return 'synthesis_assessment';
   }
-  if (/ôn cũ\s*\+\s*(?:học\s*)?mới|ôn tập nội dung cũ\s*&\s*học mới/i.test(c)) {
-    return 'new_and_review';
-  }
-  if (/ôn tập\s*&\s*củng cố|ôn củng cố/i.test(c)) {
+  if (/ôn tập\s*&\s*củng cố|ôn củng cố|ôn tập nội dung đã học|tiết ôn tập|như tiết 1|như tiết trước/i.test(c)) {
     return 'review_consolidate';
   }
   if (/học mới|làm quen|tiết 1\//i.test(c)) {
@@ -262,7 +262,7 @@ export function extractRowFocusContext(content: string = '', grade?: number): Ro
   while ((m = mvRegex.exec(content)) !== null) {
     const candidate = m[1].trim();
     if (
-      !/^(?:TTCB|TTCB chung|Nhịp|Mục đích|Chuẩn bị|Cách chơi|Luật chơi|Nội dung|Trọng tâm|Kỹ thuật trọng tâm|Kĩ thuật trọng tâm|Cách thực hiện|Thực hiện|Yêu cầu kỹ thuật|Yêu cầu kĩ thuật|Ôn tập|Ôn nhanh|nhanh\s*\(|Học mới|Bài tập \d+|Bài tập trọng tâm|Ôn củng cố|Phối hợp tổng kết|Khẩu lệnh|Yêu cầu|Dụng cụ|Tích hợp)/i.test(
+      !/^(?:TTCB|TTCB chung|Nhịp|Mục đích|Chuẩn bị|Cách chơi|Luật chơi|Nội dung|Trọng tâm|Kỹ thuật trọng tâm|Kĩ thuật trọng tâm|Cách thực hiện|Thực hiện|Yêu cầu kỹ thuật|Yêu cầu kĩ thuật|Ôn tập|Ôn tập nhanh|tập nhanh|Ôn nhanh|nhanh\s*\(|Học mới|Bài tập \d+|Bài tập trọng tâm|Ôn củng cố|Phối hợp tổng kết|Khẩu lệnh|Yêu cầu|Dụng cụ|Tích hợp)/i.test(
         candidate
       ) &&
       !/tiết\s*trước|nội dung cũ/i.test(candidate)
@@ -275,6 +275,13 @@ export function extractRowFocusContext(content: string = '', grade?: number): Ro
   if (mvNames.length > 0) {
     movementFocus = formatShortMovementList(mvNames, 2);
   } else {
+    const conciseReviewMatch = content.match(/^\*\s*Ôn\s+tập\s*:\s*([^.\n]{3,140})/im);
+    if (conciseReviewMatch) {
+      const revParts = conciseReviewMatch[1].replace(/\([^)]*\)/g, '').split(/,\s*/).filter(Boolean);
+      movementFocus = formatShortMovementList(revParts, 2);
+    }
+  }
+  if (!movementFocus) {
     const ndMatch = content.match(/-\s*Nội dung\s*:\s*([^.\n]{4,140})/i);
     if (ndMatch) {
       const rawNd = ndMatch[1]
@@ -439,11 +446,18 @@ function polishVietnameseLine(line: string): string {
  * and generic `- Mục đích:` boilerplate inside Column 1 while keeping SGV technical accuracy
  * and preserving all official integration lines untouched.
  */
-function compactVerboseColumn1Lines(lines: string[], role: LessonRowPedagogicalRole): string[] {
+function compactVerboseColumn1Lines(
+  lines: string[],
+  role: LessonRowPedagogicalRole,
+  phase: LessonRowPhase
+): string[] {
   const isGameRole = role === 'warmup_game' || role === 'practice_game';
+  // CHỈ giữ chi tiết kỹ thuật (khẩu lệnh, từng nhịp 1-8) cho phần HỌC ĐỘNG TÁC MỚI.
+  // Các tiết ôn tập, tập luyện hoặc hàng khác giữ ngắn gọn, không mô tả lại kỹ thuật.
+  const preserveNewMovementTechnique =
+    role === 'knowledge' &&
+    (phase === 'intro' || phase === 'new_and_review' || phase === 'default');
 
-  // First pass: collapse any verbose beat-by-beat walls (- Nhịp 1: ... - Nhịp 5, 6, 7, 8: ...)
-  // and strip filler lines (- Khẩu lệnh:, redundant - Mục đích: on non-game rows)
   const collapsed: string[] = [];
   let idx = 0;
   while (idx < lines.length) {
@@ -454,8 +468,8 @@ function compactVerboseColumn1Lines(lines: string[], role: LessonRowPedagogicalR
       continue;
     }
 
-    // Remove verbose command lines (- Khẩu lệnh: "...")
-    if (/^[-•]?\s*khẩu\s*lệnh\s*:/i.test(line)) {
+    // Keep `- Khẩu lệnh:` when teaching a new movement (especially ĐHĐN); drop on review/other rows
+    if (!preserveNewMovementTechnique && /^[-•]?\s*khẩu\s*lệnh\s*:/i.test(line)) {
       idx++;
       continue;
     }
@@ -466,8 +480,9 @@ function compactVerboseColumn1Lines(lines: string[], role: LessonRowPedagogicalR
       continue;
     }
 
-    // Collapse consecutive `- Nhịp 1: ...` .. `- Nhịp 5, 6, 7, 8: ...` beat walls into 1 concise line
-    if (/^[-•]?\s*nhịp\s*[1-8](?:\s*,\s*[1-8])*\s*[:\-]/i.test(line)) {
+    // Only collapse beat-by-beat walls when NOT teaching a new movement;
+    // when teaching a new movement, preserve the clear beat technique verbatim!
+    if (!preserveNewMovementTechnique && /^[-•]?\s*nhịp\s*[1-8](?:\s*,\s*[1-8])*\s*[:\-]/i.test(line)) {
       const beatActions: string[] = [];
       while (
         idx < lines.length &&
@@ -719,12 +734,18 @@ export function sanitizeColumn1Content(content: string = ''): string {
     cleanedLines.push(line);
   }
 
-  const compacted = compactVerboseColumn1Lines(cleanedLines, role);
+  const phase = detectRowPhase(content);
+  const compacted = compactVerboseColumn1Lines(cleanedLines, role, phase);
 
   const joined = compacted.join('\n');
   const lowerJoined = joined.toLowerCase();
+  const isRepeatPeriodGame =
+    phase === 'review_consolidate' ||
+    phase === 'synthesis_assessment' ||
+    phase === 'new_and_review' ||
+    /như tiết 1|như tiết trước|\(tiết\s*[2-9]/i.test(lowerJoined);
   const needsPurposeLine =
-    role === 'practice_game' && !lowerJoined.includes('mục đích:');
+    role === 'practice_game' && !isRepeatPeriodGame && !lowerJoined.includes('mục đích:');
 
   if (needsPurposeLine) {
     compacted.push(`- Mục đích: ${inferPedagogicalPurpose(joined, role)}`);
@@ -980,21 +1001,191 @@ function needsContextualStudentUpgrade(rawBody: string, cleanedBody: string, rol
 }
 
 /**
+ * Compacts already-saved / legacy review or repeat-period rows (Tiết 2+, Ôn tập, Tập luyện)
+ * so movements without new learning, repeated games (1.3 & 3.4), and repeated application (4.2)
+ * NEVER carry verbose rules/TTCB walls while ALWAYS preserving new-movement technique and integration lines.
+ */
+function compactLegacyReviewRowContent(
+  cleanCol1: string,
+  role: LessonRowPedagogicalRole,
+  isPlanRepeatPeriod: boolean,
+  isPlanPureReview: boolean
+): string {
+  if (!isPlanRepeatPeriod) return cleanCol1;
+  const lines = cleanCol1.split('\n').filter((l) => l.trim().length > 0);
+  const integrationLines = lines.filter((l) => INTEGRATION_LINE_RE.test(l));
+  const bodyLines = lines.filter((l) => !INTEGRATION_LINE_RE.test(l));
+
+  // 1. Trò chơi khởi động (1.3 — riêng lẻ hoặc gộp trong Hàng 1)
+  if (role === 'warmup_game' || (role === 'opening' && bodyLines.some((l) => /^1\.3\./i.test(l)))) {
+    const out: string[] = [];
+    let skippingGameDetails = false;
+    for (const line of bodyLines) {
+      if (/^1\.3\./i.test(line)) {
+        const headingClean = line.replace(/\.\s*$/, '').replace(/:\s*$/, '') + ':';
+        out.push(headingClean);
+        out.push('- Chơi ôn luyện, nâng tốc độ phản xạ và bảo đảm an toàn (cách chơi, luật chơi như tiết 1).');
+        skippingGameDetails = true;
+        continue;
+      }
+      if (skippingGameDetails) {
+        // Stop skipping if another numbered section begins
+        if (/^\d+\.\d+\./.test(line)) {
+          skippingGameDetails = false;
+          out.push(line);
+        }
+        continue;
+      }
+      out.push(line);
+    }
+    return [...out, ...integrationLines].join('\n');
+  }
+
+  // 2. Kiến thức / Ôn tập (2.1) — CHỈ rút gọn khi là tiết ôn tập thuần (KHÔNG có động tác học mới!)
+  if (role === 'knowledge' && isPlanPureReview) {
+    const hasVerboseTech = bodyLines.some((l) =>
+      /^-\s*(?:TTCB|TTCB chung|Nhịp\s*[1-8]|Khẩu lệnh|Cách thực hiện|Thực hiện)\s*:/i.test(l)
+    );
+    const hasAlreadyConcise = bodyLines.some((l) => /^\*\s*Ôn\s+tập\s*:/i.test(l)) && !hasVerboseTech;
+    if (!hasAlreadyConcise) {
+      const ctx = extractRowFocusContext(cleanCol1);
+      const reviewTarget = ctx.movementFocus || 'các động tác đã học';
+      const headingLine = bodyLines.find((l) => /^2\.1\./i.test(l));
+      const periodSuffix = headingLine?.match(/\([^)]*Tiết\s*\d+\/\d+[^)]*\)/i)?.[0];
+      const out = [
+        '2. HOẠT ĐỘNG ÔN TẬP & CỦNG CỐ KỸ THUẬT',
+        `2.1. Ôn tập & Củng cố${periodSuffix ? ` ${periodSuffix}` : ''}:`,
+        `* Ôn tập: ${reviewTarget}.`,
+        '- Trọng tâm: Củng cố tư thế, biên độ, nhịp điệu và sửa lỗi sai thường gặp (không mô tả lại chi tiết kỹ thuật).'
+      ];
+      return [...out, ...integrationLines].join('\n');
+    }
+  }
+
+  // 3. Trò chơi vận động (3.4)
+  if (role === 'practice_game') {
+    const headerLine =
+      bodyLines.find((l) => /^(?:3\.[45]\.|[*•-]\s*Trò chơi|Trò chơi)/i.test(l)) || bodyLines[0];
+    const hasVerboseGameLines = bodyLines.some((l) =>
+      /^-\s*(?:Mục đích|Chuẩn bị|Dụng cụ|Cách chơi|Luật chơi|Phạm quy)\s*:/i.test(l)
+    );
+    if (headerLine && hasVerboseGameLines) {
+      const headingClean = headerLine.replace(/\.\s*$/, '').replace(/:\s*$/, '') + ':';
+      const out = [
+        headingClean,
+        '- Chơi ôn luyện, thi đua nâng nhịp độ theo tổ/nhóm (chuẩn bị, cách chơi, luật chơi như tiết 1).'
+      ];
+      return [...out, ...integrationLines].join('\n');
+    }
+  }
+
+  // 4. Vận dụng (4.2)
+  if (role === 'application') {
+    const out: string[] = [];
+    let skippingAppDetails = false;
+    for (const line of bodyLines) {
+      if (/^4\.2\./i.test(line)) {
+        const periodSuffix = line.match(/\([^)]*Tiết\s*\d+\/\d+[^)]*\)/i)?.[0];
+        out.push(
+          `4.2. Vận dụng${periodSuffix ? ` ${periodSuffix}` : ''}: Tiếp tục vận dụng nội dung bài học vào tự tập hằng ngày và sinh hoạt tập thể.`
+        );
+        skippingAppDetails = true;
+        continue;
+      }
+      if (skippingAppDetails) {
+        if (/^4\.3\./i.test(line) || /nhận xét\s*&\s*xuống lớp/i.test(line)) {
+          skippingAppDetails = false;
+          out.push(line);
+        }
+        continue;
+      }
+      out.push(line);
+    }
+    if (out.length > 0) {
+      return [...out, ...integrationLines].join('\n');
+    }
+  }
+
+  return cleanCol1;
+}
+
+/**
  * Enforces strict CV 5512 3-column pedagogical separation AND grade-specific, movement-specific,
  * SGV-grounded GDPT 2018 + 6C balance while ALWAYS preserving all official integration markers (KNS, NLS, BVMT, QPAN, ATGT, Quyền trẻ em).
+ * When `lessonTitle` (or row headings) indicates a review/practice period (Tiết 2+, Ôn tập, Tập luyện),
+ * automatically ensures only NEW movements keep detailed technique, while reviewed movements, repeat games (1.3 & 3.4),
+ * and repeat application (4.2) remain concise across all 3 columns.
  */
-export function enforceStrict3ColumnSeparation(rows: LessonRow[], grade?: number): LessonRow[] {
+export function enforceStrict3ColumnSeparation(
+  rows: LessonRow[],
+  grade?: number,
+  lessonTitle?: string
+): LessonRow[] {
   if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+  const titleLower = (lessonTitle || '').toLowerCase();
+  const isAssessmentPlan = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(titleLower);
+  const knowledgeRowText =
+    rows.find((r) => detectRowPedagogicalRole(r.content || '') === 'knowledge')?.content || '';
+  const knowledgePhase = detectRowPhase(knowledgeRowText);
+  const allRowsCombined = rows.map((r) => r.content || '').join('\n');
+
+  const isTitlePeriodGt1 = /\(\s*tiết\s*[2-9](?:\s*\/\s*\d+)?\s*\)/i.test(titleLower);
+  const isRowPeriodGt1 = /\(\s*tiết\s*[2-9]\s*\/\s*\d+/i.test(allRowsCombined);
+  const isTitleReviewPractice =
+    /(?:ôn tập|ôn luyện|luyện tập|tập luyện|củng cố|hoàn thiện)/i.test(titleLower) &&
+    !/học\s+mới/i.test(titleLower);
+
+  const isPlanRepeatPeriod =
+    !isAssessmentPlan &&
+    (isTitlePeriodGt1 ||
+      isRowPeriodGt1 ||
+      isTitleReviewPractice ||
+      knowledgePhase === 'review_consolidate' ||
+      knowledgePhase === 'synthesis_assessment' ||
+      knowledgePhase === 'new_and_review');
+
+  // Pure review = NO new movements taught in this period
+  const hasExplicitNewMovementInKnowledge =
+    knowledgePhase === 'intro' ||
+    knowledgePhase === 'new_and_review' ||
+    /học\s+mới|ôn cũ\s*\+\s*(?:học\s*)?mới/i.test(knowledgeRowText) ||
+    /học\s+mới/i.test(titleLower);
+  const isPlanPureReview =
+    isPlanRepeatPeriod &&
+    !hasExplicitNewMovementInKnowledge &&
+    (isTitleReviewPractice ||
+      knowledgePhase === 'review_consolidate' ||
+      knowledgePhase === 'synthesis_assessment');
+
   return rows.map((row) => {
     const rawContent = row.content || '';
     const rawGv = row.gv || '';
     const rawHs = row.hs || '';
 
     const role = detectRowPedagogicalRole(rawContent);
-    const phase = detectRowPhase(rawContent);
+    const detectedPhase = detectRowPhase(rawContent);
+    const effectivePhase: LessonRowPhase =
+      isAssessmentPlan
+        ? 'assessment'
+        : role === 'knowledge'
+        ? isPlanPureReview
+          ? 'review_consolidate'
+          : detectedPhase
+        : isPlanRepeatPeriod && (role === 'opening' || role === 'warmup_game' || role === 'practice_game' || role === 'application')
+        ? detectedPhase === 'synthesis_assessment'
+          ? 'synthesis_assessment'
+          : 'review_consolidate'
+        : detectedPhase;
 
     // 1. Sanitize & compact Col 1 (automatically preserves integration lines)
-    const cleanCol1 = sanitizeColumn1Content(rawContent);
+    const sanitizedCol1 = sanitizeColumn1Content(rawContent);
+    const cleanCol1 = compactLegacyReviewRowContent(
+      sanitizedCol1,
+      role,
+      isPlanRepeatPeriod,
+      isPlanPureReview
+    );
 
     // 2. Preserve existing integration lines in Col 3 (GV) and Col 4 (HS)
     const gvSplit = extractIntegrationLines(rawGv);
@@ -1003,13 +1194,17 @@ export function enforceStrict3ColumnSeparation(rows: LessonRow[], grade?: number
     const sanitizedGvBody = sanitizeColumn3Teacher(gvSplit.body);
     const sanitizedHsBody = sanitizeColumn4Student(hsSplit.body);
 
-    const finalGvBody = needsContextualTeacherUpgrade(gvSplit.body, sanitizedGvBody, role)
-      ? buildBalancedGdpt2018TeacherText(role, phase, cleanCol1, grade)
-      : sanitizedGvBody;
+    const col1WasCompactedForReview = cleanCol1 !== sanitizedCol1;
 
-    const finalHsBody = needsContextualStudentUpgrade(hsSplit.body, sanitizedHsBody, role)
-      ? buildBalancedGdpt2018StudentText(role, phase, cleanCol1, grade)
-      : sanitizedHsBody;
+    const finalGvBody =
+      col1WasCompactedForReview || needsContextualTeacherUpgrade(gvSplit.body, sanitizedGvBody, role)
+        ? buildBalancedGdpt2018TeacherText(role, effectivePhase, cleanCol1, grade)
+        : sanitizedGvBody;
+
+    const finalHsBody =
+      col1WasCompactedForReview || needsContextualStudentUpgrade(hsSplit.body, sanitizedHsBody, role)
+        ? buildBalancedGdpt2018StudentText(role, effectivePhase, cleanCol1, grade)
+        : sanitizedHsBody;
 
     // 3. Re-attach preserved integration lines cleanly sanitized for their respective column
     const cleanGvIntegrations = gvSplit.integrationLines

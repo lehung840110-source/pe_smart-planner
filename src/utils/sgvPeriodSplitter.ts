@@ -185,22 +185,11 @@ export function formatSgvMovementSubsetVerbatim(movements: SgvMovementSpec[]): s
     .join('\n');
 }
 
-/** Concise key-point summary for a movement on a review/consolidation period (grounded in SGV TTCB/execution). */
+/** Concise review list for movements on a review/consolidation period (NO repeated technique details). */
 function formatSgvMovementReviewRecap(movements: SgvMovementSpec[]): string {
   if (!movements || movements.length === 0) return '';
-  return movements
-    .map((m) => {
-      const firstCue = (m.execution || '')
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean)[0];
-      const cueSnippet = firstCue
-        ? firstCue.replace(/^[-•*+]\s*/, '').slice(0, 140)
-        : '';
-      const ttcbPart = m.ttcb ? `TTCB: ${m.ttcb.replace(/\.$/, '')}. ` : '';
-      return `* Ôn ${m.name}:\n- ${ttcbPart}${cueSnippet ? `Trọng tâm: ${cueSnippet}${cueSnippet.length >= 140 ? '…' : ''}` : 'Thực hiện đúng tư thế, nhịp điệu và biên độ theo SGV.'}`;
-    })
-    .join('\n');
+  const names = joinMovementNames(movements);
+  return names ? `* Ôn tập: ${names}.` : '';
 }
 
 function trimSentencesConcise(text: string = '', maxSentences: number = 2, maxChars: number = 220): string {
@@ -214,7 +203,18 @@ function trimSentencesConcise(text: string = '', maxSentences: number = 2, maxCh
   return out;
 }
 
-function formatCompactWarmupGame(game: SgvGameSpec, _phaseType: SgvPeriodPhaseType, periodIndex: number, totalPeriods: number): string {
+function formatCompactWarmupGame(game: SgvGameSpec, phaseType: SgvPeriodPhaseType, periodIndex: number, totalPeriods: number): string {
+  // Tiết ôn tập / tập luyện (tiết 2 trở đi): KHÔNG mô tả lại chi tiết cách chơi, luật chơi
+  if (periodIndex > 1) {
+    const modeCue =
+      phaseType === 'synthesis_assessment'
+        ? 'Chơi thi đua khởi động giữa các tổ (cách chơi, luật chơi như tiết 1).'
+        : 'Chơi ôn luyện, nâng tốc độ phản xạ và bảo đảm an toàn (cách chơi, luật chơi như tiết 1).';
+    return sanitizeColumn1Content(
+      `1.3. Trò chơi bổ trợ khởi động: "${game.name}"${totalPeriods > 1 ? ` (Tiết ${periodIndex}/${totalPeriods})` : ''}:\n- ${modeCue}`
+    );
+  }
+
   const purposeText = game.purpose || inferPedagogicalPurpose(game.name, 'warmup_game');
   const shortRules = trimSentencesConcise(game.rules || '', 2, 190);
   const lines: string[] = [
@@ -228,10 +228,21 @@ function formatCompactWarmupGame(game: SgvGameSpec, _phaseType: SgvPeriodPhaseTy
 
 function formatCompactPracticeGame(
   game: SgvGameSpec,
-  _phaseType: SgvPeriodPhaseType,
+  phaseType: SgvPeriodPhaseType,
   periodIndex: number,
   totalPeriods: number
 ): string {
+  // Tiết ôn tập / tập luyện (tiết 2 trở đi): KHÔNG mô tả lại chi tiết chuẩn bị, cách chơi, luật chơi
+  if (periodIndex > 1) {
+    const modeCue =
+      phaseType === 'synthesis_assessment'
+        ? 'Tổ chức chơi thi đấu tổng kết giữa các tổ (chuẩn bị, cách chơi, luật chơi như tiết 1).'
+        : 'Chơi ôn luyện, thi đua nâng nhịp độ và giữ an toàn (chuẩn bị, cách chơi, luật chơi như tiết 1).';
+    return sanitizeColumn1Content(
+      `3.4. Trò chơi vận động: "${game.name}"${totalPeriods > 1 ? ` (Tiết ${periodIndex}/${totalPeriods})` : ''}:\n- ${modeCue}`
+    );
+  }
+
   const purposeText = game.purpose || inferPedagogicalPurpose(game.name, 'practice_game');
   const shortPrep = trimSentencesConcise(game.preparation || '', 1, 130);
   const shortRules = trimSentencesConcise(game.rules || '', 2, 220);
@@ -870,42 +881,42 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
     // ------------------------------------------------------------------------
     // 2. KIẾN THỨC MỚI / ÔN TẬP KỸ THUẬT (CỘT 1 CHỈ GỒM TÊN, KỸ THUẬT & MỤC ĐÍCH)
     // ------------------------------------------------------------------------
-    const movementPurpose = inferPedagogicalPurpose(`${sgvLesson.topic} ${sgvLesson.title} ${focusMovementSummary}`, 'knowledge');
+    let knowledgeSectionTitle = '2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI';
     let knowledgeHeading = `2.1. Khám phá & Học mới động tác (${phaseLabel}):`;
     let stepsCol1 = '';
 
     if (phaseType === 'intro') {
       knowledgeHeading = `2.1. Khám phá & Học mới động tác (${phaseLabel}):`;
-      stepsCol1 = `${formatSgvMovementSubsetVerbatim(newMovements)}\n- Mục đích: ${movementPurpose}`;
+      stepsCol1 = `${formatSgvMovementSubsetVerbatim(newMovements)}`;
     } else if (phaseType === 'new_and_review') {
       knowledgeHeading = `2.1. Ôn tập nội dung cũ & Học mới (${phaseLabel}):`;
-      const reviewBrief = `* Ôn nhanh (tiết trước): ${reviewNames} (giữ đúng TTCB, biên độ).`;
+      const reviewBrief = `* Ôn tập nhanh (tiết trước): ${reviewNames}.`;
       const newVerbatim = formatSgvMovementSubsetVerbatim(newMovements);
-      stepsCol1 = `${reviewBrief}\n${newVerbatim}\n- Mục đích: ${movementPurpose}`;
+      stepsCol1 = `${reviewBrief}\n${newVerbatim}`;
     } else if (phaseType === 'review_consolidate') {
-      knowledgeHeading = `2.1. Ôn tập & Củng cố kỹ thuật (${phaseLabel}):`;
+      knowledgeSectionTitle = '2. HOẠT ĐỘNG ÔN TẬP & CỦNG CỐ KỸ THUẬT';
+      knowledgeHeading = `2.1. Ôn tập & Củng cố (${phaseLabel}):`;
       const focusCue =
         reviewStage === 1
-          ? 'Chú trọng chuẩn hóa TTCB, đúng phương hướng – biên độ và khắc phục triệt để lỗi kỹ thuật cơ bản.'
+          ? 'Chuẩn hóa tư thế, biên độ và sửa lỗi sai thường gặp (không mô tả lại chi tiết kỹ thuật).'
           : reviewStage === 2
-          ? 'Chú trọng ghép nối liên hoàn các động tác đã học, giữ đều nhịp điệu và chuyển nhịp mượt mà.'
-          : 'Chú trọng nâng độ thuần thục, dứt khoát khi thực hiện toàn bài và đối chiếu tiêu chí tự đánh giá chéo.';
-      stepsCol1 = `${formatSgvMovementReviewRecap(reviewMovements)}\n* Trọng tâm củng cố Tiết ${periodIndex}/${totalPeriods}:\n- ${focusCue}\n- Mục đích: ${movementPurpose}`;
+          ? 'Ghép nối liên hoàn các động tác đã học, giữ đều nhịp điệu và chuyển nhịp mượt.'
+          : 'Nâng độ thuần thục, dứt khoát khi thực hiện toàn bài và tự đánh giá chéo.';
+      stepsCol1 = `${formatSgvMovementReviewRecap(reviewMovements)}\n- Trọng tâm: ${focusCue}`;
     } else {
-      knowledgeHeading =
-        newMovements.length > 0
-          ? `2.1. Học mới & Ôn tập phối hợp tổng hợp (${phaseLabel}):`
-          : `2.1. Ôn tập phối hợp tổng hợp & Tiêu chí đánh giá (${phaseLabel}):`;
       if (newMovements.length > 0) {
-        const reviewLine = reviewNames ? `* Ôn nhanh: ${reviewNames}.\n` : '';
-        stepsCol1 = `${reviewLine}${formatSgvMovementSubsetVerbatim(newMovements)}\n- Mục đích: ${movementPurpose}`;
+        knowledgeHeading = `2.1. Học mới & Ôn tập phối hợp tổng hợp (${phaseLabel}):`;
+        const reviewLine = reviewNames ? `* Ôn tập nhanh: ${reviewNames}.\n` : '';
+        stepsCol1 = `${reviewLine}${formatSgvMovementSubsetVerbatim(newMovements)}`;
       } else {
-        stepsCol1 = `${formatSgvMovementReviewRecap(reviewMovements)}\n* Phối hợp tổng hợp toàn bài (${lessonShortTitle}):\n- Thực hiện liên hoàn, đúng kỹ thuật, đều nhịp toàn bộ nội dung bài học.\n- Mục đích: ${movementPurpose}`;
+        knowledgeSectionTitle = '2. HOẠT ĐỘNG ÔN TẬP & CỦNG CỐ KỸ THUẬT';
+        knowledgeHeading = `2.1. Ôn tập tổng hợp & Tiêu chí đánh giá (${phaseLabel}):`;
+        stepsCol1 = `${formatSgvMovementReviewRecap(reviewMovements)}\n- Trọng tâm: Phối hợp liên hoàn toàn bài (${lessonShortTitle}), đều nhịp, đúng kỹ thuật và đánh giá theo tiêu chí.`;
       }
     }
 
     const knowledgeContentCol1 = sanitizeColumn1Content(
-      `2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n${knowledgeHeading}\n${stepsCol1}`
+      `${knowledgeSectionTitle}\n${knowledgeHeading}\n${stepsCol1}`
     );
     const knowledgeGvLines = [buildBalancedGdpt2018TeacherText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade)];
     const knowledgeHsLines = [buildBalancedGdpt2018StudentText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade)];
@@ -1007,23 +1018,18 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
     let appNote = '';
 
     if (phaseType === 'intro') {
-      appNote = `Nhận biết tư thế đúng của ${newNames || lessonShortTitle} & vận dụng bước đầu.`;
-      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): Nhận biết tư thế đúng ${newNames || lessonShortTitle} qua tranh SGK; tự tập nhẹ hằng ngày.\n4.3. Nhận xét & Xuống lớp.`;
-    } else if (phaseType === 'synthesis_assessment') {
+      appNote = `Vận dụng SGK cho ${newNames || lessonShortTitle}.`;
+      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): ${shortAppSnippet || `Nhận biết tư thế đúng ${newNames || lessonShortTitle} qua tranh SGK và vận dụng tự tập hằng ngày.`}\n4.3. Nhận xét & Xuống lớp.`;
+    } else if (phaseType === 'new_and_review') {
+      appNote = `Vận dụng ${newNames || focusMovementSummary} vào sinh hoạt hằng ngày.`;
+      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): Vận dụng ${newNames || focusMovementSummary} vào tự tập hằng ngày (như hướng dẫn tiết 1).\n4.3. Nhận xét & Xuống lớp.`;
+    } else if (phaseType === 'synthesis_assessment' && periodIndex === 1) {
       appNote = `Hoàn thành bài tập vận dụng SGV & đánh giá cuối bài theo TT27.`;
       appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): ${shortAppSnippet || `Tập ${lessonShortTitle} buổi sáng và sinh hoạt hằng ngày.`}\n4.3. Nhận xét & Xuống lớp.`;
-    } else if (phaseType === 'review_consolidate') {
-      const stageAppTask =
-        reviewStage === 1
-          ? `Tự ôn chậm chỉnh tư thế cơ bản ${focusMovementSummary} ở nhà.`
-          : reviewStage === 2
-          ? shortAppSnippet || `Ghép tập ${focusMovementSummary} buổi sáng và giờ ra chơi.`
-          : `Tự đánh giá tiến bộ ${focusMovementSummary}, rủ bạn/người thân cùng tập.`;
-      appNote = `Vận dụng (${phaseShortLabel}) cho ${focusMovementSummary}.`;
-      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): ${stageAppTask}\n4.3. Nhận xét & Xuống lớp.`;
     } else {
-      appNote = `Thực hành vận dụng ${focusMovementSummary} vào sinh hoạt hằng ngày.`;
-      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): ${shortAppSnippet || `Tập ${focusMovementSummary} giờ ra chơi và thể dục buổi sáng.`}\n4.3. Nhận xét & Xuống lớp.`;
+      // Tiết ôn tập / tập luyện / tổng hợp từ tiết 2 trở đi: viết ngắn gọn, không mô tả lặp lại chi tiết vận dụng
+      appNote = `Tiếp tục vận dụng ${focusMovementSummary} hằng ngày.`;
+      appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): Tiếp tục vận dụng ${focusMovementSummary} vào tự tập hằng ngày và sinh hoạt tập thể.\n4.3. Nhận xét & Xuống lớp.`;
     }
 
     const appGvCol3 = buildBalancedGdpt2018TeacherText('application', phaseType, appContentCol1, sgvLesson.grade);

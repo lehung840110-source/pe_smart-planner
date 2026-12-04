@@ -61,10 +61,40 @@ export default defineConfig(() => {
             'pwa-*.png',
             'apple-touch-icon.png',
           ],
-          globIgnores: ['assets/aistudio/**', 'assets/extracted_sgk/**', 'assets/sgk_chuan/**', 'sgk-library/**'],
+          globIgnores: ['assets/aistudio/**', 'assets/extracted_sgk/**', 'assets/sgk_chuan/**', 'sgk-library/**', 'audio/**'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//, /^\/assets\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//, /^\/assets\//, /^\/audio\//],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) => url.pathname === '/audio/intro-tts/manifest.json',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'smartplan-audio-manifest-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/audio/intro-tts/') && url.pathname.endsWith('.wav'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'smartplan-saved-audio-wav-cache',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: ({ url }) =>
                 url.pathname.startsWith('/assets/sgk_chuan/') ||

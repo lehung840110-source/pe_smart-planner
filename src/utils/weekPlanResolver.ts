@@ -874,7 +874,8 @@ export function resolveWeekSlotPlan(
               targetWeek,
               pNum
             ),
-            g
+            g,
+            snap.title || expectedRule.cleanTitle
           );
       const hydratedSnapStrategy6C =
         snap.strategy6C?.confidence && snap.strategy6C?.connection
@@ -971,7 +972,8 @@ export function resolveWeekSlotPlan(
           targetWeek,
           pNum
         ),
-        g
+        g,
+        snap.title || expectedRule.cleanTitle
       );
       const hydratedDictStrategy6C =
         snap.strategy6C?.confidence && snap.strategy6C?.connection

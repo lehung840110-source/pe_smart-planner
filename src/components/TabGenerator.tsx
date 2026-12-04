@@ -372,7 +372,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             week,
             pNum
           ),
-          g
+          g,
+          targetTitle
         );
         const officialInteg = buildMasterPlanIntegrationsFromAddress(g, week, pNum, targetTitle);
         generated.push(
@@ -421,7 +422,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             week,
             pNum
           ),
-          g
+          g,
+          nextTitle
         );
         const officialInteg = buildMasterPlanIntegrationsFromAddress(g, week, pNum, nextTitle);
         synced.push(
@@ -878,7 +880,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
         preset.week,
         preset.lessonNum
       ),
-      preset.grade
+      preset.grade,
+      preset.title
     );
 
     setLessonRows(rowsWithOfficialInteg);
@@ -925,7 +928,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
         week,
         lessonNum
       ),
-      grade
+      grade,
+      title
     );
 
     setLessonRows(rowsWithOfficialInteg);
@@ -944,7 +948,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       return;
     }
     const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title);
-    const cleaned = enforceStrict3ColumnSeparation(result.updatedRows, grade);
+    const cleaned = enforceStrict3ColumnSeparation(result.updatedRows, grade, title);
     setLessonRows(cleaned);
     persistGeneratedSnapshot(grade, week, lessonNum, topic, title, cleaned, 'edited');
     showToast(
@@ -979,7 +983,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
         : result.updatedRows;
     const finalRows = enforceStrict3ColumnSeparation(
       ensureWeeklyFitnessRowInRows(rowsWithInteg, grade, title, topic, week, lessonNum),
-      grade
+      grade,
+      title
     );
     setLessonRows(finalRows);
     persistGeneratedSnapshot(grade, week, lessonNum, topic, title, finalRows, 'edited');
@@ -1054,8 +1059,9 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           };
         });
 
-        setLessonRows(mergedRows);
-        persistGeneratedSnapshot(grade, week, lessonNum, topic, title, mergedRows, 'generated');
+        const standardizedAiRows = enforceStrict3ColumnSeparation(mergedRows, grade, title);
+        setLessonRows(standardizedAiRows);
+        persistGeneratedSnapshot(grade, week, lessonNum, topic, title, standardizedAiRows, 'generated');
         showToast('✨ Gemini AI đã tinh chỉnh & tự lưu giáo án vào Thư viện!');
       } else {
         throw new Error(data.error || 'Lỗi xử lý AI');

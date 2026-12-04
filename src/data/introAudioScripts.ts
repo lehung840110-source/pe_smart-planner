@@ -19,7 +19,9 @@ export type TabGuideChapterId =
   | 'tab_feedback'
   | 'demo-vuon-tho-teach'
   | 'demo-vuon-tho-teach-qh'
-  | 'demo-vuon-tho-cadence';
+  | 'demo-vuon-tho-teach-qh2'
+  | 'demo-vuon-tho-cadence'
+  | 'demo-vuon-tho-cadence-qh2';
 
 export type AudioGuideChapterId = IntroChapterId | TabGuideChapterId;
 
@@ -464,15 +466,15 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
 
 export const DEMO_LESSON_AUDIO_CHAPTERS: TabAudioGuideChapter[] = [
   {
-    id: 'demo-vuon-tho-teach-qh',
+    id: 'demo-vuon-tho-teach-qh2',
     tabId: 'demo-vuon-tho-teach',
     stepNumber: 'Demo',
     title: 'Thầy Quốc Hưng hướng dẫn kỹ thuật Động tác Vươn thở',
     shortTitle: 'Động tác Vươn thở',
-    estimatedDuration: '~32 giây',
-    summary: 'Phân tích tư thế chuẩn bị, nhịp 1–4, cách hít thở sâu và lưu ý an toàn khi tập trong lớp.',
+    estimatedDuration: '~34 giây',
+    summary: 'Phân tích tư thế chuẩn bị, nhịp 1–8 chuẩn SGK (chân, tay, bàn tay úp, nhịp thở).',
     monologueText:
-      'Chào các em! Thầy Quốc Hưng đây. Hôm nay trời mưa, thầy trò mình cùng tập ngay trong lớp học nhé. Các em đứng gọn cạnh bàn, giữ khoảng cách an toàn. Chúng ta học Động tác Vươn thở. Tư thế chuẩn bị: đứng nghiêm, mắt nhìn thẳng. Nhịp một: bước chân trái sang ngang rộng bằng vai, đồng thời đưa hai tay lên cao hình chữ Vê, lòng bàn tay hướng vào nhau, ưỡn ngực và hít sâu bằng mũi. Nhịp hai: hạ hai tay xuống bắt chéo phía trước bụng, cúi nhẹ đầu, thở ra từ từ bằng miệng. Nhịp ba: đưa hai tay dang ngang bàn tay ngửa, mở rộng lồng ngực và hít thật sâu. Nhịp bốn: thu chân trái về tư thế chuẩn bị, thở ra nhẹ nhàng. Các em nhớ hít vào thật đều, không nín thở nhé!',
+      'Chào các em! Thầy Quốc Hưng đây. Hôm nay trời mưa, thầy trò mình cùng tập ngay trong lớp học nhé. Các em đứng gọn cạnh bàn, giữ khoảng cách an toàn. Chúng ta học Động tác Vươn thở. Tư thế chuẩn bị: đứng nghiêm, mắt nhìn thẳng. Nhịp một: bước chân trái sang ngang rộng bằng vai, đồng thời đưa hai tay lên cao chếch hình chữ Vê, lòng bàn tay hướng vào nhau, ngửa đầu nhẹ và hít sâu bằng mũi. Nhịp hai: giữ nguyên chân đứng rộng bằng vai, hai tay chuyển động vòng sang hai bên xuống bắt chéo phía trước bụng, cúi đầu và thở ra từ từ bằng miệng. Nhịp ba: giữ nguyên chân rộng bằng vai, đưa hai tay dang ngang cao bằng vai, bàn tay úp, mở rộng lồng ngực và hít thật sâu. Nhịp bốn: thu chân trái về tư thế chuẩn bị đứng nghiêm, hạ tay sát đùi, thở ra nhẹ nhàng. Nhịp năm, sáu, bảy, tám làm giống nhịp một, hai, ba, bốn nhưng đổi sang chân phải nhé!',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
@@ -482,22 +484,22 @@ export const DEMO_LESSON_AUDIO_CHAPTERS: TabAudioGuideChapter[] = [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Cô Minh Anh',
-        text: 'Nhịp một, các em bước chân trái sang ngang rộng bằng vai, vươn hai tay lên cao chữ Vê, hít thật sâu bằng mũi.'
+        text: 'Nhịp một, bước chân trái sang ngang rộng bằng vai, đồng thời đưa hai tay lên cao chếch chữ Vê, hít thật sâu bằng mũi.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Thầy Quốc Hưng',
-        text: 'Nhịp hai, hạ hai tay xuống bắt chéo nhẹ trước bụng, cúi nhẹ đầu và thở ra chậm bằng miệng.'
+        text: 'Nhịp hai, giữ nguyên hai chân rộng bằng vai, hai tay vòng sang hai bên xuống bắt chéo trước bụng, cúi đầu và thở ra chậm bằng miệng.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Cô Minh Anh',
-        text: 'Nhịp ba, dang hai tay ngang vai bàn tay ngửa, ưỡn ngực hít sâu. Nhịp bốn, thu chân về đứng nghiêm thở ra. Thật đều và nhẹ nhàng nhé!'
+        text: 'Nhịp ba, hai tay dang ngang bàn tay úp, chân vẫn giữ rộng bằng vai, hít sâu. Nhịp bốn, thu chân trái về tư thế chuẩn bị thở ra. Nhịp năm đến tám đổi sang chân phải nhé!'
       }
     ]
   },
   {
-    id: 'demo-vuon-tho-cadence',
+    id: 'demo-vuon-tho-cadence-qh2',
     tabId: 'demo-vuon-tho-cadence',
     stepNumber: 'Demo',
     title: 'Thầy Quốc Hưng hô khẩu lệnh tập Động tác Vươn thở (2 lần 8 nhịp)',
@@ -505,17 +507,17 @@ export const DEMO_LESSON_AUDIO_CHAPTERS: TabAudioGuideChapter[] = [
     estimatedDuration: '~28 giây',
     summary: 'Khẩu lệnh chuẩn GDTC hô 2 lần 8 nhịp đều đặn để cả lớp tập đồng loạt theo màn hình.',
     monologueText:
-      'Cả lớp chú ý! Tư thế chuẩn bị... Động tác Vươn thở, bắt đầu! Một... hít sâu... Hai... thở ra... Ba... dang ngang hít vào... Bốn... về nghiêm... Năm... bước chân phải hít sâu... Sáu... thở chậm... Bảy... mở ngực hít vào... Tám... thu về... Hai... vươn cao... Hai... thở đều... Ba... dang tay ngửa... Bốn... về nghiêm... Năm... hít sâu... Sáu... thở hết... Bảy... ưỡn ngực... Tám... Thôi! Cả lớp vỗ tay khen mình nào!',
+      'Cả lớp chú ý! Tư thế chuẩn bị... Động tác Vươn thở, bắt đầu! Một... bước chân trái, tay chữ Vê hít sâu... Hai... giữ chân, chéo tay thở ra... Ba... dang ngang bàn tay úp, hít vào... Bốn... về chuẩn bị... Năm... đổi chân phải hít sâu... Sáu... giữ chân, cúi đầu thở ra... Bảy... dang ngang bàn tay úp, hít vào... Tám... thu chân phải về chuẩn bị... Hai... vươn cao... Hai... thở đều... Ba... dang ngang úp tay... Bốn... về nghiêm... Năm... đổi chân phải... Sáu... thở hết... Bảy... dang ngang hít sâu... Tám... Thôi! Cả lớp vỗ tay khen mình nào!',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Thầy Quốc Hưng',
-        text: 'Cả lớp sẵn sàng! Động tác Vươn thở, hai lần tám nhịp, bắt đầu! Một... hít sâu... Hai... thở ra... Ba... dang ngang... Bốn... về nghiêm!'
+        text: 'Cả lớp sẵn sàng! Động tác Vươn thở, hai lần tám nhịp, bắt đầu! Một... chân trái hít sâu... Hai... giữ chân thở ra... Ba... dang ngang bàn tay úp... Bốn... về chuẩn bị!'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Cô Minh Anh',
-        text: 'Năm... vươn tay... Sáu... thở chậm... Bảy... mở ngực... Tám... thu về! Lần hai đều hơn nào: Hai... Hai... Ba... Bốn... Năm... Sáu... Bảy... Tám... Thôi! Tuyệt vời!'
+        text: 'Năm... đổi chân phải... Sáu... giữ chân thở ra... Bảy... dang ngang bàn tay úp... Tám... về chuẩn bị! Lần hai đều hơn nào: Hai... Hai... Ba... Bốn... Năm... Sáu... Bảy... Tám... Thôi! Tuyệt vời!'
       }
     ]
   }

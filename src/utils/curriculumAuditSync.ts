@@ -1069,9 +1069,17 @@ export function autoSyncCurriculumAndPlans(
             ? (cLower.includes('vươn thở') || cLower.includes('bài thể dục') || !cLower.includes('đánh giá'))
             : (!cLower.includes(mKey.replace(/_/g, ' ')) && !cLower.includes(mName.toLowerCase().slice(0, 8)));
 
+        const isReviewMaster =
+          !isAssessmentWeek &&
+          (/(?:ôn tập|ôn luyện|luyện tập|tập luyện|củng cố|hoàn thiện)/i.test(masterTitle) ||
+            (/\(\s*tiết\s*[2-9](?:\s*\/\s*\d+)?\s*\)/i.test(masterTitle) && (acc.newMovements?.length ?? 0) === 0)) &&
+          !/học\s+mới/i.test(masterTitle);
+
         const sectionHeader = isAssessmentWeek
           ? '2. HOẠT ĐỘNG ÔN TẬP & HƯỚNG DẪN ĐÁNH GIÁ\n2.1. Phổ biến nội dung, tiêu chuẩn đánh giá & kiểm tra:'
-          : '2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Làm quen động tác mới:';
+          : isReviewMaster
+          ? '2. HOẠT ĐỘNG ÔN TẬP & CỦNG CỐ KỸ THUẬT\n2.1. Ôn tập nội dung đã học:'
+          : '2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Học mới động tác:';
 
         const compactedRow = compactOverlongKnowledgeRow(row);
         const content = isStale

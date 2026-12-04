@@ -13,7 +13,8 @@ import {
   Volume2,
   Users,
   User,
-  X
+  X,
+  Download
 } from 'lucide-react';
 import {
   getTabAudioGuideChapter,
@@ -23,13 +24,20 @@ import {
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import {
   AUDIO_CTX_RESUME_TIMEOUT_MS,
+  base64ToBlob,
   base64ToBlobUrl,
   buildWavBlobFromPcmChunks,
   CachedTtsPayload,
+  downloadAudioBlob,
+  fetchSavedTtsKeys,
+  findSavedVoiceFallbackForChapter,
   formatAudioSeconds,
   getClientTtsCacheKey,
+  getServerTtsCacheKey,
   getStoredVoiceMode,
   IDB_READ_TIMEOUT_MS,
+  isQuotaErrorMessage,
+  markServerTtsKeySaved,
   pcmInt16ToFloat32,
   raceWithTimeout,
   saveStoredVoiceMode,
@@ -37,6 +45,7 @@ import {
   STREAM_FIRST_CHUNK_TIMEOUT_MS,
   STREAM_SAMPLE_RATE,
   subscribeVoiceModeChange,
+  tryFetchPermanentStaticWav,
   WAV_FALLBACK_TIMEOUT_MS
 } from '../utils/aiAudioEngine';
 
@@ -61,6 +70,9 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
     const [duration, setDuration] = useState<number>(0);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [cachedKeys, setCachedKeys] = useState<Record<string, boolean>>({});
+    const [savedServerKeys, setSavedServerKeys] = useState<Set<string>>(() => new Set());
+    const savedServerKeysRef = useRef<Set<string>>(savedServerKeys);
+    savedServerKeysRef.current = savedServerKeys;
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const audioCtxRef = useRef<AudioContext | null>(null);
@@ -145,6 +157,17 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       setIsExpanded(false);
       setShowTranscript(false);
     }, [activeTab, stopAllPlayback]);
+
+    // Load permanently saved server WAV list once
+    useEffect(() => {
+      let cancelled = false;
+      fetchSavedTtsKeys().then((keys) => {
+        if (!cancelled) setSavedServerKeys(keys);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []);
 
     // Check IndexedDB cache badge for current tab + voice (pure local read, zero network call)
     useEffect(() => {
@@ -303,6 +326,39 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             audioUrl = base64ToBlobUrl(stored.audioBase64, stored.mimeType || 'audio/wav');
             blobUrlCacheRef.current.set(cacheKey, audioUrl);
             setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
+            setIsLoadingAudio(false);
+            await playCachedBlobUrl(audioUrl, cacheKey);
+            return;
+          }
+        } catch {
+          // Proceed to permanent static audio
+        }
+
+        // 2.5. Permanently saved static WAV on server (/audio/intro-tts/<key>.wav) — 0 API calls!
+        try {
+          const knownSaved =
+            savedServerKeysRef.current.size > 0
+              ? savedServerKeysRef.current
+              : await fetchSavedTtsKeys();
+          if (reqId !== requestSeqRef.current) return;
+          if (knownSaved.size > 0 && savedServerKeysRef.current.size === 0) {
+            setSavedServerKeys(knownSaved);
+          }
+          const staticBlob = await tryFetchPermanentStaticWav(
+            targetChapterId,
+            targetVoice,
+            knownSaved
+          );
+          if (reqId !== requestSeqRef.current) return;
+          if (staticBlob && staticBlob.size > 44) {
+            audioUrl = URL.createObjectURL(staticBlob);
+            blobUrlCacheRef.current.set(cacheKey, audioUrl);
+            setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
+            setAppStateDB(cacheKey, {
+              audioBlob: staticBlob,
+              mimeType: 'audio/wav',
+              savedAt: Date.now()
+            }).catch(() => {});
             setIsLoadingAudio(false);
             await playCachedBlobUrl(audioUrl, cacheKey);
             return;
@@ -498,6 +554,12 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   const cachedUrl = URL.createObjectURL(wavBlob);
                   blobUrlCacheRef.current.set(cacheKey, cachedUrl);
                   setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
+                  markServerTtsKeySaved(targetChapterId, targetVoice);
+                  setSavedServerKeys((prev) => {
+                    const next = new Set(prev);
+                    next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+                    return next;
+                  });
                   setAppStateDB(cacheKey, {
                     audioBlob: wavBlob,
                     mimeType: 'audio/wav',
@@ -542,8 +604,25 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
               return;
             } else {
               stopStreamEngine();
-              setIsLoadingAudio(false);
               const msg = streamErr?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+              if (isQuotaErrorMessage(msg)) {
+                const fallbackVoice = findSavedVoiceFallbackForChapter(
+                  targetChapterId,
+                  targetVoice,
+                  savedServerKeysRef.current
+                );
+                if (fallbackVoice) {
+                  const fallbackLabel =
+                    INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+                  setVoiceMode(fallbackVoice);
+                  showToast?.(
+                    `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
+                  );
+                  loadAndPlayTabGuide(fallbackVoice);
+                  return;
+                }
+              }
+              setIsLoadingAudio(false);
               setErrorMessage(msg);
               showToast?.(`⚠️ ${msg}`);
               return;
@@ -587,6 +666,12 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             audioUrl = URL.createObjectURL(wavBlob);
             blobUrlCacheRef.current.set(cacheKey, audioUrl);
             setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
+            markServerTtsKeySaved(targetChapterId, targetVoice);
+            setSavedServerKeys((prev) => {
+              const next = new Set(prev);
+              next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+              return next;
+            });
             setAppStateDB(cacheKey, {
               audioBlob: wavBlob,
               mimeType: 'audio/wav',
@@ -606,6 +691,12 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
           audioUrl = base64ToBlobUrl(data.audioBase64, mimeType);
           blobUrlCacheRef.current.set(cacheKey, audioUrl);
           setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
+          markServerTtsKeySaved(targetChapterId, targetVoice);
+          setSavedServerKeys((prev) => {
+            const next = new Set(prev);
+            next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+            return next;
+          });
           setAppStateDB(cacheKey, {
             audioBase64: data.audioBase64,
             mimeType,
@@ -617,11 +708,31 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
           window.clearTimeout(wavTimer);
           if (reqId !== requestSeqRef.current) return;
           stopStreamEngine();
-          setIsLoadingAudio(false);
-          if (err?.name === 'AbortError' && !wavTimedOut) return;
+          if (err?.name === 'AbortError' && !wavTimedOut) {
+            setIsLoadingAudio(false);
+            return;
+          }
           const msg = wavTimedOut
             ? 'Máy chủ giọng đọc AI phản hồi chậm hơn bình thường. Vui lòng bấm "Thử lại".'
             : err?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+          if (isQuotaErrorMessage(msg)) {
+            const fallbackVoice = findSavedVoiceFallbackForChapter(
+              targetChapterId,
+              targetVoice,
+              savedServerKeysRef.current
+            );
+            if (fallbackVoice) {
+              const fallbackLabel =
+                INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+              setVoiceMode(fallbackVoice);
+              showToast?.(
+                `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
+              );
+              loadAndPlayTabGuide(fallbackVoice);
+              return;
+            }
+          }
+          setIsLoadingAudio(false);
           setErrorMessage(msg);
           showToast?.(`⚠️ ${msg}`);
         }
@@ -641,7 +752,43 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
     if (!chapter) return null;
 
     const currentCacheKey = getClientTtsCacheKey(chapter.id, voiceMode);
-    const isCurrentCached = Boolean(cachedKeys[currentCacheKey]);
+    const currentServerKey = getServerTtsCacheKey(chapter.id, voiceMode);
+    const isCurrentCached =
+      Boolean(cachedKeys[currentCacheKey]) || savedServerKeys.has(currentServerKey);
+
+    const handleDownloadTabWav = async () => {
+      try {
+        const stored = await raceWithTimeout(
+          getAppStateDB<CachedTtsPayload | null>(currentCacheKey, null),
+          IDB_READ_TIMEOUT_MS,
+          null
+        );
+        let blob: Blob | null = null;
+        if (stored?.audioBlob instanceof Blob && stored.audioBlob.size > 44) {
+          blob = stored.audioBlob;
+        } else if (stored?.audioBase64) {
+          blob = base64ToBlob(stored.audioBase64, stored.mimeType || 'audio/wav');
+        } else {
+          blob = await tryFetchPermanentStaticWav(chapter.id, voiceMode, savedServerKeysRef.current);
+          if (blob && blob.size > 44) {
+            setAppStateDB(currentCacheKey, {
+              audioBlob: blob,
+              mimeType: 'audio/wav',
+              savedAt: Date.now()
+            }).catch(() => {});
+            setCachedKeys((prev) => ({ ...prev, [currentCacheKey]: true }));
+          }
+        }
+        if (!blob) {
+          showToast?.('Bản âm thanh này chưa được lưu sẵn.');
+          return;
+        }
+        downloadAudioBlob(blob, `GDTC_${chapter.id}_${voiceMode}.wav`);
+        showToast?.(`Đã tải âm thanh ${chapter.shortTitle} (.wav) về máy.`);
+      } catch {
+        showToast?.('Không thể tải file âm thanh lúc này.');
+      }
+    };
 
     const handleTogglePlayPause = () => {
       if (isLoadingAudio) {
@@ -727,7 +874,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                 {isCurrentCached && (
                   <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700">
                     <CheckCircle2 className="w-3 h-3" />
-                    <span className="hidden md:inline">Phát ngay</span>
+                    <span className="hidden md:inline">Đã lưu sẵn</span>
                   </span>
                 )}
               </div>
@@ -843,6 +990,18 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                       <ChevronDown className="w-3 h-3" />
                     )}
                   </button>
+
+                  {isCurrentCached && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadTabWav}
+                      className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                      title="Tải file âm thanh (.wav) về máy"
+                    >
+                      <Download className="w-3 h-3 text-emerald-600" />
+                      <span>Tải .WAV</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
