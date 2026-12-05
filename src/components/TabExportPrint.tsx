@@ -39,8 +39,11 @@ import {
   FolderArchive,
   ChevronDown,
   ChevronUp,
-  Wrench
+  Wrench,
+  MonitorPlay
 } from 'lucide-react';
+import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
+import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
 import type { SemesterExportScope } from './SemesterBundleExportModal';
 import { RightFloatingToolsPanel } from './RightFloatingToolsPanel';
 import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
@@ -329,6 +332,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
 
   // Right floating + draggable tools panel (hidden by default; auto-tucked on right edge) & collapsible view/grade strip
   const [isRightToolsOpen, setIsRightToolsOpen] = useState<boolean>(false);
+  const [interactiveSlideDeck, setInteractiveSlideDeck] = useState<ClassroomSlideDeck | null>(null);
 
   const setRightToolsOpen = (next: boolean) => {
     setIsRightToolsOpen(next);
@@ -3063,6 +3067,48 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
               </span>
               {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const targetGrade: GradeLevel =
+                  viewMode === 'grade_1'
+                    ? 1
+                    : viewMode === 'grade_2'
+                    ? 2
+                    : viewMode === 'grade_3'
+                    ? 3
+                    : viewMode === 'grade_4'
+                    ? 4
+                    : viewMode === 'grade_5'
+                    ? 5
+                    : safeInitialGrade;
+                const matchedPlan =
+                  plansByGrade.find((p) => p.grade === targetGrade) ||
+                  plansByGrade[0] ||
+                  currentMasterPlan;
+                const g = matchedPlan?.grade || targetGrade;
+                const pNum = matchedPlan?.lessonNum || (selectedWeek - 1) * 2 + 1;
+                const deck = buildClassroomSlideDeck({
+                  level: 'primary',
+                  grade: g,
+                  week: selectedWeek,
+                  periodLabel: `Tiết ${pNum}`,
+                  sportOrTopic: matchedPlan?.topic || initialTopic || 'Giáo dục thể chất',
+                  lessonTitle: matchedPlan?.title || `Bài học Tuần ${selectedWeek}`,
+                  teacherName: schoolSettings.teacherName,
+                  schoolName: schoolSettings.schoolName,
+                  dateRange: customDateRange,
+                  primaryRows: matchedPlan?.rows,
+                });
+                setInteractiveSlideDeck(deck);
+              }}
+              className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title="Tạo Slide Bài giảng Tương tác & Trò chơi chiếu TV / xuất .PPTX mở trên PowerPoint & Google Slides"
+            >
+              <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
+              <span>Slide Tương Tác (.PPTX)</span>
             </button>
 
             <button
@@ -6410,6 +6456,15 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         }}
       />
         </Suspense>
+      )}
+
+      {interactiveSlideDeck && (
+        <InteractiveSlideStudioModal
+          isOpen={Boolean(interactiveSlideDeck)}
+          onClose={() => setInteractiveSlideDeck(null)}
+          initialDeck={interactiveSlideDeck}
+          showToast={showToast}
+        />
       )}
     </div>
   );

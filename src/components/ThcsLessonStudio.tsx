@@ -19,7 +19,10 @@ import {
   Check,
   X,
   ArrowLeft,
+  MonitorPlay,
 } from 'lucide-react';
+import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
+import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
 import { SchoolSettings } from '../types/gdtc';
 import {
   THCS_ELECTIVE_SPORTS,
@@ -148,6 +151,7 @@ export const ThcsLessonStudio: React.FC<ThcsLessonStudioProps> = ({
   const [isImportScheduleOpen, setIsImportScheduleOpen] = useState<boolean>(false);
   const [importText, setImportText] = useState<string>('');
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [interactiveSlideDeck, setInteractiveSlideDeck] = useState<ClassroomSlideDeck | null>(null);
 
   const period = (prefs.week - 1) * 2 + prefs.slotInWeek;
   const planKey = `g${prefs.grade}_w${prefs.week}_p${period}_${prefs.electiveSport}`;
@@ -545,6 +549,33 @@ export const ThcsLessonStudio: React.FC<ThcsLessonStudioProps> = ({
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Nạp KHT / TKB Trường</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const deck = buildClassroomSlideDeck({
+                    level: 'thcs',
+                    grade: draftPlan.grade,
+                    week: draftPlan.week,
+                    periodLabel: `Tiết ${draftPlan.period}`,
+                    sportOrTopic: draftPlan.topic,
+                    lessonTitle: draftPlan.title,
+                    teacherName: draftPlan.teacherName,
+                    schoolName: draftPlan.schoolName,
+                    dateRange: draftPlan.dateRange,
+                    objectivesHint: draftPlan.objectives.knowledge
+                      .split(/\n|;/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                      .slice(0, 3),
+                  });
+                  setInteractiveSlideDeck(deck);
+                }}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                title="Mở phòng tạo Slide Bài giảng Tương tác THCS (55% Kênh hình · 45% Kênh chữ) & tải .PPTX mở trên Google Slides"
+              >
+                <MonitorPlay className="w-3.5 h-3.5" />
+                <span>Slide Tương Tác (.PPTX)</span>
               </button>
               <button
                 type="button"
@@ -1861,6 +1892,15 @@ export const ThcsLessonStudio: React.FC<ThcsLessonStudioProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {interactiveSlideDeck && (
+        <InteractiveSlideStudioModal
+          isOpen={Boolean(interactiveSlideDeck)}
+          onClose={() => setInteractiveSlideDeck(null)}
+          initialDeck={interactiveSlideDeck}
+          showToast={showToast}
+        />
       )}
     </div>
   );

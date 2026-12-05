@@ -222,12 +222,17 @@ export default defineConfig(() => {
               return 'vendor-motion';
             }
             if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons';
+            if (id.includes('/node_modules/pptxgenjs/')) return 'vendor-pptx';
             return undefined;
           },
         },
       },
     },
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'pptxgenjs'],
+    },
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
