@@ -38,6 +38,8 @@ const TabExportPrint = lazy(() => loadTabExportPrint().then((m) => ({ default: m
 const TabTemplateLab = lazy(() => import('./components/TabTemplateLab').then((m) => ({ default: m.TabTemplateLab })));
 const TabIntro = lazy(() => import('./components/TabIntro').then((m) => ({ default: m.TabIntro })));
 const TabFeedback = lazy(() => import('./components/TabFeedback').then((m) => ({ default: m.TabFeedback })));
+const ThcsLessonStudio = lazy(() => import('./components/ThcsLessonStudio').then((m) => ({ default: m.ThcsLessonStudio })));
+const ThptLessonStudio = lazy(() => import('./components/ThptLessonStudio').then((m) => ({ default: m.ThptLessonStudio })));
 
 // Lazy-loaded modals (never downloaded or mounted until actually opened)
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
@@ -220,6 +222,24 @@ export default function App() {
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
+  const [educationLevel, setEducationLevel] = useState<'primary' | 'thcs' | 'thpt'>(() => {
+    try {
+      const saved = window.localStorage.getItem('gdtc_education_level');
+      if (saved === 'thcs' || saved === 'thpt') return saved;
+      return 'primary';
+    } catch {
+      return 'primary';
+    }
+  });
+
+  const handleChangeEducationLevel = useCallback((nextLevel: 'primary' | 'thcs' | 'thpt') => {
+    setEducationLevel(nextLevel);
+    try {
+      window.localStorage.setItem('gdtc_education_level', nextLevel);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Keep instant highlight tab synced whenever activeTab changes programmatically
   useEffect(() => {
@@ -3815,6 +3835,17 @@ export default function App() {
         isLeftSidebarOpen={isLeftSidebarOpen}
         onToggleLeftSidebar={toggleLeftSidebar}
         onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+        educationLevel={educationLevel}
+        onChangeEducationLevel={(nextLevel) => {
+          handleChangeEducationLevel(nextLevel);
+          showToast(
+            nextLevel === 'thpt'
+              ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!'
+              : nextLevel === 'thcs'
+                ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
+                : 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+          );
+        }}
         showToast={showToast}
       />
 
@@ -4043,25 +4074,27 @@ export default function App() {
 
       {/* Main Body View with Collapsible Left Vertical Navigation */}
       <div className="flex-1 flex w-full relative">
-        <LeftSidebarNav
-          activeTab={visualTab}
-          onSelectTab={handleTabChange}
-          isDesktopOpen={isLeftSidebarOpen}
-          onToggleDesktop={toggleLeftSidebar}
-          isMobileOpen={isMobileSidebarOpen}
-          onCloseMobile={handleCloseMobileSidebar}
-          onOpenMobile={handleOpenMobileSidebar}
-          imageCount={images.length}
-          isGuest={isAccessLocked}
-          authUser={authUser}
-          authToken={authToken}
-          onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
-          onOpenAuthMode={(mode) => openAuthModal(isSubscriptionExpired ? 'billing' : mode, null)}
-          activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
-          onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
-          onOpenOerPlatformSearch={handleOpenOerSearchCallback}
-          savedWeeksCount={savedLibraryWeeksCount}
-        />
+        {educationLevel === 'primary' && (
+          <LeftSidebarNav
+            activeTab={visualTab}
+            onSelectTab={handleTabChange}
+            isDesktopOpen={isLeftSidebarOpen}
+            onToggleDesktop={toggleLeftSidebar}
+            isMobileOpen={isMobileSidebarOpen}
+            onCloseMobile={handleCloseMobileSidebar}
+            onOpenMobile={handleOpenMobileSidebar}
+            imageCount={images.length}
+            isGuest={isAccessLocked}
+            authUser={authUser}
+            authToken={authToken}
+            onOpenAuth={() => openAuthModal(isSubscriptionExpired ? 'billing' : 'login', null)}
+            onOpenAuthMode={(mode) => openAuthModal(isSubscriptionExpired ? 'billing' : mode, null)}
+            activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
+            onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
+            onOpenOerPlatformSearch={handleOpenOerSearchCallback}
+            savedWeeksCount={savedLibraryWeeksCount}
+          />
+        )}
 
         <main className="relative z-20 flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
           {/* Instant subtle progress bar while switching heavy tabs */}
@@ -4071,33 +4104,87 @@ export default function App() {
             </div>
           )}
 
-          {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
-          <SeasonalHeroBanner
-          currentWeek={week}
-          onOpenRelaxLounge={handleOpenRelaxLounge}
-          onQuickActionGenerator={() => handleTabChange('tab-generator')}
-          showToast={showToast}
-          authUser={authUser}
-          authToken={authToken}
-        />
-
-        {activeTab !== 'tab-intro' && (
-          <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
-        )}
-
-        <div key={activeTab} className={`flex-1 flex flex-col transition-opacity duration-150 ${isTabPending ? 'opacity-85' : 'opacity-100'}`}>
-        <Suspense
-          fallback={
-            <div className="flex-1 flex flex-col items-center justify-center py-16 px-4 text-center">
-              <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mb-3 shadow-2xs">
-                <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
-              </div>
-              <p className="text-sm font-bold text-slate-800">Đang mở phân hệ...</p>
-              <p className="text-xs text-slate-500 mt-0.5">Tối ưu tốc độ cho máy tính &amp; điện thoại</p>
+          {educationLevel === 'thcs' ? (
+            <div className="flex-1 flex flex-col">
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex flex-col items-center justify-center py-16 px-4 text-center">
+                    <div className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center mb-3 shadow-2xs">
+                      <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">Đang mở Không gian Soạn giáo án THCS (6–9)...</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Chuẩn Công văn 5512 · 70 tiết KNTT</p>
+                  </div>
+                }
+              >
+                <ThcsLessonStudio
+                  schoolSettings={schoolSettings}
+                  onSwitchToPrimary={() => {
+                    handleChangeEducationLevel('primary');
+                    showToast('Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5)!');
+                  }}
+                  showToast={showToast}
+                />
+              </Suspense>
             </div>
-          }
-        >
-        {activeTab === 'tab-scan' && (
+          ) : educationLevel === 'thpt' ? (
+            <div className="flex-1 flex flex-col">
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex flex-col items-center justify-center py-16 px-4 text-center">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-3 shadow-2xs">
+                      <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">Đang mở Không gian Soạn giáo án THPT (10–12)...</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Chuẩn Công văn 5512 · 5 môn Thể thao tự chọn KNTT</p>
+                  </div>
+                }
+              >
+                <ThptLessonStudio
+                  schoolSettings={schoolSettings}
+                  onSwitchLevel={(nextLevel) => {
+                    handleChangeEducationLevel(nextLevel);
+                    showToast(
+                      nextLevel === 'thcs'
+                        ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
+                        : nextLevel === 'primary'
+                          ? 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+                          : 'Đang ở chế độ Soạn giáo án GDTC THPT (Lớp 10–12)!'
+                    );
+                  }}
+                  showToast={showToast}
+                />
+              </Suspense>
+            </div>
+          ) : (
+            <>
+              {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
+              <SeasonalHeroBanner
+                currentWeek={week}
+                onOpenRelaxLounge={handleOpenRelaxLounge}
+                onQuickActionGenerator={() => handleTabChange('tab-generator')}
+                showToast={showToast}
+                authUser={authUser}
+                authToken={authToken}
+              />
+
+              {activeTab !== 'tab-intro' && (
+                <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
+              )}
+
+              <div key={activeTab} className={`flex-1 flex flex-col transition-opacity duration-150 ${isTabPending ? 'opacity-85' : 'opacity-100'}`}>
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex flex-col items-center justify-center py-16 px-4 text-center">
+                    <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mb-3 shadow-2xs">
+                      <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">Đang mở phân hệ...</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Tối ưu tốc độ cho máy tính &amp; điện thoại</p>
+                  </div>
+                }
+              >
+              {activeTab === 'tab-scan' && (
           isAccessLocked ? (
             <LockedFeatureGate
               badgeText={isSubscriptionExpired ? 'Tính Năng Pro · Tab 1' : 'Tab 1 · Bóc Tách SGK'}
@@ -4531,6 +4618,8 @@ export default function App() {
         )}
         </Suspense>
         </div>
+            </>
+          )}
 
         <AppFooterBanner
           authUser={authUser}

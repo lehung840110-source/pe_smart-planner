@@ -33,7 +33,9 @@ import {
   Music2,
   FolderArchive,
   Compass,
-  CloudRain
+  CloudRain,
+  GraduationCap,
+  Award
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -71,6 +73,8 @@ interface HeaderProps {
   isLeftSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
   onOpenMobileSidebar?: () => void;
+  educationLevel?: 'primary' | 'thcs' | 'thpt';
+  onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
   showToast?: (msg: string) => void;
 }
 
@@ -109,6 +113,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   isLeftSidebarOpen = false,
   onToggleLeftSidebar,
   onOpenMobileSidebar,
+  educationLevel = 'primary',
+  onChangeEducationLevel,
   showToast,
 }) => {
   const { season, seasonMeta, setSeason, cycleSeason, uiScale, toggleUiScale, activeSoundTrack } =
@@ -367,6 +373,49 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {/* Mobile 1-Tap Education Level Cycler (Tiểu học -> THCS -> THPT) */}
+              {onChangeEducationLevel && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeEducationLevel(
+                      educationLevel === 'primary'
+                        ? 'thcs'
+                        : educationLevel === 'thcs'
+                          ? 'thpt'
+                          : 'primary'
+                    )
+                  }
+                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs active:scale-95 ${
+                    educationLevel === 'thpt'
+                      ? 'bg-emerald-600 text-white'
+                      : educationLevel === 'thcs'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                  }`}
+                  title={
+                    educationLevel === 'thpt'
+                      ? 'Đang ở chế độ THPT (10–12) — Bấm để về Tiểu học (1–5)'
+                      : educationLevel === 'thcs'
+                        ? 'Đang ở chế độ THCS (6–9) — Bấm để sang THPT (10–12)'
+                        : 'Bấm để chuyển sang THCS (6–9) hoặc THPT (10–12)'
+                  }
+                >
+                  {educationLevel === 'thpt' ? (
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {educationLevel === 'thpt'
+                      ? 'THPT'
+                      : educationLevel === 'thcs'
+                        ? 'THCS'
+                        : '2–3'}
+                  </span>
+                </button>
+              )}
+
               {/* Mobile 1-Tap Season Theme Cycler */}
               <button
                 type="button"
@@ -473,10 +522,64 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     )}
                   </h1>
                   <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
-                    {appConfig.appSubtitle}
+                    {educationLevel === 'thpt'
+                      ? 'THPT (Lớp 10–12) · Chuẩn CV 5512'
+                      : educationLevel === 'thcs'
+                        ? 'THCS (Lớp 6–9) · Chuẩn CV 5512'
+                        : appConfig.appSubtitle}
                   </p>
                 </div>
               </button>
+
+              {onChangeEducationLevel && (
+                <div
+                  role="group"
+                  aria-label="Chọn cấp học soạn giáo án"
+                  className="ml-1 flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 border border-slate-200/90"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeEducationLevel('primary')}
+                    aria-pressed={educationLevel === 'primary'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap transition cursor-pointer ${
+                      educationLevel === 'primary'
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Chế độ Giáo án GDTC Tiểu học (Khối 1–5 · CV 2345)"
+                  >
+                    Tiểu học 1–5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeEducationLevel('thcs')}
+                    aria-pressed={educationLevel === 'thcs'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap flex items-center gap-1 transition cursor-pointer ${
+                      educationLevel === 'thcs'
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-indigo-700 hover:bg-indigo-50'
+                    }`}
+                    title="Chế độ Giáo án GDTC THCS (Khối 6–9 · CV 5512 · 70 tiết KNTT)"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span>THCS 6–9</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeEducationLevel('thpt')}
+                    aria-pressed={educationLevel === 'thpt'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap flex items-center gap-1 transition cursor-pointer ${
+                      educationLevel === 'thpt'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-emerald-700 hover:bg-emerald-50'
+                    }`}
+                    title="Chế độ Giáo án GDTC THPT (Khối 10–12 · CV 5512 · 5 môn tự chọn KNTT)"
+                  >
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    <span>THPT 10–12</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Zone 2: Flexible Arrow-Toggled Theme Switcher (Xuân · Hạ · Thu · Đông), Font Size & Relax Lounge */}
@@ -898,6 +1001,74 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             </div>
 
             <div className="overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
+              {/* Education Level Switcher (Tiểu học 1–5 · THCS 6–9 · THPT 10–12) */}
+              {onChangeEducationLevel && (
+                <div>
+                  <p className="text-xs font-extrabold text-slate-700 mb-2">
+                    Cấp học soạn giáo án GDTC
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeEducationLevel('primary');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                        educationLevel === 'primary'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      <span>Tiểu học</span>
+                      <span className={`text-[10px] font-medium ${educationLevel === 'primary' ? 'text-blue-100' : 'text-slate-500'}`}>
+                        1–5 · CV 2345
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeEducationLevel('thcs');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                        educationLevel === 'thcs'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-indigo-50/70 text-indigo-900 border-indigo-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1">
+                        <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                        THCS
+                      </span>
+                      <span className={`text-[10px] font-medium ${educationLevel === 'thcs' ? 'text-indigo-100' : 'text-indigo-700'}`}>
+                        6–9 · CV 5512
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeEducationLevel('thpt');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                        educationLevel === 'thpt'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-emerald-50/70 text-emerald-900 border-emerald-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1">
+                        <Award className="w-3.5 h-3.5 shrink-0" />
+                        THPT
+                      </span>
+                      <span className={`text-[10px] font-medium ${educationLevel === 'thpt' ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                        10–12 · CV 5512
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* 4-Season Theme Picker Grid + Text Size Toggle */}
               <div>
                 <div className="flex items-center justify-between mb-2.5">
