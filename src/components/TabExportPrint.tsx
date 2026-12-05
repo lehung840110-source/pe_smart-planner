@@ -101,6 +101,7 @@ import {
 } from '../data/integrationAddressesData';
 import {
   getWeekDateInfo,
+  getResolvedDatesForWeek,
   getGradePpctInfo,
   getWeeklyIntegrationThemes,
   WeeklyIntegrationThemes,
@@ -355,13 +356,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
     });
   };
 
-  // Calculate dynamic dates for current week
-  const weekInfo = getWeekDateInfo(selectedWeek);
+  // Calculate dynamic dates for current week (checks saved gdtc_dates_w{week} first)
   const [customDateRange, setCustomDateRange] = useState<string>(
-    selectedWeek === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : weekInfo.dateRangeText
+    () => getResolvedDatesForWeek(selectedWeek).dateRange
   );
   const [customApprovalDate, setCustomApprovalDate] = useState<string>(
-    selectedWeek === 9 ? 'Ngày 06 tháng 11 năm 2026' : weekInfo.approvalDateText
+    () => getResolvedDatesForWeek(selectedWeek).approvalDate
   );
 
   // 2. Official 7-Column Master Timetable Schedule for Page 1 with local persistence
@@ -890,6 +890,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         const updatedPlan: MasterPlanItem = {
           ...plan,
           title: nextTitle,
+          dateRange: parsedDateRange || customDateRange || plan.dateRange,
           rows: applyOfficialIntegrationsToLessonRows(plan.rows, plan.grade, targetWeek, plan.lessonNum, nextTitle),
           integrations: {
             ...existingInteg,
@@ -1449,8 +1450,55 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
     );
   };
 
+  // Synchronize weekly date range across Page 1 header, all 5 grades, and local persistence
+  const syncWeeklyDateRange = (nextDateRange: string) => {
+    setCustomDateRange(nextDateRange);
+    safeLocalStorageSet(
+      `gdtc_dates_w${selectedWeek}`,
+      JSON.stringify({
+        dateRange: nextDateRange,
+        approvalDate: customApprovalDate
+      })
+    );
+    const currentList = getEditablePlansList();
+    if (currentList.length > 0) {
+      const synced = currentList.map((p) => ({
+        ...p,
+        dateRange: nextDateRange
+      }));
+      recordHistory(synced);
+    }
+  };
+
+  const syncWeeklyApprovalDate = (nextApprovalDate: string) => {
+    setCustomApprovalDate(nextApprovalDate);
+    const cleanApproval = stripLocationFromApprovalDate(nextApprovalDate);
+    safeLocalStorageSet(
+      `gdtc_dates_w${selectedWeek}`,
+      JSON.stringify({
+        dateRange: customDateRange,
+        approvalDate: cleanApproval
+      })
+    );
+    const currentList = getEditablePlansList();
+    if (currentList.length > 0) {
+      const synced = currentList.map((p) => ({
+        ...p,
+        signatures: {
+          ...p.signatures,
+          locationDate: cleanApproval || p.signatures?.locationDate || ''
+        }
+      }));
+      recordHistory(synced);
+    }
+  };
+
   // Editable metadata handler
   const handlePlanMetaChange = (planId: string, field: 'topic' | 'title' | 'dateRange' | 'postLessonAdjustment', value: string) => {
+    if (field === 'dateRange') {
+      syncWeeklyDateRange(value);
+      return;
+    }
     const newPlans = getEditablePlansList().map((p) => {
       if (p.id !== planId) return p;
       return { ...p, [field]: value };
@@ -2279,7 +2327,16 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
       return;
     }
 
-    const plansToCommit = latestPlansRef.current.length > 0 ? latestPlansRef.current : plansByGrade;
+    const rawPlansToCommit = latestPlansRef.current.length > 0 ? latestPlansRef.current : plansByGrade;
+    const cleanApprovalForCommit = stripLocationFromApprovalDate(customApprovalDate);
+    const plansToCommit = rawPlansToCommit.map((plan) => ({
+      ...plan,
+      dateRange: customDateRange || plan.dateRange,
+      signatures: {
+        ...plan.signatures,
+        locationDate: cleanApprovalForCommit || plan.signatures?.locationDate || ''
+      }
+    }));
 
     // 1. Commit official versions across all plans for the week (parent App.tsx owns planVersionStore + gdtc_all_master_plans persistence)
     if (onSaveMultipleOfficialVersions && plansToCommit.length > 0) {
@@ -3170,7 +3227,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 <input
                   type="text"
                   value={customApprovalDate}
-                  onChange={(e) => setCustomApprovalDate(e.target.value)}
+                  onChange={(e) => syncWeeklyApprovalDate(e.target.value)}
                   placeholder="VD: Ngày ... tháng ... năm ..."
                   className="w-full bg-white border border-slate-300 rounded p-1.5 text-xs font-semibold"
                 />
@@ -3238,7 +3295,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                     <input
                       type="text"
                       value={customDateRange}
-                      onChange={(e) => setCustomDateRange(e.target.value)}
+                      onChange={(e) => syncWeeklyDateRange(e.target.value)}
                       className="font-bold text-slate-900 border-b border-blue-400 focus:outline-none text-xs w-52 bg-transparent"
                     />
                   ) : (
@@ -3369,8 +3426,22 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   payload
                 );
                 if (modifiedPlansCount === 0) return;
-                if (payload.dateRange) setCustomDateRange(payload.dateRange);
-                recordHistory(updatedPlans);
+                let finalUpdatedPlans = updatedPlans;
+                if (payload.dateRange) {
+                  setCustomDateRange(payload.dateRange);
+                  safeLocalStorageSet(
+                    `gdtc_dates_w${selectedWeek}`,
+                    JSON.stringify({
+                      dateRange: payload.dateRange,
+                      approvalDate: customApprovalDate
+                    })
+                  );
+                  finalUpdatedPlans = updatedPlans.map((p) => ({
+                    ...p,
+                    dateRange: payload.dateRange!
+                  }));
+                }
+                recordHistory(finalUpdatedPlans);
                 showToast(
                   `✅ Đã cập nhật thông tin chung đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} (${modifiedPlansCount} tiết)!`
                 );
@@ -3493,7 +3564,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   <input
                     type="text"
                     value={customDateRange}
-                    onChange={(e) => setCustomDateRange(e.target.value)}
+                    onChange={(e) => syncWeeklyDateRange(e.target.value)}
                     className="text-xs font-semibold p-1 border border-blue-400 rounded w-64 text-center bg-blue-50/50"
                   />
                 </div>
@@ -3949,14 +4020,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                     <span className="text-xs text-slate-500 font-medium">Thời gian:</span>
                     <input
                       type="text"
-                      value={plan.dateRange}
+                      value={plan.dateRange || customDateRange}
                       onChange={(e) => handlePlanMetaChange(plan.id, 'dateRange', e.target.value)}
                       className="text-xs font-semibold p-1 border border-blue-400 rounded w-60 text-center bg-blue-50/50"
                     />
                   </div>
                 ) : (
                   <p className="text-[11px] font-semibold text-slate-600 italic">
-                    ({plan.dateRange})
+                    ({plan.dateRange || customDateRange})
                   </p>
                 )}
                 <div className="pt-1.5">
@@ -5851,10 +5922,17 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => {
+                    const w10Info = getWeekDateInfo(10);
+                    safeLocalStorageSet(
+                      'gdtc_dates_w10',
+                      JSON.stringify({
+                        dateRange: w10Info.dateRangeText,
+                        approvalDate: w10Info.approvalDateText
+                      })
+                    );
                     setWeeklyScheduleRows(getDefaultWeeklySchedule(10));
                     setSelectedWeek(10);
                     onActiveWeekChange?.(10);
-                    const w10Info = getWeekDateInfo(10);
                     setCustomDateRange(w10Info.dateRangeText);
                     setCustomApprovalDate(w10Info.approvalDateText);
                     setIsUploadPlanModalOpen(false);
@@ -5866,6 +5944,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 </button>
                 <button
                   onClick={() => {
+                    safeLocalStorageSet(
+                      'gdtc_dates_w9',
+                      JSON.stringify({
+                        dateRange: 'Từ ngày 02-06 tháng 11 năm 2026',
+                        approvalDate: 'Ngày 06 tháng 11 năm 2026'
+                      })
+                    );
                     setWeeklyScheduleRows(defaultWeek9Schedule);
                     setSelectedWeek(9);
                     onActiveWeekChange?.(9);

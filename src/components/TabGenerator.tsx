@@ -43,6 +43,7 @@ const PlanVersionHistoryModal = lazy(() =>
 import { Tab5FloatingNavigator } from './Tab5FloatingNavigator';
 import { TextCaseButtons } from './TextCaseToolbar';
 import { WeekLibraryActionKind } from '../utils/weeklyLibraryManager';
+import { getResolvedDatesForWeek } from '../utils/academicCalendar';
 import {
   PlanVersionStore,
   LessonPlanVersion,
@@ -467,6 +468,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       targetLessonNum,
       targetTitle
     );
+    const weekDates = getResolvedDatesForWeek(targetWeek);
     const planSnapshot = normalizeMasterPlan({
       ...currentMasterPlan,
       id: `plan_k${targetGrade}_t${targetLessonNum}_w${targetWeek}`,
@@ -475,6 +477,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       lessonNum: targetLessonNum,
       topic: targetTopic,
       title: targetTitle,
+      dateRange: weekDates.dateRange,
+      signatures: {
+        ...currentMasterPlan.signatures,
+        locationDate: weekDates.approvalDate
+      },
       integrations: officialInteg,
       rows: JSON.parse(JSON.stringify(nextRows))
     });

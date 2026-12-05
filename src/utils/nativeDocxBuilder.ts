@@ -413,6 +413,9 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
   }
 
   // 2. Each Grade's Lesson Plan
+  const uniquePlanWeeks = new Set(processedPlans.map((p) => Number(p.week)));
+  const isSingleWeekExport = uniquePlanWeeks.size <= 1;
+
   processedPlans.forEach((plan, planIdx) => {
     const bpSec1 = activeBlueprint?.sectionHeadings?.sec1 || 'I. YÊU CẦU CẦN ĐẠT';
     const bpSec2 = activeBlueprint?.sectionHeadings?.sec2 || 'II. ĐỊA ĐIỂM – PHƯƠNG TIỆN';
@@ -420,6 +423,10 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
     const bpSec4 = activeBlueprint?.sectionHeadings?.sec4 || 'IV. ĐIỀU CHỈNH SAU BÀI DẠY';
     const showSec4 = activeBlueprint ? activeBlueprint.sectionHeadings.showSec4 !== false : true;
     const docTitlePrefix = activeBlueprint?.headerBlock?.documentTitlePrefix?.trim() || 'KẾ HOẠCH BÀI DẠY';
+    const resolvedPlanDateRange =
+      (isSingleWeekExport && customDateRange ? customDateRange : plan.dateRange) ||
+      customDateRange ||
+      `Tuần ${plan.week}`;
 
     // Optional Top Admin Header
     if (
@@ -465,7 +472,7 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
         { align: 'center', spaceBeforePt: 4, spaceAfterPt: 1.5 }
       ),
       buildTextPara(
-        `(${plan.dateRange})`,
+        `(${resolvedPlanDateRange})`,
         { sizePt: 10.5, italic: true },
         { align: 'center', spaceBeforePt: 0, spaceAfterPt: 3 }
       ),

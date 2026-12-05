@@ -836,6 +836,9 @@ export async function buildWordExportPackage(
   }
 
   // Next: Each Grade's Lesson Plan
+  const uniquePlanWeeks = new Set(processedPlans.map((p) => Number(p.week)));
+  const isSingleWeekExport = uniquePlanWeeks.size <= 1;
+
   processedPlans.forEach((plan, planIdx) => {
     const bpSec1 = activeBlueprint?.sectionHeadings?.sec1 || 'I. YÊU CẦU CẦN ĐẠT';
     const bpSec2 = activeBlueprint?.sectionHeadings?.sec2 || 'II. ĐỊA ĐIỂM – PHƯƠNG TIỆN';
@@ -843,6 +846,10 @@ export async function buildWordExportPackage(
     const bpSec4 = activeBlueprint?.sectionHeadings?.sec4 || 'IV. ĐIỀU CHỈNH SAU BÀI DẠY';
     const showSec4 = activeBlueprint ? activeBlueprint.sectionHeadings.showSec4 !== false : true;
     const docTitlePrefix = activeBlueprint?.headerBlock?.documentTitlePrefix?.trim() || 'KẾ HOẠCH BÀI DẠY';
+    const resolvedPlanDateRange =
+      (isSingleWeekExport && customDateRangeOption ? customDateRangeOption : plan.dateRange) ||
+      customDateRangeOption ||
+      `Tuần ${plan.week}`;
 
     const topAdminHeaderHtml =
       activeBlueprint && (activeBlueprint.headerBlock.showNationalMotto || activeBlueprint.headerBlock.showSchoolHeader)
@@ -884,7 +891,7 @@ export async function buildWordExportPackage(
           ${escapeHtml(docTitlePrefix)} TUẦN ${plan.week} – KHỐI ${plan.grade}
         </h2>
         <p style="margin: 1.5pt 0 4pt 0; font-size: 10.5pt; font-style: italic;">
-          (${escapeHtml(plan.dateRange)})
+          (${escapeHtml(resolvedPlanDateRange)})
         </p>
         <p style="margin: 0; font-size: 12pt; font-weight: bold; color: #1e3a8a;">
           ${escapeHtml(cleanTopicForDisplay(plan.topic, plan.grade))}&nbsp;&nbsp;&nbsp;&nbsp;TIẾT ${plan.lessonNum}

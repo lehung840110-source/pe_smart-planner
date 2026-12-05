@@ -86,6 +86,40 @@ export function getWeekDateInfo(week: number, baseYear: number = 2026): WeekDate
   };
 }
 
+/**
+ * Resolves the authoritative dateRange and approvalDate for a given week,
+ * checking user-saved weekly dates (`gdtc_dates_w{week}`) before falling back
+ * to the official academic calendar.
+ */
+export function getResolvedDatesForWeek(
+  week: number,
+  baseYear: number = 2026
+): { dateRange: string; approvalDate: string } {
+  const wDate = getWeekDateInfo(week, baseYear);
+  let resolvedDateRange = week === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : wDate.dateRangeText;
+  let resolvedApprovalDate = week === 9 ? 'Ngày 06 tháng 11 năm 2026' : wDate.approvalDateText;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const savedDates = window.localStorage.getItem(`gdtc_dates_w${week}`);
+      if (savedDates) {
+        const parsed = JSON.parse(savedDates);
+        if (parsed.dateRange && String(parsed.dateRange).trim()) {
+          resolvedDateRange = String(parsed.dateRange).trim();
+        }
+        if (parsed.approvalDate && String(parsed.approvalDate).trim()) {
+          resolvedApprovalDate = stripLocationFromApprovalDate(parsed.approvalDate);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    dateRange: resolvedDateRange,
+    approvalDate: stripLocationFromApprovalDate(resolvedApprovalDate)
+  };
+}
+
 import {
   DEFAULT_GENERAL_PERIOD_INTEGRATION,
   getPpctWeekItems
