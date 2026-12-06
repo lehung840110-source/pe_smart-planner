@@ -49,7 +49,7 @@ const VisionAnalysisModal = lazy(() => import('./components/VisionAnalysisModal'
 const ImportLessonModal = lazy(() => import('./components/ImportLessonModal').then((m) => ({ default: m.ImportLessonModal })));
 const SmartCleanModal = lazy(() => import('./components/SmartCleanModal').then((m) => ({ default: m.SmartCleanModal })));
 const FormationStudioModal = lazy(() => import('./components/FormationStudioModal').then((m) => ({ default: m.FormationStudioModal })));
-const LovableImageStudioModal = lazy(() => import('./components/LovableImageStudioModal').then((m) => ({ default: m.LovableImageStudioModal })));
+const HocLieuGdtcModal = lazy(() => import('./components/HocLieuGdtcModal').then((m) => ({ default: m.HocLieuGdtcModal })));
 const SelectFormationModal = lazy(() => import('./components/SelectFormationModal').then((m) => ({ default: m.SelectFormationModal })));
 const GoogleDriveModal = lazy(() => import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal })));
 const BackupRestoreModal = lazy(() => import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
@@ -204,6 +204,9 @@ export default function App() {
   } = useAuth();
   const { appConfig } = useAppConfig();
   const isAdminOwner = authUser?.planTier === 'admin_lifetime';
+  const canDownloadHdHocLieu = Boolean(
+    authUser && (authUser.planTier === 'admin_lifetime' || authUser.planTier === 'paid')
+  );
   const isGuest = !authLoading && !authUser;
   const isSubscriptionExpired = Boolean(!authLoading && authUser && authUser.hasFullAccess === false);
   const isAccessLocked = isGuest || isSubscriptionExpired;
@@ -517,7 +520,8 @@ export default function App() {
 
   // Formation Studio & Library Global States
   const [isGlobalStudioOpen, setIsGlobalStudioOpen] = useState<boolean>(false);
-  const [isLovableStudioOpen, setIsLovableStudioOpen] = useState<boolean>(false);
+  const [isHocLieuGdtcOpen, setIsHocLieuGdtcOpen] = useState<boolean>(false);
+  const [hocLieuRefImage, setHocLieuRefImage] = useState<SgkImageItem | null>(null);
   const [isGlobalFormationLibraryOpen, setIsGlobalFormationLibraryOpen] = useState<boolean>(false);
 
   // Google Drive Modal State
@@ -3817,7 +3821,10 @@ export default function App() {
         onOpenFormationStudio={() =>
           isAccessLocked ? requireAuth('Studio thiết kế & tự vẽ Sơ đồ đội hình') : setIsGlobalStudioOpen(true)
         }
-        onOpenLovableStudio={() => setIsLovableStudioOpen(true)}
+        onOpenHocLieuGdtc={() => {
+          setHocLieuRefImage(null);
+          setIsHocLieuGdtcOpen(true);
+        }}
         onOpenFormationLibrary={() =>
           isAccessLocked ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án') : setIsGlobalFormationLibraryOpen(true)
         }
@@ -4104,6 +4111,7 @@ export default function App() {
             activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
             onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
             onOpenOerPlatformSearch={handleOpenOerSearchCallback}
+            onOpenHocLieuGdtc={() => setIsHocLieuGdtcOpen(true)}
             savedWeeksCount={savedLibraryWeeksCount}
             educationLevel={educationLevel}
             onChangeEducationLevel={(nextLevel) => {
@@ -4351,6 +4359,10 @@ export default function App() {
             images={images}
             setImages={setImages}
             onOpenSelectCellModal={handleOpenSelectCellModal}
+            onOpenAiRecreate={(targetImg) => {
+              setHocLieuRefImage(targetImg);
+              setIsHocLieuGdtcOpen(true);
+            }}
             onAnalyzeVision={handleAnalyzeVision}
             onOpenSmartClean={handleOpenSmartClean}
             onOpenCloudSync={() => setIsBackupRestoreOpen(true)}
@@ -4363,6 +4375,10 @@ export default function App() {
             }
             showToast={showToast}
             isGuest={isAccessLocked}
+            canDownloadHighQuality={canDownloadHdHocLieu}
+            onOpenContactUpgrade={() =>
+              openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
+            }
             onRequireAuth={(feature) => requireAuth(feature)}
           />
         )}
@@ -4695,7 +4711,10 @@ export default function App() {
             }}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
-            onOpenLovableStudio={() => setIsLovableStudioOpen(true)}
+            onOpenHocLieuGdtc={() => {
+              setHocLieuRefImage(null);
+              setIsHocLieuGdtcOpen(true);
+            }}
             onOpenFormationLibrary={() =>
               isAccessLocked
                 ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
@@ -4914,20 +4933,36 @@ export default function App() {
           />
         )}
 
-        {/* Integrated Lovable Image Studio Modal */}
-        {isLovableStudioOpen && (
-          <LovableImageStudioModal
-            isOpen={isLovableStudioOpen}
-            onClose={() => setIsLovableStudioOpen(false)}
-            defaultGrade={String(grade)}
-            images={images}
+        {/* Integrated Học Liệu GDTC Modal (Built-in AI Image/Video Studio + 300 DPI Extractor) */}
+        {isHocLieuGdtcOpen && (
+          <HocLieuGdtcModal
+            isOpen={isHocLieuGdtcOpen}
+            onClose={() => {
+              setIsHocLieuGdtcOpen(false);
+              setHocLieuRefImage(null);
+            }}
+            defaultGrade={grade}
+            educationLevel={educationLevel}
+            libraryImages={images}
+            initialReferenceImage={hocLieuRefImage}
+            canDownloadHighQuality={canDownloadHdHocLieu}
+            onOpenContactUpgrade={() =>
+              openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
+            }
             onSaveToLibrary={(newImg) => {
               handleImageExtracted(newImg);
             }}
-            onSaveAndAttachToLesson={(newImg) => {
-              handleImageExtracted(newImg);
-              handleOpenSelectCellModal(newImg);
+            onReplaceLibraryImage={(oldId, updatedImg) => {
+              setImages((prev) => prev.map((it) => (it.id === oldId ? updatedImg : it)));
             }}
+            onSaveAndAttachToLesson={
+              educationLevel === 'primary'
+                ? (newImg) => {
+                    handleImageExtracted(newImg);
+                    handleOpenSelectCellModal(newImg);
+                  }
+                : undefined
+            }
             showToast={showToast}
           />
         )}

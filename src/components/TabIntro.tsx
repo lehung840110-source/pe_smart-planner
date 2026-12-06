@@ -69,7 +69,7 @@ interface TabIntroProps {
   isGuest?: boolean;
   onOpenFormationStudio?: () => void;
   onOpenFormationLibrary?: () => void;
-  onOpenLovableStudio?: () => void;
+  onOpenHocLieuGdtc?: () => void;
   onOpenGoogleDrive?: () => void;
   onOpenBackupRestore?: () => void;
   onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
@@ -92,7 +92,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   isGuest = false,
   onOpenFormationStudio,
   onOpenFormationLibrary,
-  onOpenLovableStudio,
+  onOpenHocLieuGdtc,
   onOpenGoogleDrive,
   onOpenBackupRestore,
   onOpenRelaxLounge,
@@ -251,12 +251,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
       onClick: () => (onOpenFormationStudio ? onOpenFormationStudio() : onNavigateTab('tab-export'))
     },
     {
-      badge: 'Ảnh AI',
-      title: 'Studio Ảnh AI (ChatGPT · Gemini · Dola · Lovable)',
-      desc: 'Tạo câu lệnh chuẩn phong cách tranh SGK GDTC và dán nhanh ảnh minh họa bằng Ctrl+V hoặc kéo-thả trực tiếp vào Thư viện ảnh và giáo án.',
+      badge: 'Học liệu số AI',
+      title: 'Học Liệu Số GDTC (Tái Tạo Ảnh HD & Video AI Tại Ứng Dụng)',
+      desc: 'Lấy trực tiếp ảnh từ Thư viện SGK hoặc ảnh chụp để tái tạo hình ảnh chuẩn GDTC (2K/4K), dựng video thị phạm HD và lưu thẳng vào Học liệu số & giáo án.',
       icon: Sparkles,
-      actionLabel: 'Mở Studio Ảnh AI',
-      onClick: () => (onOpenLovableStudio ? onOpenLovableStudio() : onNavigateTab('tab-img-library'))
+      actionLabel: 'Mở Học Liệu GDTC',
+      onClick: () => (onOpenHocLieuGdtc ? onOpenHocLieuGdtc() : onNavigateTab('tab-img-library'))
     },
     {
       badge: 'Hệ sinh thái',
@@ -711,7 +711,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
         onOpenOerPlatformSearch={onOpenOerPlatformSearch}
         onOpenFormationStudio={onOpenFormationStudio}
         onOpenFormationLibrary={onOpenFormationLibrary}
-        onOpenLovableStudio={onOpenLovableStudio}
+        onOpenHocLieuGdtc={onOpenHocLieuGdtc}
         onOpenGoogleDrive={onOpenGoogleDrive}
         onOpenBackupRestore={onOpenBackupRestore}
         onOpenRelaxLounge={onOpenRelaxLounge}

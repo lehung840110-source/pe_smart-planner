@@ -54,10 +54,14 @@ import {
   SGK_TREE_OVERRIDES_EVENT
 } from '../data/sgkCurriculumTree';
 import { deleteImageDB, saveImagesDB } from '../utils/db';
-import { ImageToImageModal } from './ImageToImageModal';
 import { BatchImageUploadModal } from './BatchImageUploadModal';
 import { EditImageModal } from './EditImageModal';
 import { AssetBindingManagerModal } from './AssetBindingManagerModal';
+import { HdDownloadLockedModal } from './HdDownloadLockedModal';
+import {
+  downloadHighQualityImage,
+  downloadStandardLessonImage,
+} from '../utils/hocLieuImageDownload';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveImageUsageProvenance } from '../utils/imageProvenance';
 import { FormationStudioModal } from './FormationStudioModal';
@@ -77,6 +81,7 @@ interface TabImageLibraryProps {
   images: SgkImageItem[];
   setImages: React.Dispatch<React.SetStateAction<SgkImageItem[]>>;
   onOpenSelectCellModal: (img: SgkImageItem) => void;
+  onOpenAiRecreate?: (img: SgkImageItem) => void;
   onAnalyzeVision?: (img: SgkImageItem) => void;
   onOpenSmartClean?: (img: SgkImageItem) => void;
   onOpenCloudSync?: () => void;
@@ -86,6 +91,8 @@ interface TabImageLibraryProps {
   repoSyncState?: RepoSyncState;
   onPublishLibraryToRepo?: () => void;
   isGuest?: boolean;
+  canDownloadHighQuality?: boolean;
+  onOpenContactUpgrade?: () => void;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
 }
@@ -98,6 +105,7 @@ interface ImageLibraryCardProps {
   totalFiltered: number;
   badge: { label: string; color: string };
   isGuest: boolean;
+  canDownloadHighQuality: boolean;
   onToggleSelect: (id: string, checked: boolean) => void;
   onReorder: (visibleIdx: number, direction: 'prev' | 'next') => void;
   onDelete: (id: string) => void;
@@ -106,6 +114,7 @@ interface ImageLibraryCardProps {
   onOpenImageToImage: (img: SgkImageItem) => void;
   onOpenSmartClean?: (img: SgkImageItem) => void;
   onDownloadPng: (img: SgkImageItem) => void;
+  onDownloadHighQuality: (img: SgkImageItem) => void;
   onAnalyzeVision?: (img: SgkImageItem) => void;
   onOpenStudio: (img: SgkImageItem) => void;
   onOpenSelectCell: (img: SgkImageItem) => void;
@@ -120,6 +129,7 @@ const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
   totalFiltered,
   badge,
   isGuest,
+  canDownloadHighQuality,
   onToggleSelect,
   onReorder,
   onDelete,
@@ -128,6 +138,7 @@ const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
   onOpenImageToImage,
   onOpenSmartClean,
   onDownloadPng,
+  onDownloadHighQuality,
   onAnalyzeVision,
   onOpenStudio,
   onOpenSelectCell,
@@ -330,21 +341,55 @@ const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
               type="button"
               onClick={() => {
                 if (isGuest && onRequireAuth) {
-                  onRequireAuth('Tái tạo hình ảnh bằng A.I');
+                  onRequireAuth('Tái tạo hình ảnh & lưu học liệu số AI');
                   return;
                 }
                 onOpenImageToImage(img);
               }}
-              className="w-full bg-gradient-to-r from-fuchsia-600 via-indigo-600 to-blue-600 hover:from-fuchsia-700 hover:to-blue-700 text-white text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs"
-              title="Tái tạo hình ảnh mới chuẩn SGK 2D bằng Dola A.I, ChatGPT hoặc phục chế làm nét"
+              className="w-full bg-gradient-to-r from-indigo-600 via-blue-600 to-sky-600 hover:from-indigo-700 hover:to-blue-700 text-white text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              title="Đưa ảnh thư viện này vào trình tạo Học liệu số AI tại ứng dụng để tái tạo ảnh HD & video"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>🦄 Tái Tạo Ảnh A.I</span>
+              <span>Tái Tạo Học Liệu AI</span>
               {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onDownloadPng(img)}
+              className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer"
+              title="Tải phiên bản ảnh thường bằng trình duyệt để chèn vào giáo án"
+            >
+              <Download className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span className="truncate">Tải ảnh thường</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onDownloadHighQuality(img)}
+              className={`w-full text-[10.5px] font-bold py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
+                canDownloadHighQuality
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-2xs'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
+              }`}
+              title={
+                canDownloadHighQuality
+                  ? 'Tải hình ảnh chất lượng cao bản gốc'
+                  : 'Tải hình ảnh chất lượng cao (Tạm khóa đối với tài khoản trải nghiệm)'
+              }
+            >
+              {canDownloadHighQuality ? (
+                <Download className="w-3 h-3 shrink-0" />
+              ) : (
+                <Lock className="w-3 h-3 text-amber-700 shrink-0" />
+              )}
+              <span className="truncate">Tải ảnh chất lượng cao</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
             {onOpenSmartClean && (
               <button
                 type="button"
@@ -361,15 +406,6 @@ const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
                 <Scissors className="w-3 h-3 text-blue-600" /> Cắt Xử Lý
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => onDownloadPng(img)}
-              className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold py-1.5 rounded-lg transition flex items-center justify-center gap-1"
-              title="Tải ảnh PNG trực tiếp về máy tính"
-            >
-              <Download className="w-3 h-3 text-emerald-600" /> Tải Về
-            </button>
 
             {onAnalyzeVision && (
               <button
@@ -433,6 +469,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   images,
   setImages,
   onOpenSelectCellModal,
+  onOpenAiRecreate,
   onAnalyzeVision,
   onOpenSmartClean,
   onOpenCloudSync,
@@ -442,6 +479,8 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   repoSyncState,
   onPublishLibraryToRepo,
   isGuest = false,
+  canDownloadHighQuality = false,
+  onOpenContactUpgrade,
   onRequireAuth,
   showToast,
 }) => {
@@ -451,10 +490,10 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   const [selectedLessonId, setSelectedLessonId] = useState<string>('all');
   const [selectedSubFolder, setSelectedSubFolder] = useState<string>('all'); // 'all' | 'khoiDong' | 'troChoiKhoiDong' | 'kyThuat' | 'luyenTap' | 'troChoi' | 'vanDung'
   const [sortMode, setSortMode] = useState<LibrarySortMode>('sgk');
-  const [imageToImageModalItem, setImageToImageModalItem] = useState<SgkImageItem | null>(null);
   const [isBatchUploadOpen, setIsBatchUploadOpen] = useState<boolean>(false);
   const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
   const [studioRefImage, setStudioRefImage] = useState<SgkImageItem | null>(null);
+  const [lockedDownloadItem, setLockedDownloadItem] = useState<SgkImageItem | null>(null);
 
   const [treeRevision, setTreeRevision] = useState<number>(0);
   const effectiveTree = useMemo(() => getEffectiveSgkCurriculumTree(), [images, treeRevision]);
@@ -606,24 +645,21 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
     showToast('Đã cập nhật phân loại khối lớp & thư mục cho hình ảnh!');
   }, [isGuest, onRequireAuth, setImages, showToast]);
 
-  // Direct PNG download of single image (keeping Vietnamese title intact)
-  const handleDownloadSinglePng = useCallback((img: SgkImageItem) => {
-    if (isGuest && onRequireAuth) {
-      onRequireAuth('Tải hình ảnh SGK về máy');
+  // Standard browser-resolution image download for inserting into lesson plans (unlocked for all)
+  const handleDownloadSinglePng = useCallback(async (img: SgkImageItem) => {
+    await downloadStandardLessonImage(img.imgUrl, img.title || 'anh_gdtc');
+    showToast(`💾 Đã tải phiên bản ảnh thường "${img.title}" (dùng để chèn vào giáo án)!`);
+  }, [showToast]);
+
+  // High-quality lossless download (locked for trial/experience accounts)
+  const handleDownloadHighQuality = useCallback((img: SgkImageItem) => {
+    if (!canDownloadHighQuality) {
+      setLockedDownloadItem(img);
       return;
     }
-    const a = document.createElement('a');
-    a.href = img.imgUrl;
-    const cleanTitle = (img.title || 'anh_gdtc')
-      .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
-      .trim()
-      .replace(/\s+/g, ' ');
-    a.download = `${cleanTitle || 'anh_gdtc'}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    showToast(`💾 Đã tải "${img.title}" về máy tính!`);
-  }, [isGuest, onRequireAuth, showToast]);
+    downloadHighQualityImage(img.imgUrl, img.title || 'anh_gdtc', 'HD');
+    showToast(`✨ Đã tải hình ảnh chất lượng cao "${img.title}"!`);
+  }, [canDownloadHighQuality, showToast]);
 
   // Batch move to another grade
   const handleBatchMoveGrade = (targetGrade: string) => {
@@ -2637,14 +2673,22 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                     totalFiltered={filteredImages.length}
                     badge={folderBadge(img.folder, img.category)}
                     isGuest={isGuest}
+                    canDownloadHighQuality={canDownloadHighQuality}
                     onToggleSelect={handleToggleSelectOne}
                     onReorder={handleReorderFilteredImage}
                     onDelete={handleDeleteSingleImage}
                     onEdit={setEditingImageItem}
                     onUpdateMeta={handleUpdateImageMetadata}
-                    onOpenImageToImage={setImageToImageModalItem}
+                    onOpenImageToImage={(targetImg) => {
+                      if (onOpenAiRecreate) {
+                        onOpenAiRecreate(targetImg);
+                      } else {
+                        showToast('Vui lòng mở mục Học Liệu GDTC ở thanh công cụ để tái tạo ảnh AI.');
+                      }
+                    }}
                     onOpenSmartClean={onOpenSmartClean}
                     onDownloadPng={handleDownloadSinglePng}
+                    onDownloadHighQuality={handleDownloadHighQuality}
                     onAnalyzeVision={onAnalyzeVision}
                     onOpenStudio={setStudioRefImage}
                     onOpenSelectCell={onOpenSelectCellModal}
@@ -2713,20 +2757,6 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
         </div>
       )}
 
-      {/* Image-to-Image Generation Modal */}
-      <ImageToImageModal
-        isOpen={!!imageToImageModalItem}
-        onClose={() => setImageToImageModalItem(null)}
-        sourceImage={imageToImageModalItem}
-        onSaveGeneratedImage={(newImg) => {
-          setImages((prev) => [newImg, ...prev]);
-        }}
-        onReplaceImage={(oldId, updatedImg) => {
-          setImages((prev) => prev.map((img) => (img.id === oldId ? updatedImg : img)));
-        }}
-        showToast={showToast}
-      />
-
       {/* Batch Image Upload Modal */}
       <BatchImageUploadModal
         isOpen={isBatchUploadOpen}
@@ -2775,6 +2805,21 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
         images={images}
         initialGrade={(filterGrade === 'all' ? '1' : filterGrade) as any}
         showToast={showToast}
+      />
+
+      {/* Trial Lock Modal for High-Quality Image Downloads */}
+      <HdDownloadLockedModal
+        isOpen={Boolean(lockedDownloadItem)}
+        onClose={() => setLockedDownloadItem(null)}
+        imageTitle={lockedDownloadItem?.title}
+        onDownloadStandard={
+          lockedDownloadItem
+            ? () => {
+                handleDownloadSinglePng(lockedDownloadItem);
+              }
+            : undefined
+        }
+        onOpenContactUpgrade={onOpenContactUpgrade}
       />
     </div>
   );

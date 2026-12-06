@@ -188,6 +188,7 @@ export function isUserCustomImage(image: SgkImageItem): boolean {
     image.id.startsWith('crop_') ||
     image.id.startsWith('img_user_') ||
     image.id.startsWith('img_ai_') ||
+    image.id.startsWith('hoclieu_') ||
     image.id.startsWith('zip_') ||
     image.id.startsWith('custom_') ||
     Boolean(image.createdAt && image.createdAt > 1700000000000)

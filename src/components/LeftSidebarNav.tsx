@@ -39,6 +39,7 @@ interface LeftSidebarNavProps {
   activeLayoutBlueprintName?: string | null;
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
+  onOpenHocLieuGdtc?: () => void;
   savedWeeksCount?: number;
   educationLevel?: 'primary' | 'thcs' | 'thpt';
   onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
@@ -61,6 +62,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
   activeLayoutBlueprintName = null,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
+  onOpenHocLieuGdtc,
   savedWeeksCount = 0,
   educationLevel = 'primary',
   onChangeEducationLevel
@@ -262,9 +264,24 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
         </div>
       )}
 
-      {/* Quick Footer Actions (Thư viện Giáo án & Tìm nơi up giáo án mở) */}
-      {(onOpenWeeklyLibrary || onOpenOerPlatformSearch) && (
+      {/* Quick Footer Actions (Học liệu GDTC, Thư viện Giáo án & Tìm nơi up giáo án mở) */}
+      {(onOpenHocLieuGdtc || onOpenWeeklyLibrary || onOpenOerPlatformSearch) && (
         <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5">
+          {onOpenHocLieuGdtc && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) onCloseMobile();
+                else if (!isDesktopPinned && isDesktopOpen) onToggleDesktop();
+                onOpenHocLieuGdtc();
+              }}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-extrabold flex items-center gap-2 transition cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span className="truncate">Học liệu GDTC</span>
+            </button>
+          )}
+
           {onOpenWeeklyLibrary && (
             <button
               type="button"

@@ -6492,6 +6492,476 @@ Trả về kết quả gồm phần tóm tắt ngắn 1-2 câu và một khối 
 });
 
 // =========================================================================
+// HỌC LIỆU SỐ GDTC AI: Reference Image -> HD Image (gemini-nano-banana-2.1)
+// & HD PE Demonstration Video (gemini-omni-1.2-flash via Interactions API)
+// =========================================================================
+interface HocLieuVideoJob {
+  id: string;
+  status: 'running' | 'completed' | 'failed';
+  createdAt: number;
+  completedAt?: number;
+  videoBuffer?: Buffer;
+  mimeType?: string;
+  error?: string;
+  model: string;
+}
+
+const hocLieuVideoJobs = new Map<string, HocLieuVideoJob>();
+
+function cleanupExpiredHocLieuVideoJobs(): void {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [id, job] of hocLieuVideoJobs.entries()) {
+    if (job.createdAt < cutoff) {
+      hocLieuVideoJobs.delete(id);
+    }
+  }
+}
+
+function getHocLieuAiClient(): GoogleGenAI | null {
+  const liveKey = process.env.GEMINI_API_KEY;
+  if (liveKey && liveKey !== 'MY_GEMINI_API_KEY') {
+    return new GoogleGenAI({
+      apiKey: liveKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build'
+        }
+      }
+    });
+  }
+  return aiClient;
+}
+
+function formatGeminiErrorForClient(err: any): { status: number; message: string } {
+  const rawStatus = Number(err?.status || err?.code || 500);
+  const rawMsg = String(err?.message || err || 'Lỗi kết nối dịch vụ AI');
+  if (rawStatus === 403 || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('API_KEY_INVALID')) {
+    return {
+      status: 403,
+      message:
+        'Khóa API chưa hợp lệ hoặc chưa có quyền truy cập mô hình này. Vui lòng kiểm tra GEMINI_API_KEY trong Settings > Secrets.'
+    };
+  }
+  if (rawStatus === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      status: 429,
+      message:
+        'Hạn mức sử dụng API tạm thời đã hết. Vui lòng kiểm tra gói API Key có thanh toán trong Settings > Secrets hoặc thử lại sau ít phút.'
+    };
+  }
+  if (rawStatus === 404 || rawMsg.includes('NOT_FOUND')) {
+    return {
+      status: 404,
+      message: `Không tìm thấy mô hình AI yêu cầu: ${rawMsg}`
+    };
+  }
+  return {
+    status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+    message: rawMsg
+  };
+}
+
+function getEducationLevelPeContext(level: string): string {
+  if (level === 'thpt') {
+    return 'Vietnamese high school student/athlete (grades 10-12, age 16-18) wearing neat Vietnamese school PE sportswear (clean polo/t-shirt, athletic shorts/track pants, sports sneakers)';
+  }
+  if (level === 'thcs') {
+    return 'Vietnamese middle school student (grades 6-9, age 12-15) wearing neat Vietnamese school PE uniform (short-sleeve PE shirt, dark athletic shorts, white sports sneakers)';
+  }
+  return 'Vietnamese primary school student (grades 1-5, age 7-10) wearing neat Vietnamese primary school PE uniform (clean collared PE shirt, navy athletic shorts, white sneakers)';
+}
+
+app.post('/api/hoc-lieu/analyze-reference', async (req: Request, res: Response) => {
+  const client = getHocLieuAiClient();
+  if (!client) {
+    return res.status(503).json({
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.'
+    });
+  }
+
+  try {
+    const { referenceImage, educationLevel = 'primary', sportTopic = '' } = req.body || {};
+    const parsedImg = extractBase64Data(referenceImage);
+    if (!parsedImg) {
+      return res.status(400).json({ error: 'Vui lòng tải lên hoặc chọn một ảnh tham chiếu hợp lệ (PNG/JPG/WebP).' });
+    }
+
+    const levelLabel =
+      educationLevel === 'thpt' ? 'THPT (Lớp 10–12)' : educationLevel === 'thcs' ? 'THCS (Lớp 6–9)' : 'Tiểu học (Lớp 1–5)';
+
+    const response = await client.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: parsedImg.mimeType,
+              data: parsedImg.data
+            }
+          },
+          {
+            text: `Bạn là chuyên gia Giáo dục thể chất (GDTC) phổ thông Việt Nam cấp ${levelLabel}${sportTopic ? `, chuyên đề ${sportTopic}` : ''}. Hãy quan sát kỹ ảnh tham chiếu này và trả về JSON chi tiết, chính xác về mặt giải phẫu - kỹ thuật vận động gồm 6 trường:
+- title: Tên ngắn gọn của động tác / kỹ thuật hoặc trò chơi vận động (tiếng Việt, tối đa 10 từ).
+- suggestedTopic: Chọn 1 chuyên đề khớp nhất trong danh sách: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng chuyền, Bóng rổ, Cầu lông, Đá cầu, Trò chơi vận động.
+- postureAnalysis: Phân tích chi tiết tư thế giải phẫu và cấu trúc kỹ thuật (tư thế thân người, góc khớp tay - chân, hướng nhìn, trọng tâm, bố cục sân tập nếu là trò chơi — 2-4 câu tiếng Việt rõ ràng).
+- keyTeachingPoints: Điểm trọng tâm sư phạm khi hướng dẫn học sinh và lỗi sai phổ biến cần nhắc nhở/sửa chữa (2-3 câu tiếng Việt ngắn gọn, thực tiễn).
+- imagePrompt: Mô tả chi tiết tư thế thân người, vị trí tay, chân, hướng mắt và điểm kỹ thuật quan trọng để tái tạo hình ảnh học liệu GDTC chuẩn xác (tiếng Việt, 2-3 câu).
+- videoPrompt: Mô tả trình tự chuyển động nhịp nhàng, chậm rãi, đúng kỹ thuật để dựng video thị phạm GDTC từ ảnh này (tiếng Việt, 2-3 câu).`
+          }
+        ]
+      },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            suggestedTopic: { type: Type.STRING },
+            postureAnalysis: { type: Type.STRING },
+            keyTeachingPoints: { type: Type.STRING },
+            imagePrompt: { type: Type.STRING },
+            videoPrompt: { type: Type.STRING }
+          }
+        }
+      }
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    return res.json({
+      success: true,
+      title: String(parsed.title || '').trim(),
+      suggestedTopic: String(parsed.suggestedTopic || '').trim(),
+      postureAnalysis: String(parsed.postureAnalysis || '').trim(),
+      keyTeachingPoints: String(parsed.keyTeachingPoints || '').trim(),
+      imagePrompt: String(parsed.imagePrompt || '').trim(),
+      videoPrompt: String(parsed.videoPrompt || '').trim()
+    });
+  } catch (err: any) {
+    console.error('[hoc-lieu/analyze-reference] error:', err?.message || err);
+    const formatted = formatGeminiErrorForClient(err);
+    return res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => {
+  const client = getHocLieuAiClient();
+  if (!client) {
+    return res.status(503).json({
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.'
+    });
+  }
+
+  try {
+    const {
+      referenceImage,
+      prompt = '',
+      stylePreset = 'sgk_vector',
+      educationLevel = 'primary',
+      sportTopic = '',
+      aspectRatio = '4:3',
+      imageSize = '2K'
+    } = req.body || {};
+
+    const parsedImg = referenceImage ? extractBase64Data(referenceImage) : null;
+    if (!parsedImg && !String(prompt).trim()) {
+      return res.status(400).json({
+        error: 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.'
+      });
+    }
+
+    const allowedRatios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+    const allowedSizes = new Set(['1K', '2K', '4K']);
+    const safeRatio = allowedRatios.has(String(aspectRatio)) ? String(aspectRatio) : '4:3';
+    const safeSize = allowedSizes.has(String(imageSize)) ? String(imageSize) : '2K';
+
+    const subjectDesc = getEducationLevelPeContext(String(educationLevel));
+    const styleInstructions: Record<string, string> = {
+      sgk_vector:
+        'Clean, crisp Vietnamese Physical Education textbook educational illustration (chuẩn tranh SGK GDPT 2018), pure bright white background (#FFFFFF), ultra-sharp clean vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, clear subtle directional arrows if helpful, zero watermarks, zero gibberish text, print-ready 300 DPI clarity.',
+      photo_court:
+        'Photorealistic, crisp high-resolution educational sports photography on a clean sunny Vietnamese school sports courtyard / gymnasium, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, zero watermarks, zero text overlays.',
+      sequence_4beat:
+        'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style, zero garbled text, print-ready clarity.',
+      poster_print:
+        'High-contrast large-format printable PE wall chart illustration (40x60cm poster quality, 300 DPI crispness), pure clean studio background, bold clear silhouette and accurate joint/limb alignment, vivid colors, professional Vietnamese PE visual aid style, no watermarks or distorted text.'
+    };
+
+    const selectedStyle = styleInstructions[String(stylePreset)] || styleInstructions.sgk_vector;
+    const topicClause = sportTopic ? `Sport / PE topic: ${sportTopic}.` : '';
+    const userInstructions = String(prompt).trim();
+
+    const fullPrompt = [
+      parsedImg
+        ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and technical form shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
+        : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration.',
+      `Subject: ${subjectDesc}.`,
+      topicClause,
+      userInstructions ? `Specific movement & details: ${userInstructions}.` : '',
+      `Visual style & quality: ${selectedStyle}`
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<any> = [];
+    if (parsedImg) {
+      parts.push({
+        inlineData: {
+          mimeType: parsedImg.mimeType,
+          data: parsedImg.data
+        }
+      });
+    }
+    parts.push({ text: fullPrompt });
+
+    const response = await client.models.generateContent({
+      model: 'gemini-nano-banana-2.1',
+      contents: { parts },
+      config: {
+        imageConfig: {
+          aspectRatio: safeRatio,
+          imageSize: safeSize
+        }
+      }
+    });
+
+    let imageDataUrl = '';
+    let mimeType = 'image/png';
+    let notes = '';
+
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData?.data && !imageDataUrl) {
+        mimeType = part.inlineData.mimeType || 'image/png';
+        imageDataUrl = `data:${mimeType};base64,${part.inlineData.data}`;
+      } else if (part.text) {
+        notes += part.text;
+      }
+    }
+
+    if (!imageDataUrl) {
+      return res.status(502).json({
+        error: 'Mô hình AI không trả về dữ liệu hình ảnh. Vui lòng điều chỉnh mô tả động tác và thử lại.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      imageDataUrl,
+      mimeType,
+      model: 'gemini-nano-banana-2.1',
+      resolution: safeSize,
+      aspectRatio: safeRatio,
+      notes: notes.trim()
+    });
+  } catch (err: any) {
+    console.error('[hoc-lieu/generate-image] error:', err?.message || err);
+    const formatted = formatGeminiErrorForClient(err);
+    return res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => {
+  const client = getHocLieuAiClient();
+  if (!client) {
+    return res.status(503).json({
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.'
+    });
+  }
+
+  cleanupExpiredHocLieuVideoJobs();
+
+  const {
+    referenceImage,
+    prompt = '',
+    motionPreset = 'standard_demo',
+    educationLevel = 'primary',
+    sportTopic = '',
+    aspectRatio = '16:9',
+    duration = '6s',
+    resolution = '720p'
+  } = req.body || {};
+
+  const parsedImg = referenceImage ? extractBase64Data(referenceImage) : null;
+  if (!parsedImg && !String(prompt).trim()) {
+    return res.status(400).json({
+      error: 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC để tạo video.'
+    });
+  }
+
+  const safeRatio = aspectRatio === '9:16' ? '9:16' : '16:9';
+  const allowedDurations = new Set(['5s', '6s', '8s', '10s']);
+  const safeDuration = allowedDurations.has(String(duration)) ? String(duration) : '6s';
+  const safeResolution = resolution === '1080p' ? '1080p' : '720p';
+
+  const subjectDesc = getEducationLevelPeContext(String(educationLevel));
+  const motionInstructions: Record<string, string> = {
+    standard_demo:
+      'Smooth, steady, full-body Physical Education instructional demonstration at clear teaching pace, locked tripod camera so students can observe footwork, torso posture, and arm trajectory clearly, bright daylight Vietnamese school sports yard, crisp biomechanics.',
+    slow_motion:
+      'Educational slow-motion technique analysis video of the exact Physical Education movement, crisp sharp detail of joint angles, foot placement, and balance transition, stable fixed camera, clean bright school gymnasium background.',
+    school_practice:
+      'Authentic lively Vietnamese school Physical Education class demonstration on a sunlit marked sports court, clear full-body framing of the instructor/student executing the exact technique cleanly from start to finish, natural realistic motion.',
+    front_side_clear:
+      'Clean studio-lit instructional sports demonstration with clear unobstructed full-body framing, smooth controlled athletic rhythm, exact technical execution matching the reference pose, zero sudden camera cuts, no distorted limbs.'
+  };
+
+  const selectedMotion = motionInstructions[String(motionPreset)] || motionInstructions.standard_demo;
+  const userInstructions = String(prompt).trim();
+
+  const fullVideoPrompt = [
+    parsedImg
+      ? 'Animate this exact reference Physical Education (GDTC) posture smoothly into a clear, realistic educational demonstration video. Keep the character appearance, uniform, equipment, and initial pose faithful to the reference image.'
+      : 'Create a realistic, clear Vietnamese Physical Education (GDTC) instructional demonstration video.',
+    `Subject: ${subjectDesc}.`,
+    sportTopic ? `Sport / PE topic: ${sportTopic}.` : '',
+    userInstructions ? `Movement sequence to demonstrate: ${userInstructions}.` : '',
+    `Cinematography & motion quality: ${selectedMotion}`
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const jobId = `hlv_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const job: HocLieuVideoJob = {
+    id: jobId,
+    status: 'running',
+    createdAt: Date.now(),
+    model: 'gemini-omni-1.2-flash'
+  };
+  hocLieuVideoJobs.set(jobId, job);
+
+  // Fire-and-forget server-side execution so client polls cleanly without proxy timeouts
+  (async () => {
+    try {
+      const inputPayload: any = parsedImg
+        ? [
+            {
+              type: 'image',
+              mime_type: parsedImg.mimeType,
+              data: parsedImg.data
+            },
+            {
+              type: 'text',
+              text: fullVideoPrompt
+            }
+          ]
+        : fullVideoPrompt;
+
+      const interaction = await client.interactions.create(
+        {
+          model: 'gemini-omni-1.2-flash',
+          input: inputPayload,
+          background: false,
+          store: false,
+          stream: false,
+          response_format: {
+            type: 'video',
+            aspect_ratio: safeRatio,
+            duration: safeDuration,
+            resolution: safeResolution
+          }
+        } as any,
+        { timeout: 300000 }
+      );
+
+      const videoPart = (interaction as any)?.output_video;
+      if (videoPart?.data) {
+        job.videoBuffer = Buffer.from(videoPart.data, 'base64');
+        job.mimeType = videoPart.mime_type || 'video/mp4';
+        job.status = 'completed';
+        job.completedAt = Date.now();
+      } else if (videoPart?.uri) {
+        const fetched = await fetch(videoPart.uri);
+        if (!fetched.ok) {
+          throw new Error(`Không tải được luồng video từ máy chủ AI (HTTP ${fetched.status}).`);
+        }
+        const arrBuf = await fetched.arrayBuffer();
+        job.videoBuffer = Buffer.from(arrBuf);
+        job.mimeType = videoPart.mime_type || 'video/mp4';
+        job.status = 'completed';
+        job.completedAt = Date.now();
+      } else {
+        throw new Error('Mô hình video không trả về dữ liệu MP4. Vui lòng thử lại với mô tả ngắn gọn hơn.');
+      }
+    } catch (err: any) {
+      console.error(`[hoc-lieu/generate-video:${jobId}] error:`, err?.message || err);
+      const formatted = formatGeminiErrorForClient(err);
+      job.status = 'failed';
+      job.error = formatted.message;
+      job.completedAt = Date.now();
+    }
+  })();
+
+  return res.status(202).json({
+    success: true,
+    jobId,
+    status: 'running',
+    model: 'gemini-omni-1.2-flash'
+  });
+});
+
+app.get('/api/hoc-lieu/video-job/:jobId', (req: Request, res: Response) => {
+  cleanupExpiredHocLieuVideoJobs();
+  const job = hocLieuVideoJobs.get(String(req.params.jobId || ''));
+  if (!job) {
+    return res.status(404).json({ error: 'Không tìm thấy tác vụ tạo video hoặc phiên đã hết hạn.' });
+  }
+  const elapsedSec = Math.max(1, Math.round(((job.completedAt || Date.now()) - job.createdAt) / 1000));
+  if (job.status === 'completed') {
+    return res.json({
+      status: 'completed',
+      elapsedSec,
+      model: job.model,
+      mimeType: job.mimeType || 'video/mp4',
+      videoUrl: `/api/hoc-lieu/video-file/${job.id}`
+    });
+  }
+  if (job.status === 'failed') {
+    return res.json({
+      status: 'failed',
+      elapsedSec,
+      error: job.error || 'Tạo video thất bại.'
+    });
+  }
+  return res.json({
+    status: 'running',
+    elapsedSec,
+    model: job.model
+  });
+});
+
+app.get('/api/hoc-lieu/video-file/:jobId', (req: Request, res: Response) => {
+  const job = hocLieuVideoJobs.get(String(req.params.jobId || ''));
+  if (!job || job.status !== 'completed' || !job.videoBuffer) {
+    return res.status(404).send('Video not found');
+  }
+  const buf = job.videoBuffer;
+  const total = buf.length;
+  const mimeType = job.mimeType || 'video/mp4';
+  const range = req.headers.range;
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('Cache-Control', 'private, max-age=1800');
+
+  if (range) {
+    const match = /bytes=(\d+)-(\d*)/.exec(range);
+    if (match) {
+      const start = parseInt(match[1], 10);
+      const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+      if (start < total && start <= end) {
+        const chunk = buf.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(chunk.length));
+        return res.end(chunk);
+      }
+    }
+  }
+
+  res.setHeader('Content-Length', String(total));
+  return res.status(200).end(buf);
+});
+
+// =========================================================================
 // SEO DISCOVERY: Dynamic robots.txt & sitemap.xml for Search Engines & Portals
 // =========================================================================
 function resolvePublicBaseUrl(req: express.Request): string {

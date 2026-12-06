@@ -47,7 +47,7 @@ interface DetailedUserGuideSectionProps {
   onOpenOerPlatformSearch?: () => void;
   onOpenFormationStudio?: () => void;
   onOpenFormationLibrary?: () => void;
-  onOpenLovableStudio?: () => void;
+  onOpenHocLieuGdtc?: () => void;
   onOpenGoogleDrive?: () => void;
   onOpenBackupRestore?: () => void;
   onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
@@ -79,7 +79,7 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
   onOpenOerPlatformSearch,
   onOpenFormationStudio,
   onOpenFormationLibrary,
-  onOpenLovableStudio,
+  onOpenHocLieuGdtc,
   onOpenGoogleDrive,
   onOpenBackupRestore,
   onOpenRelaxLounge,
@@ -374,17 +374,17 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
         },
         {
           id: 'ai-image-studio',
-          tag: 'Studio Ảnh AI',
+          tag: 'Học liệu số AI',
           isNewSupplement: true,
-          title: 'Studio Ảnh AI (ChatGPT · Gemini · Dola · Lovable)',
-          summary: 'Tạo và bổ sung tranh minh họa động tác thể dục sắc nét khi SGK chưa có hình phù hợp.',
+          title: 'Học Liệu Số GDTC (Trình Tạo Ảnh HD & Video AI Tích Hợp)',
+          summary: 'Tái tạo tranh minh họa động tác thể dục 2K/4K và video thị phạm HD ngay trong ứng dụng từ Thư viện ảnh SGK.',
           bullets: [
-            'Sinh câu lệnh mô tả (Prompt) chuẩn phong cách tranh giáo khoa GDTC để tạo ảnh bằng ChatGPT, Gemini, Dola hoặc Lovable.',
-            'Dán ảnh trực tiếp bằng phím tắt Ctrl+V hoặc kéo-thả file ảnh vào Studio để tự động lưu vào Thư viện ảnh và chèn thẳng vào tiết dạy.'
+            'Chọn trực tiếp ảnh từ Thư viện ảnh SGK (hoặc bấm "Tái Tạo Học Liệu AI" trên từng ảnh) để AI tự phân tích động tác và sinh lại hình ảnh sắc nét.',
+            'Hỗ trợ lưu thành học liệu số mới, cập nhật thay thế ảnh gốc trong thư viện hoặc chèn thẳng vào tiết dạy.'
           ],
           icon: Sparkles,
-          actionLabel: 'Mở Studio Ảnh AI',
-          onAction: onOpenLovableStudio
+          actionLabel: 'Mở Học Liệu GDTC',
+          onAction: onOpenHocLieuGdtc
         },
         {
           id: 'oer-search',
@@ -425,7 +425,7 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
       onOpenFormationLibrary,
       onOpenFormationStudio,
       onOpenGoogleDrive,
-      onOpenLovableStudio,
+      onOpenHocLieuGdtc,
       onOpenOerPlatformSearch,
       onOpenRelaxLounge,
       onOpenSettings,

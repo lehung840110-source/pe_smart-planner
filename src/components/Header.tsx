@@ -55,7 +55,7 @@ interface HeaderProps {
   onOpenImport?: () => void;
   onOpenGoogleDrive?: () => void;
   onOpenFormationStudio?: () => void;
-  onOpenLovableStudio?: () => void;
+  onOpenHocLieuGdtc?: () => void;
   onOpenFormationLibrary?: () => void;
   onOpenPpctManager?: () => void;
   currentWeek?: number;
@@ -95,7 +95,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onOpenImport,
   onOpenGoogleDrive,
   onOpenFormationStudio,
-  onOpenLovableStudio,
+  onOpenHocLieuGdtc,
   onOpenFormationLibrary,
   onOpenPpctManager,
   currentWeek = 9,
@@ -221,6 +221,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   const ActiveSeasonIcon = SEASON_ICON_MAP[season];
 
   const utilityTools = [
+    onOpenHocLieuGdtc
+      ? {
+          id: 'hoc-lieu-gdtc',
+          label: 'Học Liệu GDTC',
+          desc: 'Bóc tách tranh động tác, tách nền & chuẩn in 300 DPI',
+          icon: BookOpen,
+          onClick: onOpenHocLieuGdtc,
+          locked: false,
+        }
+      : null,
     onOpenRainyTeacherDemo
       ? {
           id: 'rainy-teacher-demo',
@@ -279,16 +289,6 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           icon: Palette,
           onClick: onOpenFormationStudio,
           locked: isGuest,
-        }
-      : null,
-    onOpenLovableStudio
-      ? {
-          id: 'lovable-studio',
-          label: 'Studio Ảnh Lovable',
-          desc: 'Tạo ảnh minh họa & lưu vào giáo án',
-          icon: Sparkles,
-          onClick: onOpenLovableStudio,
-          locked: false,
         }
       : null,
     onOpenImport
@@ -724,8 +724,21 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               )}
             </div>
 
-            {/* Zone 3: Crisp Action Cluster (Weekly Library · Primary Week CTA · Tools Popover · Account · School Settings) */}
+            {/* Zone 3: Crisp Action Cluster (Học liệu GDTC · GV Ảo · Weekly Library · Primary Week CTA · Tools Popover · Account · School Settings) */}
             <div className="flex items-center gap-2 shrink-0">
+              {onOpenHocLieuGdtc && (
+                <button
+                  type="button"
+                  onClick={onOpenHocLieuGdtc}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
+                  title="Mở Học Liệu GDTC: bóc tách tranh động tác, tách nền trong suốt & chuẩn in 300 DPI"
+                >
+                  <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span className="hidden xl:inline">Học liệu GDTC</span>
+                  <span className="xl:hidden">Học liệu</span>
+                </button>
+              )}
+
               {onOpenRainyTeacherDemo && (
                 <button
                   type="button"
