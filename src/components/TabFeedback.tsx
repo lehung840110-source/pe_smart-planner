@@ -26,7 +26,11 @@ import {
   Share2,
   Copy,
   Check,
-  Users
+  Users,
+  MessageCircle,
+  Pin,
+  Flame,
+  Clock
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { DonationSupportCard } from './DonationSupportCard';
@@ -47,6 +51,16 @@ export interface FeedbackRatings {
   dedication: number;
 }
 
+export interface FeedbackReply {
+  id: string;
+  authorName: string;
+  role: string;
+  schoolName?: string;
+  content: string;
+  createdAt: number;
+  isAuthor?: boolean;
+}
+
 export interface FeedbackEntry {
   id: string;
   authorName: string;
@@ -60,8 +74,13 @@ export interface FeedbackEntry {
   suggestion: string;
   comment: string;
   helpfulCount: number;
+  heartCount?: number;
+  replies?: FeedbackReply[];
   createdAt: number;
   userId?: string;
+  isPinned?: boolean;
+  isDiscussionStarter?: boolean;
+  topicTag?: string;
 }
 
 interface TabFeedbackProps {
@@ -73,6 +92,8 @@ interface TabFeedbackProps {
 
 const LOCAL_STORAGE_KEY = 'smartplan_gdtc_feedback_v1';
 const HELPFUL_VOTED_KEY = 'smartplan_gdtc_feedback_voted_v1';
+const HEART_VOTED_KEY = 'smartplan_gdtc_feedback_hearts_v1';
+const PINNED_SOCIAL_STATE_KEY = 'smartplan_gdtc_pinned_social_v1';
 const AUTHOR_EMAIL = 'lehung840110@gmail.com';
 
 const CRITERIA_META: Array<{
@@ -266,6 +287,112 @@ function loadVotedIds(): string[] {
   }
 }
 
+function loadHeartedIds(): string[] {
+  try {
+    const raw = localStorage.getItem(HEART_VOTED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+interface PinnedSocialOverlay {
+  helpfulCount: number;
+  heartCount: number;
+  replies: FeedbackReply[];
+}
+
+function loadPinnedSocialState(): Record<string, PinnedSocialOverlay> {
+  try {
+    const raw = localStorage.getItem(PINNED_SOCIAL_STATE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePinnedSocialState(state: Record<string, PinnedSocialOverlay>) {
+  try {
+    localStorage.setItem(PINNED_SOCIAL_STATE_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+function formatRelativePostTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Vừa xong';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} giờ trước`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return 'Hôm qua';
+  if (diffDay < 7) return `${diffDay} ngày trước`;
+  return new Date(ts).toLocaleDateString('vi-VN');
+}
+
+const AUTHOR_COMMUNITY_POSTS: FeedbackEntry[] = [
+  {
+    id: 'community_pinned_welcome',
+    authorName: 'Lê Quốc Hưng',
+    schoolName: 'Trường TH&THCS Nghĩa Hiệp',
+    role: 'Tác giả PE SmartPlan 2.0',
+    category: 'review',
+    ratings: { usefulness: 5, curriculum: 5, easeOfUse: 5, innovation: 5, dedication: 5 },
+    averageRating: 5.0,
+    strengths: '',
+    suggestion: '',
+    comment:
+      'Chào mừng Quý thầy cô đến với Không gian kết nối & chia sẻ Cộng đồng Giáo viên GDTC! Em xây dựng PE SmartPlan 2.0 với mong muốn giúp anh chị em đồng nghiệp soạn kế hoạch bài dạy chuẩn 5512, vẽ sơ đồ tập luyện và tạo học liệu số nhanh gọn hơn.\n\nQuý thầy cô vừa trải nghiệm ứng dụng hãy để lại vài dòng nhận xét, góp ý chỉnh sửa hoặc bình luận chào nhau ngay bên dưới nhé — đã là đồng nghiệp GDTC thì dù ở đâu em vẫn hỗ trợ hết mình!',
+    helpfulCount: 1,
+    heartCount: 1,
+    replies: [],
+    createdAt: Date.now() - 1000 * 60 * 60 * 3,
+    isPinned: true,
+    isDiscussionStarter: true,
+    topicTag: 'Bài viết ghim từ tác giả'
+  },
+  {
+    id: 'community_topic_resources',
+    authorName: 'Lê Quốc Hưng',
+    schoolName: 'Trường TH&THCS Nghĩa Hiệp',
+    role: 'Tác giả PE SmartPlan 2.0',
+    category: 'resource',
+    ratings: { usefulness: 5, curriculum: 5, easeOfUse: 5, innovation: 5, dedication: 5 },
+    averageRating: 5.0,
+    strengths: '',
+    suggestion: '',
+    comment:
+      'Thảo luận mở · Học liệu số & Môn tự chọn GDTC:\nThầy cô đang giảng dạy Tiểu học, THCS hay THPT và đang cần bổ sung thêm học liệu hình ảnh động tác, sơ đồ sân tập hay giáo án bộ môn tự chọn nào nhất (Bóng rổ, Cầu lông, Bóng đá, Đá cầu, Thể dục nhịp điệu...)?\n\nHãy bình luận ngay tên lớp và môn tự chọn thầy cô cần để em ưu tiên cập nhật vào kho Học liệu GDTC trong đợt tới nhé!',
+    helpfulCount: 0,
+    heartCount: 0,
+    replies: [],
+    createdAt: Date.now() - 1000 * 60 * 60 * 6,
+    isDiscussionStarter: true,
+    topicTag: 'Chủ đề thảo luận · Học liệu'
+  },
+  {
+    id: 'community_topic_tips',
+    authorName: 'Lê Quốc Hưng',
+    schoolName: 'Trường TH&THCS Nghĩa Hiệp',
+    role: 'Tác giả PE SmartPlan 2.0',
+    category: 'feature',
+    ratings: { usefulness: 5, curriculum: 5, easeOfUse: 5, innovation: 5, dedication: 5 },
+    averageRating: 5.0,
+    strengths: '',
+    suggestion: '',
+    comment:
+      'Chia sẻ mẹo soạn giáo án tuần gọn nhẹ trong 15 phút:\n1. Chọn đúng Khối lớp & Tuần học ở thanh điều hướng trên cùng để tự đồng bộ PPCT.\n2. Vào mục Học liệu GDTC để lấy ảnh chuẩn SGK hoặc tạo hình minh họa động tác sắc nét chèn thẳng vào bài.\n3. Xuất file .DOCX chuẩn Công văn 5512 ngay trên điện thoại hoặc máy tính.\n\nNếu thầy cô gặp vướng mắc ở bước nào khi thao tác trên điện thoại hay máy tính, cứ bình luận ngay bên dưới để mọi người cùng trao đổi nhé!',
+    helpfulCount: 0,
+    heartCount: 0,
+    replies: [],
+    createdAt: Date.now() - 1000 * 60 * 60 * 12,
+    isDiscussionStarter: true,
+    topicTag: 'Kinh nghiệm sử dụng'
+  }
+];
+
 export const TabFeedback: React.FC<TabFeedbackProps> = ({
   authUser,
   defaultTeacherName = '',
@@ -277,7 +404,23 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [filterCategory, setFilterCategory] = useState<'all' | FeedbackCategory>('all');
+  const [feedSort, setFeedSort] = useState<'newest' | 'popular'>('newest');
   const [votedIds, setVotedIds] = useState<string[]>(() => loadVotedIds());
+  const [heartedIds, setHeartedIds] = useState<string[]>(() => loadHeartedIds());
+  const [pinnedSocialState, setPinnedSocialState] = useState<Record<string, PinnedSocialOverlay>>(
+    () => loadPinnedSocialState()
+  );
+  // Quick social post composer state
+  const [quickPostText, setQuickPostText] = useState<string>('');
+  const [quickPostCategory, setQuickPostCategory] = useState<FeedbackCategory>('review');
+  const [quickPostStars, setQuickPostStars] = useState<number>(5);
+  const [isPostingQuick, setIsPostingQuick] = useState<boolean>(false);
+  // Inline threaded replies state
+  const [openReplyPostIds, setOpenReplyPostIds] = useState<string[]>([
+    'community_pinned_welcome'
+  ]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [submittingReplyId, setSubmittingReplyId] = useState<string | null>(null);
   const [submitNotice, setSubmitNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isFeedbackToolsOpen, setIsFeedbackToolsOpen, toggleFeedbackTools] = useFloatingToolsOpenState(
     'gdtc_tab_feedback_tools_open',
@@ -396,6 +539,45 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     );
     return { totalReviews: total, userSubmittedCount: feedbackList.length, overall, avgByCriterion };
   }, [feedbackList]);
+
+  const combinedSocialFeed = useMemo(() => {
+    const hydratedPinned = AUTHOR_COMMUNITY_POSTS.map((post) => {
+      const overlay = pinnedSocialState[post.id];
+      return {
+        ...post,
+        helpfulCount: overlay ? overlay.helpfulCount : post.helpfulCount,
+        heartCount: overlay ? overlay.heartCount : post.heartCount || 0,
+        replies: overlay ? overlay.replies : post.replies || []
+      };
+    });
+
+    const userPosts = feedbackList.map((it) => ({
+      ...it,
+      heartCount: it.heartCount || 0,
+      replies: Array.isArray(it.replies) ? it.replies : []
+    }));
+
+    const filterFn = (it: FeedbackEntry) =>
+      filterCategory === 'all' ? true : it.category === filterCategory;
+
+    const welcomePinned = hydratedPinned.filter((p) => p.isPinned && filterFn(p));
+    const discussionStarters = hydratedPinned.filter((p) => !p.isPinned && filterFn(p));
+    const filteredUsers = userPosts.filter(filterFn);
+
+    const sortFn = (a: FeedbackEntry, b: FeedbackEntry) => {
+      if (feedSort === 'popular') {
+        const scoreA =
+          (a.helpfulCount || 0) + (a.heartCount || 0) + (a.replies?.length || 0) * 2;
+        const scoreB =
+          (b.helpfulCount || 0) + (b.heartCount || 0) + (b.replies?.length || 0) * 2;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+      }
+      return b.createdAt - a.createdAt;
+    };
+
+    const sortedUsers = [...filteredUsers].sort(sortFn);
+    return [...welcomePinned, ...sortedUsers, ...discussionStarters];
+  }, [feedbackList, pinnedSocialState, filterCategory, feedSort]);
 
   const filteredFeedback = useMemo(() => {
     if (filterCategory === 'all') return feedbackList;
@@ -516,13 +698,104 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     }
   };
 
-  const handleVoteHelpful = async (id: string) => {
+  const handleQuickPostSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const content = quickPostText.trim();
+    if (!content) {
+      showToast?.('Vui lòng nhập nội dung chia sẻ hoặc câu hỏi trước khi đăng.');
+      return;
+    }
+    const posterName =
+      authorName.trim() || authUser?.fullName || defaultTeacherName || 'Giáo viên GDTC';
+    const posterSchool =
+      schoolName.trim() || authUser?.schoolName || defaultSchoolName || 'Giáo viên GDTC';
+    const quickRatings: FeedbackRatings = {
+      usefulness: quickPostStars,
+      curriculum: quickPostStars,
+      easeOfUse: quickPostStars,
+      innovation: quickPostStars,
+      dedication: quickPostStars
+    };
+
+    setIsPostingQuick(true);
+    try {
+      const payload = {
+        authorName: posterName,
+        schoolName: posterSchool,
+        role,
+        email: email.trim() || authUser?.email || undefined,
+        category: quickPostCategory,
+        ratings: quickRatings,
+        strengths: '',
+        suggestion: '',
+        comment: content
+      };
+
+      let created: FeedbackEntry | null = null;
+      try {
+        const res = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && data.item) {
+            created = data.item;
+          }
+        }
+      } catch {}
+
+      if (!created) {
+        created = {
+          id: `fb_local_${Date.now()}`,
+          ...payload,
+          averageRating: quickPostStars,
+          helpfulCount: 0,
+          heartCount: 0,
+          replies: [],
+          createdAt: Date.now(),
+          userId: authUser?.id
+        };
+      }
+
+      const nextList = [created, ...feedbackList];
+      setFeedbackList(nextList);
+      saveLocalFeedback(nextList);
+      setQuickPostText('');
+      setOpenReplyPostIds((prev) => Array.from(new Set([...prev, created!.id])));
+      showToast?.('🎉 Đã đăng bài chia sẻ lên Bảng tin Cộng đồng GDTC!');
+    } finally {
+      setIsPostingQuick(false);
+    }
+  };
+
+  const handleVoteHelpful = async (id: string, isDiscussionStarter?: boolean) => {
     if (votedIds.includes(id)) return;
     const nextVoted = [...votedIds, id];
     setVotedIds(nextVoted);
     try {
       localStorage.setItem(HELPFUL_VOTED_KEY, JSON.stringify(nextVoted));
     } catch {}
+
+    if (isDiscussionStarter) {
+      const basePost = AUTHOR_COMMUNITY_POSTS.find((p) => p.id === id);
+      setPinnedSocialState((prev) => {
+        const current = prev[id] || {
+          helpfulCount: basePost?.helpfulCount || 0,
+          heartCount: basePost?.heartCount || 0,
+          replies: basePost?.replies || []
+        };
+        const next = {
+          ...prev,
+          [id]: { ...current, helpfulCount: current.helpfulCount + 1 }
+        };
+        savePinnedSocialState(next);
+        return next;
+      });
+      return;
+    }
 
     const updatedLocal = feedbackList.map((it) =>
       it.id === id ? { ...it, helpfulCount: (it.helpfulCount || 0) + 1 } : it
@@ -533,6 +806,144 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     try {
       await fetch(`/api/feedback/${encodeURIComponent(id)}/helpful`, { method: 'POST' });
     } catch {}
+  };
+
+  const handleReactHeart = async (id: string, isDiscussionStarter?: boolean) => {
+    if (heartedIds.includes(id)) return;
+    const nextHearted = [...heartedIds, id];
+    setHeartedIds(nextHearted);
+    try {
+      localStorage.setItem(HEART_VOTED_KEY, JSON.stringify(nextHearted));
+    } catch {}
+
+    if (isDiscussionStarter) {
+      const basePost = AUTHOR_COMMUNITY_POSTS.find((p) => p.id === id);
+      setPinnedSocialState((prev) => {
+        const current = prev[id] || {
+          helpfulCount: basePost?.helpfulCount || 0,
+          heartCount: basePost?.heartCount || 0,
+          replies: basePost?.replies || []
+        };
+        const next = {
+          ...prev,
+          [id]: { ...current, heartCount: current.heartCount + 1 }
+        };
+        savePinnedSocialState(next);
+        return next;
+      });
+      return;
+    }
+
+    const updatedLocal = feedbackList.map((it) =>
+      it.id === id ? { ...it, heartCount: (it.heartCount || 0) + 1 } : it
+    );
+    setFeedbackList(updatedLocal);
+    saveLocalFeedback(updatedLocal);
+
+    try {
+      await fetch(`/api/feedback/${encodeURIComponent(id)}/react`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reaction: 'heart' })
+      });
+    } catch {}
+  };
+
+  const toggleRepliesOpen = (id: string) => {
+    setOpenReplyPostIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleSubmitReply = async (post: FeedbackEntry) => {
+    const content = (replyDrafts[post.id] || '').trim();
+    if (!content) return;
+
+    const replierName =
+      authorName.trim() || authUser?.fullName || defaultTeacherName || 'Giáo viên GDTC';
+    const replierSchool =
+      schoolName.trim() || authUser?.schoolName || defaultSchoolName || '';
+
+    const localReply: FeedbackReply = {
+      id: `rp_local_${Date.now()}`,
+      authorName: replierName,
+      role: isAdmin ? 'Tác giả PE SmartPlan 2.0' : role,
+      schoolName: replierSchool || undefined,
+      content,
+      createdAt: Date.now(),
+      isAuthor: isAdmin
+    };
+
+    setSubmittingReplyId(post.id);
+    try {
+      if (post.isDiscussionStarter) {
+        setPinnedSocialState((prev) => {
+          const current = prev[post.id] || {
+            helpfulCount: post.helpfulCount || 0,
+            heartCount: post.heartCount || 0,
+            replies: post.replies || []
+          };
+          const next = {
+            ...prev,
+            [post.id]: { ...current, replies: [...current.replies, localReply] }
+          };
+          savePinnedSocialState(next);
+          return next;
+        });
+      } else {
+        let savedReply = localReply;
+        try {
+          const res = await fetch(`/api/feedback/${encodeURIComponent(post.id)}/reply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              authorName: replierName,
+              role: localReply.role,
+              schoolName: replierSchool,
+              content,
+              isAuthor: isAdmin
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.success && data.reply) {
+              savedReply = data.reply;
+            }
+          }
+        } catch {}
+
+        const nextList = feedbackList.map((it) =>
+          it.id === post.id
+            ? { ...it, replies: [...(it.replies || []), savedReply] }
+            : it
+        );
+        setFeedbackList(nextList);
+        saveLocalFeedback(nextList);
+      }
+
+      setReplyDrafts((prev) => ({ ...prev, [post.id]: '' }));
+      setOpenReplyPostIds((prev) => Array.from(new Set([...prev, post.id])));
+      showToast?.('💬 Đã gửi bình luận của thầy/cô!');
+    } finally {
+      setSubmittingReplyId(null);
+    }
+  };
+
+  const handleSharePost = async (post: FeedbackEntry) => {
+    const shareText = [
+      `[${post.authorName} chia sẻ trên Cộng đồng PE SmartPlan 2.0]`,
+      post.comment || post.strengths || post.suggestion,
+      `👉 Tham gia thảo luận & trải nghiệm miễn phí: ${getPublicAppUrl()}/?tab=feedback&survey=1#feedback-submit-section`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast?.('🔗 Đã sao chép bài chia sẻ & link — dán gửi ngay cho đồng nghiệp trên Zalo/Facebook!');
+    } catch {
+      showToast?.('Không thể sao chép tự động trên trình duyệt này.');
+    }
   };
 
   const handleDeleteReview = async (id: string) => {
@@ -1378,154 +1789,423 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
             </div>
           </div>
 
-          {/* Right: Community Reviews & Suggestions Feed */}
-          <div id="feedback-community-feed" className="lg:col-span-7 space-y-3.5">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  Ý Kiến Đóng Góp Từ Quý Thầy/Cô ({filteredFeedback.length})
-                </h3>
+          {/* Right: Social Community Wall for GDTC Teachers */}
+          <div id="feedback-community-feed" className="lg:col-span-7 space-y-4">
+            {/* Quick Social Post Composer ("Mạng xã hội Cộng đồng GDTC") */}
+            <form
+              onSubmit={handleQuickPostSubmit}
+              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-600 to-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                  {(authorName || authUser?.fullName || 'GV')
+                    .trim()
+                    .split(/\s+/)
+                    .slice(-2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('')}
+                </div>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Bảng Tin Cộng Đồng Giáo Viên GDTC
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Chia sẻ cảm nhận, kinh nghiệm giảng dạy hoặc đặt câu hỏi trao đổi cùng đồng nghiệp
+                      </p>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={quickPostText}
+                    onChange={(e) => setQuickPostText(e.target.value)}
+                    placeholder={`Thầy/cô ${authorName || 'ơi'}, hôm nay trải nghiệm PE SmartPlan 2.0 thế nào? Hãy chia sẻ vài dòng cảm nhận, mẹo dạy hay đặt câu hỏi cùng anh chị em GDTC nhé...`}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-emerald-500 focus:outline-none text-[13px] text-slate-800 leading-relaxed resize-y transition"
+                  />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(Object.keys(CATEGORY_META) as FeedbackCategory[]).map((catKey) => {
+                    const meta = CATEGORY_META[catKey];
+                    const active = quickPostCategory === catKey;
+                    return (
+                      <button
+                        key={catKey}
+                        type="button"
+                        onClick={() => setQuickPostCategory(catKey)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                        }`}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2.5 ml-auto">
+                  <div className="flex items-center gap-0.5" title="Tặng sao nhanh cho bài chia sẻ">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setQuickPostStars(n)}
+                        className="p-0.5 hover:scale-110 transition cursor-pointer"
+                        aria-label={`Tặng ${n} sao`}
+                      >
+                        <Star
+                          className={`w-4 h-4 ${
+                            n <= quickPostStars
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-300'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isPostingQuick || !quickPostText.trim()}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  >
+                    {isPostingQuick ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>Đăng bài chia sẻ</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Filter & Sort Segmented Bar */}
+            <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl flex-wrap">
                 <button
                   type="button"
                   onClick={() => setFilterCategory('all')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     filterCategory === 'all'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Tất cả
+                  Tất cả ({combinedSocialFeed.length})
                 </button>
                 {(Object.keys(CATEGORY_META) as FeedbackCategory[]).map((catKey) => (
                   <button
                     key={catKey}
                     type="button"
                     onClick={() => setFilterCategory(catKey)}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                       filterCategory === catKey
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        ? 'bg-white text-blue-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {CATEGORY_META[catKey].label}
                   </button>
                 ))}
               </div>
+
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFeedSort('newest')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                    feedSort === 'newest'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Mới nhất</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedSort('popular')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                    feedSort === 'popular'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Nổi bật</span>
+                </button>
+              </div>
             </div>
 
-            {isLoading ? (
+            {/* Social Posts Stream */}
+            {isLoading && feedbackList.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                <span>Đang tải danh sách đánh giá &amp; góp ý...</span>
+                <span>Đang tải bảng tin cộng đồng GDTC...</span>
               </div>
-            ) : filteredFeedback.length === 0 ? (
+            ) : combinedSocialFeed.length === 0 ? (
               <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2">
                 <MessageSquareHeart className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-sm font-bold text-slate-800">
-                  Hãy là người đầu tiên gửi đánh giá hoặc đề xuất tính năng ở mục này!
+                  Chưa có bài viết nào ở mục này — hãy là thầy/cô mở lời đầu tiên nhé!
                 </p>
                 <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                  Mọi nhận xét của Quý thầy cô đều được lưu giữ trực tiếp trên hệ thống và tác giả Lê Quốc Hưng (<strong className="text-blue-700">{AUTHOR_EMAIL}</strong>) sẽ đọc kỹ từng góp ý để liên tục nâng cấp ứng dụng.
+                  Mọi chia sẻ, đánh giá hoặc câu hỏi của Quý thầy cô sẽ hiện ngay trên bảng tin cộng đồng và được tác giả Lê Quốc Hưng phản hồi trực tiếp.
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {filteredFeedback.map((item) => {
+              <div className="space-y-3.5">
+                {combinedSocialFeed.map((item) => {
                   const catMeta = CATEGORY_META[item.category] || CATEGORY_META.review;
                   const hasVoted = votedIds.includes(item.id);
+                  const hasHearted = heartedIds.includes(item.id);
+                  const replies = item.replies || [];
+                  const isRepliesOpen = openReplyPostIds.includes(item.id);
                   const canDelete =
-                    isAdmin || Boolean(authUser?.id && item.userId && authUser.id === item.userId);
+                    !item.isDiscussionStarter &&
+                    (isAdmin || Boolean(authUser?.id && item.userId && authUser.id === item.userId));
+                  const initials = item.authorName
+                    .trim()
+                    .split(/\s+/)
+                    .slice(-2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('');
+
                   return (
                     <article
                       key={item.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-3"
+                      className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
+                        item.isPinned
+                          ? 'border-emerald-300/90 bg-gradient-to-b from-emerald-50/35 to-white'
+                          : 'border-slate-200'
+                      }`}
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-emerald-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">
-                            {item.authorName
-                              .split(/\s+/)
-                              .slice(-2)
-                              .map((w) => w[0]?.toUpperCase() || '')
-                              .join('')}
+                      {/* Post Header (Clean unboxed metadata with typographic separators) */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-full font-bold text-xs flex items-center justify-center shrink-0 text-white ${
+                              item.isDiscussionStarter
+                                ? 'bg-gradient-to-br from-emerald-600 to-teal-700'
+                                : 'bg-gradient-to-br from-blue-600 to-emerald-600'
+                            }`}
+                          >
+                            {initials}
                           </div>
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <h4 className="font-bold text-slate-900 text-sm truncate">
                                 {item.authorName}
                               </h4>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${catMeta.badgeClass}`}
-                              >
-                                {catMeta.label}
-                              </span>
+                              {item.isPinned && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                  <Pin className="w-3 h-3" />
+                                  <span>Ghim đầu bảng tin</span>
+                                </span>
+                              )}
                             </div>
-                            <p className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
-                              <span>{item.role}</span>
-                              <span>·</span>
+                            <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="font-medium text-slate-600">{item.role}</span>
+                              <span aria-hidden="true">·</span>
                               <span className="truncate">{item.schoolName}</span>
-                              <span>·</span>
-                              <span>{new Date(item.createdAt).toLocaleDateString('vi-VN')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{item.topicTag || catMeta.label}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">
+                                {formatRelativePostTime(item.createdAt)}
+                              </span>
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {renderStarsStatic(item.averageRating)}
-                          <span className="text-xs font-extrabold text-slate-800 tabular-nums">
-                            {item.averageRating.toFixed(1)}
-                          </span>
-                        </div>
+                        {!item.isDiscussionStarter && (
+                          <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                            {renderStarsStatic(item.averageRating)}
+                            <span className="text-xs font-bold text-slate-800 tabular-nums">
+                              {item.averageRating.toFixed(1)}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      {item.strengths && (
-                        <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-xs text-slate-700 leading-relaxed">
-                          <strong className="text-emerald-800">✅ Điểm ấn tượng:</strong> {item.strengths}
+                      {/* Post Body */}
+                      <div className="space-y-2.5 text-[13.5px] text-slate-700 leading-relaxed">
+                        {item.comment && (
+                          <p className="whitespace-pre-line text-slate-800">{item.comment}</p>
+                        )}
+
+                        {item.strengths && (
+                          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-xs text-slate-700 leading-relaxed">
+                            <span className="font-bold text-emerald-900">Nhận xét &amp; Điểm ấn tượng: </span>
+                            {item.strengths}
+                          </div>
+                        )}
+
+                        {item.suggestion && (
+                          <div className="px-3.5 py-2.5 rounded-xl bg-blue-50/60 border border-blue-100 text-xs text-slate-700 leading-relaxed">
+                            <span className="font-bold text-blue-900">Góp ý / Khảo sát chi tiết: </span>
+                            {item.suggestion}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Social Interaction Footer (Like · Heart · Comment · Share) */}
+                      <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleVoteHelpful(item.id, item.isDiscussionStarter)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer tabular-nums ${
+                              hasVoted
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
+                            }`}
+                          >
+                            <ThumbsUp className={`w-3.5 h-3.5 ${hasVoted ? 'fill-blue-600 text-blue-600' : ''}`} />
+                            <span>Hữu ích</span>
+                            {(item.helpfulCount || 0) > 0 && <span>({item.helpfulCount})</span>}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleReactHeart(item.id, item.isDiscussionStarter)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer tabular-nums ${
+                              hasHearted
+                                ? 'bg-rose-50 text-rose-600'
+                                : 'text-slate-600 hover:bg-slate-100 hover:text-rose-600'
+                            }`}
+                          >
+                            <Heart className={`w-3.5 h-3.5 ${hasHearted ? 'fill-rose-500 text-rose-500' : ''}`} />
+                            <span>Thả tim</span>
+                            {(item.heartCount || 0) > 0 && <span>({item.heartCount})</span>}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleRepliesOpen(item.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer tabular-nums ${
+                              isRepliesOpen
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'text-slate-600 hover:bg-slate-100 hover:text-emerald-700'
+                            }`}
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Bình luận</span>
+                            {replies.length > 0 && <span>({replies.length})</span>}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSharePost(item)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>Chia sẻ</span>
+                          </button>
                         </div>
-                      )}
-
-                      {item.suggestion && (
-                        <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-100 text-xs text-slate-700 leading-relaxed">
-                          <strong className="text-blue-800">🔧 Đề xuất nâng cấp:</strong> {item.suggestion}
-                        </div>
-                      )}
-
-                      {item.comment && (
-                        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed whitespace-pre-line">
-                          {item.comment}
-                        </p>
-                      )}
-
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => handleVoteHelpful(item.id)}
-                          disabled={hasVoted}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition ${
-                            hasVoted
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : 'bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200'
-                          }`}
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5" />
-                          <span>Hữu ích ({item.helpfulCount || 0})</span>
-                        </button>
 
                         {canDelete && (
                           <button
                             type="button"
                             onClick={() => handleDeleteReview(item.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 font-semibold transition"
-                            title="Xóa đánh giá này"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-red-600 hover:bg-red-50 font-semibold transition cursor-pointer"
+                            title="Xóa bài viết này"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Xóa</span>
                           </button>
                         )}
                       </div>
+
+                      {/* Inline Threaded Comments Drawer */}
+                      {(isRepliesOpen || replies.length > 0) && (
+                        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                          {replies.length > 0 && (
+                            <div className="space-y-2">
+                              {replies.map((rp) => (
+                                <div
+                                  key={rp.id}
+                                  className="flex items-start gap-2.5 pl-1"
+                                >
+                                  <div
+                                    className={`w-7 h-7 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 text-white mt-0.5 ${
+                                      rp.isAuthor ? 'bg-emerald-600' : 'bg-slate-500'
+                                    }`}
+                                  >
+                                    {rp.authorName
+                                      .trim()
+                                      .split(/\s+/)
+                                      .slice(-2)
+                                      .map((w) => w[0]?.toUpperCase() || '')
+                                      .join('')}
+                                  </div>
+                                  <div className="flex-1 min-w-0 rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                                      <span className="font-bold text-slate-900">
+                                        {rp.authorName}
+                                      </span>
+                                      {rp.isAuthor && (
+                                        <span className="text-[10.5px] font-bold text-emerald-700">
+                                          · Tác giả
+                                        </span>
+                                      )}
+                                      <span className="text-[11px] text-slate-400 tabular-nums">
+                                        · {formatRelativePostTime(rp.createdAt)}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-700 leading-relaxed mt-0.5 whitespace-pre-line">
+                                      {rp.content}
+                                    </p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Quick Reply Input */}
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={replyDrafts[item.id] || ''}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  handleSubmitReply(item);
+                                }
+                              }}
+                              placeholder="Viết bình luận trao đổi cùng đồng nghiệp..."
+                              className="flex-1 h-9 px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none text-xs text-slate-800 transition"
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                submittingReplyId === item.id ||
+                                !(replyDrafts[item.id] || '').trim()
+                              }
+                              onClick={() => handleSubmitReply(item)}
+                              className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                            >
+                              {submittingReplyId === item.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>Gửi</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </article>
                   );
                 })}

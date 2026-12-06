@@ -5841,6 +5841,16 @@ app.put('/api/workspace', (req: Request, res: Response) => {
 // ============================================================================
 const FEEDBACK_FILE = path.join(DATA_DIR, 'feedback.json');
 
+interface StoredFeedbackReply {
+  id: string;
+  authorName: string;
+  role: string;
+  schoolName?: string;
+  content: string;
+  createdAt: number;
+  isAuthor?: boolean;
+}
+
 interface StoredFeedbackItem {
   id: string;
   authorName: string;
@@ -5860,6 +5870,8 @@ interface StoredFeedbackItem {
   suggestion: string;
   comment: string;
   helpfulCount: number;
+  heartCount?: number;
+  replies?: StoredFeedbackReply[];
   createdAt: number;
   userId?: string;
 }
@@ -5949,6 +5961,8 @@ app.post('/api/feedback', (req: Request, res: Response) => {
     suggestion,
     comment,
     helpfulCount: 0,
+    heartCount: 0,
+    replies: [],
     createdAt: Date.now(),
     userId: authUser?.id
   };
@@ -5970,6 +5984,67 @@ app.post('/api/feedback/:id/helpful', (req: Request, res: Response) => {
   list[idx].helpfulCount = (list[idx].helpfulCount || 0) + 1;
   writeFeedbackList(list);
   return res.json({ success: true, item: list[idx] });
+});
+
+app.post('/api/feedback/:id/react', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const reaction = String(req.body?.reaction || 'heart').trim();
+  const list = readFeedbackList();
+  const idx = list.findIndex((it) => it.id === id);
+  if (idx < 0) {
+    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
+  }
+  if (reaction === 'heart') {
+    list[idx].heartCount = (list[idx].heartCount || 0) + 1;
+  } else {
+    list[idx].helpfulCount = (list[idx].helpfulCount || 0) + 1;
+  }
+  writeFeedbackList(list);
+  return res.json({ success: true, item: list[idx] });
+});
+
+app.post('/api/feedback/:id/reply', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const { id } = req.params;
+  const body = req.body || {};
+  const content = String(body.content || '').trim().slice(0, 1200);
+  const authorName = String(body.authorName || authUser?.fullName || '').trim().slice(0, 100);
+  const role = String(body.role || 'Giáo viên GDTC').trim().slice(0, 80);
+  const schoolName = String(body.schoolName || authUser?.schoolName || '').trim().slice(0, 140);
+
+  if (!authorName) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập họ tên trước khi bình luận.' });
+  }
+  if (!content) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập nội dung bình luận.' });
+  }
+
+  const list = readFeedbackList();
+  const idx = list.findIndex((it) => it.id === id);
+  if (idx < 0) {
+    return res.status(404).json({ success: false, error: 'Không tìm thấy bài viết.' });
+  }
+
+  const isAuthor =
+    authUser?.role === 'admin' ||
+    authUser?.email?.toLowerCase() === 'lehung840110@gmail.com' ||
+    Boolean(body.isAuthor && authorName.toLowerCase().includes('lê quốc hưng'));
+
+  const reply: StoredFeedbackReply = {
+    id: `rp_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+    authorName,
+    role,
+    schoolName: schoolName || undefined,
+    content,
+    createdAt: Date.now(),
+    isAuthor
+  };
+
+  const replies = Array.isArray(list[idx].replies) ? list[idx].replies! : [];
+  replies.push(reply);
+  list[idx].replies = replies.slice(-100);
+  writeFeedbackList(list);
+  return res.json({ success: true, reply, item: list[idx] });
 });
 
 app.delete('/api/feedback/:id', (req: Request, res: Response) => {
