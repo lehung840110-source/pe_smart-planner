@@ -9,6 +9,7 @@ import {
   DOCX_DOCUMENT_NAMESPACES,
   DocxImageRegistry,
   renderAttachmentsHtmlBlock,
+  renderCellAttachmentsHtml,
 } from './docxImageEmbedHelper';
 
 function escHtml(text?: string): string {
@@ -154,7 +155,29 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
 
       const activitiesHtml = plan.activities
         .map((act) => {
-          if (layoutStyle === 'table_2col') {
+          const mainLeftImgs = act.leftAttachments || [];
+          const mainRightImgs = [...(act.rightAttachments || []), ...(act.attachments || [])];
+          const extraRows = act.extraRows || [];
+          const useTableLayout = layoutStyle === 'table_2col' || extraRows.length > 0;
+
+          if (useTableLayout) {
+            const extraRowsHtml = extraRows
+              .map(
+                (row) => `
+                  <tr>
+                    <td>
+                      ${row.leftContent ? `<div>${nlToBr(row.leftContent)}</div>` : ''}
+                      ${renderCellAttachmentsHtml(row.leftImages)}
+                    </td>
+                    <td>
+                      ${row.rightContent ? `<div>${nlToBr(row.rightContent)}</div>` : ''}
+                      ${renderCellAttachmentsHtml(row.rightImages)}
+                    </td>
+                  </tr>
+                `
+              )
+              .join('');
+
             return `
               <div class="act-block">
                 <div class="act-title">${escHtml(act.title)} <span style="font-weight:normal; font-style:italic;">(${escHtml(act.durationLabel)})</span></div>
@@ -166,7 +189,7 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
                   <thead>
                     <tr>
                       <th style="width:58%;">Hoạt động của Giáo viên và Học sinh (4 bước CV 5512)</th>
-                      <th style="width:42%;">Nội dung / Lượng vận động &amp; Tổ chức đội hình</th>
+                      <th style="width:42%;">Lượng vận động &amp; Tổ chức đội hình</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -176,19 +199,22 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
                         <div style="margin-top:3px;"><strong>- Bước 2 (Thực hiện nhiệm vụ):</strong> ${nlToBr(act.step2Execute)}</div>
                         <div style="margin-top:3px;"><strong>- Bước 3 (Báo cáo, thảo luận):</strong> ${nlToBr(act.step3Report)}</div>
                         <div style="margin-top:3px;"><strong>- Bước 4 (Kết luận, nhận định):</strong> ${nlToBr(act.step4Conclude)}</div>
+                        ${renderCellAttachmentsHtml(mainLeftImgs)}
                       </td>
                       <td>
                         <div><strong>Lượng vận động:</strong> ${nlToBr(act.lvd)}</div>
                         <div style="margin-top:4px;"><strong>Đội hình tổ chức:</strong> ${nlToBr(act.formationNote)}</div>
+                        ${renderCellAttachmentsHtml(mainRightImgs)}
                       </td>
                     </tr>
+                    ${extraRowsHtml}
                   </tbody>
                 </table>
-                ${renderAttachmentsHtmlBlock(act.attachments)}
               </div>
             `;
           }
 
+          const allStandardImgs = [...mainLeftImgs, ...mainRightImgs];
           return `
             <div class="act-block">
               <div class="act-title">${escHtml(act.title)} <span style="font-weight:normal; font-style:italic;">(${escHtml(act.durationLabel)})</span></div>
@@ -203,7 +229,7 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
                 <div><strong>- Kết luận, nhận định:</strong> ${nlToBr(act.step4Conclude)}</div>
                 <div><em>- Tổ chức đội hình sân bãi:</em> ${nlToBr(act.formationNote)}</div>
               </div>
-              ${renderAttachmentsHtmlBlock(act.attachments)}
+              ${renderAttachmentsHtmlBlock(allStandardImgs)}
             </div>
           `;
         })
@@ -643,46 +669,91 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
       body.push(wLabelText('c) Sản phẩm:', act.product));
       body.push(wText('d) Tổ chức thực hiện:', { sizePt: 12, bold: true }, { spaceAfterPt: 2 }));
 
-      if (layoutStyle === 'table_2col') {
+      const mainLeftImgs = act.leftAttachments || [];
+      const mainRightImgs = [...(act.rightAttachments || []), ...(act.attachments || [])];
+      const extraRows = act.extraRows || [];
+      const useTableLayout = layoutStyle === 'table_2col' || extraRows.length > 0;
+
+      if (useTableLayout) {
         const twoCol = computeTwips([58, 42]);
-        body.push(
-          wTable(
-            twoCol,
-            [
-              `<w:tr><w:trPr><w:tblHeader/></w:trPr>${wCell(
-                wText('Hoạt động của Giáo viên và Học sinh (4 bước CV 5512)', { sizePt: 11, bold: true }, { align: 'center' }),
-                twoCol[0],
-                { shaded: true }
-              )}${wCell(
-                wText('Lượng vận động & Tổ chức đội hình', { sizePt: 11, bold: true }, { align: 'center' }),
-                twoCol[1],
-                { shaded: true }
-              )}</w:tr>`,
-              `<w:tr>${wCell(
-                wLabelText('- Bước 1 (Chuyển giao nhiệm vụ):', act.step1Transfer) +
-                  wLabelText('- Bước 2 (Thực hiện nhiệm vụ):', act.step2Execute) +
-                  wLabelText('- Bước 3 (Báo cáo, thảo luận):', act.step3Report) +
-                  wLabelText('- Bước 4 (Kết luận, nhận định):', act.step4Conclude),
-                twoCol[0]
-              )}${wCell(
-                wLabelText('Lượng vận động:', act.lvd) + wLabelText('Đội hình tổ chức:', act.formationNote),
-                twoCol[1]
-              )}</w:tr>`,
-            ],
-            true
-          )
-        );
+        const leftImgXml = (
+          await imageRegistry.buildAttachmentsXml(mainLeftImgs, {
+            maxWidthEmu: 3350000,
+            maxHeightEmu: 2300000,
+          })
+        ).join('');
+        const rightImgXml = (
+          await imageRegistry.buildAttachmentsXml(mainRightImgs, {
+            maxWidthEmu: 2380000,
+            maxHeightEmu: 1850000,
+          })
+        ).join('');
+
+        const tableRowsXml: string[] = [
+          `<w:tr><w:trPr><w:tblHeader/></w:trPr>${wCell(
+            wText('Hoạt động của Giáo viên và Học sinh (4 bước CV 5512)', { sizePt: 11, bold: true }, { align: 'center' }),
+            twoCol[0],
+            { shaded: true }
+          )}${wCell(
+            wText('Lượng vận động & Tổ chức đội hình', { sizePt: 11, bold: true }, { align: 'center' }),
+            twoCol[1],
+            { shaded: true }
+          )}</w:tr>`,
+          `<w:tr>${wCell(
+            wLabelText('- Bước 1 (Chuyển giao nhiệm vụ):', act.step1Transfer) +
+              wLabelText('- Bước 2 (Thực hiện nhiệm vụ):', act.step2Execute) +
+              wLabelText('- Bước 3 (Báo cáo, thảo luận):', act.step3Report) +
+              wLabelText('- Bước 4 (Kết luận, nhận định):', act.step4Conclude) +
+              leftImgXml,
+            twoCol[0]
+          )}${wCell(
+            wLabelText('Lượng vận động:', act.lvd) +
+              wLabelText('Đội hình tổ chức:', act.formationNote) +
+              rightImgXml,
+            twoCol[1]
+          )}</w:tr>`,
+        ];
+
+        for (const row of extraRows) {
+          const rowLeftImgs = (
+            await imageRegistry.buildAttachmentsXml(row.leftImages, {
+              maxWidthEmu: 3350000,
+              maxHeightEmu: 2300000,
+            })
+          ).join('');
+          const rowRightImgs = (
+            await imageRegistry.buildAttachmentsXml(row.rightImages, {
+              maxWidthEmu: 2380000,
+              maxHeightEmu: 1850000,
+            })
+          ).join('');
+          const rowLeftText = row.leftContent?.trim()
+            ? wText(row.leftContent, { sizePt: 12 }, { align: 'both', spaceAfterPt: 3 })
+            : '';
+          const rowRightText = row.rightContent?.trim()
+            ? wText(row.rightContent, { sizePt: 12 }, { align: 'both', spaceAfterPt: 3 })
+            : '';
+          tableRowsXml.push(
+            `<w:tr>${wCell(rowLeftText + rowLeftImgs, twoCol[0])}${wCell(
+              rowRightText + rowRightImgs,
+              twoCol[1]
+            )}</w:tr>`
+          );
+        }
+
+        body.push(wTable(twoCol, tableRowsXml, true));
       } else {
         body.push(wLabelText('- Chuyển giao nhiệm vụ:', act.step1Transfer, { leftIndentPt: 10 }));
         body.push(wLabelText('- Thực hiện nhiệm vụ:', act.step2Execute, { leftIndentPt: 10 }));
         body.push(wLabelText('- Báo cáo, thảo luận:', act.step3Report, { leftIndentPt: 10 }));
         body.push(wLabelText('- Kết luận, nhận định:', act.step4Conclude, { leftIndentPt: 10 }));
         body.push(wLabelText('- Tổ chức đội hình sân bãi:', act.formationNote, { leftIndentPt: 10, italicLabel: true }));
-      }
 
-      if (act.attachments && act.attachments.length > 0) {
-        const imgParagraphs = await imageRegistry.buildAttachmentsXml(act.attachments);
-        body.push(...imgParagraphs);
+        const allStandardImgs = [...mainLeftImgs, ...mainRightImgs];
+        if (allStandardImgs.length > 0) {
+          const imgParagraphs = await imageRegistry.buildAttachmentsXml(allStandardImgs);
+          body.push(...imgParagraphs);
+        }
       }
     }
 

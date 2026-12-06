@@ -10,8 +10,10 @@ import {
   Check,
   Plus,
   Sparkles,
+  Palette,
+  BookOpen,
 } from 'lucide-react';
-import { DiagramAttachment } from '../types/gdtc';
+import { DiagramAttachment, SgkImageItem } from '../types/gdtc';
 import {
   FormationDiagram,
   getSavedCustomFormations,
@@ -29,10 +31,12 @@ export interface SecondaryMediaPickerModalProps {
   level: 'thcs' | 'thpt';
   activityLabel: string;
   sportHint?: string;
+  libraryImages?: SgkImageItem[];
+  onOpenFormationStudio?: () => void;
   onSelect: (attachment: DiagramAttachment) => void;
 }
 
-type PickerTab = 'courts' | 'formations' | 'upload';
+type PickerTab = 'courts' | 'formations' | 'sgk_library' | 'upload';
 
 interface CourtDiagramPreset {
   kind: VisualDiagramKind;
@@ -180,6 +184,8 @@ export const SecondaryMediaPickerModal: React.FC<SecondaryMediaPickerModalProps>
   level,
   activityLabel,
   sportHint,
+  libraryImages = [],
+  onOpenFormationStudio,
   onSelect,
 }) => {
   const [activeTab, setActiveTab] = useState<PickerTab>('courts');
@@ -274,6 +280,22 @@ export const SecondaryMediaPickerModal: React.FC<SecondaryMediaPickerModalProps>
         c.keywords.toLowerCase().includes(q)
     );
   }, [courtDiagrams, searchQuery]);
+
+  const filteredSgkImages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = libraryImages.filter((img) => Boolean(img?.imgUrl));
+    if (!q) return list.slice(0, 60);
+    return list
+      .filter(
+        (img) =>
+          (img.title || '').toLowerCase().includes(q) ||
+          (img.category || '').toLowerCase().includes(q) ||
+          (img.lessonTitle || '').toLowerCase().includes(q) ||
+          (img.topicTitle || '').toLowerCase().includes(q) ||
+          (img.caption || '').toLowerCase().includes(q)
+      )
+      .slice(0, 60);
+  }, [libraryImages, searchQuery]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -378,8 +400,23 @@ export const SecondaryMediaPickerModal: React.FC<SecondaryMediaPickerModalProps>
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Kho Sơ đồ Đội hình chuẩn ({allFormations.length})</span>
+              <span>Kho Sơ đồ ({allFormations.length})</span>
             </button>
+
+            {libraryImages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('sgk_library')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition cursor-pointer ${
+                  activeTab === 'sgk_library'
+                    ? `${accentBg} text-white border-transparent shadow-xs`
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Kho Ảnh SGK ({libraryImages.length})</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -391,8 +428,22 @@ export const SecondaryMediaPickerModal: React.FC<SecondaryMediaPickerModalProps>
               }`}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Tải ảnh từ máy tính</span>
+              <span>Tải ảnh từ máy</span>
             </button>
+
+            {onOpenFormationStudio && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFormationStudio();
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-800 transition cursor-pointer"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span>Studio tự vẽ</span>
+              </button>
+            )}
           </div>
 
           {activeTab !== 'upload' && (
@@ -521,6 +572,54 @@ export const SecondaryMediaPickerModal: React.FC<SecondaryMediaPickerModalProps>
                           <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
                             {f.description}
                           </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'sgk_library' && (
+            <div className="space-y-3">
+              {filteredSgkImages.length === 0 ? (
+                <div className="text-center py-10 text-xs text-slate-500">
+                  Không tìm thấy ảnh SGK phù hợp với từ khóa "{searchQuery}".
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {filteredSgkImages.map((img) => {
+                    const isSelected = selectedPreview?.url === img.imgUrl;
+                    return (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPreview({ url: img.imgUrl, title: img.title || 'Ảnh minh họa' });
+                          setCustomCaption(img.title || 'Ảnh minh họa');
+                        }}
+                        className={`text-left bg-white rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 ${
+                          isSelected
+                            ? `${accentRing} ring-2 shadow-sm`
+                            : 'border-slate-200 hover:border-slate-300 hover:shadow-xs'
+                        }`}
+                      >
+                        <div className="relative w-full aspect-[4/3] rounded-lg overflow-hidden bg-slate-50 border border-slate-100 flex items-center justify-center p-1">
+                          <img
+                            src={img.imgUrl}
+                            alt={img.title}
+                            loading="lazy"
+                            className="max-w-full max-h-full object-contain"
+                          />
+                          {isSelected && (
+                            <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                              <Check className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11.5px] font-bold text-slate-800 line-clamp-2 leading-snug">
+                          {img.title}
                         </div>
                       </button>
                     );

@@ -42,6 +42,23 @@ export function renderAttachmentsHtmlBlock(attachments?: DiagramAttachment[]): s
   return `<table style="width:100%; border-collapse:collapse; margin-top:6px; margin-bottom:6px; page-break-inside:avoid;"><tbody>${rows.join('')}</tbody></table>`;
 }
 
+/**
+ * Renders images/diagrams cleanly INSIDE an HTML table cell (<td>) without creating
+ * outer blocks outside the table.
+ */
+export function renderCellAttachmentsHtml(attachments?: DiagramAttachment[]): string {
+  if (!attachments || attachments.length === 0) return '';
+  return attachments
+    .map(
+      (att) => `
+      <div style="margin-top:6px; padding:4px; border:1px solid #cbd5e1; border-radius:4px; background:#ffffff; text-align:center; page-break-inside:avoid;">
+        <img src="${escHtml(att.url)}" alt="${escHtml(att.title)}" style="max-width:100%; max-height:175px; object-fit:contain; display:block; margin:0 auto;" />
+        <div style="margin-top:3px; font-size:10pt; font-style:italic; color:#334155;">${escHtml(att.title)}</div>
+      </div>`
+    )
+    .join('');
+}
+
 interface EmbeddedImageEntry {
   rId: string;
   fileName: string;
@@ -91,7 +108,10 @@ export class DocxImageRegistry {
   private entries: EmbeddedImageEntry[] = [];
   private nextDocPrId = 1;
 
-  async buildAttachmentsXml(attachments?: DiagramAttachment[]): Promise<string[]> {
+  async buildAttachmentsXml(
+    attachments?: DiagramAttachment[],
+    sizeOpts?: { maxWidthEmu?: number; maxHeightEmu?: number }
+  ): Promise<string[]> {
     if (!attachments || attachments.length === 0) return [];
     const out: string[] = [];
 
@@ -103,9 +123,9 @@ export class DocxImageRegistry {
       if (!decoded || decoded.bytes.byteLength === 0) continue;
 
       const dims = await measureImageDataUri(pngOrJpgUri);
-      // Max width ~12.5 cm (4,500,000 EMU), max height ~7.5 cm (2,700,000 EMU)
-      const maxWidthEmu = 4500000;
-      const maxHeightEmu = 2700000;
+      // Default full-page width ~12.5 cm (4,500,000 EMU); table cells pass narrower limits
+      const maxWidthEmu = sizeOpts?.maxWidthEmu ?? 4500000;
+      const maxHeightEmu = sizeOpts?.maxHeightEmu ?? 2700000;
       const ratio = dims.w > 0 && dims.h > 0 ? dims.w / dims.h : 1.6;
       let cx = maxWidthEmu;
       let cy = Math.round(cx / ratio);

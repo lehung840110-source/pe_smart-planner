@@ -5,6 +5,14 @@ export interface DiagramAttachment {
   userPinned?: boolean; // Đánh dấu ảnh/sơ đồ do giáo viên tự chọn/chèn — tuyệt đối không bị bộ lọc tự động xóa
 }
 
+export interface SecondaryActivityTableRow {
+  id: string;
+  leftContent: string;
+  rightContent: string;
+  leftImages?: DiagramAttachment[];
+  rightImages?: DiagramAttachment[];
+}
+
 export interface LessonRow {
   content: string;
   lvd: string; // Lượng vận động (ví dụ: 5-7', 2-3 lần)

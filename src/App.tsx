@@ -4238,6 +4238,7 @@ export default function App() {
               >
                 <ThcsLessonStudio
                   schoolSettings={schoolSettings}
+                  libraryImages={images}
                   onSwitchToPrimary={() => {
                     handleChangeEducationLevel('primary');
                     showToast('Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5)!');
@@ -4261,6 +4262,7 @@ export default function App() {
               >
                 <ThptLessonStudio
                   schoolSettings={schoolSettings}
+                  libraryImages={images}
                   onSwitchLevel={(nextLevel) => {
                     handleChangeEducationLevel(nextLevel);
                     showToast(

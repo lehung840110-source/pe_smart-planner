@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Award,
@@ -21,12 +22,26 @@ import {
   X,
   MonitorPlay,
   ImagePlus,
+  LayoutGrid,
+  Palette,
+  Compass,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
 import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
 import { SecondaryMediaPickerModal } from './SecondaryMediaPickerModal';
+import { ClassifiedImagePickerModal } from './ClassifiedImagePickerModal';
+import { SelectFormationModal } from './SelectFormationModal';
+import { FormationStudioModal } from './FormationStudioModal';
 import { TabAudioGuideBar } from './TabAudioGuideBar';
-import { DiagramAttachment, SchoolSettings } from '../types/gdtc';
+import {
+  DiagramAttachment,
+  SchoolSettings,
+  SecondaryActivityTableRow,
+  SgkImageItem,
+} from '../types/gdtc';
+import { FormationDiagram } from '../data/formationDiagrams';
 import {
   THPT_SPORTS,
   ThptActivity5512,
@@ -47,6 +62,7 @@ import { downloadThptDoc, downloadThptDocx, printThptHtml } from '../utils/thptE
 
 interface ThptLessonStudioProps {
   schoolSettings: SchoolSettings;
+  libraryImages?: SgkImageItem[];
   onSwitchLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
   showToast?: (msg: string) => void;
 }
@@ -126,12 +142,14 @@ function loadSavedSchedules(): Record<string, ThptWeeklyScheduleRow[]> {
 
 export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
   schoolSettings,
+  libraryImages = [],
   onSwitchLevel,
   showToast,
 }) => {
   const [prefs, setPrefs] = useState<ThptSavedPrefs>(() => loadSavedPrefs(schoolSettings));
   const [subTab, setSubTab] = useState<StudioSubTab>('lesson');
   const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [isTableDesignMode, setIsTableDesignMode] = useState<boolean>(false);
   const [savedEdits, setSavedEdits] = useState<Record<string, ThptLessonPlan5512>>(() =>
     loadSavedPlanEdits()
   );
@@ -298,8 +316,9 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
       return updated;
     });
     setIsEditing(false);
+    setIsTableDesignMode(false);
     showToast?.(
-      `Đã lưu giáo án THPT Lớp ${prefs.grade} · Tuần ${prefs.week} · Tiết ${period} (CV 5512)!`
+      `Đã lưu giáo án THPT Lớp ${prefs.grade} · Tuần ${prefs.week} · Tiết ${period}! Đang xem bản sạch A4.`
     );
   };
 
@@ -317,7 +336,35 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
     showToast?.(`Đã khôi phục mẫu chuẩn THPT cho Lớp ${prefs.grade} · Tiết ${period}.`);
   };
 
-  const [mediaPickerTargetIdx, setMediaPickerTargetIdx] = useState<number | null>(null);
+  type MediaInsertTarget = {
+    actIdx: number;
+    col: 'left' | 'right';
+    extraRowId?: string;
+  };
+
+  const [mediaPickerTarget, setMediaPickerTarget] = useState<MediaInsertTarget | null>(null);
+  const [sgkPickerTarget, setSgkPickerTarget] = useState<MediaInsertTarget | null>(null);
+  const [formationModalTarget, setFormationModalTarget] = useState<MediaInsertTarget | null>(null);
+  const [formationStudioTarget, setFormationStudioTarget] = useState<MediaInsertTarget | null>(null);
+
+  const persistPlanUpdate = useCallback(
+    (updater: (prev: ThptLessonPlan5512) => ThptLessonPlan5512) => {
+      setDraftPlan((prev) => {
+        const updatedPlan = updater(prev);
+        setSavedEdits((editsPrev) => {
+          const nextEdits = { ...editsPrev, [planKey]: updatedPlan };
+          try {
+            window.localStorage.setItem(STORAGE_PLAN_EDITS_KEY, JSON.stringify(nextEdits));
+          } catch {
+            // ignore storage quota
+          }
+          return nextEdits;
+        });
+        return updatedPlan;
+      });
+    },
+    [planKey]
+  );
 
   const handleUpdateActivity = (
     idx: number,
@@ -331,46 +378,136 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
     });
   };
 
-  const handleAddActivityAttachment = (actIdx: number, attachment: DiagramAttachment) => {
-    setDraftPlan((prev) => {
-      const nextActs = prev.activities.map((a, i) =>
-        i === actIdx ? { ...a, attachments: [...(a.attachments || []), attachment] } : a
-      );
-      const updatedPlan = { ...prev, activities: nextActs };
-      setSavedEdits((editsPrev) => {
-        const nextEdits = { ...editsPrev, [planKey]: updatedPlan };
-        try {
-          window.localStorage.setItem(STORAGE_PLAN_EDITS_KEY, JSON.stringify(nextEdits));
-        } catch {
-          // ignore storage quota
+  const handleAddCellAttachment = (target: MediaInsertTarget, attachment: DiagramAttachment) => {
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== target.actIdx) return a;
+        if (target.extraRowId) {
+          const nextRows = (a.extraRows || []).map((r) => {
+            if (r.id !== target.extraRowId) return r;
+            return target.col === 'left'
+              ? { ...r, leftImages: [...(r.leftImages || []), attachment] }
+              : { ...r, rightImages: [...(r.rightImages || []), attachment] };
+          });
+          return { ...a, extraRows: nextRows };
         }
-        return nextEdits;
+        return target.col === 'left'
+          ? { ...a, leftAttachments: [...(a.leftAttachments || []), attachment] }
+          : { ...a, rightAttachments: [...(a.rightAttachments || []), attachment] };
       });
-      return updatedPlan;
+      return { ...prev, activities: nextActs };
     });
-    showToast?.(`Đã chèn "${attachment.title}" vào ${draftPlan.activities[actIdx]?.code || 'hoạt động'}!`);
+    const colLabel = target.col === 'left' ? 'cột trái bảng' : 'cột Đội hình trong bảng';
+    showToast?.(
+      `Đã chèn "${attachment.title}" vào ${colLabel} (${draftPlan.activities[target.actIdx]?.code || 'hoạt động'})!`
+    );
   };
 
-  const handleRemoveActivityAttachment = (actIdx: number, attachmentId: string) => {
-    setDraftPlan((prev) => {
-      const nextActs = prev.activities.map((a, i) =>
-        i === actIdx
-          ? { ...a, attachments: (a.attachments || []).filter((att) => att.id !== attachmentId) }
-          : a
-      );
-      const updatedPlan = { ...prev, activities: nextActs };
-      setSavedEdits((editsPrev) => {
-        const nextEdits = { ...editsPrev, [planKey]: updatedPlan };
-        try {
-          window.localStorage.setItem(STORAGE_PLAN_EDITS_KEY, JSON.stringify(nextEdits));
-        } catch {
-          // ignore
+  const handleRemoveCellAttachment = (target: MediaInsertTarget, attachmentId: string) => {
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== target.actIdx) return a;
+        if (target.extraRowId) {
+          const nextRows = (a.extraRows || []).map((r) => {
+            if (r.id !== target.extraRowId) return r;
+            return target.col === 'left'
+              ? { ...r, leftImages: (r.leftImages || []).filter((att) => att.id !== attachmentId) }
+              : { ...r, rightImages: (r.rightImages || []).filter((att) => att.id !== attachmentId) };
+          });
+          return { ...a, extraRows: nextRows };
         }
-        return nextEdits;
+        if (target.col === 'left') {
+          return {
+            ...a,
+            leftAttachments: (a.leftAttachments || []).filter((att) => att.id !== attachmentId),
+          };
+        }
+        return {
+          ...a,
+          rightAttachments: (a.rightAttachments || []).filter((att) => att.id !== attachmentId),
+          attachments: (a.attachments || []).filter((att) => att.id !== attachmentId),
+        };
       });
-      return updatedPlan;
+      return { ...prev, activities: nextActs };
     });
-    showToast?.('Đã gỡ hình ảnh/sơ đồ khỏi hoạt động.');
+    showToast?.('Đã gỡ hình ảnh/sơ đồ khỏi ô bảng.');
+  };
+
+  const handleInsertTableRow = (actIdx: number, afterRowId?: string) => {
+    const newRow: SecondaryActivityTableRow = {
+      id: `row_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      leftContent: '',
+      rightContent: '',
+      leftImages: [],
+      rightImages: [],
+    };
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== actIdx) return a;
+        const currentRows = [...(a.extraRows || [])];
+        if (!afterRowId) {
+          currentRows.push(newRow);
+        } else if (afterRowId === '__MAIN__') {
+          currentRows.unshift(newRow);
+        } else {
+          const foundIdx = currentRows.findIndex((r) => r.id === afterRowId);
+          if (foundIdx >= 0) currentRows.splice(foundIdx + 1, 0, newRow);
+          else currentRows.push(newRow);
+        }
+        return { ...a, extraRows: currentRows };
+      });
+      return { ...prev, activities: nextActs };
+    });
+    if (prefs.layoutStyle !== 'table_2col') {
+      setPrefs((p) => ({ ...p, layoutStyle: 'table_2col' }));
+    }
+    showToast?.(`Đã chèn thêm dòng mới vào bảng ${draftPlan.activities[actIdx]?.code || ''}!`);
+  };
+
+  const handleUpdateTableRow = (
+    actIdx: number,
+    rowId: string,
+    field: 'leftContent' | 'rightContent',
+    value: string
+  ) => {
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== actIdx) return a;
+        const nextRows = (a.extraRows || []).map((r) =>
+          r.id === rowId ? { ...r, [field]: value } : r
+        );
+        return { ...a, extraRows: nextRows };
+      });
+      return { ...prev, activities: nextActs };
+    });
+  };
+
+  const handleDeleteTableRow = (actIdx: number, rowId: string) => {
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== actIdx) return a;
+        return { ...a, extraRows: (a.extraRows || []).filter((r) => r.id !== rowId) };
+      });
+      return { ...prev, activities: nextActs };
+    });
+    showToast?.('Đã xóa dòng khỏi bảng Tổ chức thực hiện.');
+  };
+
+  const handleMoveTableRow = (actIdx: number, rowId: string, direction: -1 | 1) => {
+    persistPlanUpdate((prev) => {
+      const nextActs = prev.activities.map((a, i) => {
+        if (i !== actIdx) return a;
+        const list = [...(a.extraRows || [])];
+        const idx = list.findIndex((r) => r.id === rowId);
+        const swapIdx = idx + direction;
+        if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return a;
+        const tmp = list[idx];
+        list[idx] = list[swapIdx];
+        list[swapIdx] = tmp;
+        return { ...a, extraRows: list };
+      });
+      return { ...prev, activities: nextActs };
+    });
   };
 
   const buildWeeklyBundlePlans = (): ThptLessonPlan5512[] => {
@@ -889,7 +1026,30 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
               <>
                 <button
                   type="button"
-                  onClick={() => setIsEditing((v) => !v)}
+                  onClick={() => {
+                    setIsEditing(false);
+                    setIsTableDesignMode((v) => !v);
+                  }}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                    !isEditing && isTableDesignMode
+                      ? 'bg-teal-600 border-teal-600 text-white shadow-xs'
+                      : 'bg-white border-teal-200 text-teal-800 hover:bg-teal-50'
+                  }`}
+                  title="Bật/tắt các nút chèn ảnh, sơ đồ và chèn dòng trực tiếp trên bảng A4"
+                >
+                  {!isEditing && isTableDesignMode ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{!isEditing && isTableDesignMode ? 'Xem bản sạch A4' : 'Chèn ảnh / Dòng'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTableDesignMode(false);
+                    setIsEditing((v) => !v);
+                  }}
                   className={`min-h-[36px] px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
                     isEditing
                       ? 'bg-amber-50 border-amber-300 text-amber-900'
@@ -897,18 +1057,17 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                   }`}
                 >
                   {isEditing ? <Eye className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
-                  <span>{isEditing ? 'Xem bản in A4' : 'Chỉnh sửa chi tiết'}</span>
+                  <span>{isEditing ? 'Xem bản sạch A4' : 'Chỉnh sửa chi tiết'}</span>
                 </button>
-                {isEditing && (
-                  <button
-                    type="button"
-                    onClick={handleSaveCurrentDraft}
-                    className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Lưu thay đổi</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleSaveCurrentDraft}
+                  className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  title="Lưu giáo án hiện tại và xem bản sạch A4 (không có nút chèn)"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isEditing || isTableDesignMode ? 'Lưu & Xem bản sạch' : 'Lưu giáo án'}</span>
+                </button>
                 {isCustomSaved && (
                   <button
                     type="button"
@@ -1327,49 +1486,336 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Attached Photos & Formation/Court Diagrams (Edit Mode) */}
-                    <div className="pt-2.5 border-t border-slate-200/80 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-teal-800">
-                          Hình ảnh kỹ thuật &amp; Sơ đồ đội hình / sân đấu ({(act.attachments || []).length})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setMediaPickerTargetIdx(idx)}
-                          className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition"
-                        >
-                          <ImagePlus className="w-3.5 h-3.5" />
-                          <span>+ Chèn Ảnh / Sơ đồ</span>
-                        </button>
-                      </div>
-                      {act.attachments && act.attachments.length > 0 && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                          {act.attachments.map((att) => (
-                            <div
-                              key={att.id}
-                              className="relative bg-white rounded-xl border border-slate-200 p-2 flex flex-col gap-1.5"
+                    {/* In-Table Images & Extra Rows Manager (Edit Mode) */}
+                    {(() => {
+                      const mainLeftImgs = act.leftAttachments || [];
+                      const mainRightImgs = [...(act.rightAttachments || []), ...(act.attachments || [])];
+                      const extraRows = act.extraRows || [];
+                      return (
+                        <div className="pt-2.5 border-t border-slate-200/80 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold text-teal-800">
+                              Hình ảnh &amp; Sơ đồ trong bảng 2 cột ({mainLeftImgs.length + mainRightImgs.length} hình dòng chính · {extraRows.length} dòng chèn thêm)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleInsertTableRow(idx)}
+                              className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition shadow-xs"
                             >
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveActivityAttachment(idx, att.id)}
-                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
-                                title="Gỡ hình này"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                              <img
-                                src={att.url}
-                                alt={att.title}
-                                className="w-full h-32 object-contain rounded-lg bg-slate-50"
-                              />
-                              <div className="text-[11px] font-semibold text-slate-700 text-center line-clamp-2">
-                                {att.title}
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Chèn thêm dòng vào bảng</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {/* Main row left column attachments */}
+                            <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-bold text-slate-700">
+                                  Cột trái (Ảnh kỹ thuật SGK / minh họa)
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSgkPickerTarget({ actIdx: idx, col: 'left' })}
+                                    className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <ImagePlus className="w-3 h-3" />
+                                    <span>Chèn ảnh SGK</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMediaPickerTarget({ actIdx: idx, col: 'left' })}
+                                    className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Compass className="w-3 h-3" />
+                                    <span>Tải ảnh</span>
+                                  </button>
+                                </div>
                               </div>
+                              {mainLeftImgs.length > 0 ? (
+                                <div className="grid grid-cols-2 gap-2">
+                                  {mainLeftImgs.map((att) => (
+                                    <div
+                                      key={att.id}
+                                      className="relative bg-slate-50 rounded-lg border border-slate-200 p-1.5"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleRemoveCellAttachment({ actIdx: idx, col: 'left' }, att.id)
+                                        }
+                                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer"
+                                        title="Gỡ hình này"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                      <img
+                                        src={att.url}
+                                        alt={att.title}
+                                        className="w-full h-24 object-contain rounded bg-white"
+                                      />
+                                      <div className="text-[10.5px] font-semibold text-slate-700 text-center line-clamp-2 mt-1">
+                                        {att.title}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-slate-400 italic">
+                                  Chưa chèn ảnh vào cột trái của dòng chính.
+                                </div>
+                              )}
                             </div>
-                          ))}
+
+                            {/* Main row right column attachments */}
+                            <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-bold text-slate-700">
+                                  Cột phải (Sơ đồ đội hình &amp; sân đấu)
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setFormationModalTarget({ actIdx: idx, col: 'right' })}
+                                    className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <LayoutGrid className="w-3 h-3" />
+                                    <span>+ Kho sơ đồ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFormationStudioTarget({ actIdx: idx, col: 'right' })}
+                                    className="px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Palette className="w-3 h-3" />
+                                    <span>Studio tự vẽ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMediaPickerTarget({ actIdx: idx, col: 'right' })}
+                                    className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Compass className="w-3 h-3" />
+                                    <span>Sân / Tải ảnh</span>
+                                  </button>
+                                </div>
+                              </div>
+                              {mainRightImgs.length > 0 ? (
+                                <div className="grid grid-cols-2 gap-2">
+                                  {mainRightImgs.map((att) => (
+                                    <div
+                                      key={att.id}
+                                      className="relative bg-slate-50 rounded-lg border border-slate-200 p-1.5"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleRemoveCellAttachment({ actIdx: idx, col: 'right' }, att.id)
+                                        }
+                                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer"
+                                        title="Gỡ sơ đồ này"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                      <img
+                                        src={att.url}
+                                        alt={att.title}
+                                        className="w-full h-24 object-contain rounded bg-white"
+                                      />
+                                      <div className="text-[10.5px] font-semibold text-slate-700 text-center line-clamp-2 mt-1">
+                                        {att.title}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-slate-400 italic">
+                                  Chưa chèn sơ đồ vào cột phải của dòng chính.
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Extra inserted table rows in Edit Mode */}
+                          {extraRows.length > 0 && (
+                            <div className="space-y-2">
+                              {extraRows.map((row, rIdx) => (
+                                <div
+                                  key={row.id}
+                                  className="rounded-xl border border-teal-200 bg-white p-3 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold text-teal-700">
+                                      Dòng chèn thêm #{rIdx + 1} (trong bảng Tổ chức thực hiện)
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMoveTableRow(idx, row.id, -1)}
+                                        disabled={rIdx === 0}
+                                        className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                        title="Di chuyển lên"
+                                      >
+                                        <ArrowUp className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMoveTableRow(idx, row.id, 1)}
+                                        disabled={rIdx === extraRows.length - 1}
+                                        className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                        title="Di chuyển xuống"
+                                      >
+                                        <ArrowDown className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleInsertTableRow(idx, row.id)}
+                                        className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold cursor-pointer"
+                                      >
+                                        + Dòng dưới
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteTableRow(idx, row.id)}
+                                        className="p-1 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 cursor-pointer"
+                                        title="Xóa dòng này"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                    <div className="space-y-1.5">
+                                      <textarea
+                                        rows={2}
+                                        value={row.leftContent}
+                                        onChange={(e) =>
+                                          handleUpdateTableRow(idx, row.id, 'leftContent', e.target.value)
+                                        }
+                                        placeholder="Nội dung cột trái (Hoạt động GV & HS / Bài tập / Chiến thuật)..."
+                                        className="w-full p-2 rounded-lg border border-slate-200 text-xs"
+                                      />
+                                      <div className="flex flex-wrap gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setSgkPickerTarget({ actIdx: idx, col: 'left', extraRowId: row.id })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <ImagePlus className="w-3 h-3" />
+                                          <span>Chèn ảnh SGK</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setMediaPickerTarget({ actIdx: idx, col: 'left', extraRowId: row.id })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Compass className="w-3 h-3" />
+                                          <span>Sân / Tải ảnh</span>
+                                        </button>
+                                      </div>
+                                      {row.leftImages && row.leftImages.length > 0 && (
+                                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                          {row.leftImages.map((att) => (
+                                            <div key={att.id} className="relative border border-slate-200 rounded p-1 bg-slate-50">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleRemoveCellAttachment(
+                                                    { actIdx: idx, col: 'left', extraRowId: row.id },
+                                                    att.id
+                                                  )
+                                                }
+                                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                              <img src={att.url} alt={att.title} className="w-full h-20 object-contain bg-white rounded" />
+                                              <div className="text-[10px] text-center text-slate-600 line-clamp-1 mt-0.5">{att.title}</div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                      <textarea
+                                        rows={2}
+                                        value={row.rightContent}
+                                        onChange={(e) =>
+                                          handleUpdateTableRow(idx, row.id, 'rightContent', e.target.value)
+                                        }
+                                        placeholder="Nội dung cột phải (Lượng vận động & Tổ chức đội hình)..."
+                                        className="w-full p-2 rounded-lg border border-slate-200 text-xs"
+                                      />
+                                      <div className="flex flex-wrap gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setFormationModalTarget({ actIdx: idx, col: 'right', extraRowId: row.id })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <LayoutGrid className="w-3 h-3" />
+                                          <span>+ Kho sơ đồ</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setFormationStudioTarget({ actIdx: idx, col: 'right', extraRowId: row.id })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Palette className="w-3 h-3" />
+                                          <span>Studio tự vẽ</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setMediaPickerTarget({ actIdx: idx, col: 'right', extraRowId: row.id })
+                                          }
+                                          className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Compass className="w-3 h-3" />
+                                          <span>Sân / Tải ảnh</span>
+                                        </button>
+                                      </div>
+                                      {row.rightImages && row.rightImages.length > 0 && (
+                                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                          {row.rightImages.map((att) => (
+                                            <div key={att.id} className="relative border border-slate-200 rounded p-1 bg-slate-50">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleRemoveCellAttachment(
+                                                    { actIdx: idx, col: 'right', extraRowId: row.id },
+                                                    att.id
+                                                  )
+                                                }
+                                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                              <img src={att.url} alt={att.title} className="w-full h-20 object-contain bg-white rounded" />
+                                              <div className="text-[10px] text-center text-slate-600 line-clamp-1 mt-0.5">{att.title}</div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -1387,7 +1833,28 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
               </div>
             </div>
           ) : (
-            <div className="p-4 sm:p-8 bg-slate-100/70">
+            <div className="p-4 sm:p-8 bg-slate-100/70 space-y-3">
+              {isTableDesignMode && (
+                <div className="no-print max-w-[840px] mx-auto px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-teal-950 font-semibold">
+                    <ImagePlus className="w-4 h-4 text-teal-600 shrink-0" />
+                    <span>
+                      Đang bật chế độ <strong>Chèn ảnh, Sơ đồ &amp; Dòng trong bảng</strong>. Bấm{' '}
+                      <strong>Lưu &amp; Xem bản sạch</strong> khi hoàn tất để ẩn toàn bộ nút chèn.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSaveCurrentDraft}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Lưu &amp; Xem bản sạch</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <article
                 className="max-w-[840px] mx-auto bg-white shadow-md border border-slate-200 px-6 sm:px-12 py-8 sm:py-10 text-slate-950 leading-relaxed"
                 style={{ fontFamily: '"Times New Roman", Times, serif' }}
@@ -1484,125 +1951,572 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
 
                 <section className="space-y-4 text-[14.5px] mt-4">
                   <h3 className="text-[15px] font-bold uppercase">III. TIẾN TRÌNH DẠY HỌC</h3>
-                  {draftPlan.activities.map((act, actIdx) => (
-                    <div key={act.id} className="space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-bold text-[15px]">
-                          {act.title}{' '}
-                          <span className="font-normal italic">({act.durationLabel})</span>
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={() => setMediaPickerTargetIdx(actIdx)}
-                          className="no-print font-sans px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
-                          title="Chèn ảnh kỹ thuật, sơ đồ đội hình hoặc sơ đồ sân đấu vào hoạt động này"
-                        >
-                          <ImagePlus className="w-3.5 h-3.5" />
-                          <span>Chèn Ảnh / Sơ đồ</span>
-                        </button>
-                      </div>
-                      <div className="text-justify">
-                        <strong>a) Mục tiêu:</strong> {act.goal}
-                      </div>
-                      <div className="text-justify">
-                        <strong>b) Nội dung:</strong>
-                        <div className="whitespace-pre-line pl-3 mt-0.5">{act.content}</div>
-                        <div className="pl-3 italic text-slate-700">- Lượng vận động: {act.lvd}</div>
-                      </div>
-                      <div className="text-justify">
-                        <strong>c) Sản phẩm:</strong> {act.product}
-                      </div>
-                      <div className="text-justify">
-                        <strong>d) Tổ chức thực hiện:</strong>
-                        {prefs.layoutStyle === 'table_2col' ? (
-                          <table className="w-full border-collapse border border-slate-900 mt-1.5 text-[13.5px]">
-                            <thead>
-                              <tr className="bg-slate-100">
-                                <th className="border border-slate-900 p-2 w-[58%] text-center">
-                                  Hoạt động của Giáo viên và Học sinh (4 bước CV 5512)
-                                </th>
-                                <th className="border border-slate-900 p-2 w-[42%] text-center">
-                                  Lượng vận động &amp; Tổ chức đội hình
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td className="border border-slate-900 p-2 align-top space-y-1">
-                                  <div>
-                                    <strong>- Bước 1 (Chuyển giao):</strong> {act.step1Transfer}
-                                  </div>
-                                  <div>
-                                    <strong>- Bước 2 (Thực hiện):</strong> {act.step2Execute}
-                                  </div>
-                                  <div>
-                                    <strong>- Bước 3 (Báo cáo, thảo luận):</strong> {act.step3Report}
-                                  </div>
-                                  <div>
-                                    <strong>- Bước 4 (Kết luận, nhận định):</strong> {act.step4Conclude}
-                                  </div>
-                                </td>
-                                <td className="border border-slate-900 p-2 align-top space-y-1.5">
-                                  <div>
-                                    <strong>Lượng vận động:</strong> {act.lvd}
-                                  </div>
-                                  <div>
-                                    <strong>Đội hình tổ chức:</strong> {act.formationNote}
-                                  </div>
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        ) : (
-                          <div className="pl-3 space-y-1 mt-0.5">
-                            <div>
-                              <strong>- Chuyển giao nhiệm vụ:</strong> {act.step1Transfer}
-                            </div>
-                            <div>
-                              <strong>- Thực hiện nhiệm vụ:</strong> {act.step2Execute}
-                            </div>
-                            <div>
-                              <strong>- Báo cáo, thảo luận:</strong> {act.step3Report}
-                            </div>
-                            <div>
-                              <strong>- Kết luận, nhận định:</strong> {act.step4Conclude}
-                            </div>
-                            <div className="italic text-slate-700">
-                              - Tổ chức đội hình sân bãi: {act.formationNote}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                  {draftPlan.activities.map((act, actIdx) => {
+                    const mainLeftImgs = act.leftAttachments || [];
+                    const mainRightImgs = [...(act.rightAttachments || []), ...(act.attachments || [])];
+                    const extraRows = act.extraRows || [];
+                    const useTableLayout = prefs.layoutStyle === 'table_2col' || extraRows.length > 0;
+                    const allStandardImgs = [...mainLeftImgs, ...mainRightImgs];
 
-                      {act.attachments && act.attachments.length > 0 && (
-                        <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {act.attachments.map((att) => (
-                            <figure
-                              key={att.id}
-                              className="relative group border border-slate-200 rounded-xl p-2 bg-slate-50/40 text-center"
-                            >
+                    return (
+                      <div key={act.id} className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="font-bold text-[15px]">
+                            {act.title}{' '}
+                            <span className="font-normal italic">({act.durationLabel})</span>
+                          </h4>
+                          {isTableDesignMode && (
+                            <div className="no-print font-sans flex flex-wrap items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => handleRemoveActivityAttachment(actIdx, att.id)}
-                                className="no-print font-sans absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs opacity-85 group-hover:opacity-100 cursor-pointer transition"
-                                title="Gỡ hình/sơ đồ này"
+                                onClick={() => handleInsertTableRow(actIdx)}
+                                className="px-2 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-xs"
+                                title="Chèn thêm một dòng mới vào bảng Tổ chức thực hiện"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3" />
+                                <span>Chèn dòng</span>
                               </button>
-                              <img
-                                src={att.url}
-                                alt={att.title}
-                                className="mx-auto max-h-48 object-contain rounded"
-                              />
-                              <figcaption className="mt-1.5 text-[12.5px] italic text-slate-700">
-                                {att.title}
-                              </figcaption>
-                            </figure>
-                          ))}
+                              {!useTableLayout && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSgkPickerTarget({ actIdx, col: 'left' })}
+                                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                                  >
+                                    <ImagePlus className="w-3 h-3" />
+                                    <span>Chèn ảnh</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFormationModalTarget({ actIdx, col: 'right' })}
+                                    className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                                  >
+                                    <LayoutGrid className="w-3 h-3" />
+                                    <span>Kho Sơ Đồ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFormationStudioTarget({ actIdx, col: 'right' })}
+                                    className="px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                                  >
+                                    <Palette className="w-3 h-3" />
+                                    <span>Studio tự vẽ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMediaPickerTarget({ actIdx, col: 'right' })}
+                                    className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                                  >
+                                    <Compass className="w-3 h-3" />
+                                    <span>Sân / Tải ảnh</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <div className="text-justify">
+                          <strong>a) Mục tiêu:</strong> {act.goal}
+                        </div>
+                        <div className="text-justify">
+                          <strong>b) Nội dung:</strong>
+                          <div className="whitespace-pre-line pl-3 mt-0.5">{act.content}</div>
+                          <div className="pl-3 italic text-slate-700">- Lượng vận động: {act.lvd}</div>
+                        </div>
+                        <div className="text-justify">
+                          <strong>c) Sản phẩm:</strong> {act.product}
+                        </div>
+                        <div className="text-justify">
+                          <strong>d) Tổ chức thực hiện:</strong>
+                          {useTableLayout ? (
+                            <table className="w-full border-collapse border border-slate-900 mt-1.5 text-[13.5px]">
+                              <thead>
+                                <tr className="bg-slate-100">
+                                  <th className="border border-slate-900 p-2 w-[58%] text-center">
+                                    Hoạt động của Giáo viên và Học sinh (4 bước CV 5512)
+                                  </th>
+                                  <th className="border border-slate-900 p-2 w-[42%] text-center">
+                                    Lượng vận động &amp; Tổ chức đội hình
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {/* Main 4-step row — ALL images render INSIDE the table cells */}
+                                <tr>
+                                  <td className="border border-slate-900 p-2 align-top space-y-1">
+                                    <div>
+                                      <strong>- Bước 1 (Chuyển giao):</strong> {act.step1Transfer}
+                                    </div>
+                                    <div>
+                                      <strong>- Bước 2 (Thực hiện):</strong> {act.step2Execute}
+                                    </div>
+                                    <div>
+                                      <strong>- Bước 3 (Báo cáo, thảo luận):</strong> {act.step3Report}
+                                    </div>
+                                    <div>
+                                      <strong>- Bước 4 (Kết luận, nhận định):</strong> {act.step4Conclude}
+                                    </div>
+
+                                    {mainLeftImgs.length > 0 && (
+                                      <div className="pt-2 space-y-2">
+                                        {mainLeftImgs.map((att) => (
+                                          <figure
+                                            key={att.id}
+                                            className={`relative group text-center ${
+                                              isTableDesignMode
+                                                ? 'border border-slate-200 rounded-lg p-1.5 bg-slate-50/50'
+                                                : 'py-1'
+                                            }`}
+                                          >
+                                            {isTableDesignMode && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleRemoveCellAttachment({ actIdx, col: 'left' }, att.id)
+                                                }
+                                                className="no-print font-sans absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                                title="Gỡ hình này"
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                            )}
+                                            <img
+                                              src={att.url}
+                                              alt={att.title}
+                                              className="mx-auto max-h-44 max-w-full object-contain rounded"
+                                            />
+                                            <figcaption className="mt-1 text-[12px] italic text-slate-700">
+                                              {att.title}
+                                            </figcaption>
+                                          </figure>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {isTableDesignMode && (
+                                      <div className="no-print font-sans pt-1.5 flex flex-wrap gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSgkPickerTarget({ actIdx, col: 'left' })}
+                                          className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          title="Chèn ảnh SGK trực tiếp vào ô cột trái này"
+                                        >
+                                          <ImagePlus className="w-3 h-3" />
+                                          <span>Chèn ảnh SGK</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setMediaPickerTarget({ actIdx, col: 'left' })}
+                                          className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          title="Chọn ảnh sân đấu hoặc tải ảnh từ máy vào ô này"
+                                        >
+                                          <Compass className="w-3 h-3" />
+                                          <span>Sân / Tải ảnh</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+
+                                  <td className="border border-slate-900 p-2 align-top space-y-1.5">
+                                    <div>
+                                      <strong>Lượng vận động:</strong> {act.lvd}
+                                    </div>
+                                    <div>
+                                      <strong>Đội hình tổ chức:</strong> {act.formationNote}
+                                    </div>
+
+                                    {mainRightImgs.length > 0 && (
+                                      <div className="pt-1.5 space-y-2">
+                                        {mainRightImgs.map((att) => (
+                                          <figure
+                                            key={att.id}
+                                            className={`relative group text-center ${
+                                              isTableDesignMode
+                                                ? 'border border-slate-200 rounded-lg p-1.5 bg-slate-50/50'
+                                                : 'py-1'
+                                            }`}
+                                          >
+                                            {isTableDesignMode && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleRemoveCellAttachment({ actIdx, col: 'right' }, att.id)
+                                                }
+                                                className="no-print font-sans absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                                title="Gỡ sơ đồ/hình này"
+                                              >
+                                                <X className="w-3 h-3" />
+                                              </button>
+                                            )}
+                                            <img
+                                              src={att.url}
+                                              alt={att.title}
+                                              className="mx-auto max-h-40 max-w-full object-contain rounded"
+                                            />
+                                            <figcaption className="mt-1 text-[12px] italic text-slate-700">
+                                              {att.title}
+                                            </figcaption>
+                                          </figure>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {isTableDesignMode && (
+                                      <div className="no-print font-sans pt-1.5 flex flex-wrap gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setFormationModalTarget({ actIdx, col: 'right' })}
+                                          className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <LayoutGrid className="w-3 h-3" />
+                                          <span>+ Kho sơ đồ</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setFormationStudioTarget({ actIdx, col: 'right' })}
+                                          className="px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Palette className="w-3 h-3" />
+                                          <span>Studio tự vẽ</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setSgkPickerTarget({ actIdx, col: 'right' })}
+                                          className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <ImagePlus className="w-3 h-3" />
+                                          <span>Ảnh SGK</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setMediaPickerTarget({ actIdx, col: 'right' })}
+                                          className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Compass className="w-3 h-3" />
+                                          <span>Sân / Tải ảnh</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+
+                                {/* Custom Inserted Rows inside the SAME table */}
+                                {extraRows.map((row, rIdx) => (
+                                  <tr key={row.id} className="group/row">
+                                    <td className="border border-slate-900 p-2 align-top space-y-1.5">
+                                      {isTableDesignMode ? (
+                                        <textarea
+                                          rows={2}
+                                          value={row.leftContent}
+                                          onChange={(e) =>
+                                            handleUpdateTableRow(actIdx, row.id, 'leftContent', e.target.value)
+                                          }
+                                          placeholder="Nhập nội dung hoạt động / bài tập / chiến thuật cho dòng này..."
+                                          className="w-full bg-transparent text-[13.5px] leading-snug text-slate-950 resize-y rounded px-1 py-0.5 border border-dashed border-slate-300/80 hover:border-teal-400 focus:border-teal-600 focus:outline-none print:border-none"
+                                        />
+                                      ) : (
+                                        row.leftContent.trim() && (
+                                          <div className="whitespace-pre-line">{row.leftContent}</div>
+                                        )
+                                      )}
+
+                                      {row.leftImages && row.leftImages.length > 0 && (
+                                        <div className="space-y-2">
+                                          {row.leftImages.map((att) => (
+                                            <figure
+                                              key={att.id}
+                                              className={`relative group text-center ${
+                                                isTableDesignMode
+                                                  ? 'border border-slate-200 rounded-lg p-1.5 bg-slate-50/50'
+                                                  : 'py-1'
+                                              }`}
+                                            >
+                                              {isTableDesignMode && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleRemoveCellAttachment(
+                                                      { actIdx, col: 'left', extraRowId: row.id },
+                                                      att.id
+                                                    )
+                                                  }
+                                                  className="no-print font-sans absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                                  title="Gỡ hình này"
+                                                >
+                                                  <X className="w-3 h-3" />
+                                                </button>
+                                              )}
+                                              <img
+                                                src={att.url}
+                                                alt={att.title}
+                                                className="mx-auto max-h-44 max-w-full object-contain rounded"
+                                              />
+                                              <figcaption className="mt-1 text-[12px] italic text-slate-700">
+                                                {att.title}
+                                              </figcaption>
+                                            </figure>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {isTableDesignMode && (
+                                        <div className="no-print font-sans flex flex-wrap items-center gap-1 pt-0.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSgkPickerTarget({ actIdx, col: 'left', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <ImagePlus className="w-3 h-3" />
+                                            <span>Chèn ảnh SGK</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setMediaPickerTarget({ actIdx, col: 'left', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Compass className="w-3 h-3" />
+                                            <span>Sân / Tải ảnh</span>
+                                          </button>
+                                        </div>
+                                      )}
+                                    </td>
+
+                                    <td className="border border-slate-900 p-2 align-top space-y-1.5">
+                                      {isTableDesignMode && (
+                                        <div className="no-print font-sans flex items-center justify-between gap-1 pb-0.5">
+                                          <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded">
+                                            Dòng +{rIdx + 1}
+                                          </span>
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleMoveTableRow(actIdx, row.id, -1)}
+                                              disabled={rIdx === 0}
+                                              className="p-0.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                              title="Đưa dòng lên"
+                                            >
+                                              <ArrowUp className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleMoveTableRow(actIdx, row.id, 1)}
+                                              disabled={rIdx === extraRows.length - 1}
+                                              className="p-0.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                                              title="Đưa dòng xuống"
+                                            >
+                                              <ArrowDown className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleInsertTableRow(actIdx, row.id)}
+                                              className="px-1.5 py-0.5 rounded bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10px] font-bold cursor-pointer"
+                                              title="Chèn thêm dòng ngay bên dưới"
+                                            >
+                                              + Dòng dưới
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteTableRow(actIdx, row.id)}
+                                              className="p-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 cursor-pointer"
+                                              title="Xóa dòng này"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {isTableDesignMode ? (
+                                        <textarea
+                                          rows={2}
+                                          value={row.rightContent}
+                                          onChange={(e) =>
+                                            handleUpdateTableRow(actIdx, row.id, 'rightContent', e.target.value)
+                                          }
+                                          placeholder="Nhập lượng vận động & tổ chức đội hình..."
+                                          className="w-full bg-transparent text-[13.5px] leading-snug text-slate-950 resize-y rounded px-1 py-0.5 border border-dashed border-slate-300/80 hover:border-teal-400 focus:border-teal-600 focus:outline-none print:border-none"
+                                        />
+                                      ) : (
+                                        row.rightContent.trim() && (
+                                          <div className="whitespace-pre-line">{row.rightContent}</div>
+                                        )
+                                      )}
+
+                                      {row.rightImages && row.rightImages.length > 0 && (
+                                        <div className="space-y-2">
+                                          {row.rightImages.map((att) => (
+                                            <figure
+                                              key={att.id}
+                                              className={`relative group text-center ${
+                                                isTableDesignMode
+                                                  ? 'border border-slate-200 rounded-lg p-1.5 bg-slate-50/50'
+                                                  : 'py-1'
+                                              }`}
+                                            >
+                                              {isTableDesignMode && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleRemoveCellAttachment(
+                                                      { actIdx, col: 'right', extraRowId: row.id },
+                                                      att.id
+                                                    )
+                                                  }
+                                                  className="no-print font-sans absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                                  title="Gỡ sơ đồ/hình này"
+                                                >
+                                                  <X className="w-3 h-3" />
+                                                </button>
+                                              )}
+                                              <img
+                                                src={att.url}
+                                                alt={att.title}
+                                                className="mx-auto max-h-40 max-w-full object-contain rounded"
+                                              />
+                                              <figcaption className="mt-1 text-[12px] italic text-slate-700">
+                                                {att.title}
+                                              </figcaption>
+                                            </figure>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {isTableDesignMode && (
+                                        <div className="no-print font-sans flex flex-wrap gap-1 pt-0.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setFormationModalTarget({ actIdx, col: 'right', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <LayoutGrid className="w-3 h-3" />
+                                            <span>+ Kho sơ đồ</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setFormationStudioTarget({ actIdx, col: 'right', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Palette className="w-3 h-3" />
+                                            <span>Studio tự vẽ</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSgkPickerTarget({ actIdx, col: 'right', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <ImagePlus className="w-3 h-3" />
+                                            <span>Ảnh SGK</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setMediaPickerTarget({ actIdx, col: 'right', extraRowId: row.id })
+                                            }
+                                            className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Compass className="w-3 h-3" />
+                                            <span>Sân / Tải ảnh</span>
+                                          </button>
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+
+                                {/* Bottom Insert Row Action inside Table (only in table design mode) */}
+                                {isTableDesignMode && (
+                                  <tr className="no-print bg-slate-50/80">
+                                    <td colSpan={2} className="border border-slate-900 p-1.5 text-center font-sans">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleInsertTableRow(actIdx)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-300 text-teal-800 text-[11.5px] font-extrabold cursor-pointer transition"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>Chèn thêm dòng mới vào bảng {act.code}</span>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          ) : (
+                            <>
+                              <div className="pl-3 space-y-1 mt-0.5">
+                                <div>
+                                  <strong>- Chuyển giao nhiệm vụ:</strong> {act.step1Transfer}
+                                </div>
+                                <div>
+                                  <strong>- Thực hiện nhiệm vụ:</strong> {act.step2Execute}
+                                </div>
+                                <div>
+                                  <strong>- Báo cáo, thảo luận:</strong> {act.step3Report}
+                                </div>
+                                <div>
+                                  <strong>- Kết luận, nhận định:</strong> {act.step4Conclude}
+                                </div>
+                                <div className="italic text-slate-700">
+                                  - Tổ chức đội hình sân bãi: {act.formationNote}
+                                </div>
+                              </div>
+
+                              {allStandardImgs.length > 0 && (
+                                <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  {allStandardImgs.map((att) => {
+                                    const isLeft = mainLeftImgs.some((l) => l.id === att.id);
+                                    return (
+                                      <figure
+                                        key={att.id}
+                                        className={`relative group text-center ${
+                                          isTableDesignMode
+                                            ? 'border border-slate-200 rounded-xl p-2 bg-slate-50/40'
+                                            : 'py-1'
+                                        }`}
+                                      >
+                                        {isTableDesignMode && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleRemoveCellAttachment(
+                                                { actIdx, col: isLeft ? 'left' : 'right' },
+                                                att.id
+                                              )
+                                            }
+                                            className="no-print font-sans absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                            title="Gỡ hình/sơ đồ này"
+                                          >
+                                            <X className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        <img
+                                          src={att.url}
+                                          alt={att.title}
+                                          className="mx-auto max-h-48 object-contain rounded"
+                                        />
+                                        <figcaption className="mt-1.5 text-[12.5px] italic text-slate-700">
+                                          {att.title}
+                                        </figcaption>
+                                      </figure>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </section>
 
                 <section className="space-y-1 text-[14.5px] mt-5">
@@ -1626,6 +2540,18 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                   </div>
                 </div>
               </article>
+              {isTableDesignMode && (
+                <div className="no-print max-w-[840px] mx-auto flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentDraft}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Lưu giáo án &amp; Xem bản sạch A4</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2026,21 +2952,106 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
       )}
 
       <SecondaryMediaPickerModal
-        isOpen={mediaPickerTargetIdx !== null}
-        onClose={() => setMediaPickerTargetIdx(null)}
+        isOpen={mediaPickerTarget !== null}
+        onClose={() => setMediaPickerTarget(null)}
         level="thpt"
         activityLabel={
-          mediaPickerTargetIdx !== null
-            ? draftPlan.activities[mediaPickerTargetIdx]?.title || 'Hoạt động'
+          mediaPickerTarget !== null
+            ? `${draftPlan.activities[mediaPickerTarget.actIdx]?.title || 'Hoạt động'} (${mediaPickerTarget.col === 'left' ? 'Cột trái bảng' : 'Cột phải bảng'})`
             : ''
         }
         sportHint={`${activeSportMeta.name} ${draftPlan.title} ${draftPlan.topic}`}
+        libraryImages={libraryImages}
+        onOpenFormationStudio={() => {
+          if (mediaPickerTarget !== null) {
+            setFormationStudioTarget(mediaPickerTarget);
+          }
+        }}
         onSelect={(att) => {
-          if (mediaPickerTargetIdx !== null) {
-            handleAddActivityAttachment(mediaPickerTargetIdx, att);
+          if (mediaPickerTarget !== null) {
+            handleAddCellAttachment(mediaPickerTarget, att);
           }
         }}
       />
+
+      {sgkPickerTarget !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="relative z-[9999]">
+            <ClassifiedImagePickerModal
+              isOpen={true}
+              onClose={() => setSgkPickerTarget(null)}
+              images={libraryImages}
+              initialGrade="all"
+              initialCategory="all"
+              targetInfo={{
+                grade: draftPlan.grade,
+                lessonTitle: draftPlan.title,
+                lessonTopic: draftPlan.topic,
+                rowName: draftPlan.activities[sgkPickerTarget.actIdx]?.title,
+                rowIndex: sgkPickerTarget.actIdx,
+              }}
+              onSelectImage={(imgUrl, imgTitle) => {
+                handleAddCellAttachment(sgkPickerTarget, {
+                  id: `sgk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  url: imgUrl,
+                  title: imgTitle || 'Ảnh kỹ thuật minh họa',
+                  userPinned: true,
+                });
+                setSgkPickerTarget(null);
+              }}
+            />
+          </div>,
+          document.body
+        )}
+
+      {formationModalTarget !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="relative z-[9999]">
+            <SelectFormationModal
+              isOpen={true}
+              onClose={() => setFormationModalTarget(null)}
+              targetRowIndex={formationModalTarget.actIdx}
+              grade={draftPlan.grade}
+              libraryImages={libraryImages}
+              onSelectFormation={(_rowIdx, formation: FormationDiagram) => {
+                handleAddCellAttachment(formationModalTarget, {
+                  id: `frm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  url: formation.svgDataUrl,
+                  title: formation.name || 'Sơ đồ đội hình tập luyện',
+                  userPinned: true,
+                });
+                setFormationModalTarget(null);
+              }}
+            />
+          </div>,
+          document.body
+        )}
+
+      {formationStudioTarget !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="relative z-[9999]">
+            <FormationStudioModal
+              isOpen={true}
+              onClose={() => setFormationStudioTarget(null)}
+              targetRowIndex={formationStudioTarget.actIdx}
+              grade={draftPlan.grade}
+              libraryImages={libraryImages}
+              onApplyFormationToRow={(_rowIdx, formation: FormationDiagram) => {
+                handleAddCellAttachment(formationStudioTarget, {
+                  id: `studio_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  url: formation.svgDataUrl,
+                  title: formation.name || 'Sơ đồ đội hình tự vẽ',
+                  userPinned: true,
+                });
+                setFormationStudioTarget(null);
+              }}
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
