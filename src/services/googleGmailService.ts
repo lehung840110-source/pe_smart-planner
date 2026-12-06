@@ -632,4 +632,170 @@ export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): Send
   };
 }
 
+export interface ThankYouSurveyEmailInfo {
+  recipientEmail: string;
+  fullName?: string;
+  schoolName?: string;
+  appUrl?: string;
+  customNote?: string;
+}
+
+export function getFeedbackSurveyUrl(appUrl?: string): string {
+  const base = (appUrl || 'https://giaoan2018.vercel.app').replace(/\/+$/, '');
+  return `${base}/?tab=feedback&survey=1#feedback-submit-section`;
+}
+
+/**
+ * Build plain-text Thank-You, Experience Survey & Colleague Referral message
+ * (used for Gmail Web Compose URL & 1-click Copy for Zalo/SMS)
+ */
+export function buildThankYouSurveyPlainText(info: ThankYouSurveyEmailInfo): {
+  subject: string;
+  body: string;
+  surveyUrl: string;
+} {
+  const baseUrl = (info.appUrl || 'https://giaoan2018.vercel.app').replace(/\/+$/, '');
+  const surveyUrl = getFeedbackSurveyUrl(baseUrl);
+  const teacherDisplay = info.fullName?.trim()
+    ? `${info.fullName.trim()}${info.schoolName?.trim() ? ` (${info.schoolName.trim()})` : ''}`
+    : '';
+  const greeting = teacherDisplay
+    ? `Kính gửi Quý thầy/cô ${teacherDisplay},`
+    : 'Kính gửi Quý thầy/cô,';
+
+  const subject =
+    '[PE SmartPlan 2.0] Trân trọng cảm ơn Quý thầy/cô đã trải nghiệm — Mời góp ý, khảo sát & tặng sao ⭐';
+
+  const lines = [
+    greeting,
+    '',
+    'Lời đầu tiên, tác giả ứng dụng PE SmartPlan 2.0 xin gửi lời cảm ơn chân thành nhất đến Quý thầy/cô đã dành thời gian truy cập và trải nghiệm ứng dụng hỗ trợ soạn kế hoạch bài dạy & học liệu số bộ môn Giáo dục thể chất.',
+    '',
+    'Để sản phẩm ngày càng sát thực tế giảng dạy và phục vụ Quý thầy/cô tốt hơn nữa, rất mong Quý thầy/cô dành khoảng 1 phút chia sẻ vài ý kiến khảo sát ngắn sau đây:',
+    '1. Quý thầy/cô nhận xét như thế nào về ứng dụng PE SmartPlan 2.0?',
+    '2. Trong quá trình sử dụng, thầy/cô có phát hiện lỗi nội dung, thuật ngữ chuyên môn GDTC hay điểm nào chưa chính xác cần chỉnh sửa không?',
+    '3. Quý thầy/cô có gặp khó khăn gì khi truy cập hoặc thao tác ứng dụng trên điện thoại / máy tính không?',
+    '4. Ứng dụng có giúp thầy/cô giải quyết được vấn đề soạn giảng hiện tại không?',
+    '',
+    ...(info.customNote?.trim() ? [`Lời nhắn thêm: ${info.customNote.trim()}`, ''] : []),
+    '👉 Mời Quý thầy/cô bấm trực tiếp vào đường dẫn dưới đây để vào Tab Góp Ý, điền khảo sát nhanh và TẶNG SAO ⭐ động viên sản phẩm:',
+    surveyUrl,
+    '',
+    'Mỗi một góp ý của Quý thầy/cô là động lực vô cùng quý giá giúp ứng dụng ngày một hoàn thiện hơn. Nếu thấy PE SmartPlan 2.0 hữu ích, kính nhờ Quý thầy/cô chia sẻ và lan tỏa ứng dụng đến các anh chị em đồng nghiệp đang giảng dạy môn GDTC nhé:',
+    `🔗 Link ứng dụng: ${baseUrl}`,
+    '',
+    'Thông tin liên hệ hỗ trợ (Tác giả: Thầy Lê Quốc Hưng):',
+    `- Email: ${ADMIN_NOTIFICATION_EMAIL}`,
+    '- Điện thoại / Zalo: 0915900112',
+    '',
+    'Kính chúc Quý thầy/cô luôn mạnh khỏe, công tác tốt và có thật nhiều giờ dạy GDTC tràn đầy năng lượng!',
+    'Trân trọng cảm ơn Quý thầy/cô!'
+  ];
+
+  return { subject, body: lines.join('\n'), surveyUrl };
+}
+
+/**
+ * Build rich HTML Thank-You, 4-Question Survey, Star Rating CTA & Colleague Referral email
+ */
+export function buildThankYouSurveyEmailToUser(info: ThankYouSurveyEmailInfo): SendGmailParams {
+  const { subject, surveyUrl } = buildThankYouSurveyPlainText(info);
+  const baseUrl = (info.appUrl || 'https://giaoan2018.vercel.app').replace(/\/+$/, '');
+  const safeName = escapeEmailHtml(info.fullName?.trim() || '');
+  const safeSchool = escapeEmailHtml(info.schoolName?.trim() || '');
+  const safeCustomNote = escapeEmailHtml(info.customNote?.trim() || '').replace(/\n/g, '<br/>');
+  const safeSurveyUrl = escapeEmailHtml(surveyUrl);
+  const safeBaseUrl = escapeEmailHtml(baseUrl);
+
+  const greetingHtml = safeName
+    ? `Kính gửi Quý thầy/cô <strong>${safeName}</strong>${safeSchool ? ` (${safeSchool})` : ''},`
+    : 'Kính gửi Quý thầy/cô,';
+
+  const htmlBody = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
+      <div style="background: linear-gradient(135deg, #1d4ed8 0%, #0f766e 100%); color: #ffffff; padding: 22px 24px;">
+        <div style="font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.9; font-weight: bold;">PE SmartPlan 2.0 · Trợ Lý Giáo Án &amp; Học Liệu Số GDTC</div>
+        <h2 style="margin: 6px 0 0; font-size: 19px; line-height: 1.35;">💖 Trân Trọng Cảm Ơn Quý Thầy/Cô Đã Trải Nghiệm PE SmartPlan 2.0</h2>
+      </div>
+
+      <div style="padding: 22px 24px; color: #1e293b; font-size: 14px; line-height: 1.68;">
+        <p style="margin-top: 0;">${greetingHtml}</p>
+        <p>
+          Xin gửi lời cảm ơn chân thành nhất tới Quý thầy/cô đã dành thời gian truy cập và trải nghiệm ứng dụng <strong>PE SmartPlan 2.0</strong> — công cụ hỗ trợ soạn kế hoạch bài dạy, sơ đồ tập luyện và học liệu số dành riêng cho giáo viên <strong>Giáo dục thể chất</strong>.
+        </p>
+
+        ${
+          safeCustomNote
+            ? `<div style="margin: 14px 0; padding: 12px 15px; background: #f0f9ff; border-left: 4px solid #0284c7; border-radius: 8px; color: #0c4a6e; font-size: 13.5px;">${safeCustomNote}</div>`
+            : ''
+        }
+
+        <div style="margin: 16px 0; padding: 16px 18px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px;">
+          <div style="font-weight: bold; color: #0f172a; font-size: 14px; margin-bottom: 10px;">
+            📝 Khảo sát nhanh (1 phút) giúp hoàn thiện PE SmartPlan 2.0:
+          </div>
+          <ol style="margin: 0; padding-left: 20px; color: #334155; font-size: 13.5px;">
+            <li style="margin-bottom: 6px;">Quý thầy/cô <strong>nhận xét như thế nào</strong> về ứng dụng PE SmartPlan 2.0?</li>
+            <li style="margin-bottom: 6px;">Có phát hiện <strong>lỗi nội dung, kiến thức chuyên môn GDTC</strong> hay điểm nào cần chỉnh sửa không?</li>
+            <li style="margin-bottom: 6px;">Quý thầy/cô có gặp <strong>khó khăn gì khi truy cập hoặc sử dụng</strong> ứng dụng không?</li>
+            <li style="margin-bottom: 0;">Ứng dụng <strong>có giúp thầy/cô giải quyết được vấn đề soạn giảng hiện tại</strong> không?</li>
+          </ol>
+        </div>
+
+        <div style="text-align: center; margin: 22px 0;">
+          <a href="${safeSurveyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: linear-gradient(135deg, #059669 0%, #2563eb 100%); color: #ffffff; text-decoration: none; font-weight: bold; font-size: 14.5px; padding: 13px 26px; border-radius: 10px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
+            ⭐ Mở Tab Góp Ý · Làm Khảo Sát &amp; Tặng Sao Ngay
+          </a>
+          <div style="margin-top: 8px; font-size: 11.5px; color: #64748b;">
+            Hoặc mở trực tiếp đường dẫn: <a href="${safeSurveyUrl}" style="color: #2563eb;">${safeSurveyUrl}</a>
+          </div>
+        </div>
+
+        <div style="margin: 16px 0; padding: 14px 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; color: #78350f; font-size: 13.5px;">
+          <strong>🤝 Cùng lan tỏa tới đồng nghiệp GDTC:</strong><br/>
+          Mỗi một góp ý, đánh giá sao của Quý thầy/cô là động lực vô cùng quý giá để sản phẩm ngày càng hoàn thiện. Kính nhờ Quý thầy/cô chia sẻ <strong>PE SmartPlan 2.0</strong> (<a href="${safeBaseUrl}" style="color: #b45309; font-weight: bold;">${safeBaseUrl}</a>) đến các anh chị em đồng nghiệp đang giảng dạy bộ môn GDTC nhé!
+        </div>
+
+        <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #475569;">
+          <strong>Trân trọng cảm ơn và kính chúc Quý thầy/cô thật nhiều sức khỏe!</strong><br/>
+          Tác giả: <strong>Thầy Lê Quốc Hưng</strong> · PE SmartPlan 2.0<br/>
+          📧 Email: <strong>${ADMIN_NOTIFICATION_EMAIL}</strong> &nbsp;|&nbsp; 📞 Zalo / ĐT: <strong>0915900112</strong>
+        </div>
+      </div>
+    </div>
+  `.trim();
+
+  return {
+    to: info.recipientEmail,
+    subject,
+    htmlBody,
+    replyTo: ADMIN_NOTIFICATION_EMAIL
+  };
+}
+
+/**
+ * Build a short, friendly invitation message for teachers to share PE SmartPlan 2.0 with GDTC colleagues
+ */
+export function buildColleagueReferralText(appUrl?: string): {
+  subject: string;
+  body: string;
+} {
+  const baseUrl = (appUrl || 'https://giaoan2018.vercel.app').replace(/\/+$/, '');
+  const subject = 'Giới thiệu ứng dụng PE SmartPlan 2.0 hỗ trợ soạn giáo án & học liệu số GDTC';
+  const body = [
+    'Chào các anh chị em đồng nghiệp bộ môn Giáo dục thể chất!',
+    '',
+    'Mình vừa trải nghiệm ứng dụng PE SmartPlan 2.0 hỗ trợ soạn kế hoạch bài dạy GDTC chuẩn GDPT 2018 (đầy đủ Tiểu học, THCS, THPT), có kho hình ảnh SGK, Studio vẽ sơ đồ sân tập và công cụ tạo học liệu số AI rất tiện lợi.',
+    '',
+    `Mời anh/chị/em đồng nghiệp cùng vào trải nghiệm miễn phí và đóng góp ý kiến để ứng dụng ngày càng hoàn thiện hơn nhé:`,
+    `🔗 Truy cập ngay: ${baseUrl}`,
+    `⭐ Góp ý & khảo sát: ${getFeedbackSurveyUrl(baseUrl)}`,
+    '',
+    'Chúc các thầy cô GDTC luôn mạnh khỏe và có những tiết dạy thật hiệu quả!'
+  ].join('\n');
+
+  return { subject, body };
+}
+
+
 

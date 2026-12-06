@@ -1156,29 +1156,45 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     const isActive = activeTab === tab.id;
                     const showLock = isGuest && tab.memberOnly;
                     return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => handleMobileSelectTab(tab.id)}
-                        className={`w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left ${
-                          isActive ? 'bg-blue-50 text-blue-800 font-extrabold' : 'bg-white text-slate-800 font-semibold'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                              isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            <Icon className="w-4 h-4" />
+                      <React.Fragment key={tab.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleMobileSelectTab(tab.id)}
+                          className={`w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left ${
+                            isActive ? 'bg-blue-50 text-blue-800 font-extrabold' : 'bg-white text-slate-800 font-semibold'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <span className="text-sm truncate">{tab.fullTitle}</span>
                           </div>
-                          <span className="text-sm truncate">{tab.fullTitle}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {showLock && <Lock className="w-4 h-4 text-amber-500" />}
-                          <ChevronRight className={`w-4 h-4 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
-                        </div>
-                      </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {showLock && <Lock className="w-4 h-4 text-amber-500" />}
+                            <ChevronRight className={`w-4 h-4 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
+                          </div>
+                        </button>
+                        {tab.id === 'tab-intro' && onOpenHocLieuGdtc && (
+                          <button
+                            type="button"
+                            onClick={() => runToolAndClose(onOpenHocLieuGdtc)}
+                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left bg-indigo-50/70 text-indigo-950 font-extrabold"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-amber-300 flex items-center justify-center shrink-0">
+                                <Sparkles className="w-4 h-4" />
+                              </div>
+                              <span className="text-sm truncate">Học Liệu GDTC · Sinh Ảnh HD &amp; Video AI</span>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-indigo-600 shrink-0" />
+                          </button>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </div>

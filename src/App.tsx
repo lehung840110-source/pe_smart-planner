@@ -4111,7 +4111,11 @@ export default function App() {
             activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
             onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
             onOpenOerPlatformSearch={handleOpenOerSearchCallback}
-            onOpenHocLieuGdtc={() => setIsHocLieuGdtcOpen(true)}
+            onOpenHocLieuGdtc={() => {
+              setHocLieuRefImage(null);
+              setIsHocLieuGdtcOpen(true);
+            }}
+            isHocLieuGdtcOpen={isHocLieuGdtcOpen}
             savedWeeksCount={savedLibraryWeeksCount}
             educationLevel={educationLevel}
             onChangeEducationLevel={(nextLevel) => {

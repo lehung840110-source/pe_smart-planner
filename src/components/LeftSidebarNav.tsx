@@ -13,7 +13,8 @@ import {
   X,
   GraduationCap,
   Award,
-  BookOpen
+  BookOpen,
+  Sparkles
 } from 'lucide-react';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -40,6 +41,7 @@ interface LeftSidebarNavProps {
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
   onOpenHocLieuGdtc?: () => void;
+  isHocLieuGdtcOpen?: boolean;
   savedWeeksCount?: number;
   educationLevel?: 'primary' | 'thcs' | 'thpt';
   onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
@@ -63,6 +65,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
   onOpenHocLieuGdtc,
+  isHocLieuGdtcOpen = false,
   savedWeeksCount = 0,
   educationLevel = 'primary',
   onChangeEducationLevel
@@ -206,7 +209,45 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
               )}
             </button>
             {tab.id === 'tab-intro' && (
-              <div className="my-1.5 border-t border-slate-200/80" aria-hidden="true" />
+              <>
+                {onOpenHocLieuGdtc && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isMobile) onCloseMobile();
+                      else if (!isDesktopPinned && isDesktopOpen) onToggleDesktop();
+                      onOpenHocLieuGdtc();
+                    }}
+                    title="Học Liệu GDTC · Sinh Ảnh HD, Video Thị Phạm AI & Lịch Sử Học Liệu Số"
+                    className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-[13px] font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      isHocLieuGdtcOpen
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-indigo-50/70 text-indigo-950 hover:bg-indigo-100/90 border border-indigo-200/80'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex items-center justify-center w-6 h-6 rounded-lg shrink-0 ${
+                        isHocLieuGdtcOpen
+                          ? 'bg-white/20 text-amber-300'
+                          : 'bg-indigo-600 text-amber-300 shadow-2xs'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate flex-1">Học Liệu GDTC</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
+                        isHocLieuGdtcOpen
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white text-indigo-700 border border-indigo-200'
+                      }`}
+                    >
+                      AI
+                    </span>
+                  </button>
+                )}
+                <div className="my-1.5 border-t border-slate-200/80" aria-hidden="true" />
+              </>
             )}
           </React.Fragment>
         );
@@ -264,24 +305,9 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
         </div>
       )}
 
-      {/* Quick Footer Actions (Học liệu GDTC, Thư viện Giáo án & Tìm nơi up giáo án mở) */}
-      {(onOpenHocLieuGdtc || onOpenWeeklyLibrary || onOpenOerPlatformSearch) && (
+      {/* Quick Footer Actions (Thư viện Giáo án & Tìm nơi up giáo án mở) */}
+      {(onOpenWeeklyLibrary || onOpenOerPlatformSearch) && (
         <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5">
-          {onOpenHocLieuGdtc && (
-            <button
-              type="button"
-              onClick={() => {
-                if (isMobile) onCloseMobile();
-                else if (!isDesktopPinned && isDesktopOpen) onToggleDesktop();
-                onOpenHocLieuGdtc();
-              }}
-              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-extrabold flex items-center gap-2 transition cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span className="truncate">Học liệu GDTC</span>
-            </button>
-          )}
-
           {onOpenWeeklyLibrary && (
             <button
               type="button"

@@ -29,7 +29,12 @@ import {
   Globe,
   Loader2,
   UploadCloud,
-  ExternalLink
+  ExternalLink,
+  Heart,
+  Star,
+  ChevronDown,
+  ChevronUp,
+  MessageSquareHeart
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { auth, signInFirebaseAdminPopup, FIREBASE_AUTHORIZED_DOMAINS_URL } from '../firebase';
@@ -50,10 +55,31 @@ import {
 import {
   buildFreeQuotaNoticeEmailToUser,
   buildFreeQuotaNoticePlainText,
+  buildThankYouSurveyEmailToUser,
+  buildThankYouSurveyPlainText,
   buildGmailWebComposeUrl,
+  getFeedbackSurveyUrl,
   sendEmailViaGmailApi
 } from '../services/googleGmailService';
 import { getCachedAccessTokenSync, googleGmailSignIn } from '../services/googleAuth';
+
+const THANK_YOU_SENT_STORAGE_KEY = 'smartplan_thankyou_sent_v1';
+
+function loadSentThankYouEmails(): string[] {
+  try {
+    const raw = localStorage.getItem(THANK_YOU_SENT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSentThankYouEmails(emails: string[]) {
+  try {
+    localStorage.setItem(THANK_YOU_SENT_STORAGE_KEY, JSON.stringify(Array.from(new Set(emails))));
+  } catch {}
+}
 
 interface AdminUsageStatsWidgetProps {
   authUser: AuthUser | null;
@@ -79,6 +105,20 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sendingNoticeEmail, setSendingNoticeEmail] = useState<string | null>(null);
   const [copiedNoticeEmail, setCopiedNoticeEmail] = useState<string | null>(null);
+  const [sendingThankYouEmail, setSendingThankYouEmail] = useState<string | null>(null);
+  const [copiedThankYouEmail, setCopiedThankYouEmail] = useState<string | null>(null);
+  const [sentThankYouEmails, setSentThankYouEmails] = useState<string[]>(() =>
+    loadSentThankYouEmails()
+  );
+  const [showThankYouComposer, setShowThankYouComposer] = useState<boolean>(false);
+  const [thankYouCustomNote, setThankYouCustomNote] = useState<string>('');
+  const [bulkSendProgress, setBulkSendProgress] = useState<{
+    current: number;
+    total: number;
+    sent: number;
+    failed: number;
+    currentEmail: string;
+  } | null>(null);
   const [noticeBanner, setNoticeBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -275,6 +315,155 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         type: 'error',
         text: 'Trình duyệt không cho sao chép tự động. Hãy bấm "Mở Gmail" để gửi thông báo.'
       });
+    }
+  };
+
+  const appBaseUrl =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://giaoan2018.vercel.app';
+
+  const markThankYouSent = (email: string) => {
+    const lower = email.trim().toLowerCase();
+    setSentThankYouEmails((prev) => {
+      if (prev.includes(lower)) return prev;
+      const next = [...prev, lower];
+      saveSentThankYouEmails(next);
+      return next;
+    });
+  };
+
+  const buildThankYouPayloadForAccount = (acc?: UsageAccountSnapshot) => ({
+    recipientEmail: acc?.email || '',
+    fullName: acc?.fullName || '',
+    schoolName: acc?.schoolName || '',
+    appUrl: appBaseUrl,
+    customNote: thankYouCustomNote.trim() || undefined
+  });
+
+  const handleSendThankYouViaGmail = async (acc: UsageAccountSnapshot) => {
+    setSendingThankYouEmail(acc.email);
+    setNoticeBanner(null);
+    try {
+      let token = getCachedAccessTokenSync();
+      if (!token) {
+        const gRes = await googleGmailSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setNoticeBanner({
+          type: 'error',
+          text: `Chưa cấp quyền gửi Gmail tự động. Hãy bấm "Mở Gmail Cảm ơn" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
+        });
+        return;
+      }
+      const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
+      await sendEmailViaGmailApi(mailParams);
+      markThankYouSent(acc.email);
+      setNoticeBanner({
+        type: 'success',
+        text: `Đã gửi email cảm ơn, khảo sát & mời tặng sao PE SmartPlan 2.0 tới ${acc.fullName} (${acc.email})!`
+      });
+    } catch (err: any) {
+      setNoticeBanner({
+        type: 'error',
+        text:
+          err?.message ||
+          `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail Cảm ơn" hoặc "Chép tin Cảm ơn" để gửi tới ${acc.email}.`
+      });
+    } finally {
+      setSendingThankYouEmail(null);
+    }
+  };
+
+  const handleCopyThankYouMessage = async (acc?: UsageAccountSnapshot) => {
+    const key = acc?.email || '__BROADCAST__';
+    const { body } = buildThankYouSurveyPlainText(buildThankYouPayloadForAccount(acc));
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopiedThankYouEmail(key);
+      setNoticeBanner({
+        type: 'success',
+        text: acc
+          ? `Đã sao chép thư cảm ơn & khảo sát cho ${acc.fullName} (${acc.email}) — dán gửi ngay qua Zalo/Gmail!`
+          : 'Đã sao chép mẫu tin cảm ơn, khảo sát & link Tab Góp Ý — dán gửi ngay cho nhóm đồng nghiệp GDTC trên Zalo/Facebook!'
+      });
+      setTimeout(() => setCopiedThankYouEmail((cur) => (cur === key ? null : cur)), 2600);
+    } catch {
+      setNoticeBanner({
+        type: 'error',
+        text: 'Trình duyệt không cho sao chép tự động. Hãy bấm "Mở Gmail Cảm ơn" để gửi trực tiếp.'
+      });
+    }
+  };
+
+  const nonAdminTeacherAccounts = useMemo(() => {
+    if (!stats) return [];
+    return stats.recentAccounts.filter(
+      (a) => a.role !== 'admin' && a.email && a.email.includes('@')
+    );
+  }, [stats]);
+
+  const unsentThankYouAccounts = useMemo(() => {
+    return nonAdminTeacherAccounts.filter(
+      (a) => !sentThankYouEmails.includes(a.email.trim().toLowerCase())
+    );
+  }, [nonAdminTeacherAccounts, sentThankYouEmails]);
+
+  const handleBulkSendThankYou = async (onlyUnsent: boolean) => {
+    const targets = onlyUnsent ? unsentThankYouAccounts : nonAdminTeacherAccounts;
+    if (targets.length === 0) {
+      setNoticeBanner({
+        type: 'success',
+        text: 'Tất cả thầy/cô trong danh sách đều đã được gửi thư cảm ơn trước đó.'
+      });
+      return;
+    }
+    setNoticeBanner(null);
+    try {
+      let token = getCachedAccessTokenSync();
+      if (!token) {
+        const gRes = await googleGmailSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setNoticeBanner({
+          type: 'error',
+          text: 'Chưa cấp quyền Gmail tự động. Vui lòng cho phép kết nối Gmail hoặc gửi từng thầy/cô bằng nút "Mở Gmail Cảm ơn".'
+        });
+        return;
+      }
+
+      let sent = 0;
+      let failed = 0;
+      for (let i = 0; i < targets.length; i++) {
+        const acc = targets[i];
+        setBulkSendProgress({
+          current: i + 1,
+          total: targets.length,
+          sent,
+          failed,
+          currentEmail: acc.email
+        });
+        try {
+          const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
+          await sendEmailViaGmailApi(mailParams);
+          sent += 1;
+          markThankYouSent(acc.email);
+        } catch {
+          failed += 1;
+        }
+      }
+
+      setNoticeBanner({
+        type: failed === 0 ? 'success' : 'error',
+        text:
+          failed === 0
+            ? `Đã gửi thành công email cảm ơn, khảo sát & mời tặng sao tới ${sent}/${targets.length} Quý thầy/cô!`
+            : `Đã gửi thành công ${sent}/${targets.length} email (${failed} email chưa gửi được — thầy/cô có thể bấm "Mở Gmail Cảm ơn" ở từng thẻ).`
+      });
+    } finally {
+      setBulkSendProgress(null);
     }
   };
 
@@ -888,6 +1077,146 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 </div>
               )}
 
+              {/* Thank-You, Survey & Star Rating Email Campaign Bar */}
+              <div className="px-4 py-2.5 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-blue-50 border-b border-emerald-200/80 shrink-0 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <MessageSquareHeart className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-emerald-950 truncate">
+                        Gửi Email Cảm Ơn Trải Nghiệm · Khảo Sát &amp; Mời Tặng Sao (PE SmartPlan 2.0)
+                      </p>
+                      <p className="text-[10.5px] text-emerald-800/90 truncate">
+                        Kèm 4 câu khảo sát, link mở thẳng Tab Góp Ý tặng sao &amp; lời mời lan tỏa đồng nghiệp GDTC
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowThankYouComposer((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>{showThankYouComposer ? 'Thu gọn mẫu thư' : 'Xem & Soạn thư'}</span>
+                      {showThankYouComposer ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(bulkSendProgress) || nonAdminTeacherAccounts.length === 0}
+                      onClick={() =>
+                        handleBulkSendThankYou(unsentThankYouAccounts.length > 0)
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    >
+                      {bulkSendProgress ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>
+                            Đang gửi {bulkSendProgress.current}/{bulkSendProgress.total}...
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {unsentThankYouAccounts.length > 0 &&
+                            unsentThankYouAccounts.length < nonAdminTeacherAccounts.length
+                              ? `Gửi Gmail chưa gửi (${unsentThankYouAccounts.length} TK)`
+                              : `Gửi Gmail tất cả (${nonAdminTeacherAccounts.length} thầy/cô)`}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyThankYouMessage()}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      {copiedThankYouEmail === '__BROADCAST__' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedThankYouEmail === '__BROADCAST__' ? 'Đã chép mẫu' : 'Chép tin Zalo'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {showThankYouComposer && (
+                  <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-2.5 text-xs">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          Lời nhắn thêm của thầy/cô (tuỳ chọn — sẽ chèn vào email):
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={thankYouCustomNote}
+                          onChange={(e) => setThankYouCustomNote(e.target.value)}
+                          placeholder="Ví dụ: Cảm ơn thầy/cô đã là những người đầu tiên đồng hành cùng PE SmartPlan 2.0. Mọi góp ý sẽ được cập nhật ngay trong tuần này!"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-emerald-500 resize-y"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <a
+                            href={buildGmailWebComposeUrl({
+                              to: nonAdminTeacherAccounts.map((a) => a.email).join(','),
+                              subject: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount()).subject,
+                              body: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount()).body
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>Mở Gmail soạn chung ({nonAdminTeacherAccounts.length} email)</span>
+                          </a>
+                          {unsentThankYouAccounts.length < nonAdminTeacherAccounts.length &&
+                            nonAdminTeacherAccounts.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={Boolean(bulkSendProgress)}
+                                onClick={() => handleBulkSendThankYou(false)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                              >
+                                Gửi lại toàn bộ ({nonAdminTeacherAccounts.length})
+                              </button>
+                            )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1.5 text-[11px] text-slate-700">
+                        <p className="font-extrabold text-slate-900 flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                          <span>Nội dung tự động có sẵn trong thư:</span>
+                        </p>
+                        <ul className="space-y-0.5 list-disc pl-4 text-slate-600 leading-relaxed">
+                          <li>Cảm ơn Quý thầy/cô đã trải nghiệm <strong>PE SmartPlan 2.0</strong>.</li>
+                          <li>
+                            4 câu hỏi khảo sát: <strong>Nhận xét ứng dụng</strong>, <strong>Lỗi nội dung</strong>,{' '}
+                            <strong>Khó khăn truy cập</strong>, <strong>Có giải quyết được vấn đề hiện tại không</strong>.
+                          </li>
+                          <li>
+                            Nút mở thẳng <strong>Tab Góp Ý &amp; Tặng Sao</strong>:{' '}
+                            <span className="text-blue-700 font-semibold break-all">
+                              {getFeedbackSurveyUrl(appBaseUrl)}
+                            </span>
+                          </li>
+                          <li>Lời nhờ lan tỏa ứng dụng đến anh chị em đồng nghiệp đang dạy GDTC.</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Filter Tabs + Search */}
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 shrink-0 bg-slate-50/50">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -977,6 +1306,17 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                       subject: plainNotice.subject,
                       body: plainNotice.body
                     });
+                    const plainThankYou = buildThankYouSurveyPlainText(
+                      buildThankYouPayloadForAccount(acc)
+                    );
+                    const thankYouGmailHref = buildGmailWebComposeUrl({
+                      to: acc.email,
+                      subject: plainThankYou.subject,
+                      body: plainThankYou.body
+                    });
+                    const hasSentThankYou = sentThankYouEmails.includes(
+                      acc.email.trim().toLowerCase()
+                    );
 
                     return (
                       <div
@@ -1147,59 +1487,112 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                           </div>
                         )}
 
-                        {/* Admin 1-Click Quota Notification Action Row (for non-admin accounts) */}
+                        {/* Admin 1-Click Quota Notification & Thank-You Survey Action Rows (for non-admin accounts) */}
                         {acc.role !== 'admin' && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                            <span className="text-[10.5px] text-slate-600 font-medium">
-                              {isExhausted
-                                ? '⚠️ Đã hết 4 tuần miễn phí — gửi thông báo liên hệ gia hạn:'
-                                : isLow
-                                ? '⏳ Chỉ còn 1 lượt miễn phí — gửi thông báo nhắc thầy/cô:'
-                                : `Gửi thông báo lượt miễn phí (còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit} lượt):`}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={sendingNoticeEmail === acc.email}
-                                onClick={() => handleSendQuotaNoticeViaGmail(acc)}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
-                                  isExhausted
-                                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                    : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                                }`}
-                              >
-                                {sendingNoticeEmail === acc.email ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Send className="w-3 h-3" />
+                          <div className="space-y-2 pt-1.5 border-t border-slate-100">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10.5px] text-slate-600 font-medium">
+                                {isExhausted
+                                  ? '⚠️ Đã hết 4 tuần miễn phí — gửi thông báo liên hệ gia hạn:'
+                                  : isLow
+                                  ? '⏳ Chỉ còn 1 lượt miễn phí — gửi thông báo nhắc thầy/cô:'
+                                  : `Gửi thông báo lượt miễn phí (còn ${acc.remainingFreeWeeks}/${acc.freeWeeksLimit} lượt):`}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={sendingNoticeEmail === acc.email}
+                                  onClick={() => handleSendQuotaNoticeViaGmail(acc)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                                    isExhausted
+                                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                  }`}
+                                >
+                                  {sendingNoticeEmail === acc.email ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Send className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {isExhausted
+                                      ? 'Gửi báo đã hết lượt'
+                                      : `Gửi báo còn ${acc.remainingFreeWeeks} lượt`}
+                                  </span>
+                                </button>
+                                <a
+                                  href={gmailComposeHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                                >
+                                  <Mail className="w-3 h-3 text-blue-600" />
+                                  <span>Mở Gmail</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyQuotaNotice(acc)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  {copiedNoticeEmail === acc.email ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>{copiedNoticeEmail === acc.email ? 'Đã chép' : 'Chép tin Zalo'}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Thank-You, 4-Question Survey & Star Rating Email Row */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-dashed border-emerald-200/80">
+                              <span className="text-[10.5px] text-emerald-800 font-semibold inline-flex items-center gap-1.5 flex-wrap">
+                                <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" />
+                                <span>Thư cảm ơn, khảo sát &amp; mời tặng sao (Tab Góp Ý):</span>
+                                {hasSentThankYou && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    ✓ Đã gửi cảm ơn
+                                  </span>
                                 )}
-                                <span>
-                                  {isExhausted
-                                    ? 'Gửi báo đã hết lượt'
-                                    : `Gửi báo còn ${acc.remainingFreeWeeks} lượt`}
-                                </span>
-                              </button>
-                              <a
-                                href={gmailComposeHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
-                              >
-                                <Mail className="w-3 h-3 text-blue-600" />
-                                <span>Mở Gmail</span>
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyQuotaNotice(acc)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
-                              >
-                                {copiedNoticeEmail === acc.email ? (
-                                  <Check className="w-3 h-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{copiedNoticeEmail === acc.email ? 'Đã chép' : 'Chép tin Zalo'}</span>
-                              </button>
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={sendingThankYouEmail === acc.email || Boolean(bulkSendProgress)}
+                                  onClick={() => handleSendThankYouViaGmail(acc)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  {sendingThankYouEmail === acc.email ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Send className="w-3 h-3" />
+                                  )}
+                                  <span>{hasSentThankYou ? 'Gửi lại cảm ơn' : 'Gửi thư Cảm ơn'}</span>
+                                </button>
+                                <a
+                                  href={thankYouGmailHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                                >
+                                  <Mail className="w-3 h-3 text-emerald-600" />
+                                  <span>Mở Gmail Cảm ơn</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyThankYouMessage(acc)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  {copiedThankYouEmail === acc.email ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {copiedThankYouEmail === acc.email ? 'Đã chép' : 'Chép tin Cảm ơn'}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}

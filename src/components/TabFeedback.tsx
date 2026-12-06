@@ -22,11 +22,19 @@ import {
   Bug,
   FolderPlus,
   Award,
-  School
+  School,
+  Share2,
+  Copy,
+  Check,
+  Users
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { DonationSupportCard } from './DonationSupportCard';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
+import {
+  buildColleagueReferralText,
+  buildGmailWebComposeUrl
+} from '../services/googleGmailService';
 
 export type FeedbackCategory = 'review' | 'feature' | 'bug' | 'resource';
 
@@ -291,12 +299,47 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
   const [strengths, setStrengths] = useState<string>('');
   const [suggestion, setSuggestion] = useState<string>('');
   const [comment, setComment] = useState<string>('');
+  // Structured 4-question survey state
+  const [solvedProblem, setSolvedProblem] = useState<
+    '' | 'very_well' | 'mostly' | 'needs_work' | 'not_yet'
+  >('');
+  const [contentErrors, setContentErrors] = useState<string>('');
+  const [accessDifficulty, setAccessDifficulty] = useState<string>('');
+  const [isFromSurveyLink, setIsFromSurveyLink] = useState<boolean>(false);
+  const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
+
+  const SOLVED_PROBLEM_LABELS: Record<
+    'very_well' | 'mostly' | 'needs_work' | 'not_yet',
+    string
+  > = {
+    very_well: 'Giải quyết rất tốt nhu cầu soạn giảng',
+    mostly: 'Hỗ trợ tốt phần lớn công việc',
+    needs_work: 'Cần cải thiện thêm vài tính năng',
+    not_yet: 'Chưa thực sự phù hợp nhu cầu hiện tại'
+  };
 
   useEffect(() => {
     if (authUser?.fullName && !authorName) setAuthorName(authUser.fullName);
     if (authUser?.schoolName && !schoolName) setSchoolName(authUser.schoolName);
     if (authUser?.email && !email) setEmail(authUser.email);
   }, [authUser, authorName, schoolName, email]);
+
+  // Detect email survey deep-link (?tab=feedback&survey=1) and focus the survey & star form
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const hasSurveyParam =
+      params.get('survey') === '1' || window.location.hash === '#feedback-submit-section';
+    if (hasSurveyParam) {
+      setIsFromSurveyLink(true);
+      setActiveView('community');
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById('feedback-submit-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 220);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
 
   // Fetch community reviews from backend API (with localStorage fallback)
   useEffect(() => {
@@ -377,24 +420,48 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
       setSubmitNotice({ type: 'error', text: 'Vui lòng nhập họ tên thầy/cô trước khi gửi.' });
       return;
     }
-    if (!comment.trim() && !strengths.trim() && !suggestion.trim()) {
+    if (
+      !comment.trim() &&
+      !strengths.trim() &&
+      !suggestion.trim() &&
+      !contentErrors.trim() &&
+      !accessDifficulty.trim() &&
+      !solvedProblem
+    ) {
       setSubmitNotice({
         type: 'error',
-        text: 'Vui lòng nhập ít nhất một nội dung ở phần Điểm ấn tượng, Đề xuất cải thiện hoặc Nhận xét chung.'
+        text: 'Vui lòng chọn ít nhất một mục khảo sát hoặc nhập nhận xét, góp ý trước khi gửi.'
       });
       return;
     }
 
     setIsSubmitting(true);
+
+    const mergedStrengthsParts = [
+      solvedProblem ? `Mức độ giải quyết vấn đề: ${SOLVED_PROBLEM_LABELS[solvedProblem]}` : '',
+      strengths.trim()
+    ].filter(Boolean);
+
+    const mergedSuggestionParts = [
+      contentErrors.trim() ? `Lỗi nội dung / chuyên môn GDTC: ${contentErrors.trim()}` : '',
+      accessDifficulty.trim() ? `Khó khăn khi truy cập / sử dụng: ${accessDifficulty.trim()}` : '',
+      suggestion.trim() ? `Đề xuất cải thiện: ${suggestion.trim()}` : ''
+    ].filter(Boolean);
+
     const payload = {
       authorName: authorName.trim(),
       schoolName: schoolName.trim() || 'Giáo viên GDTC',
       role,
       email: email.trim() || undefined,
-      category,
+      category:
+        contentErrors.trim() || accessDifficulty.trim()
+          ? category === 'review'
+            ? 'bug'
+            : category
+          : category,
       ratings,
-      strengths: strengths.trim(),
-      suggestion: suggestion.trim(),
+      strengths: mergedStrengthsParts.join(' · '),
+      suggestion: mergedSuggestionParts.join(' | '),
       comment: comment.trim()
     };
 
@@ -435,11 +502,14 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
       setStrengths('');
       setSuggestion('');
       setComment('');
+      setSolvedProblem('');
+      setContentErrors('');
+      setAccessDifficulty('');
       setSubmitNotice({
         type: 'success',
-        text: 'Cảm ơn Quý thầy/cô! Đánh giá và góp ý đã được ghi nhận vào Không gian góp ý PE SmartPlan.'
+        text: 'Trân trọng cảm ơn Quý thầy/cô đã gửi khảo sát, đánh giá sao và góp ý! Rất mong thầy/cô tiếp tục chia sẻ PE SmartPlan 2.0 đến các đồng nghiệp GDTC nhé.'
       });
-      showToast?.('💖 Cảm ơn Quý thầy/cô đã gửi đánh giá & góp ý!');
+      showToast?.('💖 Cảm ơn Quý thầy/cô đã gửi đánh giá, khảo sát & tặng sao!');
     } finally {
       setIsSubmitting(false);
     }
@@ -477,23 +547,48 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     showToast?.('Đã xóa mục đánh giá.');
   };
 
+  const appBaseUrl =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://giaoan2018.vercel.app';
+
+  const colleagueReferral = useMemo(() => buildColleagueReferralText(appBaseUrl), [appBaseUrl]);
+
+  const handleCopyColleagueInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(colleagueReferral.body);
+      setCopiedShareLink(true);
+      showToast?.('🤝 Đã sao chép lời mời & link PE SmartPlan 2.0 — dán gửi ngay cho đồng nghiệp GDTC!');
+      setTimeout(() => setCopiedShareLink(false), 2600);
+    } catch {
+      showToast?.('Trình duyệt không hỗ trợ sao chép nhanh. Thầy/cô hãy bấm nút Mở Gmail giới thiệu nhé!');
+    }
+  };
+
   const buildDirectEmailHref = () => {
-    const subject = `[Góp ý PE SmartPlan] ${CATEGORY_META[category].label} - ${authorName || 'Giáo viên GDTC'}`;
+    const subject = `[Khảo sát & Góp ý PE SmartPlan 2.0] ${CATEGORY_META[category].label} - ${authorName || 'Giáo viên GDTC'}`;
     const bodyLines = [
       `Kính gửi tác giả Lê Quốc Hưng,`,
       ``,
       `Người gửi: ${authorName || '(Chưa nhập)'} - ${role}`,
       `Đơn vị: ${schoolName || '(Chưa nhập)'}`,
-      `Điểm đánh giá trung bình: ${currentFormAvg}/5 sao`,
-      strengths ? `\nĐiểm hài lòng / ấn tượng:\n${strengths}` : '',
-      suggestion ? `\nĐề xuất cải thiện:\n${suggestion}` : '',
+      `Điểm tặng sao trung bình: ${currentFormAvg}/5 sao`,
+      solvedProblem ? `\n1. Ứng dụng có giúp giải quyết vấn đề hiện tại không:\n${SOLVED_PROBLEM_LABELS[solvedProblem]}` : '',
+      strengths ? `\n2. Điểm ấn tượng / nhận xét tích cực:\n${strengths}` : '',
+      contentErrors ? `\n3. Lỗi nội dung / kiến thức GDTC phát hiện:\n${contentErrors}` : '',
+      accessDifficulty ? `\n4. Khó khăn khi truy cập / sử dụng:\n${accessDifficulty}` : '',
+      suggestion ? `\nĐề xuất tính năng mới:\n${suggestion}` : '',
       comment ? `\nNhận xét chung:\n${comment}` : '',
       ``,
       `Trân trọng!`
     ]
       .filter((line) => line !== '')
       .join('\n');
-    return `mailto:${AUTHOR_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+    return buildGmailWebComposeUrl({
+      to: AUTHOR_EMAIL,
+      subject,
+      body: bodyLines
+    });
   };
 
   const renderStarsStatic = (count: number) => (
@@ -916,24 +1011,52 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
             <div className="p-4 sm:p-5 bg-gradient-to-r from-blue-50 to-emerald-50 border-b border-slate-200">
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
                 <Send className="w-4 h-4 text-blue-600" />
-                <span>Gửi Đánh Giá &amp; Góp Ý Của Thầy/Cô</span>
+                <span>Khảo Sát Trải Nghiệm, Góp Ý &amp; Tặng Sao</span>
               </h3>
               <p className="text-[11.5px] text-slate-600 mt-0.5">
-                Chia sẻ trải nghiệm thực tế hoặc đề xuất tính năng mới để cùng hoàn thiện ứng dụng
+                Mỗi một góp ý của Quý thầy/cô là động lực quý giá để hoàn thiện PE SmartPlan 2.0
               </p>
             </div>
 
             <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 text-xs">
+              {isFromSurveyLink && !submitNotice && (
+                <div className="p-3 rounded-xl bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200 text-emerald-950 space-y-1">
+                  <p className="font-extrabold flex items-center gap-1.5 text-emerald-900">
+                    <Heart className="w-4 h-4 text-rose-500 fill-rose-500 shrink-0" />
+                    <span>Trân trọng cảm ơn Quý thầy/cô đã trải nghiệm PE SmartPlan 2.0!</span>
+                  </p>
+                  <p className="text-[11.5px] text-slate-700 leading-relaxed">
+                    Kính mời thầy/cô dành 1 phút điền 4 câu khảo sát ngắn bên dưới và <strong>tặng sao ⭐</strong> để giúp ứng dụng ngày càng hoàn thiện hơn cho cộng đồng GDTC.
+                  </p>
+                </div>
+              )}
+
               {submitNotice && (
                 <div
-                  className={`p-3 rounded-xl border flex items-start gap-2 font-medium leading-relaxed ${
+                  className={`p-3 rounded-xl border space-y-2.5 font-medium leading-relaxed ${
                     submitNotice.type === 'success'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : 'bg-red-50 border-red-200 text-red-700'
                   }`}
                 >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{submitNotice.text}</span>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{submitNotice.text}</span>
+                  </div>
+                  {submitNotice.type === 'success' && (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                      <button
+                        type="button"
+                        onClick={handleCopyColleagueInvite}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        {copiedShareLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                        <span>
+                          {copiedShareLink ? 'Đã chép lời mời Zalo!' : 'Lan tỏa ngay cho đồng nghiệp GDTC'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1020,11 +1143,28 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
 
               {/* 5-Criteria Interactive Star Picker */}
               <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-950">Chấm điểm 5 tiêu chí:</span>
-                  <span className="font-extrabold text-amber-700 tabular-nums">
-                    {currentFormAvg.toFixed(1)} / 5.0 ⭐
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-amber-950">⭐ Tặng sao đánh giá (5 tiêu chí):</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRatings({
+                          usefulness: 5,
+                          curriculum: 5,
+                          easeOfUse: 5,
+                          innovation: 5,
+                          dedication: 5
+                        })
+                      }
+                      className="px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-bold transition cursor-pointer"
+                    >
+                      Tặng 5⭐ nhanh
+                    </button>
+                    <span className="font-extrabold text-amber-700 tabular-nums">
+                      {currentFormAvg.toFixed(1)} / 5.0 ⭐
+                    </span>
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   {CRITERIA_META.map((c) => (
@@ -1058,42 +1198,111 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
                 </div>
               </div>
 
-              {/* Structured Feedback Inputs */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  ✅ Điểm Thầy/Cô tâm đắc nhất
-                </label>
-                <textarea
-                  rows={2}
-                  value={strengths}
-                  onChange={(e) => setStrengths(e.target.value)}
-                  placeholder="Ví dụ: Kho 308 ảnh chuẩn SGK, Studio vẽ sơ đồ nối nét & xoay góc rất nhanh..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:outline-none resize-y"
-                />
+              {/* Quick Experience Survey (4 Requested Questions) */}
+              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-3">
+                <div className="font-extrabold text-blue-950 text-[12px]">
+                  📝 Khảo sát nhanh trải nghiệm PE SmartPlan 2.0
+                </div>
+
+                {/* Q1: Problem Solving */}
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-slate-800">
+                    1. Ứng dụng có giúp thầy/cô giải quyết vấn đề soạn giảng hiện tại không?
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'very_well', label: 'Giải quyết rất tốt' },
+                        { id: 'mostly', label: 'Hỗ trợ tốt phần lớn' },
+                        { id: 'needs_work', label: 'Cần cải thiện thêm' },
+                        { id: 'not_yet', label: 'Chưa phù hợp lắm' }
+                      ] as const
+                    ).map((opt) => {
+                      const active = solvedProblem === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSolvedProblem(active ? '' : opt.id)}
+                          className={`px-2.5 py-2 rounded-lg border text-[11px] font-bold text-left transition cursor-pointer ${
+                            active
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Q2: General Review / Strengths */}
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    2. Quý thầy/cô nhận xét gì về ứng dụng &amp; điểm tâm đắc nhất?
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={strengths}
+                    onChange={(e) => setStrengths(e.target.value)}
+                    placeholder="Ví dụ: Giao diện dễ dùng, kho ảnh SGK & Học liệu GDTC rất sát thực tế..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:border-blue-500 focus:outline-none resize-y"
+                  />
+                </div>
+
+                {/* Q3: Content Errors */}
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    3. Lỗi nội dung, kiến thức chuyên môn GDTC (nếu phát hiện)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contentErrors}
+                    onChange={(e) => setContentErrors(e.target.value)}
+                    placeholder="Ví dụ: Tên động tác, số tiết PPCT, hình ảnh minh họa ở tuần/lớp nào cần chỉnh sửa..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:border-blue-500 focus:outline-none resize-y"
+                  />
+                </div>
+
+                {/* Q4: Access / Usage Difficulty */}
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    4. Khó khăn khi truy cập hoặc sử dụng ứng dụng (nếu có)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={accessDifficulty}
+                    onChange={(e) => setAccessDifficulty(e.target.value)}
+                    placeholder="Ví dụ: Đăng nhập trên điện thoại, tải file Word, thao tác tìm bài..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white focus:border-blue-500 focus:outline-none resize-y"
+                  />
+                </div>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  🔧 Góp ý nâng cấp / Tính năng mong muốn thêm
+                  🔧 Góp ý tính năng mong muốn thêm (tuỳ chọn)
                 </label>
                 <textarea
                   rows={2}
                   value={suggestion}
                   onChange={(e) => setSuggestion(e.target.value)}
-                  placeholder="Ví dụ: Bổ sung thêm nội dung THCS, thêm mẫu trò chơi mới hoặc thống kê giờ dạy..."
+                  placeholder="Ví dụ: Bổ sung thêm nội dung THCS/THPT, mẫu trò chơi mới hoặc thống kê giờ dạy..."
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:outline-none resize-y"
                 />
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  💬 Cảm nhận chung gửi tới tác giả
+                  💬 Lời nhắn thêm gửi tới tác giả
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  placeholder="Chia sẻ cảm nhận hoặc lời nhắn góp ý của Thầy/Cô..."
+                  placeholder="Chia sẻ cảm nhận hoặc lời động viên của Thầy/Cô..."
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:outline-none resize-y"
                 />
               </div>
@@ -1102,25 +1311,73 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2 shadow-sm transition"
+                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
                 >
                   {isSubmitting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Send className="w-4 h-4" />
                   )}
-                  <span>Đăng Đánh Giá &amp; Góp Ý Ngay</span>
+                  <span>Gửi Khảo Sát, Đánh Giá &amp; Tặng Sao Ngay</span>
                 </button>
 
                 <a
                   href={buildDirectEmailHref()}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center justify-center gap-1.5 transition text-[11.5px]"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Gửi trực tiếp về hộp thư {AUTHOR_EMAIL}</span>
+                  <span>Gửi trực tiếp qua Gmail tới {AUTHOR_EMAIL}</span>
                 </a>
               </div>
             </form>
+
+            {/* Colleague Sharing & Referral Card */}
+            <div className="p-4 sm:p-5 bg-gradient-to-br from-amber-50 via-orange-50/60 to-emerald-50 border-t border-amber-200/80 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-amber-950">
+                    Lan Tỏa PE SmartPlan 2.0 Đến Đồng Nghiệp GDTC
+                  </h4>
+                  <p className="text-[11px] text-amber-900/90 leading-relaxed mt-0.5">
+                    Mỗi lời góp ý và lượt giới thiệu của Quý thầy/cô là động lực để xây dựng công cụ tốt nhất cho anh chị em giáo viên GDTC cả nước.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyColleagueInvite}
+                  className="flex-1 min-w-[155px] py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                >
+                  {copiedShareLink ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedShareLink ? 'Đã chép lời mời!' : 'Chép lời mời gửi Zalo / Facebook'}
+                  </span>
+                </button>
+                <a
+                  href={buildGmailWebComposeUrl({
+                    to: '',
+                    subject: colleagueReferral.subject,
+                    body: colleagueReferral.body
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <Mail className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Gửi Gmail đồng nghiệp</span>
+                </a>
+              </div>
+            </div>
           </div>
 
           {/* Right: Community Reviews & Suggestions Feed */}
