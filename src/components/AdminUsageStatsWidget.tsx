@@ -34,7 +34,12 @@ import {
   Star,
   ChevronDown,
   ChevronUp,
-  MessageSquareHeart
+  MessageSquareHeart,
+  MailCheck,
+  MailWarning,
+  Inbox,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { auth, signInFirebaseAdminPopup, FIREBASE_AUTHORIZED_DOMAINS_URL } from '../firebase';
@@ -58,27 +63,93 @@ import {
   buildThankYouSurveyEmailToUser,
   buildThankYouSurveyPlainText,
   buildGmailWebComposeUrl,
+  buildGmailSearchUrl,
+  checkGmailSentAndRepliesViaApi,
   getFeedbackSurveyUrl,
+  getPublicAppUrl,
   sendEmailViaGmailApi
 } from '../services/googleGmailService';
-import { getCachedAccessTokenSync, googleGmailSignIn } from '../services/googleAuth';
+import {
+  getCachedAccessTokenSync,
+  googleGmailSignIn,
+  googleGmailReadAndSendSignIn,
+  hasCachedGmailReadScope
+} from '../services/googleAuth';
 
-const THANK_YOU_SENT_STORAGE_KEY = 'smartplan_thankyou_sent_v1';
+const THANK_YOU_SENT_STORAGE_KEY_V1 = 'smartplan_thankyou_sent_v1';
+const THANK_YOU_RECORDS_STORAGE_KEY_V2 = 'smartplan_thankyou_records_v2';
+const FEEDBACK_LOCAL_STORAGE_KEY = 'smartplan_gdtc_feedback_v1';
 
-function loadSentThankYouEmails(): string[] {
-  try {
-    const raw = localStorage.getItem(THANK_YOU_SENT_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+interface ThankYouMailRecord {
+  sent: boolean;
+  sentAt?: number;
+  sentMethod?: 'gmail_api' | 'gmail_web' | 'gmail_scan' | 'manual';
+  lastSentSubject?: string;
+  hasReplied?: boolean;
+  replyCount?: number;
+  lastReplyAt?: number;
+  lastReplySubject?: string;
+  lastReplySnippet?: string;
+  checkedAt?: number;
 }
 
-function saveSentThankYouEmails(emails: string[]) {
+interface MatchedFeedbackSummary {
+  averageRating: number;
+  createdAt: number;
+  comment?: string;
+}
+
+function loadThankYouMailRecords(): Record<string, ThankYouMailRecord> {
+  const records: Record<string, ThankYouMailRecord> = {};
   try {
-    localStorage.setItem(THANK_YOU_SENT_STORAGE_KEY, JSON.stringify(Array.from(new Set(emails))));
+    const rawV2 = localStorage.getItem(THANK_YOU_RECORDS_STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([k, v]) => {
+          if (v && typeof v === 'object') {
+            records[k.trim().toLowerCase()] = v as ThankYouMailRecord;
+          }
+        });
+      }
+    }
+    // Migrate any legacy v1 sent list seamlessly
+    const rawV1 = localStorage.getItem(THANK_YOU_SENT_STORAGE_KEY_V1);
+    if (rawV1) {
+      const parsedV1 = JSON.parse(rawV1);
+      if (Array.isArray(parsedV1)) {
+        parsedV1.forEach((email) => {
+          if (typeof email === 'string' && email.trim()) {
+            const key = email.trim().toLowerCase();
+            if (!records[key]) {
+              records[key] = { sent: true, sentMethod: 'gmail_api' };
+            }
+          }
+        });
+      }
+    }
   } catch {}
+  return records;
+}
+
+function saveThankYouMailRecords(records: Record<string, ThankYouMailRecord>) {
+  try {
+    localStorage.setItem(THANK_YOU_RECORDS_STORAGE_KEY_V2, JSON.stringify(records));
+  } catch {}
+}
+
+function formatShortViDateTime(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  try {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    return `${hh}:${mm} ${dd}/${mo}`;
+  } catch {
+    return '';
+  }
 }
 
 interface AdminUsageStatsWidgetProps {
@@ -101,14 +172,22 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [unsyncedLocalCount, setUnsyncedLocalCount] = useState<number>(0);
   const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [modalFilter, setModalFilter] = useState<'all' | 'mobile' | 'low_quota' | 'today'>('all');
+  const [modalFilter, setModalFilter] = useState<
+    'all' | 'unsent_mail' | 'sent_mail' | 'replied_mail' | 'mobile' | 'low_quota' | 'today'
+  >('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sendingNoticeEmail, setSendingNoticeEmail] = useState<string | null>(null);
   const [copiedNoticeEmail, setCopiedNoticeEmail] = useState<string | null>(null);
   const [sendingThankYouEmail, setSendingThankYouEmail] = useState<string | null>(null);
   const [copiedThankYouEmail, setCopiedThankYouEmail] = useState<string | null>(null);
-  const [sentThankYouEmails, setSentThankYouEmails] = useState<string[]>(() =>
-    loadSentThankYouEmails()
+  const [mailRecords, setMailRecords] = useState<Record<string, ThankYouMailRecord>>(() =>
+    loadThankYouMailRecords()
+  );
+  const [selectedBulkEmails, setSelectedBulkEmails] = useState<string[]>([]);
+  const [isCheckingGmail, setIsCheckingGmail] = useState<boolean>(false);
+  const [lastGmailCheckedAt, setLastGmailCheckedAt] = useState<number | null>(null);
+  const [feedbackByEmail, setFeedbackByEmail] = useState<Record<string, MatchedFeedbackSummary>>(
+    {}
   );
   const [showThankYouComposer, setShowThankYouComposer] = useState<boolean>(false);
   const [thankYouCustomNote, setThankYouCustomNote] = useState<string>('');
@@ -262,7 +341,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       freeWeeksLimit: acc.freeWeeksLimit,
       remainingFreeWeeks: acc.remainingFreeWeeks,
       deviceSummary,
-      appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://giaoan2018.vercel.app'
+      appUrl: getPublicAppUrl()
     };
   };
 
@@ -318,17 +397,116 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     }
   };
 
-  const appBaseUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://giaoan2018.vercel.app';
+  const appBaseUrl = getPublicAppUrl();
 
-  const markThankYouSent = (email: string) => {
+  // Sync submitted Tab 8 feedback so Admin can see immediately who already sent feedback/survey
+  const loadTabFeedbackMatches = useCallback(async () => {
+    const map: Record<string, MatchedFeedbackSummary> = {};
+    const absorb = (items: any[]) => {
+      if (!Array.isArray(items)) return;
+      for (const it of items) {
+        const em = typeof it?.email === 'string' ? it.email.trim().toLowerCase() : '';
+        if (!em || !em.includes('@')) continue;
+        const createdAt = Number(it?.createdAt || 0);
+        if (!map[em] || createdAt > map[em].createdAt) {
+          map[em] = {
+            averageRating: Number(it?.averageRating || 5),
+            createdAt,
+            comment: typeof it?.comment === 'string' ? it.comment : ''
+          };
+        }
+      }
+    };
+    try {
+      const raw = localStorage.getItem(FEEDBACK_LOCAL_STORAGE_KEY);
+      if (raw) absorb(JSON.parse(raw));
+    } catch {}
+    try {
+      const res = await fetch('/api/feedback');
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.items)) {
+          absorb(data.items);
+        }
+      }
+    } catch {}
+    setFeedbackByEmail(map);
+  }, []);
+
+  useEffect(() => {
+    if (isModalOpen && isAdmin) {
+      loadTabFeedbackMatches();
+    }
+  }, [isModalOpen, isAdmin, loadTabFeedbackMatches]);
+
+  const updateMailRecords = (
+    updater: (
+      prev: Record<string, ThankYouMailRecord>
+    ) => Record<string, ThankYouMailRecord>
+  ) => {
+    setMailRecords((prev) => {
+      const next = updater(prev);
+      saveThankYouMailRecords(next);
+      return next;
+    });
+  };
+
+  const markThankYouSent = (
+    email: string,
+    method: ThankYouMailRecord['sentMethod'] = 'gmail_api',
+    sentAt = Date.now(),
+    subject?: string
+  ) => {
     const lower = email.trim().toLowerCase();
-    setSentThankYouEmails((prev) => {
-      if (prev.includes(lower)) return prev;
-      const next = [...prev, lower];
-      saveSentThankYouEmails(next);
+    updateMailRecords((prev) => ({
+      ...prev,
+      [lower]: {
+        ...(prev[lower] || {}),
+        sent: true,
+        sentAt: Math.max(sentAt, prev[lower]?.sentAt || 0),
+        sentMethod: method,
+        ...(subject ? { lastSentSubject: subject } : {})
+      }
+    }));
+  };
+
+  const toggleThankYouSentManual = (acc: UsageAccountSnapshot) => {
+    const lower = acc.email.trim().toLowerCase();
+    const currentlySent = Boolean(mailRecords[lower]?.sent);
+    updateMailRecords((prev) => ({
+      ...prev,
+      [lower]: {
+        ...(prev[lower] || {}),
+        sent: !currentlySent,
+        sentAt: !currentlySent ? Date.now() : undefined,
+        sentMethod: !currentlySent ? 'manual' : undefined
+      }
+    }));
+    setNoticeBanner({
+      type: 'success',
+      text: !currentlySent
+        ? `Đã đánh dấu ĐÃ GỬI thư cảm ơn cho ${acc.fullName} (${acc.email}).`
+        : `Đã đặt lại trạng thái CHƯA GỬI thư cho ${acc.fullName} (${acc.email}).`
+    });
+  };
+
+  const markManyThankYouSent = (
+    accounts: UsageAccountSnapshot[],
+    method: ThankYouMailRecord['sentMethod']
+  ) => {
+    if (accounts.length === 0) return;
+    const now = Date.now();
+    updateMailRecords((prev) => {
+      const next = { ...prev };
+      for (const acc of accounts) {
+        const lower = acc.email.trim().toLowerCase();
+        next[lower] = {
+          ...(next[lower] || {}),
+          sent: true,
+          sentAt: now,
+          sentMethod: method
+        };
+      }
       return next;
     });
   };
@@ -359,7 +537,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       }
       const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
       await sendEmailViaGmailApi(mailParams);
-      markThankYouSent(acc.email);
+      markThankYouSent(acc.email, 'gmail_api', Date.now(), mailParams.subject);
       setNoticeBanner({
         type: 'success',
         text: `Đã gửi email cảm ơn, khảo sát & mời tặng sao PE SmartPlan 2.0 tới ${acc.fullName} (${acc.email})!`
@@ -404,18 +582,123 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     );
   }, [stats]);
 
+  const sentThankYouAccounts = useMemo(() => {
+    return nonAdminTeacherAccounts.filter(
+      (a) => Boolean(mailRecords[a.email.trim().toLowerCase()]?.sent)
+    );
+  }, [nonAdminTeacherAccounts, mailRecords]);
+
   const unsentThankYouAccounts = useMemo(() => {
     return nonAdminTeacherAccounts.filter(
-      (a) => !sentThankYouEmails.includes(a.email.trim().toLowerCase())
+      (a) => !mailRecords[a.email.trim().toLowerCase()]?.sent
     );
-  }, [nonAdminTeacherAccounts, sentThankYouEmails]);
+  }, [nonAdminTeacherAccounts, mailRecords]);
 
-  const handleBulkSendThankYou = async (onlyUnsent: boolean) => {
-    const targets = onlyUnsent ? unsentThankYouAccounts : nonAdminTeacherAccounts;
+  const repliedAccounts = useMemo(() => {
+    return nonAdminTeacherAccounts.filter((a) => {
+      const lower = a.email.trim().toLowerCase();
+      return Boolean(mailRecords[lower]?.hasReplied || feedbackByEmail[lower]);
+    });
+  }, [nonAdminTeacherAccounts, mailRecords, feedbackByEmail]);
+
+  const toggleSelectForBulk = (email: string) => {
+    const lower = email.trim().toLowerCase();
+    setSelectedBulkEmails((prev) =>
+      prev.includes(lower) ? prev.filter((e) => e !== lower) : [...prev, lower]
+    );
+  };
+
+  const handleCheckGmailStatusAll = async () => {
+    if (nonAdminTeacherAccounts.length === 0) return;
+    setIsCheckingGmail(true);
+    setNoticeBanner(null);
+    try {
+      await loadTabFeedbackMatches();
+      let token = hasCachedGmailReadScope() ? getCachedAccessTokenSync() : null;
+      if (!token) {
+        const gRes = await googleGmailReadAndSendSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setNoticeBanner({
+          type: 'error',
+          text: 'Chưa cấp quyền đọc Gmail tự động. Thầy/cô vẫn có thể bấm nút "Kiểm tra Gmail" ngay trên từng tài khoản để xem trực tiếp trên hộp thư Gmail.'
+        });
+        return;
+      }
+
+      const emails = nonAdminTeacherAccounts.map((a) => a.email);
+      const scanMap = await checkGmailSentAndRepliesViaApi(emails, token);
+      const now = Date.now();
+      let totalSent = 0;
+      let totalReplied = 0;
+
+      updateMailRecords((prev) => {
+        const next = { ...prev };
+        for (const acc of nonAdminTeacherAccounts) {
+          const lower = acc.email.trim().toLowerCase();
+          const scanned = scanMap[lower];
+          const existing = next[lower] || { sent: false };
+          const isSent = Boolean(scanned?.hasSentTo || existing.sent);
+          const hasReplied = Boolean(scanned?.hasReplied);
+          if (isSent) totalSent += 1;
+          if (hasReplied) totalReplied += 1;
+          next[lower] = {
+            ...existing,
+            sent: isSent,
+            sentAt: scanned?.lastSentAt || existing.sentAt,
+            sentMethod: scanned?.hasSentTo
+              ? existing.sentMethod === 'gmail_api'
+                ? 'gmail_api'
+                : 'gmail_scan'
+              : existing.sentMethod,
+            lastSentSubject: scanned?.lastSentSubject || existing.lastSentSubject,
+            hasReplied,
+            replyCount: scanned?.replyCount || 0,
+            lastReplyAt: scanned?.lastReplyAt,
+            lastReplySubject: scanned?.lastReplySubject,
+            lastReplySnippet: scanned?.lastReplySnippet,
+            checkedAt: now
+          };
+        }
+        return next;
+      });
+
+      setLastGmailCheckedAt(now);
+      const unsentCount = nonAdminTeacherAccounts.length - totalSent;
+      setNoticeBanner({
+        type: 'success',
+        text: `Đã quét Gmail cho ${nonAdminTeacherAccounts.length} tài khoản: ${totalSent} TK ĐÃ GỬI thư · ${unsentCount} TK CHƯA GỬI · ${totalReplied} TK ĐÃ GỬI MAIL PHẢN HỒI!`
+      });
+    } catch (err: any) {
+      setNoticeBanner({
+        type: 'error',
+        text:
+          err?.message ||
+          'Không quét tự động Gmail được lúc này. Thầy/cô hãy bấm nút "Xem hộp thư Gmail" để kiểm tra trực tiếp.'
+      });
+    } finally {
+      setIsCheckingGmail(false);
+    }
+  };
+
+  const handleBulkSendThankYou = async (mode: 'selected' | 'unsent' | 'all') => {
+    const targets =
+      mode === 'selected'
+        ? nonAdminTeacherAccounts.filter((a) =>
+            selectedBulkEmails.includes(a.email.trim().toLowerCase())
+          )
+        : mode === 'unsent'
+        ? unsentThankYouAccounts
+        : nonAdminTeacherAccounts;
+
     if (targets.length === 0) {
       setNoticeBanner({
         type: 'success',
-        text: 'Tất cả thầy/cô trong danh sách đều đã được gửi thư cảm ơn trước đó.'
+        text:
+          mode === 'unsent'
+            ? 'Tất cả tài khoản thầy/cô trong danh sách đều đã được gửi thư cảm ơn rồi!'
+            : 'Chưa có tài khoản nào được chọn để gửi đồng loạt.'
       });
       return;
     }
@@ -429,13 +712,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       if (!token) {
         setNoticeBanner({
           type: 'error',
-          text: 'Chưa cấp quyền Gmail tự động. Vui lòng cho phép kết nối Gmail hoặc gửi từng thầy/cô bằng nút "Mở Gmail Cảm ơn".'
+          text: 'Chưa cấp quyền Gmail tự động. Thầy/cô hãy bấm "Mở Gmail gửi đồng loạt" ngay bên cạnh để gửi nhanh bằng Gmail Web!'
         });
         return;
       }
 
       let sent = 0;
       let failed = 0;
+      const sentNames: string[] = [];
       for (let i = 0; i < targets.length; i++) {
         const acc = targets[i];
         setBulkSendProgress({
@@ -449,17 +733,22 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
           const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
           await sendEmailViaGmailApi(mailParams);
           sent += 1;
-          markThankYouSent(acc.email);
+          sentNames.push(acc.fullName || acc.email);
+          markThankYouSent(acc.email, 'gmail_api', Date.now(), mailParams.subject);
         } catch {
           failed += 1;
         }
+      }
+
+      if (mode === 'selected') {
+        setSelectedBulkEmails([]);
       }
 
       setNoticeBanner({
         type: failed === 0 ? 'success' : 'error',
         text:
           failed === 0
-            ? `Đã gửi thành công email cảm ơn, khảo sát & mời tặng sao tới ${sent}/${targets.length} Quý thầy/cô!`
+            ? `Đã gửi đồng loạt thành công tới ${sent}/${targets.length} thầy/cô (${sentNames.slice(0, 4).join(', ')}${sentNames.length > 4 ? '...' : ''})!`
             : `Đã gửi thành công ${sent}/${targets.length} email (${failed} email chưa gửi được — thầy/cô có thể bấm "Mở Gmail Cảm ơn" ở từng thẻ).`
       });
     } finally {
@@ -488,7 +777,13 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     if (!stats) return [];
     const todayKey = getVietnamDayKey(stats.serverTime);
     let base: UsageAccountSnapshot[];
-    if (modalFilter === 'mobile') {
+    if (modalFilter === 'unsent_mail') {
+      base = unsentThankYouAccounts;
+    } else if (modalFilter === 'sent_mail') {
+      base = sentThankYouAccounts;
+    } else if (modalFilter === 'replied_mail') {
+      base = repliedAccounts;
+    } else if (modalFilter === 'mobile') {
       base = stats.recentAccounts.filter(
         (a) =>
           a.deviceType === 'mobile' ||
@@ -516,7 +811,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         (a.deviceLabel || '').toLowerCase().includes(q) ||
         a.deviceBreakdown.some((d) => d.deviceLabel.toLowerCase().includes(q))
     );
-  }, [stats, modalFilter, searchQuery]);
+  }, [
+    stats,
+    modalFilter,
+    searchQuery,
+    unsentThankYouAccounts,
+    sentThankYouAccounts,
+    repliedAccounts
+  ]);
 
   if (!isAdmin) return null;
 
@@ -1077,7 +1379,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 </div>
               )}
 
-              {/* Thank-You, Survey & Star Rating Email Campaign Bar */}
+              {/* Thank-You, Survey, Sent/Unsent Tracking & Reply Checker Campaign Bar */}
               <div className="px-4 py-2.5 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-blue-50 border-b border-emerald-200/80 shrink-0 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1086,31 +1388,42 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-emerald-950 truncate">
-                        Gửi Email Cảm Ơn Trải Nghiệm · Khảo Sát &amp; Mời Tặng Sao (PE SmartPlan 2.0)
+                        Quản Lý Gửi Thư Cảm Ơn · Gửi Đồng Loạt &amp; Kiểm Tra Phản Hồi Mail
                       </p>
                       <p className="text-[10.5px] text-emerald-800/90 truncate">
-                        Kèm 4 câu khảo sát, link mở thẳng Tab Góp Ý tặng sao &amp; lời mời lan tỏa đồng nghiệp GDTC
+                        {lastGmailCheckedAt
+                          ? `Đã kiểm tra Gmail lúc ${formatShortViDateTime(lastGmailCheckedAt)} · Link thư chuẩn: ${appBaseUrl}`
+                          : `Theo dõi tài khoản đã gửi / chưa gửi, kiểm tra ai đã gửi mail phản hồi & gửi đồng loạt`}
                       </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setShowThankYouComposer((v) => !v)}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                      disabled={isCheckingGmail || nonAdminTeacherAccounts.length === 0}
+                      onClick={handleCheckGmailStatusAll}
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                     >
-                      <span>{showThankYouComposer ? 'Thu gọn mẫu thư' : 'Xem & Soạn thư'}</span>
-                      {showThankYouComposer ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
+                      {isCheckingGmail ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
+                        <Inbox className="w-3.5 h-3.5" />
                       )}
+                      <span>
+                        {isCheckingGmail ? 'Đang quét Gmail...' : 'Kiểm tra Gmail (Đã gửi & Phản hồi)'}
+                      </span>
                     </button>
                     <button
                       type="button"
                       disabled={Boolean(bulkSendProgress) || nonAdminTeacherAccounts.length === 0}
                       onClick={() =>
-                        handleBulkSendThankYou(unsentThankYouAccounts.length > 0)
+                        handleBulkSendThankYou(
+                          selectedBulkEmails.length > 0
+                            ? 'selected'
+                            : unsentThankYouAccounts.length > 0
+                            ? 'unsent'
+                            : 'all'
+                        )
                       }
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
                     >
@@ -1125,12 +1438,25 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                         <>
                           <Send className="w-3.5 h-3.5" />
                           <span>
-                            {unsentThankYouAccounts.length > 0 &&
-                            unsentThankYouAccounts.length < nonAdminTeacherAccounts.length
-                              ? `Gửi Gmail chưa gửi (${unsentThankYouAccounts.length} TK)`
-                              : `Gửi Gmail tất cả (${nonAdminTeacherAccounts.length} thầy/cô)`}
+                            {selectedBulkEmails.length > 0
+                              ? `Gửi đồng loạt (${selectedBulkEmails.length} đã chọn)`
+                              : unsentThankYouAccounts.length > 0
+                              ? `Gửi đồng loạt chưa gửi (${unsentThankYouAccounts.length} TK)`
+                              : `Gửi đồng loạt tất cả (${nonAdminTeacherAccounts.length} TK)`}
                           </span>
                         </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowThankYouComposer((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>{showThankYouComposer ? 'Thu gọn' : 'Soạn & Gửi Gmail Web'}</span>
+                      {showThankYouComposer ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
                       )}
                     </button>
                     <button
@@ -1144,64 +1470,216 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                         <Copy className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {copiedThankYouEmail === '__BROADCAST__' ? 'Đã chép mẫu' : 'Chép tin Zalo'}
+                        {copiedThankYouEmail === '__BROADCAST__' ? 'Đã chép' : 'Chép Zalo'}
                       </span>
                     </button>
                   </div>
                 </div>
 
+                {/* Live Sent / Unsent / Replied Summary Strip */}
+                {nonAdminTeacherAccounts.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setModalFilter(modalFilter === 'sent_mail' ? 'all' : 'sent_mail')}
+                      className={`text-left rounded-lg border px-2.5 py-1.5 transition cursor-pointer ${
+                        modalFilter === 'sent_mail'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white/95 border-emerald-200 text-emerald-950 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="inline-flex items-center gap-1">
+                          <MailCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đã gửi thư</span>
+                        </span>
+                        <span className="tabular-nums">
+                          {sentThankYouAccounts.length}/{nonAdminTeacherAccounts.length} TK
+                        </span>
+                      </div>
+                      <p
+                        className={`text-[10px] truncate mt-0.5 ${
+                          modalFilter === 'sent_mail' ? 'text-emerald-50' : 'text-emerald-700'
+                        }`}
+                      >
+                        {sentThankYouAccounts.length > 0
+                          ? sentThankYouAccounts.map((a) => a.fullName || a.email).join(', ')
+                          : 'Chưa ghi nhận tài khoản nào đã gửi'}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalFilter(modalFilter === 'unsent_mail' ? 'all' : 'unsent_mail')
+                      }
+                      className={`text-left rounded-lg border px-2.5 py-1.5 transition cursor-pointer ${
+                        modalFilter === 'unsent_mail'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white/95 border-amber-200 text-amber-950 hover:bg-amber-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="inline-flex items-center gap-1">
+                          <MailWarning className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chưa gửi thư</span>
+                        </span>
+                        <span className="tabular-nums">{unsentThankYouAccounts.length} TK</span>
+                      </div>
+                      <p
+                        className={`text-[10px] truncate mt-0.5 ${
+                          modalFilter === 'unsent_mail' ? 'text-amber-50' : 'text-amber-700'
+                        }`}
+                      >
+                        {unsentThankYouAccounts.length > 0
+                          ? unsentThankYouAccounts.map((a) => a.fullName || a.email).join(', ')
+                          : 'Tuyệt vời! Tất cả thầy/cô đều đã được gửi thư'}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalFilter(modalFilter === 'replied_mail' ? 'all' : 'replied_mail')
+                      }
+                      className={`text-left rounded-lg border px-2.5 py-1.5 transition cursor-pointer ${
+                        modalFilter === 'replied_mail'
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white/95 border-sky-200 text-sky-950 hover:bg-sky-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="inline-flex items-center gap-1">
+                          <Inbox className="w-3.5 h-3.5 shrink-0" />
+                          <span>Đã gửi mail / Góp ý</span>
+                        </span>
+                        <span className="tabular-nums">{repliedAccounts.length} TK</span>
+                      </div>
+                      <p
+                        className={`text-[10px] truncate mt-0.5 ${
+                          modalFilter === 'replied_mail' ? 'text-sky-50' : 'text-sky-700'
+                        }`}
+                      >
+                        {repliedAccounts.length > 0
+                          ? repliedAccounts.map((a) => a.fullName || a.email).join(', ')
+                          : lastGmailCheckedAt
+                          ? 'Chưa có phản hồi mới — bấm quét lại sau'
+                          : 'Bấm "Kiểm tra Gmail" để quét mail phản hồi'}
+                      </p>
+                    </button>
+                  </div>
+                )}
+
                 {showThankYouComposer && (
                   <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-2.5 text-xs">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label className="block text-[11px] font-bold text-slate-700">
                           Lời nhắn thêm của thầy/cô (tuỳ chọn — sẽ chèn vào email):
                         </label>
                         <textarea
-                          rows={3}
+                          rows={2}
                           value={thankYouCustomNote}
                           onChange={(e) => setThankYouCustomNote(e.target.value)}
-                          placeholder="Ví dụ: Cảm ơn thầy/cô đã là những người đầu tiên đồng hành cùng PE SmartPlan 2.0. Mọi góp ý sẽ được cập nhật ngay trong tuần này!"
+                          placeholder="Ví dụ: Cảm ơn thầy/cô đã là những người đầu tiên đồng hành cùng PE SmartPlan 2.0!"
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-emerald-500 resize-y"
                         />
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {unsentThankYouAccounts.length > 0 && (
+                            <a
+                              href={buildGmailWebComposeUrl({
+                                to: unsentThankYouAccounts.map((a) => a.email).join(','),
+                                subject: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount())
+                                  .subject,
+                                body: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount())
+                                  .body
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                markManyThankYouSent(unsentThankYouAccounts, 'gmail_web');
+                                setNoticeBanner({
+                                  type: 'success',
+                                  text: `Đã mở Gmail gửi đồng loạt cho ${unsentThankYouAccounts.length} tài khoản CHƯA GỬI và đánh dấu đã gửi!`
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                            >
+                              <Mail className="w-3 h-3" />
+                              <span>Mở Gmail gửi nhóm Chưa gửi ({unsentThankYouAccounts.length} TK)</span>
+                            </a>
+                          )}
                           <a
                             href={buildGmailWebComposeUrl({
                               to: nonAdminTeacherAccounts.map((a) => a.email).join(','),
-                              subject: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount()).subject,
-                              body: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount()).body
+                              subject: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount())
+                                .subject,
+                              body: buildThankYouSurveyPlainText(buildThankYouPayloadForAccount())
+                                .body
                             })}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() => {
+                              markManyThankYouSent(nonAdminTeacherAccounts, 'gmail_web');
+                              setNoticeBanner({
+                                type: 'success',
+                                text: `Đã mở Gmail soạn chung cho toàn bộ ${nonAdminTeacherAccounts.length} tài khoản và đánh dấu đã gửi!`
+                              });
+                            }}
                             className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
                           >
                             <Mail className="w-3 h-3" />
-                            <span>Mở Gmail soạn chung ({nonAdminTeacherAccounts.length} email)</span>
+                            <span>Mở Gmail tất cả ({nonAdminTeacherAccounts.length} email)</span>
                           </a>
-                          {unsentThankYouAccounts.length < nonAdminTeacherAccounts.length &&
-                            nonAdminTeacherAccounts.length > 0 && (
-                              <button
-                                type="button"
-                                disabled={Boolean(bulkSendProgress)}
-                                onClick={() => handleBulkSendThankYou(false)}
-                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
-                              >
-                                Gửi lại toàn bộ ({nonAdminTeacherAccounts.length})
-                              </button>
+                          <a
+                            href={buildGmailSearchUrl(
+                              `from:(${nonAdminTeacherAccounts.map((a) => a.email).join(' OR ')})`
                             )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                          >
+                            <Inbox className="w-3 h-3" />
+                            <span>Xem tất cả mail phản hồi trên Gmail</span>
+                          </a>
+                          {unsentThankYouAccounts.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markManyThankYouSent(unsentThankYouAccounts, 'manual');
+                                setNoticeBanner({
+                                  type: 'success',
+                                  text: `Đã đánh dấu toàn bộ ${nonAdminTeacherAccounts.length} tài khoản là ĐÃ GỬI thư cảm ơn.`
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                            >
+                              Đánh dấu tất cả đã gửi
+                            </button>
+                          )}
+                          {sentThankYouAccounts.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={Boolean(bulkSendProgress)}
+                              onClick={() => handleBulkSendThankYou('all')}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                            >
+                              Gửi lại đồng loạt tất cả ({nonAdminTeacherAccounts.length})
+                            </button>
+                          )}
                         </div>
                       </div>
 
                       <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1.5 text-[11px] text-slate-700">
                         <p className="font-extrabold text-slate-900 flex items-center gap-1">
                           <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-                          <span>Nội dung tự động có sẵn trong thư:</span>
+                          <span>Nội dung tự động &amp; Link công khai trong thư:</span>
                         </p>
                         <ul className="space-y-0.5 list-disc pl-4 text-slate-600 leading-relaxed">
                           <li>Cảm ơn Quý thầy/cô đã trải nghiệm <strong>PE SmartPlan 2.0</strong>.</li>
                           <li>
-                            4 câu hỏi khảo sát: <strong>Nhận xét ứng dụng</strong>, <strong>Lỗi nội dung</strong>,{' '}
-                            <strong>Khó khăn truy cập</strong>, <strong>Có giải quyết được vấn đề hiện tại không</strong>.
+                            4 câu hỏi khảo sát: <strong>Nhận xét</strong>, <strong>Lỗi nội dung</strong>,{' '}
+                            <strong>Khó khăn truy cập</strong>, <strong>Giải quyết vấn đề hiện tại</strong>.
                           </li>
                           <li>
                             Nút mở thẳng <strong>Tab Góp Ý &amp; Tặng Sao</strong>:{' '}
@@ -1217,13 +1695,13 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 )}
               </div>
 
-              {/* Filter Tabs + Search */}
-              <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 shrink-0 bg-slate-50/50">
+              {/* Filter Tabs + Bulk Selection + Search */}
+              <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 shrink-0 bg-slate-50/50">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => setModalFilter('all')}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       modalFilter === 'all'
                         ? 'bg-indigo-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -1233,34 +1711,70 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setModalFilter('unsent_mail')}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'unsent_mail'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-white border border-amber-200 text-amber-800 hover:bg-amber-50'
+                    }`}
+                  >
+                    <MailWarning className="w-3 h-3" />
+                    <span>Chưa gửi ({unsentThankYouAccounts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalFilter('sent_mail')}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'sent_mail'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <MailCheck className="w-3 h-3" />
+                    <span>Đã gửi ({sentThankYouAccounts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalFilter('replied_mail')}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'replied_mail'
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-white border border-sky-200 text-sky-800 hover:bg-sky-50'
+                    }`}
+                  >
+                    <Inbox className="w-3 h-3" />
+                    <span>Đã phản hồi ({repliedAccounts.length})</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setModalFilter('mobile')}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
                       modalFilter === 'mobile'
                         ? 'bg-blue-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <Smartphone className="w-3 h-3" />
-                    <span>Điện thoại ({mobileAccountsCount})</span>
+                    <span>ĐT ({mobileAccountsCount})</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setModalFilter('low_quota')}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
                       modalFilter === 'low_quota'
                         ? 'bg-rose-600 text-white'
                         : 'bg-white border border-slate-200 text-rose-700 hover:bg-rose-50'
                     }`}
                   >
                     <AlertTriangle className="w-3 h-3" />
-                    <span>Sắp/Hết 4 tuần ({lowQuotaAccountsCount})</span>
+                    <span>Sắp/Hết ({lowQuotaAccountsCount})</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setModalFilter('today')}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       modalFilter === 'today'
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-teal-600 text-white'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -1268,15 +1782,52 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </button>
                 </div>
 
-                <div className="relative flex-1 min-w-[160px] max-w-[230px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm tên, email, thiết bị..."
-                    className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
-                  />
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {nonAdminTeacherAccounts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedBulkEmails.length > 0) {
+                          setSelectedBulkEmails([]);
+                        } else {
+                          const targetList =
+                            unsentThankYouAccounts.length > 0
+                              ? unsentThankYouAccounts
+                              : nonAdminTeacherAccounts;
+                          setSelectedBulkEmails(
+                            targetList.map((a) => a.email.trim().toLowerCase())
+                          );
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {selectedBulkEmails.length > 0 ? (
+                        <>
+                          <CheckSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Bỏ chọn ({selectedBulkEmails.length})</span>
+                        </>
+                      ) : (
+                        <>
+                          <Square className="w-3.5 h-3.5 text-slate-400" />
+                          <span>
+                            {unsentThankYouAccounts.length > 0
+                              ? `Chọn ${unsentThankYouAccounts.length} chưa gửi`
+                              : 'Chọn tất cả'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <div className="relative min-w-[155px] max-w-[210px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Tìm tên, email, thiết bị..."
+                      className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1286,6 +1837,12 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   <div className="py-10 text-center text-slate-500 text-sm">
                     {searchQuery.trim()
                       ? 'Không tìm thấy tài khoản nào khớp từ khóa.'
+                      : modalFilter === 'unsent_mail'
+                      ? 'Tuyệt vời! Tất cả tài khoản thầy/cô đều đã được gửi thư cảm ơn.'
+                      : modalFilter === 'sent_mail'
+                      ? 'Chưa có tài khoản nào được đánh dấu đã gửi thư. Hãy bấm "Kiểm tra Gmail" để đồng bộ thư đã gửi hoặc gửi thư ngay.'
+                      : modalFilter === 'replied_mail'
+                      ? 'Chưa ghi nhận phản hồi email hoặc góp ý Tab 8 nào. Hãy bấm "Kiểm tra Gmail (Đã gửi & Phản hồi)" để quét hộp thư đến.'
                       : modalFilter === 'mobile'
                       ? 'Chưa ghi nhận tài khoản nào đăng nhập bằng điện thoại trong dữ liệu đã đồng bộ.'
                       : modalFilter === 'low_quota'
@@ -1314,15 +1871,21 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                       subject: plainThankYou.subject,
                       body: plainThankYou.body
                     });
-                    const hasSentThankYou = sentThankYouEmails.includes(
-                      acc.email.trim().toLowerCase()
-                    );
+                    const lowerEmail = acc.email.trim().toLowerCase();
+                    const mailRec = mailRecords[lowerEmail];
+                    const hasSentThankYou = Boolean(mailRec?.sent);
+                    const hasMailReply = Boolean(mailRec?.hasReplied);
+                    const tabFeedbackMatch = feedbackByEmail[lowerEmail];
+                    const isSelectedForBulk = selectedBulkEmails.includes(lowerEmail);
+                    const gmailThreadSearchHref = buildGmailSearchUrl(acc.email);
 
                     return (
                       <div
                         key={acc.email}
                         className={`rounded-xl border p-3 space-y-2.5 bg-white ${
-                          isExhausted
+                          isSelectedForBulk
+                            ? 'border-emerald-400 ring-2 ring-emerald-200/70 bg-emerald-50/15'
+                            : isExhausted
                             ? 'border-rose-300 bg-rose-50/20'
                             : isLow
                             ? 'border-amber-300 bg-amber-50/20'
@@ -1333,6 +1896,20 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
+                              {acc.role !== 'admin' && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSelectForBulk(acc.email)}
+                                  title="Chọn tài khoản này để gửi thư đồng loạt"
+                                  className="text-slate-400 hover:text-emerald-600 transition cursor-pointer shrink-0"
+                                >
+                                  {isSelectedForBulk ? (
+                                    <CheckSquare className="w-4 h-4 text-emerald-600" />
+                                  ) : (
+                                    <Square className="w-4 h-4" />
+                                  )}
+                                </button>
+                              )}
                               <span
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   acc.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
@@ -1354,6 +1931,46 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                               {acc.isOnline && (
                                 <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                                   Đang trực tuyến
+                                </span>
+                              )}
+                              {acc.role !== 'admin' &&
+                                (hasSentThankYou ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-1">
+                                    <MailCheck className="w-3 h-3" />
+                                    <span>
+                                      Đã gửi thư
+                                      {mailRec?.sentAt
+                                        ? ` (${formatShortViDateTime(mailRec.sentAt)})`
+                                        : ''}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
+                                    <MailWarning className="w-3 h-3" />
+                                    <span>Chưa gửi thư</span>
+                                  </span>
+                                ))}
+                              {acc.role !== 'admin' && hasMailReply && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold inline-flex items-center gap-1">
+                                  <Inbox className="w-3 h-3" />
+                                  <span>
+                                    Đã gửi mail phản hồi ({mailRec?.replyCount || 1})
+                                  </span>
+                                </span>
+                              )}
+                              {acc.role !== 'admin' &&
+                                !hasMailReply &&
+                                Boolean(mailRec?.checkedAt) && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                    Chưa thấy mail phản hồi
+                                  </span>
+                                )}
+                              {acc.role !== 'admin' && tabFeedbackMatch && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                  <span>
+                                    Đã góp ý Tab 8 ({tabFeedbackMatch.averageRating.toFixed(1)}⭐)
+                                  </span>
                                 </span>
                               )}
                             </div>
@@ -1544,16 +2161,62 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                               </div>
                             </div>
 
-                            {/* Thank-You, 4-Question Survey & Star Rating Email Row */}
+                            {/* Incoming Teacher Reply Preview (when detected via Gmail Scan) */}
+                            {hasMailReply && (
+                              <div className="rounded-lg bg-sky-50/90 border border-sky-200 px-2.5 py-2 flex flex-wrap items-start justify-between gap-2 text-[11px]">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p className="font-extrabold text-sky-950 flex items-center gap-1.5 flex-wrap">
+                                    <Inbox className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    <span>
+                                      Thầy/cô đã gửi email phản hồi
+                                      {mailRec?.lastReplyAt
+                                        ? ` lúc ${formatShortViDateTime(mailRec.lastReplyAt)}`
+                                        : ''}
+                                    </span>
+                                  </p>
+                                  {mailRec?.lastReplySubject && (
+                                    <p className="font-bold text-slate-800 truncate">
+                                      Tiêu đề: {mailRec.lastReplySubject}
+                                    </p>
+                                  )}
+                                  {mailRec?.lastReplySnippet && (
+                                    <p className="text-slate-600 line-clamp-2">
+                                      “{mailRec.lastReplySnippet}”
+                                    </p>
+                                  )}
+                                </div>
+                                <a
+                                  href={gmailThreadSearchHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 transition"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>Đọc trên Gmail</span>
+                                </a>
+                              </div>
+                            )}
+
+                            {/* Thank-You, 4-Question Survey, Check Gmail & Manual Mark Row */}
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-dashed border-emerald-200/80">
                               <span className="text-[10.5px] text-emerald-800 font-semibold inline-flex items-center gap-1.5 flex-wrap">
                                 <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" />
-                                <span>Thư cảm ơn, khảo sát &amp; mời tặng sao (Tab Góp Ý):</span>
-                                {hasSentThankYou && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                    ✓ Đã gửi cảm ơn
-                                  </span>
-                                )}
+                                <span>
+                                  {hasSentThankYou
+                                    ? `Đã gửi thư cảm ơn${
+                                        mailRec?.sentAt
+                                          ? ` (${formatShortViDateTime(mailRec.sentAt)})`
+                                          : ''
+                                      }:`
+                                    : 'Chưa gửi thư cảm ơn, khảo sát & mời tặng sao:'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleThankYouSentManual(acc)}
+                                  className="underline text-[10px] font-bold text-slate-500 hover:text-emerald-700 cursor-pointer"
+                                >
+                                  {hasSentThankYou ? 'Đặt lại chưa gửi' : 'Đánh dấu đã gửi'}
+                                </button>
                               </span>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
@@ -1573,10 +2236,31 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                                   href={thankYouGmailHref}
                                   target="_blank"
                                   rel="noopener noreferrer"
+                                  onClick={() => {
+                                    markThankYouSent(
+                                      acc.email,
+                                      'gmail_web',
+                                      Date.now(),
+                                      plainThankYou.subject
+                                    );
+                                    setNoticeBanner({
+                                      type: 'success',
+                                      text: `Đã mở Gmail soạn thư cảm ơn cho ${acc.fullName} (${acc.email}) và đánh dấu đã gửi!`
+                                    });
+                                  }}
                                   className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1 transition"
                                 >
                                   <Mail className="w-3 h-3 text-emerald-600" />
                                   <span>Mở Gmail Cảm ơn</span>
+                                </a>
+                                <a
+                                  href={gmailThreadSearchHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                                >
+                                  <Inbox className="w-3 h-3 text-sky-600" />
+                                  <span>Kiểm tra Gmail</span>
                                 </a>
                                 <button
                                   type="button"
@@ -1589,7 +2273,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                                     <Copy className="w-3 h-3" />
                                   )}
                                   <span>
-                                    {copiedThankYouEmail === acc.email ? 'Đã chép' : 'Chép tin Cảm ơn'}
+                                    {copiedThankYouEmail === acc.email ? 'Đã chép' : 'Chép tin'}
                                   </span>
                                 </button>
                               </div>

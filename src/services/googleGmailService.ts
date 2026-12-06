@@ -797,5 +797,196 @@ export function buildColleagueReferralText(appUrl?: string): {
   return { subject, body };
 }
 
+export const PUBLIC_PRODUCTION_APP_URL = 'https://giaoan2018.vercel.app';
+
+/**
+ * Always resolve outgoing email links to the live public URL (avoiding temporary AI Studio preview or localhost URLs)
+ */
+export function getPublicAppUrl(): string {
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return PUBLIC_PRODUCTION_APP_URL;
+  }
+  const host = (window.location.hostname || '').toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.run.app') ||
+    host.includes('aistudio') ||
+    host.includes('googleusercontent')
+  ) {
+    return PUBLIC_PRODUCTION_APP_URL;
+  }
+  return window.location.origin.replace(/\/+$/, '');
+}
+
+/**
+ * Build a direct Gmail Web Search URL so Admin can inspect sent & received emails for one or more addresses
+ */
+export function buildGmailSearchUrl(query: string): string {
+  return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(query)}`;
+}
+
+export interface GmailAccountMailStatus {
+  email: string;
+  hasSentTo: boolean;
+  lastSentAt?: number;
+  lastSentSubject?: string;
+  hasReplied: boolean;
+  replyCount: number;
+  lastReplyAt?: number;
+  lastReplySubject?: string;
+  lastReplySnippet?: string;
+}
+
+function extractEmailsFromHeader(headerValue: string): string[] {
+  const matches = (headerValue || '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g);
+  return matches ? Array.from(new Set(matches)) : [];
+}
+
+/**
+ * Scan the authenticated Admin's Gmail account (Sent + Received) to check:
+ * 1) Which teacher emails have ALREADY been sent an email (including via Gmail Web Compose)
+ * 2) Which teachers have REPLIED / sent an email back to Admin
+ */
+export async function checkGmailSentAndRepliesViaApi(
+  targetEmails: string[],
+  accessToken?: string | null
+): Promise<Record<string, GmailAccountMailStatus>> {
+  const token = accessToken || (await getAccessToken());
+  if (!token) {
+    throw new Error('Chưa cấp quyền đọc Gmail. Vui lòng đăng nhập Google và cho phép quyền xem Gmail.');
+  }
+
+  const normalized = Array.from(
+    new Set(
+      targetEmails
+        .map((e) => (e || '').trim().toLowerCase())
+        .filter((e) => e.includes('@') && e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase())
+    )
+  );
+
+  const resultMap: Record<string, GmailAccountMailStatus> = {};
+  for (const email of normalized) {
+    resultMap[email] = {
+      email,
+      hasSentTo: false,
+      hasReplied: false,
+      replyCount: 0
+    };
+  }
+  if (normalized.length === 0) return resultMap;
+
+  const listMessages = async (q: string, maxResults = 50): Promise<string[]> => {
+    const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(
+      q
+    )}&maxResults=${maxResults}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      if (res.status === 403 || text.includes('insufficient')) {
+        throw new Error(
+          'Tài khoản Google chưa cấp quyền đọc Gmail (gmail.readonly). Vui lòng tích chọn cấp quyền xem Gmail khi cửa sổ Google hiện lên.'
+        );
+      }
+      throw new Error(`Không thể kiểm tra Gmail (${res.status}).`);
+    }
+    const data = await res.json();
+    const msgs: Array<{ id?: string }> = Array.isArray(data?.messages) ? data.messages : [];
+    return msgs.map((m) => m.id || '').filter(Boolean);
+  };
+
+  const fetchMessageMeta = async (id: string) => {
+    const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(
+      id
+    )}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Subject&metadataHeaders=Date`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const headers: Array<{ name?: string; value?: string }> = data?.payload?.headers || [];
+    const getHeader = (name: string) =>
+      headers.find((h) => (h.name || '').toLowerCase() === name.toLowerCase())?.value || '';
+    const internalDateMs = Number(data?.internalDate || 0) || Date.parse(getHeader('Date')) || 0;
+    return {
+      id,
+      from: getHeader('From'),
+      to: `${getHeader('To')} ${getHeader('Cc')} ${getHeader('Bcc')}`,
+      subject: getHeader('Subject'),
+      snippet: String(data?.snippet || '').trim(),
+      dateMs: internalDateMs
+    };
+  };
+
+  // Chunk queries to stay well within Gmail search query length limits
+  const chunkSize = 15;
+  const sentIdsSet = new Set<string>();
+  const replyIdsSet = new Set<string>();
+
+  for (let i = 0; i < normalized.length; i += chunkSize) {
+    const chunk = normalized.slice(i, i + chunkSize);
+    const sentQuery = `in:sent (${chunk.map((e) => `to:${e}`).join(' OR ')})`;
+    const replyQuery = `(${chunk.map((e) => `from:${e}`).join(' OR ')}) -in:drafts`;
+    const [sIds, rIds] = await Promise.all([
+      listMessages(sentQuery, 50),
+      listMessages(replyQuery, 50)
+    ]);
+    sIds.forEach((id) => sentIdsSet.add(id));
+    rIds.forEach((id) => replyIdsSet.add(id));
+  }
+
+  // Fetch metadata in small parallel batches
+  const fetchAllMeta = async (ids: string[]) => {
+    const out: Array<NonNullable<Awaited<ReturnType<typeof fetchMessageMeta>>>> = [];
+    for (let i = 0; i < ids.length; i += 8) {
+      const slice = ids.slice(i, i + 8);
+      const batch = await Promise.all(slice.map((id) => fetchMessageMeta(id)));
+      for (const item of batch) {
+        if (item) out.push(item);
+      }
+    }
+    return out;
+  };
+
+  const [sentMetas, replyMetas] = await Promise.all([
+    fetchAllMeta(Array.from(sentIdsSet).slice(0, 60)),
+    fetchAllMeta(Array.from(replyIdsSet).slice(0, 60))
+  ]);
+
+  for (const msg of sentMetas) {
+    const recipients = extractEmailsFromHeader(msg.to);
+    for (const r of recipients) {
+      const entry = resultMap[r];
+      if (!entry) continue;
+      entry.hasSentTo = true;
+      if (!entry.lastSentAt || msg.dateMs > entry.lastSentAt) {
+        entry.lastSentAt = msg.dateMs;
+        entry.lastSentSubject = msg.subject;
+      }
+    }
+  }
+
+  for (const msg of replyMetas) {
+    const senders = extractEmailsFromHeader(msg.from);
+    for (const s of senders) {
+      const entry = resultMap[s];
+      if (!entry) continue;
+      entry.hasReplied = true;
+      entry.replyCount += 1;
+      if (!entry.lastReplyAt || msg.dateMs > entry.lastReplyAt) {
+        entry.lastReplyAt = msg.dateMs;
+        entry.lastReplySubject = msg.subject;
+        entry.lastReplySnippet = msg.snippet;
+      }
+    }
+  }
+
+  return resultMap;
+}
+
+
 
 

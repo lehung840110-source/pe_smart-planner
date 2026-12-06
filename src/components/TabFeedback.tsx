@@ -33,7 +33,8 @@ import { DonationSupportCard } from './DonationSupportCard';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import {
   buildColleagueReferralText,
-  buildGmailWebComposeUrl
+  buildGmailWebComposeUrl,
+  getPublicAppUrl
 } from '../services/googleGmailService';
 
 export type FeedbackCategory = 'review' | 'feature' | 'bug' | 'resource';
@@ -547,10 +548,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     showToast?.('Đã xóa mục đánh giá.');
   };
 
-  const appBaseUrl =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://giaoan2018.vercel.app';
+  const appBaseUrl = getPublicAppUrl();
 
   const colleagueReferral = useMemo(() => buildColleagueReferralText(appBaseUrl), [appBaseUrl]);
 

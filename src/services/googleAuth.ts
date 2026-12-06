@@ -175,6 +175,75 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
   }
 };
 
+// Track whether the current cached access token includes gmail.readonly scope
+let cachedTokenHasGmailRead = false;
+
+/**
+ * Lightweight Google Sign-In requesting `gmail.send` + `gmail.readonly` scopes
+ * so Admin can automatically check sent thank-you emails & incoming teacher replies.
+ */
+export const googleGmailReadAndSendSignIn = async (): Promise<{
+  user: User;
+  accessToken: string;
+} | null> => {
+  if (cachedAccessToken && cachedTokenHasGmailRead && auth.currentUser) {
+    return { user: auth.currentUser, accessToken: cachedAccessToken };
+  }
+  if (isSigningIn && Date.now() - signingInStartedAt < 12_000) {
+    return null;
+  }
+
+  const inAppName = getInAppBrowserName();
+  if (inAppName) {
+    throw new Error(
+      `Trình duyệt bên trong ${inAppName} chặn kết nối Gmail. Vui lòng mở bằng Chrome hoặc Safari.`
+    );
+  }
+
+  const gmailReadProvider = new GoogleAuthProvider();
+  gmailReadProvider.addScope('https://www.googleapis.com/auth/gmail.readonly');
+  gmailReadProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+  gmailReadProvider.setCustomParameters({
+    prompt: 'consent',
+    include_granted_scopes: 'true'
+  });
+
+  try {
+    isSigningIn = true;
+    signingInStartedAt = Date.now();
+    const result = await signInWithPopup(auth, gmailReadProvider, browserPopupRedirectResolver);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      return null;
+    }
+    cachedAccessToken = credential.accessToken;
+    cachedTokenHasGmailRead = true;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '').toLowerCase();
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      msg.includes('popup-closed-by-user')
+    ) {
+      return null;
+    }
+    if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+      throw new Error(
+        'Trình duyệt đang chặn cửa sổ cấp quyền Gmail (popup). Hãy cho phép popup rồi bấm kiểm tra lại.'
+      );
+    }
+    throw error;
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+export const hasCachedGmailReadScope = (): boolean => {
+  return Boolean(cachedAccessToken && cachedTokenHasGmailRead);
+};
+
 /**
  * Lightweight Google Sign-In requesting ONLY `gmail.send` scope (no Google Drive read/write prompts)
  * so teachers and Admin can automatically send payment receipts & activation emails in 1 click.
