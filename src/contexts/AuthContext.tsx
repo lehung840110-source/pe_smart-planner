@@ -36,6 +36,8 @@ import {
   type CloudDeviceUsageSummary
 } from '../services/cloudActivityService';
 
+import type { AppFeatureKey } from '../utils/featureAccess';
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -54,6 +56,7 @@ export interface AuthUser {
   paidPlanLabel?: string;
   weekDownloadQuota?: number;
   unlockedWeeks?: number[];
+  unlockedFeatures?: AppFeatureKey[];
   planTier?: PlanTier;
   activeUntil?: number | null;
   daysRemaining?: number;

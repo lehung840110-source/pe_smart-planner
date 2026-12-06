@@ -92,7 +92,16 @@ import { DonationSupportCard } from './DonationSupportCard';
 const AdminSuperControlPanel = lazy(() =>
   import('./AdminSuperControlPanel').then((m) => ({ default: m.AdminSuperControlPanel }))
 );
-import { adminManageUserAccount } from '../services/appConfigService';
+import {
+  adminManageUserAccount,
+  adminSetUserFeatureGrants,
+  getCachedUserFeatureGrant
+} from '../services/appConfigService';
+import {
+  APP_FEATURE_DEFINITIONS,
+  AppFeatureKey,
+  sanitizeFeatureKeyList
+} from '../utils/featureAccess';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -189,6 +198,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [extendingEmail, setExtendingEmail] = useState<string | null>(null);
   const [managingUserAction, setManagingUserAction] = useState<string | null>(null);
   const [confirmDeleteUserEmail, setConfirmDeleteUserEmail] = useState<string | null>(null);
+  const [userFeatureGrantsByEmail, setUserFeatureGrantsByEmail] = useState<
+    Record<string, AppFeatureKey[]>
+  >({});
+  const [savingFeatureGrantKey, setSavingFeatureGrantKey] = useState<string | null>(null);
   const [myLessonHistory, setMyLessonHistory] = useState<LessonActivityRecord[]>([]);
   const [myHistoryFilter, setMyHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
   const [adminLessonHistory, setAdminLessonHistory] = useState<LessonActivityRecord[]>([]);
@@ -1887,6 +1900,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   >
                     <AdminSuperControlPanel
                       authToken={token}
+                      knownTeacherEmails={adminUsers
+                        .filter((u) => u.planTier !== 'admin_lifetime')
+                        .map((u) => u.email)}
                       onOpenBannerCustomizer={() => {
                         onClose();
                         if (typeof window !== 'undefined') {
@@ -2625,6 +2641,74 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                   )}
                                 </div>
                               )}
+
+                              {u.planTier !== 'admin_lifetime' && (() => {
+                                const emailKey = u.email.toLowerCase();
+                                const activeFeatures =
+                                  userFeatureGrantsByEmail[emailKey] ??
+                                  sanitizeFeatureKeyList(
+                                    u.unlockedFeatures && u.unlockedFeatures.length > 0
+                                      ? u.unlockedFeatures
+                                      : getCachedUserFeatureGrant(emailKey)
+                                  );
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
+                                    <span className="text-[10px] font-bold text-indigo-800 mr-0.5">
+                                      Mở tính năng riêng:
+                                    </span>
+                                    {APP_FEATURE_DEFINITIONS.map((feat) => {
+                                      const isGranted = activeFeatures.includes(feat.key);
+                                      const busyKey = `${emailKey}_${feat.key}`;
+                                      return (
+                                        <button
+                                          key={feat.key}
+                                          type="button"
+                                          disabled={savingFeatureGrantKey === busyKey}
+                                          onClick={async () => {
+                                            const nextList = isGranted
+                                              ? activeFeatures.filter((k) => k !== feat.key)
+                                              : [...activeFeatures, feat.key];
+                                            setSavingFeatureGrantKey(busyKey);
+                                            const res = await adminSetUserFeatureGrants(
+                                              emailKey,
+                                              nextList,
+                                              token
+                                            );
+                                            setSavingFeatureGrantKey(null);
+                                            if (res.success) {
+                                              setUserFeatureGrantsByEmail((prev) => ({
+                                                ...prev,
+                                                [emailKey]: res.features
+                                              }));
+                                              showToast?.(
+                                                `${!isGranted ? 'Đã mở khóa' : 'Đã tắt mở riêng'} "${feat.shortLabel}" cho ${u.email}`
+                                              );
+                                            } else {
+                                              setErrorMsg(
+                                                res.error || 'Không thể cập nhật quyền tính năng.'
+                                              );
+                                            }
+                                          }}
+                                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                                            isGranted
+                                              ? 'bg-emerald-600 text-white border-emerald-700'
+                                              : 'bg-slate-50 hover:bg-indigo-50 text-slate-600 border-slate-200 hover:border-indigo-300'
+                                          }`}
+                                          title={
+                                            isGranted
+                                              ? `Đang mở riêng "${feat.title}" cho ${u.email} (bấm để tắt)`
+                                              : `Bấm để mở riêng "${feat.title}" cho ${u.email}`
+                                          }
+                                        >
+                                          {savingFeatureGrantKey === busyKey
+                                            ? '...'
+                                            : `${isGranted ? '✓ ' : '+ '}${feat.shortLabel}`}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           );
                         })}

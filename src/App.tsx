@@ -188,6 +188,16 @@ import {
   computeRemovedDefaultIds,
   RepoSyncState
 } from './services/sharedLibrarySyncService';
+import {
+  getCachedUserFeatureGrant,
+  subscribeUserFeatureGrant
+} from './services/appConfigService';
+import {
+  AppFeatureKey,
+  canUseAppFeature,
+  getAppFeatureDefinition
+} from './utils/featureAccess';
+import { FeatureLockedNoticeModal } from './components/FeatureLockedNoticeModal';
 
 export default function App() {
   const {
@@ -204,9 +214,27 @@ export default function App() {
   } = useAuth();
   const { appConfig } = useAppConfig();
   const isAdminOwner = authUser?.planTier === 'admin_lifetime';
-  const canDownloadHdHocLieu = Boolean(
-    authUser && (authUser.planTier === 'admin_lifetime' || authUser.planTier === 'paid')
-  );
+  const [userGrantedFeatures, setUserGrantedFeatures] = useState<AppFeatureKey[]>([]);
+  const [lockedFeatureModalKey, setLockedFeatureModalKey] = useState<AppFeatureKey | null>(null);
+
+  useEffect(() => {
+    const email = authUser?.email;
+    if (!email) {
+      setUserGrantedFeatures([]);
+      return;
+    }
+    setUserGrantedFeatures(getCachedUserFeatureGrant(email));
+    return subscribeUserFeatureGrant(email, (features) => {
+      setUserGrantedFeatures(features);
+    });
+  }, [authUser?.email]);
+
+  const canUseImageScan = canUseAppFeature('image_scan', authUser, appConfig, userGrantedFeatures);
+  const canCreateAiHdHocLieu = canUseAppFeature('ai_hd_create', authUser, appConfig, userGrantedFeatures);
+  const canDownloadHdHocLieu = canUseAppFeature('hd_image_download', authUser, appConfig, userGrantedFeatures);
+  const canOpenHocLieuGdtc = canUseAppFeature('hoc_lieu_gdtc', authUser, appConfig, userGrantedFeatures);
+  const canOpenVirtualTeacher = canUseAppFeature('virtual_teacher', authUser, appConfig, userGrantedFeatures);
+  const canUseTemplateLab = canUseAppFeature('template_lab', authUser, appConfig, userGrantedFeatures);
   const isGuest = !authLoading && !authUser;
   const isSubscriptionExpired = Boolean(!authLoading && authUser && authUser.hasFullAccess === false);
   const isAccessLocked = isGuest || isSubscriptionExpired;
@@ -3398,9 +3426,33 @@ export default function App() {
     );
   };
 
+  const handleOpenHocLieuGdtc = useCallback(
+    (refImg: SgkImageItem | null = null) => {
+      if (!canOpenHocLieuGdtc) {
+        setLockedFeatureModalKey('hoc_lieu_gdtc');
+        return;
+      }
+      setHocLieuRefImage(refImg);
+      setIsHocLieuGdtcOpen(true);
+    },
+    [canOpenHocLieuGdtc]
+  );
+
+  const handleOpenVirtualTeacher = useCallback(() => {
+    if (!canOpenVirtualTeacher) {
+      setLockedFeatureModalKey('virtual_teacher');
+      return;
+    }
+    setIsRainyTeacherDemoOpen(true);
+  }, [canOpenVirtualTeacher]);
+
   const handleOpenSmartClean = (img: SgkImageItem) => {
     if (isAccessLocked) {
       requireAuth('Tẩy rác & làm sạch ảnh bằng AI');
+      return;
+    }
+    if (!canUseImageScan) {
+      setLockedFeatureModalKey('image_scan');
       return;
     }
     setCleanImageTarget(img);
@@ -3420,6 +3472,10 @@ export default function App() {
   const handleAnalyzeVision = async (img: SgkImageItem) => {
     if (isAccessLocked) {
       requireAuth('Phân tích động tác bằng Gemini Vision AI');
+      return;
+    }
+    if (!canUseImageScan) {
+      setLockedFeatureModalKey('image_scan');
       return;
     }
     setIsAnalyzingVision(true);
@@ -3821,10 +3877,7 @@ export default function App() {
         onOpenFormationStudio={() =>
           isAccessLocked ? requireAuth('Studio thiết kế & tự vẽ Sơ đồ đội hình') : setIsGlobalStudioOpen(true)
         }
-        onOpenHocLieuGdtc={() => {
-          setHocLieuRefImage(null);
-          setIsHocLieuGdtcOpen(true);
-        }}
+        onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
         onOpenFormationLibrary={() =>
           isAccessLocked ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án') : setIsGlobalFormationLibraryOpen(true)
         }
@@ -3849,7 +3902,7 @@ export default function App() {
         onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
         onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
         onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
-        onOpenRainyTeacherDemo={() => setIsRainyTeacherDemoOpen(true)}
+        onOpenRainyTeacherDemo={handleOpenVirtualTeacher}
         savedWeeksCount={savedLibraryWeeksCount}
         isLeftSidebarOpen={isLeftSidebarOpen}
         onToggleLeftSidebar={toggleLeftSidebar}
@@ -4111,10 +4164,7 @@ export default function App() {
             activeLayoutBlueprintName={activeLayoutBlueprint?.name || null}
             onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
             onOpenOerPlatformSearch={handleOpenOerSearchCallback}
-            onOpenHocLieuGdtc={() => {
-              setHocLieuRefImage(null);
-              setIsHocLieuGdtcOpen(true);
-            }}
+            onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
             isHocLieuGdtcOpen={isHocLieuGdtcOpen}
             savedWeeksCount={savedLibraryWeeksCount}
             educationLevel={educationLevel}
@@ -4318,26 +4368,39 @@ export default function App() {
                 }
               >
               {activeTab === 'tab-scan' && (
-          isAccessLocked ? (
+          isAccessLocked || !canUseImageScan ? (
             <LockedFeatureGate
-              badgeText={isSubscriptionExpired ? 'Tính Năng Pro · Tab 1' : 'Tab 1 · Bóc Tách SGK'}
-              title="Tab 1 · Quét & Bóc Tách Ảnh Từ SGK Điện Tử"
+              badgeText={
+                !isAccessLocked && !canUseImageScan
+                  ? 'Tạm khóa bởi Quản trị viên · Tab 1'
+                  : isSubscriptionExpired
+                  ? 'Tính Năng Pro · Tab 1'
+                  : 'Tab 1 · Bóc Tách SGK'
+              }
+              title={
+                !isAccessLocked && !canUseImageScan
+                  ? getAppFeatureDefinition('image_scan').lockedTitle
+                  : 'Tab 1 · Quét & Bóc Tách Ảnh Từ SGK Điện Tử'
+              }
               description={
-                isSubscriptionExpired
+                !isAccessLocked && !canUseImageScan
+                  ? getAppFeatureDefinition('image_scan').lockedMessage
+                  : isSubscriptionExpired
                   ? 'Giai đoạn trải nghiệm miễn phí 1 học kỳ đã kết thúc. Vui lòng nhập mã kích hoạt hoặc liên hệ tác giả để tiếp tục sử dụng tính năng quét SGK & phân tích Gemini Vision AI.'
                   : 'Đăng nhập 1 chạm bằng tài khoản cá nhân (không cần mật khẩu) để mở khóa miễn phí trọn 1 học kỳ toàn bộ tính năng quét SGK Khối 1–5, làm sạch nền AI và phân tích kỹ thuật Gemini Vision.'
               }
-              highlights={[
-                'Cắt vùng ảnh chuẩn nét cao từ từng trang SGK Khối 1, 2, 3, 4, 5',
-                'Tự động phân tích tên động tác, nhịp đếm bằng Gemini Vision AI',
-                'Làm sạch nền & khử nhiễu ảnh scan trước khi đưa vào giáo án',
-                'Lưu trực tiếp vào Thư viện ảnh & gắn tự động vào đúng tiết học'
-              ]}
+              highlights={getAppFeatureDefinition('image_scan').highlights}
               onRegister={() =>
-                openAuthModal(isSubscriptionExpired ? 'billing' : 'register', 'Quét & Bóc Tách Ảnh SGK (Tab 1)')
+                openAuthModal(
+                  !isAccessLocked || isSubscriptionExpired ? 'billing' : 'register',
+                  'Quét & Bóc Tách Ảnh SGK (Tab 1)'
+                )
               }
               onLogin={() =>
-                openAuthModal(isSubscriptionExpired ? 'billing' : 'login', 'Quét & Bóc Tách Ảnh SGK (Tab 1)')
+                openAuthModal(
+                  !isAccessLocked || isSubscriptionExpired ? 'billing' : 'login',
+                  'Quét & Bóc Tách Ảnh SGK (Tab 1)'
+                )
               }
               onFallbackTab={() => handleTabChange('tab-generator')}
             />
@@ -4363,10 +4426,7 @@ export default function App() {
             images={images}
             setImages={setImages}
             onOpenSelectCellModal={handleOpenSelectCellModal}
-            onOpenAiRecreate={(targetImg) => {
-              setHocLieuRefImage(targetImg);
-              setIsHocLieuGdtcOpen(true);
-            }}
+            onOpenAiRecreate={(targetImg) => handleOpenHocLieuGdtc(targetImg)}
             onAnalyzeVision={handleAnalyzeVision}
             onOpenSmartClean={handleOpenSmartClean}
             onOpenCloudSync={() => setIsBackupRestoreOpen(true)}
@@ -4658,29 +4718,41 @@ export default function App() {
         )}
 
         {activeTab === 'tab-template-lab' && (
-          <TabTemplateLab
-            blueprints={layoutBlueprints}
-            activeBlueprintId={activeLayoutBlueprintId}
-            onSaveBlueprint={handleSaveLayoutBlueprint}
-            onUpdateBlueprint={handleUpdateLayoutBlueprint}
-            onDeleteBlueprint={handleDeleteLayoutBlueprint}
-            onActivateBlueprint={handleActivateLayoutBlueprint}
-            onSaveUserTemplate={handleSaveUserTemplate}
-            onNavigateToExport={() => handleTabChange('tab-export')}
-            currentMasterPlan={{
-              ...currentMasterPlan,
-              grade,
-              week,
-              lessonNum,
-              topic,
-              title,
-              rows: lessonRows
-            }}
-            allMasterPlans={allMasterPlans}
-            images={images}
-            schoolSettings={schoolSettings}
-            showToast={showToast}
-          />
+          !canUseTemplateLab ? (
+            <LockedFeatureGate
+              badgeText="Tạm khóa bởi Quản trị viên · Thử mẫu"
+              title={getAppFeatureDefinition('template_lab').lockedTitle}
+              description={getAppFeatureDefinition('template_lab').lockedMessage}
+              highlights={getAppFeatureDefinition('template_lab').highlights}
+              onRegister={() => openAuthModal('billing', 'Mở khóa Phòng Thử Mẫu Giáo Án')}
+              onLogin={() => openAuthModal(authUser ? 'billing' : 'login', 'Mở khóa Phòng Thử Mẫu Giáo Án')}
+              onFallbackTab={() => handleTabChange('tab-generator')}
+            />
+          ) : (
+            <TabTemplateLab
+              blueprints={layoutBlueprints}
+              activeBlueprintId={activeLayoutBlueprintId}
+              onSaveBlueprint={handleSaveLayoutBlueprint}
+              onUpdateBlueprint={handleUpdateLayoutBlueprint}
+              onDeleteBlueprint={handleDeleteLayoutBlueprint}
+              onActivateBlueprint={handleActivateLayoutBlueprint}
+              onSaveUserTemplate={handleSaveUserTemplate}
+              onNavigateToExport={() => handleTabChange('tab-export')}
+              currentMasterPlan={{
+                ...currentMasterPlan,
+                grade,
+                week,
+                lessonNum,
+                topic,
+                title,
+                rows: lessonRows
+              }}
+              allMasterPlans={allMasterPlans}
+              images={images}
+              schoolSettings={schoolSettings}
+              showToast={showToast}
+            />
+          )
         )}
 
         {activeTab === 'tab-intro' && (
@@ -4715,10 +4787,7 @@ export default function App() {
             }}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
-            onOpenHocLieuGdtc={() => {
-              setHocLieuRefImage(null);
-              setIsHocLieuGdtcOpen(true);
-            }}
+            onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
             onOpenFormationLibrary={() =>
               isAccessLocked
                 ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
@@ -4950,8 +5019,10 @@ export default function App() {
             libraryImages={images}
             initialReferenceImage={hocLieuRefImage}
             canDownloadHighQuality={canDownloadHdHocLieu}
+            canCreateAiHd={canCreateAiHdHocLieu}
+            canUseImageScan={canUseImageScan}
             onOpenContactUpgrade={() =>
-              openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
+              openAuthModal('billing', 'Mở khóa tính năng Học liệu chất lượng cao')
             }
             onSaveToLibrary={(newImg) => {
               handleImageExtracted(newImg);
@@ -5301,6 +5372,20 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* Admin Feature Lock Notice Modal (Quét hình ảnh, Tạo ảnh HD, Học liệu GDTC, GV Ảo, Thử mẫu) */}
+      <FeatureLockedNoticeModal
+        featureKey={lockedFeatureModalKey}
+        onClose={() => setLockedFeatureModalKey(null)}
+        onOpenContactUpgrade={() =>
+          openAuthModal(
+            authUser ? 'billing' : 'login',
+            lockedFeatureModalKey
+              ? `Mở khóa ${getAppFeatureDefinition(lockedFeatureModalKey).title}`
+              : null
+          )
+        }
+      />
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />

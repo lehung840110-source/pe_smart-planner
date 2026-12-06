@@ -14,24 +14,42 @@ import {
   Image as ImageIcon,
   ShieldAlert,
   CalendarRange,
-  Loader2
+  Loader2,
+  Unlock,
+  Lock,
+  ScanSearch,
+  Wand2,
+  BookOpen,
+  Video,
+  FlaskConical,
+  UserCheck,
+  Search
 } from 'lucide-react';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import {
   AnnouncementTone,
   DEFAULT_APP_CONFIG,
   LiveAppConfig,
+  adminSetUserFeatureGrants,
   buildLiveVietQrUrl,
+  fetchUserFeatureGrant,
+  getCachedUserFeatureGrant,
   normalizeAppConfig
 } from '../services/appConfigService';
+import {
+  ALL_APP_FEATURE_KEYS,
+  APP_FEATURE_DEFINITIONS,
+  AppFeatureKey
+} from '../utils/featureAccess';
 import { formatVnd } from '../utils/subscriptionPlans';
 
 interface AdminSuperControlPanelProps {
   authToken: string | null;
+  knownTeacherEmails?: string[];
   onOpenBannerCustomizer?: () => void;
 }
 
-type ControlSubTab = 'features' | 'branding' | 'pricing' | 'backup';
+type ControlSubTab = 'app_modules' | 'features' | 'branding' | 'pricing' | 'backup';
 
 const ANNOUNCEMENT_PRESETS: Array<{ label: string; tone: AnnouncementTone; text: string }> = [
   {
@@ -53,15 +71,23 @@ const ANNOUNCEMENT_PRESETS: Array<{ label: string; tone: AnnouncementTone; text:
 
 export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
   authToken,
+  knownTeacherEmails = [],
   onOpenBannerCustomizer
 }) => {
   const { appConfig, updateAppConfig, resetAppConfigToDefault } = useAppConfig();
-  const [subTab, setSubTab] = useState<ControlSubTab>('features');
+  const [subTab, setSubTab] = useState<ControlSubTab>('app_modules');
   const [draft, setDraft] = useState<LiveAppConfig>(appConfig);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Per-account feature grant editor states
+  const [grantEmailInput, setGrantEmailInput] = useState('');
+  const [grantSelectedFeatures, setGrantSelectedFeatures] = useState<AppFeatureKey[]>([]);
+  const [isLoadingGrant, setIsLoadingGrant] = useState(false);
+  const [isSavingGrant, setIsSavingGrant] = useState(false);
+  const [loadedGrantEmail, setLoadedGrantEmail] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(appConfig);
@@ -103,6 +129,12 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       | 'allowFreeConsecutiveWeeksDownload'
       | 'allowFreeAllWeeksDownload'
       | 'allowGuestPreviewWithoutLogin'
+      | 'allowFreeImageScan'
+      | 'allowFreeAiHdCreate'
+      | 'allowFreeHdImageDownload'
+      | 'allowFreeHocLieuGdtc'
+      | 'allowFreeVirtualTeacher'
+      | 'allowFreeTemplateLab'
       | 'announcementEnabled'
       | 'maintenanceMode',
     nextVal: boolean,
@@ -112,8 +144,78 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
     setDraft(nextDraft);
     await handleSavePatch(
       { [key]: nextVal },
-      `${nextVal ? 'Đã BẬT' : 'Đã TẮT'}: ${label}`
+      `${nextVal ? 'Đã MỞ KHÓA' : 'Đã TẠM KHÓA'}: ${label}`
     );
+  };
+
+  const handleBulkToggleAppModules = async (unlockAll: boolean) => {
+    const patch: Partial<LiveAppConfig> = {
+      allowFreeImageScan: unlockAll,
+      allowFreeAiHdCreate: unlockAll,
+      allowFreeHdImageDownload: unlockAll,
+      allowFreeHocLieuGdtc: unlockAll,
+      allowFreeVirtualTeacher: unlockAll,
+      allowFreeTemplateLab: unlockAll
+    };
+    setDraft((prev) => ({ ...prev, ...patch }));
+    await handleSavePatch(
+      patch,
+      unlockAll
+        ? 'Đã MỞ KHÓA toàn bộ 6 tính năng ứng dụng cho tài khoản trải nghiệm!'
+        : 'Đã KHÓA 6 tính năng nâng cao với tài khoản trải nghiệm (tài khoản bản quyền & Quản trị vẫn dùng bình thường).'
+    );
+  };
+
+  const handleLoadTeacherGrant = async (rawEmail?: string) => {
+    const clean = (rawEmail ?? grantEmailInput).trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      showStatus('error', 'Vui lòng nhập đúng địa chỉ Email tài khoản giáo viên cần mở khóa.');
+      return;
+    }
+    setGrantEmailInput(clean);
+    setIsLoadingGrant(true);
+    try {
+      const cached = getCachedUserFeatureGrant(clean);
+      setGrantSelectedFeatures(cached);
+      const remote = await fetchUserFeatureGrant(clean);
+      setGrantSelectedFeatures(remote);
+      setLoadedGrantEmail(clean);
+    } finally {
+      setIsLoadingGrant(false);
+    }
+  };
+
+  const handleToggleGrantFeature = (featureKey: AppFeatureKey) => {
+    setGrantSelectedFeatures((prev) =>
+      prev.includes(featureKey) ? prev.filter((k) => k !== featureKey) : [...prev, featureKey]
+    );
+  };
+
+  const handleSaveTeacherGrant = async (overrideFeatures?: AppFeatureKey[]) => {
+    const clean = grantEmailInput.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      showStatus('error', 'Vui lòng nhập Email giáo viên hợp lệ trước khi lưu.');
+      return;
+    }
+    const targetFeatures = overrideFeatures ?? grantSelectedFeatures;
+    setIsSavingGrant(true);
+    try {
+      const res = await adminSetUserFeatureGrants(clean, targetFeatures, authToken);
+      if (res.success) {
+        setGrantSelectedFeatures(res.features);
+        setLoadedGrantEmail(clean);
+        showStatus(
+          'success',
+          res.features.length > 0
+            ? `Đã mở khóa ${res.features.length} tính năng riêng cho ${clean}${res.syncedToCloud ? ' (đã đồng bộ toàn hệ thống)' : ''}!`
+            : `Đã thu hồi các quyền mở khóa riêng của ${clean}.`
+        );
+      } else {
+        showStatus('error', res.error || 'Không thể lưu quyền mở khóa cho tài khoản này.');
+      }
+    } finally {
+      setIsSavingGrant(false);
+    }
   };
 
   const handleSaveAllDraft = async () => {
@@ -208,12 +310,13 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       </div>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
         {[
-          { id: 'features' as ControlSubTab, label: 'Mở 4 Tuần & Quyền', icon: CalendarRange },
-          { id: 'branding' as ControlSubTab, label: 'Thương hiệu & TB', icon: Megaphone },
-          { id: 'pricing' as ControlSubTab, label: 'Giá & VietQR', icon: Landmark },
-          { id: 'backup' as ControlSubTab, label: 'Sao lưu & Bảo trì', icon: Sliders }
+          { id: 'app_modules' as ControlSubTab, label: 'Mở Tính Năng', icon: Unlock },
+          { id: 'features' as ControlSubTab, label: 'Mở 4 Tuần', icon: CalendarRange },
+          { id: 'branding' as ControlSubTab, label: 'Thương hiệu', icon: Megaphone },
+          { id: 'pricing' as ControlSubTab, label: 'Giá & QR', icon: Landmark },
+          { id: 'backup' as ControlSubTab, label: 'Sao lưu', icon: Sliders }
         ].map((t) => {
           const Icon = t.icon;
           const active = subTab === t.id;
@@ -254,6 +357,227 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       )}
 
       <div className="p-3.5 space-y-3 text-xs">
+        {/* SUB-TAB 0: APP MODULE FEATURE UNLOCK / LOCK CONTROLS */}
+        {subTab === 'app_modules' && (
+          <div className="space-y-3">
+            {/* Global Live Switches Header */}
+            <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-extrabold text-indigo-950 text-xs flex items-center gap-1.5">
+                    <Unlock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>Mở / Khóa Tính Năng Ứng Dụng (Toàn hệ thống)</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                    Áp dụng trực tiếp cho các <strong>tài khoản trải nghiệm / miễn phí</strong> trên cả AI Studio &amp; Vercel. Riêng tài khoản Quản trị và tài khoản đã kích hoạt bản quyền luôn mở toàn bộ.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleBulkToggleAppModules(true)}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <Unlock className="w-3 h-3" />
+                    <span>Mở hết (6/6)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleBulkToggleAppModules(false)}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>Khóa nâng cao</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {APP_FEATURE_DEFINITIONS.map((feat, idx) => {
+                  const isOpen = Boolean(draft[feat.configFlag]);
+                  const IconComp =
+                    feat.key === 'image_scan'
+                      ? ScanSearch
+                      : feat.key === 'ai_hd_create'
+                      ? Wand2
+                      : feat.key === 'hd_image_download'
+                      ? Sparkles
+                      : feat.key === 'hoc_lieu_gdtc'
+                      ? BookOpen
+                      : feat.key === 'virtual_teacher'
+                      ? Video
+                      : FlaskConical;
+
+                  return (
+                    <div
+                      key={feat.key}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 transition ${
+                        isOpen
+                          ? 'border-emerald-200 bg-white'
+                          : 'border-amber-300 bg-amber-50/70'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                            isOpen
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-300'
+                          }`}
+                        >
+                          <IconComp className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 text-xs leading-snug">
+                            {idx + 1}. {feat.title}
+                          </p>
+                          <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                            {feat.description}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() =>
+                          handleQuickToggle(feat.configFlag, !isOpen, feat.title)
+                        }
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 transition cursor-pointer ${
+                          isOpen
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
+                        }`}
+                      >
+                        {isOpen ? (
+                          <Unlock className="w-3 h-3" />
+                        ) : (
+                          <Lock className="w-3 h-3" />
+                        )}
+                        <span>{isOpen ? 'ĐANG MỞ' : 'ĐANG KHÓA'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Per-Account Individual Teacher Feature Unlock */}
+            <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2.5">
+              <div>
+                <p className="font-extrabold text-blue-950 text-xs flex items-center gap-1.5">
+                  <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>Mở Khóa Riêng Theo Từng Tài Khoản Giáo Viên (Email)</span>
+                </p>
+                <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                  Dùng khi Quản trị viên vẫn giữ khóa chung phía trên nhưng muốn mở riêng từng tính năng (Quét ảnh, Tạo/Tải ảnh HD, Học liệu GDTC, GV Ảo...) cho một thầy/cô cụ thể.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  list="admin-known-teacher-emails"
+                  value={grantEmailInput}
+                  onChange={(e) => setGrantEmailInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleLoadTeacherGrant();
+                    }
+                  }}
+                  placeholder="Nhập email giáo viên (vd: giaovien@gmail.com)..."
+                  className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+                {knownTeacherEmails.length > 0 && (
+                  <datalist id="admin-known-teacher-emails">
+                    {knownTeacherEmails.map((em) => (
+                      <option key={em} value={em} />
+                    ))}
+                  </datalist>
+                )}
+                <button
+                  type="button"
+                  disabled={isLoadingGrant}
+                  onClick={() => handleLoadTeacherGrant()}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-blue-100 border border-blue-300 text-blue-800 font-bold text-[11px] inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                >
+                  {isLoadingGrant ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" />
+                  )}
+                  <span>Kiểm tra quyền</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {APP_FEATURE_DEFINITIONS.map((feat) => {
+                  const active = grantSelectedFeatures.includes(feat.key);
+                  return (
+                    <button
+                      key={feat.key}
+                      type="button"
+                      onClick={() => handleToggleGrantFeature(feat.key)}
+                      className={`px-2.5 py-2 rounded-lg border text-left text-[11px] font-bold flex items-center justify-between gap-1.5 transition cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-blue-50/50'
+                      }`}
+                    >
+                      <span className="truncate">{feat.shortLabel}</span>
+                      {active ? (
+                        <Unlock className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Lock className="w-3 h-3 shrink-0 opacity-50" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGrantSelectedFeatures([...ALL_APP_FEATURE_KEYS])}
+                    className="px-2 py-1 rounded-md bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold cursor-pointer"
+                  >
+                    Chọn hết (6/6)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGrantSelectedFeatures([])}
+                    className="px-2 py-1 rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[10.5px] font-bold cursor-pointer"
+                  >
+                    Bỏ chọn hết
+                  </button>
+                  {loadedGrantEmail && (
+                    <span className="text-[10.5px] text-slate-500 truncate max-w-[160px]">
+                      Đang sửa: <strong>{loadedGrantEmail}</strong>
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSavingGrant || !grantEmailInput.trim()}
+                  onClick={() => handleSaveTeacherGrant()}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {isSavingGrant ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>Lưu mở khóa cho tài khoản này</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* SUB-TAB 1: FREE EXPERIENCE & FEATURE FLAGS */}
         {subTab === 'features' && (
           <div className="space-y-2.5">

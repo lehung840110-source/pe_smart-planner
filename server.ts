@@ -3046,6 +3046,7 @@ interface StoredUser {
   paidPlanLabel?: string;
   weekDownloadQuota?: number;
   unlockedWeeks?: number[];
+  unlockedFeatures?: string[];
   registrationConfirmed?: boolean;
   confirmedAt?: number;
 }
@@ -3583,6 +3584,7 @@ function toPublicUser(u: StoredUser) {
     paidPlanLabel: sub.paidPlanLabel,
     weekDownloadQuota: sub.weekDownloadQuota,
     unlockedWeeks: sub.unlockedWeeks,
+    unlockedFeatures: Array.isArray(u.unlockedFeatures) ? u.unlockedFeatures : [],
     planTier: sub.planTier,
     activeUntil: sub.activeUntil,
     daysRemaining: sub.daysRemaining,
@@ -4469,6 +4471,62 @@ app.post('/api/admin/manage-user', (req: Request, res: Response) => {
   users[idx].paidPlanLabel = SERVER_PLANS.year_1.label;
   writeUsersList(users);
   return res.json({ success: true, user: toPublicUser(users[idx]) });
+});
+
+const ALLOWED_APP_FEATURE_KEYS = new Set([
+  'image_scan',
+  'ai_hd_create',
+  'hd_image_download',
+  'hoc_lieu_gdtc',
+  'virtual_teacher',
+  'template_lab'
+]);
+
+// Super Admin per-account feature unlock/lock management
+app.post('/api/admin/user-features', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  if (!authUser || (authUser.role !== 'admin' && authUser.email !== ADMIN_NOTIFICATION_EMAIL)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền mở khóa tính năng theo tài khoản.'
+    });
+  }
+
+  const email = String(req.body?.email || '')
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, '')
+    .trim()
+    .toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, error: 'Email tài khoản không hợp lệ.' });
+  }
+
+  const rawFeatures = Array.isArray(req.body?.features) ? req.body.features : [];
+  const cleanFeatures: string[] = [];
+  for (const f of rawFeatures) {
+    if (typeof f === 'string' && ALLOWED_APP_FEATURE_KEYS.has(f) && !cleanFeatures.includes(f)) {
+      cleanFeatures.push(f);
+    }
+  }
+
+  const users = readUsersList();
+  const idx = users.findIndex((u) => u.email === email);
+  if (idx >= 0) {
+    users[idx].unlockedFeatures = cleanFeatures;
+    writeUsersList(users);
+    return res.json({
+      success: true,
+      email,
+      features: cleanFeatures,
+      user: toPublicUser(users[idx])
+    });
+  }
+
+  // Even if user hasn't registered on this server instance (e.g. Vercel cloud user), acknowledge cleanly
+  return res.json({
+    success: true,
+    email,
+    features: cleanFeatures
+  });
 });
 
 // Lightweight session visit & active-presence heartbeat (never exposes other users' data)
@@ -5383,6 +5441,12 @@ interface StoredAppConfig {
   freeConsecutiveWeeksCount: number;
   allowFreeAllWeeksDownload: boolean;
   allowGuestPreviewWithoutLogin: boolean;
+  allowFreeImageScan: boolean;
+  allowFreeAiHdCreate: boolean;
+  allowFreeHdImageDownload: boolean;
+  allowFreeHocLieuGdtc: boolean;
+  allowFreeVirtualTeacher: boolean;
+  allowFreeTemplateLab: boolean;
   // Branding & Global Announcement CMS
   appName: string;
   appVersionBadge: string;
@@ -5419,6 +5483,12 @@ const DEFAULT_STORED_APP_CONFIG: StoredAppConfig = {
   freeConsecutiveWeeksCount: 4,
   allowFreeAllWeeksDownload: false,
   allowGuestPreviewWithoutLogin: true,
+  allowFreeImageScan: true,
+  allowFreeAiHdCreate: true,
+  allowFreeHdImageDownload: false,
+  allowFreeHocLieuGdtc: true,
+  allowFreeVirtualTeacher: true,
+  allowFreeTemplateLab: true,
   appName: 'PE SmartPlan',
   appVersionBadge: '2.0',
   appSubtitle: 'Giáo án GDTC Tiểu học · GDPT 2018',
@@ -5496,6 +5566,30 @@ function sanitizeAppConfig(raw: any): StoredAppConfig {
       typeof raw?.allowGuestPreviewWithoutLogin === 'boolean'
         ? raw.allowGuestPreviewWithoutLogin
         : d.allowGuestPreviewWithoutLogin,
+    allowFreeImageScan:
+      typeof raw?.allowFreeImageScan === 'boolean'
+        ? raw.allowFreeImageScan
+        : d.allowFreeImageScan,
+    allowFreeAiHdCreate:
+      typeof raw?.allowFreeAiHdCreate === 'boolean'
+        ? raw.allowFreeAiHdCreate
+        : d.allowFreeAiHdCreate,
+    allowFreeHdImageDownload:
+      typeof raw?.allowFreeHdImageDownload === 'boolean'
+        ? raw.allowFreeHdImageDownload
+        : d.allowFreeHdImageDownload,
+    allowFreeHocLieuGdtc:
+      typeof raw?.allowFreeHocLieuGdtc === 'boolean'
+        ? raw.allowFreeHocLieuGdtc
+        : d.allowFreeHocLieuGdtc,
+    allowFreeVirtualTeacher:
+      typeof raw?.allowFreeVirtualTeacher === 'boolean'
+        ? raw.allowFreeVirtualTeacher
+        : d.allowFreeVirtualTeacher,
+    allowFreeTemplateLab:
+      typeof raw?.allowFreeTemplateLab === 'boolean'
+        ? raw.allowFreeTemplateLab
+        : d.allowFreeTemplateLab,
     appName: cleanTextField(raw?.appName, d.appName, 60) || d.appName,
     appVersionBadge: cleanTextField(raw?.appVersionBadge, d.appVersionBadge, 20),
     appSubtitle: cleanTextField(raw?.appSubtitle, d.appSubtitle, 120) || d.appSubtitle,

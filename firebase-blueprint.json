@@ -252,6 +252,30 @@
           "type": "boolean",
           "description": "Whether unauthenticated guests can preview content."
         },
+        "allowFreeImageScan": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can use SGK image scanning, cropping, Smart Clean AI, and embedded extractor."
+        },
+        "allowFreeAiHdCreate": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can generate AI HD images (1K/2K/4K) and demo videos in Hoc Lieu GDTC Studio."
+        },
+        "allowFreeHdImageDownload": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can download original high-resolution (2K/4K) images in Hoc Lieu GDTC and Image Library."
+        },
+        "allowFreeHocLieuGdtc": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can open the Hoc Lieu GDTC Studio from the main menu."
+        },
+        "allowFreeVirtualTeacher": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can open Virtual Teacher 5 Grades (GV Ao 5 Khoi) video demonstrations."
+        },
+        "allowFreeTemplateLab": {
+          "type": "boolean",
+          "description": "Whether free/trial accounts can use the Custom Lesson Template Lab."
+        },
         "appName": {
           "type": "string",
           "maxLength": 60,
@@ -379,6 +403,12 @@
         "freeConsecutiveWeeksCount",
         "allowFreeAllWeeksDownload",
         "allowGuestPreviewWithoutLogin",
+        "allowFreeImageScan",
+        "allowFreeAiHdCreate",
+        "allowFreeHdImageDownload",
+        "allowFreeHocLieuGdtc",
+        "allowFreeVirtualTeacher",
+        "allowFreeTemplateLab",
         "appName",
         "appVersionBadge",
         "appSubtitle",
@@ -400,6 +430,44 @@
         "bankAccountHolderAscii",
         "maintenanceMode",
         "maintenanceMessage",
+        "updatedAtMs",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserFeatureGrant": {
+      "title": "UserFeatureGrant",
+      "description": "Non-PII per-account feature unlock list keyed by an opaque SHA-256 hash of the account email. Strictly written by Admin only; fetched by exact opaque ID.",
+      "type": "object",
+      "properties": {
+        "features": {
+          "type": "array",
+          "description": "Bounded list of up to 10 unlocked app feature keys granted by Admin to this account."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Client millisecond timestamp of the latest feature grant update."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who granted or revoked these features."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the feature grant record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest feature grant update."
+        }
+      },
+      "required": [
+        "features",
         "updatedAtMs",
         "updatedByUid",
         "createdAt",
@@ -427,6 +495,10 @@
     "/app_settings/{settingId}": {
       "schema": { "$ref": "#/entities/LiveAppSettings" },
       "description": "Live Admin-controlled application settings and feature flags (settingId = 'live_config'). Public single-document get for all clients; strictly Admin-only write."
+    },
+    "/user_feature_grants/{grantId}": {
+      "schema": { "$ref": "#/entities/UserFeatureGrant" },
+      "description": "Non-PII per-account feature unlocks keyed by opaque SHA-256 hash ID. Single-document get by known hash ID; strictly Admin-only write."
     }
   }
 }

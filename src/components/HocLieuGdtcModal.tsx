@@ -39,6 +39,8 @@ import {
   downloadStandardLessonImage,
 } from '../utils/hocLieuImageDownload';
 import { HdDownloadLockedModal } from './HdDownloadLockedModal';
+import { FeatureLockedNoticeModal } from './FeatureLockedNoticeModal';
+import type { AppFeatureKey } from '../utils/featureAccess';
 
 export const HOC_LIEU_GDTC_URL = 'https://x-ng-in-40-60-ng-t-c-ph-i-h-p.ai.studio/';
 const HISTORY_DB_KEY = 'hoc_lieu_ai_history_v1';
@@ -109,6 +111,8 @@ interface HocLieuGdtcModalProps {
   libraryImages?: SgkImageItem[];
   initialReferenceImage?: SgkImageItem | null;
   canDownloadHighQuality?: boolean;
+  canCreateAiHd?: boolean;
+  canUseImageScan?: boolean;
   onOpenContactUpgrade?: () => void;
   onSaveToLibrary?: (newImg: SgkImageItem) => void;
   onReplaceLibraryImage?: (oldId: string, updatedImg: SgkImageItem) => void;
@@ -412,6 +416,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   libraryImages = [],
   initialReferenceImage = null,
   canDownloadHighQuality = false,
+  canCreateAiHd = true,
+  canUseImageScan = true,
   onOpenContactUpgrade,
   onSaveToLibrary,
   onReplaceLibraryImage,
@@ -424,6 +430,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     imageUrl: string;
     title: string;
   } | null>(null);
+  const [lockedStudioFeature, setLockedStudioFeature] = useState<AppFeatureKey | null>(null);
 
   // --- Tab 2 (Embedded Extractor) states ---
   const [iframeKey, setIframeKey] = useState<number>(0);
@@ -743,6 +750,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   // --- AI Reference Analysis ---
   const handleAnalyzeReference = async (overrideImgUrl?: string) => {
+    if (!canCreateAiHd) {
+      setLockedStudioFeature('ai_hd_create');
+      return;
+    }
     const targetImg = overrideImgUrl || refImageUrl;
     if (!targetImg) {
       setAiError('Vui lòng tải lên hoặc chọn một ảnh tham chiếu trước khi phân tích.');
@@ -987,6 +998,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   };
 
   const handleGeneratePrimary = async () => {
+    if (!canCreateAiHd) {
+      setLockedStudioFeature('ai_hd_create');
+      return;
+    }
     setAiError(null);
     const hasPrompt = Boolean(imagePrompt.trim() || videoPrompt.trim() || aiTitle.trim());
     if (!refImageUrl && !hasPrompt) {
@@ -1224,14 +1239,29 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('extractor')}
+              onClick={() => {
+                if (!canUseImageScan) {
+                  setLockedStudioFeature('image_scan');
+                  return;
+                }
+                setActiveTab('extractor');
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 activeTab === 'extractor'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-sky-100 hover:text-white hover:bg-white/10'
               }`}
+              title={
+                canUseImageScan
+                  ? 'Mở Xưởng Bóc Tách & Quét ảnh SGK 300 DPI'
+                  : 'Xưởng Bóc Tách 300 DPI đang tạm khóa với tài khoản trải nghiệm'
+              }
             >
-              <Layers className="w-3.5 h-3.5 text-sky-500" />
+              {canUseImageScan ? (
+                <Layers className="w-3.5 h-3.5 text-sky-500" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-amber-300" />
+              )}
               <span>Xưởng Bóc Tách 300 DPI</span>
             </button>
           </div>
@@ -2310,14 +2340,26 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                   type="button"
                                   disabled={isGeneratingVideo}
                                   onClick={() => {
+                                    if (!canCreateAiHd) {
+                                      setLockedStudioFeature('ai_hd_create');
+                                      return;
+                                    }
                                     setRefImageUrl(activeImage.imageDataUrl);
                                     setRefImageLabel(`${activeImage.title} (Ảnh AI vừa tạo)`);
                                     runVideoGeneration(activeImage.imageDataUrl, activeImage.videoPrompt);
                                   }}
                                   className="py-2 px-3 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 disabled:opacity-50 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                                  title="Dùng chính ảnh HD này để dựng Video thị phạm"
+                                  title={
+                                    canCreateAiHd
+                                      ? 'Dùng chính ảnh HD này để dựng Video thị phạm'
+                                      : 'Dựng Video thị phạm AI đang tạm khóa với tài khoản trải nghiệm'
+                                  }
                                 >
-                                  <Film className="w-3.5 h-3.5" />
+                                  {canCreateAiHd ? (
+                                    <Film className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5 text-amber-600" />
+                                  )}
                                   <span>Dựng Video</span>
                                 </button>
                               </div>
@@ -2793,6 +2835,13 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
               }
             : undefined
         }
+        onOpenContactUpgrade={onOpenContactUpgrade}
+      />
+
+      {/* Trial Lock Modal for AI HD Creation / 300 DPI Extractor */}
+      <FeatureLockedNoticeModal
+        featureKey={lockedStudioFeature}
+        onClose={() => setLockedStudioFeature(null)}
         onOpenContactUpgrade={onOpenContactUpgrade}
       />
     </div>

@@ -16,6 +16,9 @@ import {
   signInFirebaseAdminPopup
 } from '../firebase';
 
+import type { AppFeatureKey } from '../utils/featureAccess';
+import { sanitizeFeatureKeyList } from '../utils/featureAccess';
+
 export type AnnouncementTone = 'info' | 'success' | 'warning' | 'holiday';
 
 export interface LiveAppConfig {
@@ -26,6 +29,13 @@ export interface LiveAppConfig {
   freeConsecutiveWeeksCount: number;
   allowFreeAllWeeksDownload: boolean;
   allowGuestPreviewWithoutLogin: boolean;
+  // App Module Feature Unlocks (Admin Live Toggle for Trial/Free Accounts)
+  allowFreeImageScan: boolean;
+  allowFreeAiHdCreate: boolean;
+  allowFreeHdImageDownload: boolean;
+  allowFreeHocLieuGdtc: boolean;
+  allowFreeVirtualTeacher: boolean;
+  allowFreeTemplateLab: boolean;
   // Branding & Global Announcement CMS
   appName: string;
   appVersionBadge: string;
@@ -63,6 +73,12 @@ export const DEFAULT_APP_CONFIG: LiveAppConfig = {
   freeConsecutiveWeeksCount: 4,
   allowFreeAllWeeksDownload: false,
   allowGuestPreviewWithoutLogin: true,
+  allowFreeImageScan: true,
+  allowFreeAiHdCreate: true,
+  allowFreeHdImageDownload: false,
+  allowFreeHocLieuGdtc: true,
+  allowFreeVirtualTeacher: true,
+  allowFreeTemplateLab: true,
   appName: 'PE SmartPlan',
   appVersionBadge: '2.0',
   appSubtitle: 'Giáo án GDTC Tiểu học · GDPT 2018',
@@ -132,6 +148,30 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
       typeof raw.allowGuestPreviewWithoutLogin === 'boolean'
         ? raw.allowGuestPreviewWithoutLogin
         : d.allowGuestPreviewWithoutLogin,
+    allowFreeImageScan:
+      typeof raw.allowFreeImageScan === 'boolean'
+        ? raw.allowFreeImageScan
+        : d.allowFreeImageScan,
+    allowFreeAiHdCreate:
+      typeof raw.allowFreeAiHdCreate === 'boolean'
+        ? raw.allowFreeAiHdCreate
+        : d.allowFreeAiHdCreate,
+    allowFreeHdImageDownload:
+      typeof raw.allowFreeHdImageDownload === 'boolean'
+        ? raw.allowFreeHdImageDownload
+        : d.allowFreeHdImageDownload,
+    allowFreeHocLieuGdtc:
+      typeof raw.allowFreeHocLieuGdtc === 'boolean'
+        ? raw.allowFreeHocLieuGdtc
+        : d.allowFreeHocLieuGdtc,
+    allowFreeVirtualTeacher:
+      typeof raw.allowFreeVirtualTeacher === 'boolean'
+        ? raw.allowFreeVirtualTeacher
+        : d.allowFreeVirtualTeacher,
+    allowFreeTemplateLab:
+      typeof raw.allowFreeTemplateLab === 'boolean'
+        ? raw.allowFreeTemplateLab
+        : d.allowFreeTemplateLab,
     appName: typeof raw.appName === 'string' && raw.appName.trim() ? raw.appName.trim().slice(0, 60) : d.appName,
     appVersionBadge:
       typeof raw.appVersionBadge === 'string' ? raw.appVersionBadge.trim().slice(0, 20) : d.appVersionBadge,
@@ -203,6 +243,12 @@ function buildFirestoreSettingsPayload(cfg: LiveAppConfig, uid: string) {
     freeConsecutiveWeeksCount: clampInt(cfg.freeConsecutiveWeeksCount, 4, 1, 10),
     allowFreeAllWeeksDownload: Boolean(cfg.allowFreeAllWeeksDownload),
     allowGuestPreviewWithoutLogin: Boolean(cfg.allowGuestPreviewWithoutLogin),
+    allowFreeImageScan: Boolean(cfg.allowFreeImageScan),
+    allowFreeAiHdCreate: Boolean(cfg.allowFreeAiHdCreate),
+    allowFreeHdImageDownload: Boolean(cfg.allowFreeHdImageDownload),
+    allowFreeHocLieuGdtc: Boolean(cfg.allowFreeHocLieuGdtc),
+    allowFreeVirtualTeacher: Boolean(cfg.allowFreeVirtualTeacher),
+    allowFreeTemplateLab: Boolean(cfg.allowFreeTemplateLab),
     appName: (cfg.appName || DEFAULT_APP_CONFIG.appName).slice(0, 60),
     appVersionBadge: (cfg.appVersionBadge || '').slice(0, 20),
     appSubtitle: (cfg.appSubtitle || DEFAULT_APP_CONFIG.appSubtitle).slice(0, 120),
@@ -472,3 +518,264 @@ export function buildLiveVietQrUrl(
   const acc = config.bankAccountNumber || '0271000960686';
   return `https://img.vietqr.io/image/${code}-${acc}-compact2.png?${params.toString()}`;
 }
+
+// ============================================================
+// PER-ACCOUNT FEATURE UNLOCK GRANTS (Zero-PII Firestore + Server)
+// ============================================================
+const FIRESTORE_FEATURE_GRANTS_COLLECTION = 'user_feature_grants';
+const LOCAL_FEATURE_GRANTS_CACHE_KEY = 'gdtc_user_feature_grants_cache_v1';
+export const USER_FEATURE_GRANTS_UPDATED_EVENT = 'gdtc_user_feature_grants_updated';
+
+function normalizeEmailForGrant(email: string): string {
+  return String(email || '')
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function fallbackDeterministicHash(input: string): string {
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Computes a deterministic, non-reversible, non-PII Firestore document ID from a normalized email.
+ * Matches Firestore isValidId regex: ^[a-zA-Z0-9_\-]+$
+ */
+export async function computeFeatureGrantDocId(email: string): Promise<string | null> {
+  const clean = normalizeEmailForGrant(email);
+  if (!clean || !clean.includes('@')) return null;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+      const data = new TextEncoder().encode(`pe_smartplan_grant_v1:${clean}`);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 40);
+      return `grant_${hex}`;
+    }
+  } catch {
+    // fallback below
+  }
+  return `grant_${fallbackDeterministicHash(`pe_smartplan_grant_v1:${clean}`)}`;
+}
+
+function readLocalFeatureGrantsMap(): Record<string, AppFeatureKey[]> {
+  try {
+    const raw = localStorage.getItem(LOCAL_FEATURE_GRANTS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalFeatureGrant(email: string, features: AppFeatureKey[]): void {
+  const clean = normalizeEmailForGrant(email);
+  if (!clean) return;
+  try {
+    const map = readLocalFeatureGrantsMap();
+    map[clean] = sanitizeFeatureKeyList(features);
+    localStorage.setItem(LOCAL_FEATURE_GRANTS_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(USER_FEATURE_GRANTS_UPDATED_EVENT, {
+        detail: { email: clean, features: sanitizeFeatureKeyList(features) }
+      })
+    );
+  }
+}
+
+export function getCachedUserFeatureGrant(email: string): AppFeatureKey[] {
+  const clean = normalizeEmailForGrant(email);
+  if (!clean) return [];
+  const map = readLocalFeatureGrantsMap();
+  return sanitizeFeatureKeyList(map[clean]);
+}
+
+export async function fetchUserFeatureGrant(email: string): Promise<AppFeatureKey[]> {
+  const clean = normalizeEmailForGrant(email);
+  if (!clean) return [];
+  const cached = getCachedUserFeatureGrant(clean);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return cached;
+
+  const grantId = await computeFeatureGrantDocId(clean);
+  if (!grantId) return cached;
+
+  try {
+    const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return cached;
+    const features = sanitizeFeatureKeyList(snap.data()?.features);
+    writeLocalFeatureGrant(clean, features);
+    return features;
+  } catch {
+    return cached;
+  }
+}
+
+export function subscribeUserFeatureGrant(
+  email: string,
+  onUpdate: (features: AppFeatureKey[]) => void
+): () => void {
+  const clean = normalizeEmailForGrant(email);
+  if (!clean) return () => {};
+  let active = true;
+  let unsubFirestore: (() => void) | null = null;
+
+  const handleLocalEvt = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ email?: string; features?: AppFeatureKey[] }>).detail;
+    if (detail?.email === clean && Array.isArray(detail.features) && active) {
+      onUpdate(sanitizeFeatureKeyList(detail.features));
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(USER_FEATURE_GRANTS_UPDATED_EVENT, handleLocalEvt);
+  }
+
+  computeFeatureGrantDocId(clean).then((grantId) => {
+    if (!active || !grantId) return;
+    try {
+      const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
+      unsubFirestore = onSnapshot(
+        ref,
+        (snap) => {
+          if (!active) return;
+          if (!snap.exists()) {
+            onUpdate([]);
+            return;
+          }
+          const features = sanitizeFeatureKeyList(snap.data()?.features);
+          writeLocalFeatureGrant(clean, features);
+          onUpdate(features);
+        },
+        () => {
+          // Ignore network/offline errors cleanly
+        }
+      );
+    } catch {
+      // Ignore snapshot setup error
+    }
+  });
+
+  return () => {
+    active = false;
+    unsubFirestore?.();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(USER_FEATURE_GRANTS_UPDATED_EVENT, handleLocalEvt);
+    }
+  };
+}
+
+export async function adminSetUserFeatureGrants(
+  email: string,
+  features: AppFeatureKey[],
+  token: string | null | undefined
+): Promise<{ success: boolean; features: AppFeatureKey[]; syncedToCloud: boolean; error?: string }> {
+  const cleanEmail = normalizeEmailForGrant(email);
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return {
+      success: false,
+      features: [],
+      syncedToCloud: false,
+      error: 'Email tài khoản giáo viên không hợp lệ.'
+    };
+  }
+
+  const cleanFeatures = sanitizeFeatureKeyList(features);
+  let serverSynced = false;
+  let serverAuthError: string | undefined;
+
+  // 1. Update Express backend (if running)
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch('/api/admin/user-features', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email: cleanEmail, features: cleanFeatures })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      serverSynced = true;
+    } else if (res.status === 401 || res.status === 403) {
+      serverAuthError = data?.error || 'Chỉ quản trị viên mới có quyền mở khóa tính năng tài khoản.';
+    }
+  } catch {
+    // Express API unavailable (e.g., Vercel static deployment) -> rely on Firestore sync below
+  }
+
+  if (serverAuthError && !isFirebaseAdminUser(auth.currentUser)) {
+    return {
+      success: false,
+      features: getCachedUserFeatureGrant(cleanEmail),
+      syncedToCloud: false,
+      error: serverAuthError
+    };
+  }
+
+  // 2. Sync to Firestore (zero-PII hash doc ID so Vercel & all devices update live!)
+  let firestoreSynced = false;
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    if (!isFirestoreWriteQuotaExhausted()) {
+      try {
+        let fbUser = auth.currentUser;
+        if (!isFirebaseAdminUser(fbUser) && !serverSynced) {
+          try {
+            fbUser = await signInFirebaseAdminPopup();
+          } catch {
+            fbUser = null;
+          }
+        }
+        const grantId = await computeFeatureGrantDocId(cleanEmail);
+        if (fbUser && isFirebaseAdminUser(fbUser) && grantId) {
+          const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
+          const payload = {
+            features: cleanFeatures,
+            updatedAtMs: Date.now(),
+            updatedByUid: fbUser.uid.slice(0, 128)
+          };
+          const existingSnap = await getDoc(ref);
+          if (existingSnap.exists()) {
+            await updateDoc(ref, {
+              ...payload,
+              updatedAt: serverTimestamp()
+            });
+          } else {
+            await setDoc(ref, {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+          }
+          firestoreSynced = true;
+        }
+      } catch (err) {
+        if (isFirestoreQuotaExceededError(err)) {
+          markFirestoreWriteQuotaExhausted();
+        }
+      }
+    }
+  }
+
+  writeLocalFeatureGrant(cleanEmail, cleanFeatures);
+  return {
+    success: true,
+    features: cleanFeatures,
+    syncedToCloud: Boolean(serverSynced || firestoreSynced)
+  };
+}
+

@@ -204,6 +204,43 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidUserFeatureGrant(data) {
+      return data.keys().hasAll([
+        'features',
+        'updatedAtMs',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'features',
+        'updatedAtMs',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.features is list &&
+      data.features.size() <= 10 &&
+      data.features.hasOnly([
+        'image_scan',
+        'ai_hd_create',
+        'hd_image_download',
+        'hoc_lieu_gdtc',
+        'virtual_teacher',
+        'template_lab'
+      ]) &&
+      (data.features.size() == 0 || (data.features[0] is string && data.features[0].size() <= 40)) &&
+      data.updatedAtMs is int &&
+      data.updatedAtMs >= 0 &&
+      data.updatedByUid is string &&
+      data.updatedByUid.size() >= 1 &&
+      data.updatedByUid.size() <= 128 &&
+      data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 4. Admins Registry (Zero client writes, self-only read)
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && request.auth.uid == adminUid;
@@ -302,6 +339,12 @@ service cloud.firestore {
         'freeConsecutiveWeeksCount',
         'allowFreeAllWeeksDownload',
         'allowGuestPreviewWithoutLogin',
+        'allowFreeImageScan',
+        'allowFreeAiHdCreate',
+        'allowFreeHdImageDownload',
+        'allowFreeHocLieuGdtc',
+        'allowFreeVirtualTeacher',
+        'allowFreeTemplateLab',
         'appName',
         'appVersionBadge',
         'appSubtitle',
@@ -335,6 +378,12 @@ service cloud.firestore {
         'freeConsecutiveWeeksCount',
         'allowFreeAllWeeksDownload',
         'allowGuestPreviewWithoutLogin',
+        'allowFreeImageScan',
+        'allowFreeAiHdCreate',
+        'allowFreeHdImageDownload',
+        'allowFreeHocLieuGdtc',
+        'allowFreeVirtualTeacher',
+        'allowFreeTemplateLab',
         'appName',
         'appVersionBadge',
         'appSubtitle',
@@ -369,6 +418,12 @@ service cloud.firestore {
       data.freeConsecutiveWeeksCount <= 10 &&
       data.allowFreeAllWeeksDownload is bool &&
       data.allowGuestPreviewWithoutLogin is bool &&
+      data.allowFreeImageScan is bool &&
+      data.allowFreeAiHdCreate is bool &&
+      data.allowFreeHdImageDownload is bool &&
+      data.allowFreeHocLieuGdtc is bool &&
+      data.allowFreeVirtualTeacher is bool &&
+      data.allowFreeTemplateLab is bool &&
       data.appName is string &&
       data.appName.size() >= 1 &&
       data.appName.size() <= 60 &&
@@ -450,6 +505,12 @@ service cloud.firestore {
           'freeConsecutiveWeeksCount',
           'allowFreeAllWeeksDownload',
           'allowGuestPreviewWithoutLogin',
+          'allowFreeImageScan',
+          'allowFreeAiHdCreate',
+          'allowFreeHdImageDownload',
+          'allowFreeHocLieuGdtc',
+          'allowFreeVirtualTeacher',
+          'allowFreeTemplateLab',
           'appName',
           'appVersionBadge',
           'appSubtitle',
@@ -479,6 +540,36 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() &&
         isValidId(settingId) &&
+        isAdmin();
+    }
+
+    // 9. Per-Account Feature Unlock Grants (Non-PII opaque SHA-256 hash doc ID; Admin-only write)
+    match /user_feature_grants/{grantId} {
+      allow get: if isValidId(grantId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(grantId) &&
+        isValidUserFeatureGrant(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(grantId) &&
+        isValidUserFeatureGrant(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'features',
+          'updatedAtMs',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(grantId) &&
         isAdmin();
     }
   }
