@@ -411,7 +411,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       ? 'THPT'
                       : educationLevel === 'thcs'
                         ? 'THCS'
-                        : '2–3'}
+                        : 'THCS/THPT'}
                   </span>
                 </button>
               )}

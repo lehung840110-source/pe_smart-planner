@@ -203,8 +203,12 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                 loop
                 muted
                 playsInline
+                controlsList="nodownload noremoteplayback"
+                disablePictureInPicture
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
                 style={activeSlideMediaStyle}
-                className={`w-full h-full ${
+                className={`w-full h-full pointer-events-none select-none ${
                   bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
                 }`}
               />

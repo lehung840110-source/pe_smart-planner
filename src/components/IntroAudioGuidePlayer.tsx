@@ -39,11 +39,15 @@ import {
   downloadAudioBlob,
   fetchSavedTtsKeys,
   findSavedVoiceFallbackForChapter,
+  getClientTtsCacheKey,
   getServerTtsCacheKey,
   getStoredVoiceMode,
   isQuotaErrorMessage,
+  isSpeechSynthesisSupported,
   markServerTtsKeySaved,
   saveStoredVoiceMode,
+  startBrowserVietnameseSpeech,
+  stopBrowserVietnameseSpeech,
   subscribeVoiceModeChange,
   tryFetchPermanentStaticWav
 } from '../utils/aiAudioEngine';
@@ -72,7 +76,7 @@ const STREAM_CHUNK_READ_TIMEOUT_MS = 15000;
 const WAV_FALLBACK_TIMEOUT_MS = 24000;
 
 function getClientCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `gdtc_intro_tts_${INTRO_AUDIO_SCRIPT_VERSION}_${chapterId}_${voiceMode}`;
+  return getClientTtsCacheKey(chapterId, voiceMode);
 }
 
 function raceWithTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -196,6 +200,8 @@ export const IntroAudioGuidePlayer = React.memo(
       const streamStartCtxTimeRef = useRef<number>(0);
       const streamTotalDurationRef = useRef<number>(0);
       const isStreamSessionActiveRef = useRef<boolean>(false);
+      const stopSpeechFallbackRef = useRef<(() => void) | null>(null);
+      const [isUsingBrowserSpeech, setIsUsingBrowserSpeech] = useState<boolean>(false);
 
       const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
       const activeTrackKeyRef = useRef<string>('');
@@ -268,6 +274,14 @@ export const IntroAudioGuidePlayer = React.memo(
 
       const stopAllPlayback = useCallback(() => {
         stopStreamEngine();
+        if (stopSpeechFallbackRef.current) {
+          try {
+            stopSpeechFallbackRef.current();
+          } catch {}
+          stopSpeechFallbackRef.current = null;
+        }
+        stopBrowserVietnameseSpeech();
+        setIsUsingBrowserSpeech(false);
         if (audioRef.current) {
           audioRef.current.pause();
         }
@@ -912,6 +926,34 @@ export const IntroAudioGuidePlayer = React.memo(
                     return;
                   }
                 }
+                const targetChap = INTRO_AUDIO_CHAPTERS.find((c) => c.id === targetChapterId);
+                if (isSpeechSynthesisSupported() && targetChap?.monologueText) {
+                  setIsLoadingAudio(false);
+                  setErrorMessage(null);
+                  setIsUsingBrowserSpeech(true);
+                  setShowTranscript(true);
+                  showToast?.('Đang đọc hướng dẫn chi tiết bằng giọng đọc trình duyệt dự phòng.');
+                  stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(targetChap.monologueText, {
+                    rate: playbackRateRef.current,
+                    onStart: () => setIsPlaying(true),
+                    onProgress: (el, tot) => {
+                      setCurrentTime(el);
+                      setDuration(tot);
+                    },
+                    onEnd: () => {
+                      setIsPlaying(false);
+                      setIsUsingBrowserSpeech(false);
+                      stopSpeechFallbackRef.current = null;
+                    },
+                    onError: () => {
+                      setIsPlaying(false);
+                      setIsUsingBrowserSpeech(false);
+                      stopSpeechFallbackRef.current = null;
+                      setErrorMessage(msg);
+                    }
+                  });
+                  return;
+                }
                 setIsLoadingAudio(false);
                 setErrorMessage(msg);
                 showToast?.(`⚠️ ${msg}`);
@@ -1033,6 +1075,34 @@ export const IntroAudioGuidePlayer = React.memo(
                 return;
               }
             }
+            const targetChap = INTRO_AUDIO_CHAPTERS.find((c) => c.id === targetChapterId);
+            if (isSpeechSynthesisSupported() && targetChap?.monologueText) {
+              setIsLoadingAudio(false);
+              setErrorMessage(null);
+              setIsUsingBrowserSpeech(true);
+              setShowTranscript(true);
+              showToast?.('Đang đọc hướng dẫn chi tiết bằng giọng đọc trình duyệt dự phòng.');
+              stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(targetChap.monologueText, {
+                rate: playbackRateRef.current,
+                onStart: () => setIsPlaying(true),
+                onProgress: (el, tot) => {
+                  setCurrentTime(el);
+                  setDuration(tot);
+                },
+                onEnd: () => {
+                  setIsPlaying(false);
+                  setIsUsingBrowserSpeech(false);
+                  stopSpeechFallbackRef.current = null;
+                },
+                onError: () => {
+                  setIsPlaying(false);
+                  setIsUsingBrowserSpeech(false);
+                  stopSpeechFallbackRef.current = null;
+                  setErrorMessage(msg);
+                }
+              });
+              return;
+            }
             setIsLoadingAudio(false);
             setErrorMessage(msg);
             showToast?.(`⚠️ ${msg}`);
@@ -1095,6 +1165,12 @@ export const IntroAudioGuidePlayer = React.memo(
             audioCtxRef.current.resume().catch(() => {});
             setIsPlaying(true);
           }
+          return;
+        }
+
+        if (isUsingBrowserSpeech) {
+          stopAllPlayback();
+          setCurrentTime(0);
           return;
         }
 

@@ -20,10 +20,13 @@ import {
   Upload,
   X,
   MonitorPlay,
+  ImagePlus,
 } from 'lucide-react';
 import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
 import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
-import { SchoolSettings } from '../types/gdtc';
+import { SecondaryMediaPickerModal } from './SecondaryMediaPickerModal';
+import { TabAudioGuideBar } from './TabAudioGuideBar';
+import { DiagramAttachment, SchoolSettings } from '../types/gdtc';
 import {
   THPT_SPORTS,
   ThptActivity5512,
@@ -314,6 +317,8 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
     showToast?.(`Đã khôi phục mẫu chuẩn THPT cho Lớp ${prefs.grade} · Tiết ${period}.`);
   };
 
+  const [mediaPickerTargetIdx, setMediaPickerTargetIdx] = useState<number | null>(null);
+
   const handleUpdateActivity = (
     idx: number,
     field: keyof ThptActivity5512,
@@ -324,6 +329,48 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
       nextActs[idx] = { ...nextActs[idx], [field]: value };
       return { ...prev, activities: nextActs };
     });
+  };
+
+  const handleAddActivityAttachment = (actIdx: number, attachment: DiagramAttachment) => {
+    setDraftPlan((prev) => {
+      const nextActs = prev.activities.map((a, i) =>
+        i === actIdx ? { ...a, attachments: [...(a.attachments || []), attachment] } : a
+      );
+      const updatedPlan = { ...prev, activities: nextActs };
+      setSavedEdits((editsPrev) => {
+        const nextEdits = { ...editsPrev, [planKey]: updatedPlan };
+        try {
+          window.localStorage.setItem(STORAGE_PLAN_EDITS_KEY, JSON.stringify(nextEdits));
+        } catch {
+          // ignore storage quota
+        }
+        return nextEdits;
+      });
+      return updatedPlan;
+    });
+    showToast?.(`Đã chèn "${attachment.title}" vào ${draftPlan.activities[actIdx]?.code || 'hoạt động'}!`);
+  };
+
+  const handleRemoveActivityAttachment = (actIdx: number, attachmentId: string) => {
+    setDraftPlan((prev) => {
+      const nextActs = prev.activities.map((a, i) =>
+        i === actIdx
+          ? { ...a, attachments: (a.attachments || []).filter((att) => att.id !== attachmentId) }
+          : a
+      );
+      const updatedPlan = { ...prev, activities: nextActs };
+      setSavedEdits((editsPrev) => {
+        const nextEdits = { ...editsPrev, [planKey]: updatedPlan };
+        try {
+          window.localStorage.setItem(STORAGE_PLAN_EDITS_KEY, JSON.stringify(nextEdits));
+        } catch {
+          // ignore
+        }
+        return nextEdits;
+      });
+      return updatedPlan;
+    });
+    showToast?.('Đã gỡ hình ảnh/sơ đồ khỏi hoạt động.');
   };
 
   const buildWeeklyBundlePlans = (): ThptLessonPlan5512[] => {
@@ -502,6 +549,8 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Hero & Controls Card */}
+      <TabAudioGuideBar activeTab="tab-thpt-studio" showToast={showToast} />
+
       <section className="rounded-2xl border border-teal-200/80 bg-white shadow-sm overflow-hidden">
         <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 px-4 sm:px-6 py-4 text-white">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1277,6 +1326,50 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                         />
                       </div>
                     </div>
+
+                    {/* Attached Photos & Formation/Court Diagrams (Edit Mode) */}
+                    <div className="pt-2.5 border-t border-slate-200/80 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-teal-800">
+                          Hình ảnh kỹ thuật &amp; Sơ đồ đội hình / sân đấu ({(act.attachments || []).length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerTargetIdx(idx)}
+                          className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>+ Chèn Ảnh / Sơ đồ</span>
+                        </button>
+                      </div>
+                      {act.attachments && act.attachments.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                          {act.attachments.map((att) => (
+                            <div
+                              key={att.id}
+                              className="relative bg-white rounded-xl border border-slate-200 p-2 flex flex-col gap-1.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveActivityAttachment(idx, att.id)}
+                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                title="Gỡ hình này"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                              <img
+                                src={att.url}
+                                alt={att.title}
+                                className="w-full h-32 object-contain rounded-lg bg-slate-50"
+                              />
+                              <div className="text-[11px] font-semibold text-slate-700 text-center line-clamp-2">
+                                {att.title}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1391,12 +1484,23 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
 
                 <section className="space-y-4 text-[14.5px] mt-4">
                   <h3 className="text-[15px] font-bold uppercase">III. TIẾN TRÌNH DẠY HỌC</h3>
-                  {draftPlan.activities.map((act) => (
+                  {draftPlan.activities.map((act, actIdx) => (
                     <div key={act.id} className="space-y-1.5">
-                      <h4 className="font-bold text-[15px]">
-                        {act.title}{' '}
-                        <span className="font-normal italic">({act.durationLabel})</span>
-                      </h4>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-bold text-[15px]">
+                          {act.title}{' '}
+                          <span className="font-normal italic">({act.durationLabel})</span>
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerTargetIdx(actIdx)}
+                          className="no-print font-sans px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                          title="Chèn ảnh kỹ thuật, sơ đồ đội hình hoặc sơ đồ sân đấu vào hoạt động này"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>Chèn Ảnh / Sơ đồ</span>
+                        </button>
+                      </div>
                       <div className="text-justify">
                         <strong>a) Mục tiêu:</strong> {act.goal}
                       </div>
@@ -1469,6 +1573,34 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                           </div>
                         )}
                       </div>
+
+                      {act.attachments && act.attachments.length > 0 && (
+                        <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {act.attachments.map((att) => (
+                            <figure
+                              key={att.id}
+                              className="relative group border border-slate-200 rounded-xl p-2 bg-slate-50/40 text-center"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveActivityAttachment(actIdx, att.id)}
+                                className="no-print font-sans absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs opacity-85 group-hover:opacity-100 cursor-pointer transition"
+                                title="Gỡ hình/sơ đồ này"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                              <img
+                                src={att.url}
+                                alt={att.title}
+                                className="mx-auto max-h-48 object-contain rounded"
+                              />
+                              <figcaption className="mt-1.5 text-[12.5px] italic text-slate-700">
+                                {att.title}
+                              </figcaption>
+                            </figure>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </section>
@@ -1892,6 +2024,23 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
           showToast={showToast}
         />
       )}
+
+      <SecondaryMediaPickerModal
+        isOpen={mediaPickerTargetIdx !== null}
+        onClose={() => setMediaPickerTargetIdx(null)}
+        level="thpt"
+        activityLabel={
+          mediaPickerTargetIdx !== null
+            ? draftPlan.activities[mediaPickerTargetIdx]?.title || 'Hoạt động'
+            : ''
+        }
+        sportHint={`${activeSportMeta.name} ${draftPlan.title} ${draftPlan.topic}`}
+        onSelect={(att) => {
+          if (mediaPickerTargetIdx !== null) {
+            handleAddActivityAttachment(mediaPickerTargetIdx, att);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import { SchoolSettings } from '../types/gdtc';
+import { DiagramAttachment, SchoolSettings } from '../types/gdtc';
 import { getResolvedDatesForWeek, stripLocationFromApprovalDate } from '../utils/academicCalendar';
 
 export type ThcsGradeLevel = 6 | 7 | 8 | 9;
@@ -97,6 +97,7 @@ export interface ThcsActivity5512 {
   step3Report: string;
   step4Conclude: string;
   formationNote: string;
+  attachments?: DiagramAttachment[];
 }
 
 export interface ThcsLessonPlan5512 {

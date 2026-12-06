@@ -37,10 +37,13 @@ import {
   getStoredVoiceMode,
   IDB_READ_TIMEOUT_MS,
   isQuotaErrorMessage,
+  isSpeechSynthesisSupported,
   markServerTtsKeySaved,
   pcmInt16ToFloat32,
   raceWithTimeout,
   saveStoredVoiceMode,
+  startBrowserVietnameseSpeech,
+  stopBrowserVietnameseSpeech,
   STREAM_CHUNK_READ_TIMEOUT_MS,
   STREAM_FIRST_CHUNK_TIMEOUT_MS,
   STREAM_SAMPLE_RATE,
@@ -82,6 +85,8 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
     const streamStartCtxTimeRef = useRef<number>(0);
     const streamTotalDurationRef = useRef<number>(0);
     const isStreamSessionActiveRef = useRef<boolean>(false);
+    const stopSpeechFallbackRef = useRef<(() => void) | null>(null);
+    const [isUsingBrowserSpeech, setIsUsingBrowserSpeech] = useState<boolean>(false);
 
     const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
     const activeTrackKeyRef = useRef<string>('');
@@ -139,6 +144,14 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
 
     const stopAllPlayback = useCallback(() => {
       stopStreamEngine();
+      if (stopSpeechFallbackRef.current) {
+        try {
+          stopSpeechFallbackRef.current();
+        } catch {}
+        stopSpeechFallbackRef.current = null;
+      }
+      stopBrowserVietnameseSpeech();
+      setIsUsingBrowserSpeech(false);
       if (audioRef.current) {
         audioRef.current.pause();
       }
@@ -197,6 +210,13 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
     useEffect(() => {
       return () => {
         stopStreamEngine();
+        if (stopSpeechFallbackRef.current) {
+          try {
+            stopSpeechFallbackRef.current();
+          } catch {}
+          stopSpeechFallbackRef.current = null;
+        }
+        stopBrowserVietnameseSpeech();
         if (audioRef.current) {
           audioRef.current.pause();
           audioRef.current.src = '';
@@ -622,6 +642,33 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   return;
                 }
               }
+              if (isSpeechSynthesisSupported() && chapter?.monologueText) {
+                setIsLoadingAudio(false);
+                setErrorMessage(null);
+                setIsUsingBrowserSpeech(true);
+                setShowTranscript(true);
+                showToast?.('Đang phát hướng dẫn bằng giọng đọc trình duyệt dự phòng tức thì.');
+                stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(chapter.monologueText, {
+                  rate: playbackRateRef.current,
+                  onStart: () => setIsPlaying(true),
+                  onProgress: (el, tot) => {
+                    setCurrentTime(el);
+                    setDuration(tot);
+                  },
+                  onEnd: () => {
+                    setIsPlaying(false);
+                    setIsUsingBrowserSpeech(false);
+                    stopSpeechFallbackRef.current = null;
+                  },
+                  onError: () => {
+                    setIsPlaying(false);
+                    setIsUsingBrowserSpeech(false);
+                    stopSpeechFallbackRef.current = null;
+                    setErrorMessage(msg);
+                  }
+                });
+                return;
+              }
               setIsLoadingAudio(false);
               setErrorMessage(msg);
               showToast?.(`⚠️ ${msg}`);
@@ -732,6 +779,33 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
               return;
             }
           }
+          if (isSpeechSynthesisSupported() && chapter?.monologueText) {
+            setIsLoadingAudio(false);
+            setErrorMessage(null);
+            setIsUsingBrowserSpeech(true);
+            setShowTranscript(true);
+            showToast?.('Đang phát hướng dẫn bằng giọng đọc trình duyệt dự phòng tức thì.');
+            stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(chapter.monologueText, {
+              rate: playbackRateRef.current,
+              onStart: () => setIsPlaying(true),
+              onProgress: (el, tot) => {
+                setCurrentTime(el);
+                setDuration(tot);
+              },
+              onEnd: () => {
+                setIsPlaying(false);
+                setIsUsingBrowserSpeech(false);
+                stopSpeechFallbackRef.current = null;
+              },
+              onError: () => {
+                setIsPlaying(false);
+                setIsUsingBrowserSpeech(false);
+                stopSpeechFallbackRef.current = null;
+                setErrorMessage(msg);
+              }
+            });
+            return;
+          }
           setIsLoadingAudio(false);
           setErrorMessage(msg);
           showToast?.(`⚠️ ${msg}`);
@@ -806,6 +880,12 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
           audioCtxRef.current.resume().catch(() => {});
           setIsPlaying(true);
         }
+        return;
+      }
+
+      if (isUsingBrowserSpeech) {
+        stopAllPlayback();
+        setCurrentTime(0);
         return;
       }
 
@@ -930,6 +1010,23 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                     <span>{currentTime > 0 ? 'Tiếp tục' : 'Nghe hướng dẫn'}</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isExpanded) {
+                    setIsExpanded(true);
+                    setShowTranscript(true);
+                  } else {
+                    setShowTranscript((v) => !v);
+                  }
+                }}
+                className="h-7 sm:h-8 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                title="Mở xem chi tiết hướng dẫn từng bước dạng văn bản"
+              >
+                <FileText className="w-3.5 h-3.5 text-blue-600" />
+                <span className="hidden sm:inline">Xem lời thoại</span>
               </button>
 
               {isExpanded && (

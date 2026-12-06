@@ -26,7 +26,8 @@ import {
   ChevronUp,
   Repeat,
   GraduationCap,
-  Video
+  Video,
+  Lock
 } from 'lucide-react';
 import teacherReadyImg from '../assets/images/quoc_hung_ready_1796305401942.jpg';
 import teacherBeat1Img from '../assets/images/quoc_hung_beat1_1796305402585.jpg';
@@ -1501,13 +1502,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
   };
 
   const handleDownloadActiveGradeVideo = () => {
-    const a = document.createElement('a');
-    a.href = activeGradeVideo.videoUrl;
-    a.download = activeGradeVideo.downloadName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    showToast?.(`Đang tải video ${activeGradeVideo.gradeLabel} (.mp4) về máy...`);
+    showToast?.('Video chỉ hỗ trợ xem & chiếu trực tiếp trên ứng dụng (đã khóa tải file .MP4).');
   };
 
   const paceLabel = useMemo(
@@ -1655,6 +1650,10 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
                   key={activeGradeVideo.videoUrl}
                   src={activeGradeVideo.videoUrl}
                   controls
+                  controlsList="nodownload noremoteplayback"
+                  disablePictureInPicture
+                  draggable={false}
+                  onContextMenu={(e) => e.preventDefault()}
                   playsInline
                   preload="metadata"
                   onTimeUpdate={handleGradeVideoTimeUpdate}
@@ -1666,7 +1665,7 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
                       gradeVideoRef.current.playbackRate = gradeVideoRate;
                     }
                   }}
-                  className="h-full w-auto max-w-full object-contain bg-black"
+                  className="h-full w-auto max-w-full object-contain bg-black select-none"
                 />
 
                 {/* Top-left Active Grade & Movement Overlay */}
@@ -1769,11 +1768,11 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
                   <button
                     type="button"
                     onClick={handleDownloadActiveGradeVideo}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                    title={`Tải file video ${activeGradeVideo.gradeLabel} (.mp4) về máy`}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-400 border border-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed"
+                    title="Đã khóa tải video — chỉ xem & chiếu trực tiếp trên ứng dụng"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Tải .MP4</span>
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Đã khóa tải</span>
                   </button>
                 </div>
               </div>
@@ -1888,10 +1887,14 @@ export const RealTeacherRainyDemoModal: React.FC<RealTeacherRainyDemoModalProps>
                   key={customVideoUrl}
                   src={customVideoUrl}
                   controls
+                  controlsList="nodownload noremoteplayback"
+                  disablePictureInPicture
+                  draggable={false}
+                  onContextMenu={(e) => e.preventDefault()}
                   autoPlay
                   loop
                   playsInline
-                  className="w-full h-full object-contain bg-black"
+                  className="w-full h-full object-contain bg-black select-none"
                 />
               ) : (
                 <>

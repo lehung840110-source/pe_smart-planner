@@ -554,6 +554,9 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
                   loop
                   muted
                   playsInline
+                  controlsList="nodownload noremoteplayback"
+                  disablePictureInPicture
+                  onContextMenu={(e) => e.preventDefault()}
                   draggable={false}
                   style={activeMediaStyle}
                   onError={() =>

@@ -761,9 +761,13 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               ref={introVideoRef}
               src="/assets/aistudio/smartplan_gdtc_pro_gioi_thieu_15413708.mp4"
               controls
+              controlsList="nodownload noremoteplayback"
+              disablePictureInPicture
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
               playsInline
               preload="metadata"
-              className="w-full aspect-video object-contain bg-black block"
+              className="w-full aspect-video object-contain bg-black block select-none"
             >
               Trình duyệt của thầy cô chưa hỗ trợ phát trực tiếp video MP4.
             </video>

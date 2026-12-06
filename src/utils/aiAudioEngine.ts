@@ -1,4 +1,4 @@
-import { INTRO_AUDIO_SCRIPT_VERSION, IntroVoiceMode } from '../data/introAudioScripts';
+import { getChapterScriptVersion, IntroVoiceMode } from '../data/introAudioScripts';
 
 export interface CachedTtsPayload {
   audioBlob?: Blob;
@@ -18,11 +18,11 @@ const VOICE_STORAGE_KEY = 'gdtc_ai_guide_voice_mode';
 const VOICE_SYNC_EVENT = 'gdtc:audio-voice-change';
 
 export function getClientTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `gdtc_intro_tts_${INTRO_AUDIO_SCRIPT_VERSION}_${chapterId}_${voiceMode}`;
+  return `gdtc_intro_tts_${getChapterScriptVersion(chapterId)}_${chapterId}_${voiceMode}`;
 }
 
 export function getServerTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `${INTRO_AUDIO_SCRIPT_VERSION}_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${getChapterScriptVersion(chapterId)}_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 export function getStaticTtsAudioUrl(chapterId: string, voiceMode: IntroVoiceMode): string {
@@ -311,3 +311,180 @@ export function formatAudioSeconds(sec: number): string {
   const rem = total % 60;
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
+
+// =========================================================================
+// Browser Vietnamese SpeechSynthesis Fallback (guarantees instant playback
+// even when server AI TTS quota is temporarily busy or offline)
+// =========================================================================
+let activeSpeechSessionId = 0;
+
+export function isSpeechSynthesisSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined'
+  );
+}
+
+export function stopBrowserVietnameseSpeech(): void {
+  activeSpeechSessionId += 1;
+  if (isSpeechSynthesisSupported()) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore cancel errors
+    }
+  }
+}
+
+function pickVietnameseSpeechVoice(): SpeechSynthesisVoice | null {
+  if (!isSpeechSynthesisSupported()) return null;
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    return (
+      voices.find((v) => v.lang.toLowerCase().startsWith('vi')) ||
+      voices.find((v) => /vietnam|tiếng việt/i.test(v.name)) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function splitSpeechSentences(text: string): string[] {
+  const cleaned = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  // Keep chunks under ~180 chars to avoid Chrome's long-utterance freeze bug
+  const rawParts = cleaned.split(/(?<=[.!?…;:])\s+/);
+  const chunks: string[] = [];
+  for (const part of rawParts) {
+    if (part.length <= 185) {
+      chunks.push(part);
+    } else {
+      const subParts = part.split(/(?<=,)\s+/);
+      let buf = '';
+      for (const s of subParts) {
+        if ((buf + ' ' + s).trim().length > 185 && buf) {
+          chunks.push(buf.trim());
+          buf = s;
+        } else {
+          buf = (buf + ' ' + s).trim();
+        }
+      }
+      if (buf) chunks.push(buf);
+    }
+  }
+  return chunks.filter(Boolean);
+}
+
+export function startBrowserVietnameseSpeech(
+  text: string,
+  opts: {
+    rate?: number;
+    onStart?: () => void;
+    onProgress?: (elapsedSec: number, estTotalSec: number) => void;
+    onEnd?: () => void;
+    onError?: (err: string) => void;
+  } = {}
+): () => void {
+  if (!isSpeechSynthesisSupported()) {
+    opts.onError?.('Trình duyệt hiện tại không hỗ trợ giọng đọc dự phòng.');
+    return () => {};
+  }
+
+  const chunks = splitSpeechSentences(text);
+  if (chunks.length === 0) {
+    opts.onEnd?.();
+    return () => {};
+  }
+
+  stopBrowserVietnameseSpeech();
+  const sessionId = ++activeSpeechSessionId;
+  const rate = Math.min(1.4, Math.max(0.8, opts.rate ?? 1.0));
+  const wordCount = text.trim().split(/\s+/).length;
+  const estTotalSec = Math.max(10, Math.round((wordCount / 2.6) / rate));
+  const startedAt = Date.now();
+
+  let timer: number | null = window.setInterval(() => {
+    if (sessionId !== activeSpeechSessionId) {
+      if (timer !== null) window.clearInterval(timer);
+      return;
+    }
+    const elapsed = (Date.now() - startedAt) / 1000;
+    opts.onProgress?.(Math.min(elapsed, estTotalSec), estTotalSec);
+  }, 250);
+
+  let idx = 0;
+  let notifiedStart = false;
+
+  const cleanup = () => {
+    if (timer !== null) {
+      window.clearInterval(timer);
+      timer = null;
+    }
+  };
+
+  const speakNext = () => {
+    if (sessionId !== activeSpeechSessionId) {
+      cleanup();
+      return;
+    }
+    if (idx >= chunks.length) {
+      cleanup();
+      opts.onProgress?.(estTotalSec, estTotalSec);
+      opts.onEnd?.();
+      return;
+    }
+
+    const utter = new SpeechSynthesisUtterance(chunks[idx]);
+    utter.lang = 'vi-VN';
+    utter.rate = rate;
+    utter.pitch = 1.0;
+    const viVoice = pickVietnameseSpeechVoice();
+    if (viVoice) utter.voice = viVoice;
+
+    utter.onstart = () => {
+      if (sessionId !== activeSpeechSessionId) return;
+      if (!notifiedStart) {
+        notifiedStart = true;
+        opts.onStart?.();
+      }
+    };
+    utter.onend = () => {
+      if (sessionId !== activeSpeechSessionId) return;
+      idx += 1;
+      speakNext();
+    };
+    utter.onerror = (ev) => {
+      if (sessionId !== activeSpeechSessionId) return;
+      if (ev.error === 'interrupted' || ev.error === 'canceled') return;
+      cleanup();
+      opts.onError?.('Không thể phát giọng đọc trình duyệt lúc này.');
+    };
+
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch {
+      cleanup();
+      opts.onError?.('Trình duyệt chặn phát giọng đọc tự động.');
+    }
+  };
+
+  speakNext();
+
+  return () => {
+    if (sessionId === activeSpeechSessionId) {
+      activeSpeechSessionId += 1;
+    }
+    cleanup();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  };
+}
+

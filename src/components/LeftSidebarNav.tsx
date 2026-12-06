@@ -10,7 +10,10 @@ import {
   Pin,
   UserPlus,
   UserCheck,
-  X
+  X,
+  GraduationCap,
+  Award,
+  BookOpen
 } from 'lucide-react';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -37,6 +40,8 @@ interface LeftSidebarNavProps {
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
   savedWeeksCount?: number;
+  educationLevel?: 'primary' | 'thcs' | 'thpt';
+  onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
 }
 
 export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
@@ -56,7 +61,9 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
   activeLayoutBlueprintName = null,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
-  savedWeeksCount = 0
+  savedWeeksCount = 0,
+  educationLevel = 'primary',
+  onChangeEducationLevel
 }) => {
   const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount), [imageCount]);
   const activeMeta =
@@ -92,6 +99,61 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
 
   const renderNavList = (isMobile: boolean) => (
     <nav aria-label="Điều hướng các phân hệ chức năng" className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-1">
+      {onChangeEducationLevel && (
+        <div className="pb-2.5 mb-2 border-b border-slate-200/80 space-y-1">
+          <p className="px-2 pb-0.5 text-[11px] font-bold text-slate-500">
+            Truy cập nhanh 3 cấp học
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeEducationLevel('primary');
+              if (isMobile) onCloseMobile();
+            }}
+            className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-left text-xs font-extrabold flex items-center gap-2 transition cursor-pointer ${
+              educationLevel === 'primary'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-50 hover:bg-blue-50 text-slate-800 border border-slate-200'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Tiểu học (Lớp 1–5 · CV 2345)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeEducationLevel('thcs');
+              if (isMobile) onCloseMobile();
+              else if (!isDesktopPinned && isDesktopOpen) onToggleDesktop();
+            }}
+            className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-left text-xs font-extrabold flex items-center gap-2 transition cursor-pointer ${
+              educationLevel === 'thcs'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-indigo-50/80 hover:bg-indigo-100 text-indigo-900 border border-indigo-200'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">THCS (Lớp 6–9 · CV 5512)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeEducationLevel('thpt');
+              if (isMobile) onCloseMobile();
+              else if (!isDesktopPinned && isDesktopOpen) onToggleDesktop();
+            }}
+            className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-left text-xs font-extrabold flex items-center gap-2 transition cursor-pointer ${
+              educationLevel === 'thpt'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-emerald-50/80 hover:bg-emerald-100 text-emerald-900 border border-emerald-200'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">THPT (Lớp 10–12 · CV 5512)</span>
+          </button>
+        </div>
+      )}
+
       {navTabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;

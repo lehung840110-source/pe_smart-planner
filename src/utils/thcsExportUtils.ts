@@ -5,6 +5,11 @@ import {
   getThcsElectiveSportMeta,
 } from '../data/thcsCurriculumData';
 import { stripLocationFromApprovalDate } from './academicCalendar';
+import {
+  DOCX_DOCUMENT_NAMESPACES,
+  DocxImageRegistry,
+  renderAttachmentsHtmlBlock,
+} from './docxImageEmbedHelper';
 
 function escHtml(text?: string): string {
   if (!text) return '';
@@ -179,6 +184,7 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
                     </tr>
                   </tbody>
                 </table>
+                ${renderAttachmentsHtmlBlock(act.attachments)}
               </div>
             `;
           }
@@ -197,6 +203,7 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
                 <div><strong>- Kết luận, nhận định:</strong> ${nlToBr(act.step4Conclude)}</div>
                 <div><em>- Tổ chức đội hình sân bãi:</em> ${nlToBr(act.formationNote)}</div>
               </div>
+              ${renderAttachmentsHtmlBlock(act.attachments)}
             </div>
           `;
         })
@@ -467,6 +474,7 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
   const schoolYear = settings.schoolYear || '2026 - 2027';
 
   const body: string[] = [];
+  const imageRegistry = new DocxImageRegistry();
 
   if (includeSchedule && scheduleRows.length > 0) {
     const hdrTwips = computeTwips([52, 48]);
@@ -551,7 +559,8 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
     body.push(wPageBreak());
   }
 
-  plans.forEach((plan, pIdx) => {
+  for (let pIdx = 0; pIdx < plans.length; pIdx++) {
+    const plan = plans[pIdx];
     if (pIdx > 0) body.push(wPageBreak());
     const sportMeta = getThcsElectiveSportMeta(plan.electiveSport);
     const effectiveDate = (dateRange || plan.dateRange || '').trim();
@@ -620,7 +629,7 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
     // III. TIẾN TRÌNH DẠY HỌC
     body.push(wText('III. TIẾN TRÌNH DẠY HỌC', { sizePt: 12.5, bold: true }, { spaceBeforePt: 6, spaceAfterPt: 3, keepNext: true }));
 
-    plan.activities.forEach((act) => {
+    for (const act of plan.activities) {
       body.push(
         wPara(
           wRun(act.title + ' ', { sizePt: 12, bold: true }) + wRun(`(${act.durationLabel})`, { sizePt: 11.5, italic: true }),
@@ -670,7 +679,12 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
         body.push(wLabelText('- Kết luận, nhận định:', act.step4Conclude, { leftIndentPt: 10 }));
         body.push(wLabelText('- Tổ chức đội hình sân bãi:', act.formationNote, { leftIndentPt: 10, italicLabel: true }));
       }
-    });
+
+      if (act.attachments && act.attachments.length > 0) {
+        const imgParagraphs = await imageRegistry.buildAttachmentsXml(act.attachments);
+        body.push(...imgParagraphs);
+      }
+    }
 
     // IV. ĐIỀU CHỈNH SAU BÀI DẠY
     body.push(wText('IV. ĐIỀU CHỈNH, RÚT KINH NGHIỆM SAU BÀI DẠY', { sizePt: 12.5, bold: true }, { spaceBeforePt: 8, spaceAfterPt: 3, keepNext: true }));
@@ -704,10 +718,14 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
         false
       )
     );
-  });
+  }
 
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
+
+  const imgContentTypes = imageRegistry.getContentTypeDefaultsXml();
+  const imgRels = imageRegistry.getRelationshipsXml();
+  imageRegistry.addMediaFilesToZip(zip);
 
   zip.file(
     '[Content_Types].xml',
@@ -715,7 +733,7 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+${imgContentTypes ? imgContentTypes + '\n' : ''}  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`
   );
@@ -758,13 +776,13 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`
+${imgRels ? imgRels + '\n' : ''}</Relationships>`
   );
 
   zip.file(
     'word/document.xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document ${DOCX_DOCUMENT_NAMESPACES}>
   <w:body>
     ${body.join('\n    ')}
     <w:sectPr>

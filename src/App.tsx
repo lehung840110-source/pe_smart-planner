@@ -104,7 +104,7 @@ import {
   clearImagesDB,
   safeLocalStorageSet
 } from './utils/db';
-import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X } from 'lucide-react';
+import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2 } from 'lucide-react';
 import { EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
 import {
   PlanVersionStore,
@@ -224,6 +224,11 @@ export default function App() {
   const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
   const [educationLevel, setEducationLevel] = useState<'primary' | 'thcs' | 'thpt'>(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const capParam = (params.get('cap') || window.location.hash.replace(/^#/, '') || '').toLowerCase();
+      if (capParam === 'thcs') return 'thcs';
+      if (capParam === 'thpt') return 'thpt';
+      if (capParam === 'primary' || capParam === 'tieuhoc' || capParam === 'th') return 'primary';
       const saved = window.localStorage.getItem('gdtc_education_level');
       if (saved === 'thcs' || saved === 'thpt') return saved;
       return 'primary';
@@ -236,6 +241,13 @@ export default function App() {
     setEducationLevel(nextLevel);
     try {
       window.localStorage.setItem('gdtc_education_level', nextLevel);
+      const url = new URL(window.location.href);
+      if (nextLevel === 'primary') {
+        url.searchParams.delete('cap');
+      } else {
+        url.searchParams.set('cap', nextLevel);
+      }
+      window.history.replaceState({}, '', url.toString());
     } catch {
       // ignore
     }
@@ -4093,6 +4105,17 @@ export default function App() {
             onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
             onOpenOerPlatformSearch={handleOpenOerSearchCallback}
             savedWeeksCount={savedLibraryWeeksCount}
+            educationLevel={educationLevel}
+            onChangeEducationLevel={(nextLevel) => {
+              handleChangeEducationLevel(nextLevel);
+              showToast(
+                nextLevel === 'thpt'
+                  ? 'Đã chuyển sang phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!'
+                  : nextLevel === 'thcs'
+                    ? 'Đã chuyển sang phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
+                    : 'Đã quay lại phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+              );
+            }}
           />
         )}
 
@@ -4103,6 +4126,102 @@ export default function App() {
               <div className="h-full w-1/2 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 animate-pulse rounded-r-full" />
             </div>
           )}
+
+          {/* Always-Visible Quick-Access 3-Level Menu Bar (Mobile + Desktop) */}
+          <div
+            role="navigation"
+            aria-label="Menu truy cập nhanh 3 cấp học GDTC"
+            className="mb-4 rounded-2xl bg-white border border-slate-200 px-3 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 no-print"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-xs font-extrabold text-slate-600 px-1 hidden sm:inline whitespace-nowrap">
+                Truy cập nhanh cấp học:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleChangeEducationLevel('primary');
+                  showToast('Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)');
+                }}
+                aria-pressed={educationLevel === 'primary'}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                  educationLevel === 'primary'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border border-slate-200'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Tiểu học (1–5)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleChangeEducationLevel('thcs');
+                  showToast('Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!');
+                }}
+                aria-pressed={educationLevel === 'thcs'}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                  educationLevel === 'thcs'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span>THCS (6–9 · CV 5512)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleChangeEducationLevel('thpt');
+                  showToast('Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!');
+                }}
+                aria-pressed={educationLevel === 'thpt'}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                  educationLevel === 'thpt'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5 shrink-0" />
+                <span>THPT (10–12 · CV 5512)</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  const shareUrl =
+                    educationLevel === 'primary'
+                      ? window.location.origin + window.location.pathname
+                      : `${window.location.origin}${window.location.pathname}?cap=${educationLevel}`;
+                  navigator.clipboard?.writeText(shareUrl);
+                  showToast(
+                    `Đã sao chép link vào thẳng ${
+                      educationLevel === 'thcs'
+                        ? 'GDTC THCS (6–9)'
+                        : educationLevel === 'thpt'
+                          ? 'GDTC THPT (10–12)'
+                          : 'GDTC Tiểu học (1–5)'
+                    }: ${shareUrl}`
+                  );
+                } catch {
+                  showToast('Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.');
+                }
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook"
+            >
+              <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>
+                {educationLevel === 'thcs'
+                  ? 'Copy link THCS'
+                  : educationLevel === 'thpt'
+                    ? 'Copy link THPT'
+                    : 'Copy link'}
+              </span>
+            </button>
+          </div>
 
           {educationLevel === 'thcs' ? (
             <div className="flex-1 flex flex-col">

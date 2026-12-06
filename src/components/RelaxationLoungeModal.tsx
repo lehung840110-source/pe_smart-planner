@@ -605,9 +605,13 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                     src="/assets/aistudio/smartplan_gdtc_pro_gioi_thieu_15413708.mp4"
                     poster={seasonMeta.bannerImage}
                     controls
+                    controlsList="nodownload noremoteplayback"
+                    disablePictureInPicture
+                    draggable={false}
+                    onContextMenu={(e) => e.preventDefault()}
                     playsInline
                     preload="metadata"
-                    className="w-full max-w-3xl aspect-video rounded-xl bg-black shadow-lg"
+                    className="w-full max-w-3xl aspect-video rounded-xl bg-black shadow-lg select-none"
                   >
                     Trình duyệt chưa hỗ trợ phát trực tiếp video MP4.
                   </video>

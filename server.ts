@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.js';
 import {
+  getChapterScriptVersion,
   getIntroAudioChapter,
   INTRO_AUDIO_SCRIPT_VERSION,
   IntroVoiceMode
@@ -389,7 +390,7 @@ async function getOrGenerateIntroWav(
   chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
   voiceMode: IntroVoiceMode
 ): Promise<{ wav: Buffer; cached: boolean }> {
-  const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+  const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
   const cachedWav = readCachedIntroWav(cacheKey);
   if (cachedWav) {
     return { wav: cachedWav, cached: true };
@@ -481,7 +482,7 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
       return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
     }
 
-    const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+    const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
     const cachedWav = readCachedIntroWav(cacheKey);
     if (cachedWav) {
       res.setHeader('Content-Type', 'application/octet-stream');
@@ -642,7 +643,7 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
     }
 
     if (cacheOnly) {
-      const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+      const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
       const cachedWav = readCachedIntroWav(cacheKey);
       if (!cachedWav) {
         return res.status(204).end();

@@ -6,7 +6,14 @@ export interface IntroDialogueTurn {
   text: string;
 }
 
-export type IntroChapterId = 'overview' | 'highlights' | 'quick_guide' | 'tips';
+export type IntroChapterId =
+  | 'overview'
+  | 'guide_primary'
+  | 'guide_thcs'
+  | 'guide_thpt'
+  | 'quick_guide'
+  | 'tips'
+  | 'highlights';
 
 export type TabGuideChapterId =
   | 'tab_scan'
@@ -17,6 +24,8 @@ export type TabGuideChapterId =
   | 'tab_export'
   | 'tab_template_lab'
   | 'tab_feedback'
+  | 'tab_thcs_studio'
+  | 'tab_thpt_studio'
   | 'demo-vuon-tho-teach'
   | 'demo-vuon-tho-teach-qh'
   | 'demo-vuon-tho-teach-qh2'
@@ -50,7 +59,18 @@ export interface TabAudioGuideChapter {
 
 export type AnyAudioGuideChapter = IntroAudioChapter | TabAudioGuideChapter;
 
-export const INTRO_AUDIO_SCRIPT_VERSION = 'v1';
+export const INTRO_AUDIO_SCRIPT_VERSION = 'v2';
+
+/**
+ * Keeps pre-saved v1 static audio clips for Demo lessons intact while
+ * serving freshly generated v2 detailed audio scripts for all 3-level guides.
+ */
+export function getChapterScriptVersion(chapterId: string): string {
+  if (chapterId.startsWith('demo-')) {
+    return 'v1';
+  }
+  return INTRO_AUDIO_SCRIPT_VERSION;
+}
 
 export const INTRO_VOICE_OPTIONS: Array<{
   id: IntroVoiceMode;
@@ -90,128 +110,237 @@ export const INTRO_AUDIO_CHAPTERS: IntroAudioChapter[] = [
   {
     id: 'overview',
     order: 1,
-    title: 'Giới thiệu tổng quan PE SmartPlan 2.0',
-    shortTitle: '1. Tổng quan',
-    estimatedDuration: '~35 giây',
-    summary: 'Mục tiêu xây dựng, tác giả và triết lý soạn giáo án chuẩn GDPT 2018.',
+    title: 'Tổng quan PE SmartPlan 2.0 — Đủ cả 3 cấp Tiểu học · THCS · THPT',
+    shortTitle: '1. Tổng quan 3 cấp',
+    estimatedDuration: '~75 giây',
+    summary: 'Toàn cảnh hệ sinh thái soạn giáo án GDTC 3 cấp học chuẩn GDPT 2018 & CV 5512, cách chuyển phân hệ chỉ với 1 chạm.',
     monologueText:
-      'Xin chào quý thầy cô đến với PE SmartPlan hai chấm không, trợ lý thiết kế kế hoạch bài dạy Giáo dục Thể chất thông minh do thầy Lê Quốc Hưng, giáo viên Trường Tiểu học và Trung học cơ sở Nghĩa Hiệp xây dựng. Ứng dụng giúp thầy cô giảm tới tám mươi phần trăm thời gian soạn bài mỗi tuần, nhưng vẫn bám sát hoàn toàn Chương trình Giáo dục Phổ thông hai nghìn không trăm mười tám và chuẩn Công văn năm năm một hai. Không chỉ điền sẵn theo khuôn mẫu lặp lại, hệ thống tự động phân tích từng động tác, trò chơi và bài tập thể lực, làm rõ mục tiêu năng lực, phân hóa ba mức độ đánh giá và giảm tải phù hợp cho học sinh khuyết tật.',
+      'Xin chào quý thầy cô đến với PE SmartPlan hai chấm không, trợ lý thiết kế kế hoạch bài dạy môn Giáo dục Thể chất thông minh do thầy Lê Quốc Hưng, giáo viên Trường Tiểu học và Trung học cơ sở Nghĩa Hiệp xây dựng. Ở phiên bản toàn diện hiện nay, ứng dụng đã hỗ trợ trọn vẹn cả ba cấp học phổ thông theo Chương trình Giáo dục Phổ thông hai nghìn không trăm mười tám: Phân hệ Tiểu học từ lớp một đến lớp năm chuẩn Công văn hai ba bốn lăm, Phân hệ Trung học cơ sở từ lớp sáu đến lớp chín chuẩn Công văn năm năm một hai, và Phân hệ Trung học phổ thông từ lớp mười đến lớp mười hai với năm môn thể thao tự chọn chuyên sâu. Ngay phía trên cùng màn hình và ở đầu thanh menu bên trái luôn có thanh Truy cập nhanh ba cấp học. Thầy cô chỉ cần bấm một chạm để chuyển giữa Tiểu học, Trung học cơ sở hoặc Trung học phổ thông, thậm chí có thể bấm nút Sao chép đường dẫn riêng để gửi trực tiếp phân hệ Trung học cơ sở hoặc Trung học phổ thông cho đồng nghiệp trong tổ chuyên môn. Điểm mạnh nhất của PE SmartPlan là mọi giáo án đều tự động nhảy đúng số tiết phân phối chương trình theo tuần học, đồng bộ ngày tháng thực hiện, cho phép chèn ảnh kỹ thuật, sơ đồ đội hình, sơ đồ sân đấu trực tiếp vào từng hoạt động, xuất tệp Word khổ A bốn sắc nét và tạo bộ Slide bài giảng tương tác trình chiếu trên lớp.',
     dialogueTurns: [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Chào thầy cô và chào Quốc Bảo! Hôm nay tụi mình sẽ giới thiệu nhanh PE SmartPlan hai chấm không, trợ lý soạn giáo án Giáo dục Thể chất rất được các thầy cô yêu thích.'
+        text: 'Xin chào quý thầy cô và chào Quốc Bảo! Hôm nay tụi mình sẽ hướng dẫn thật chi tiết PE SmartPlan hai chấm không phiên bản đầy đủ cả ba cấp học Tiểu học, Trung học cơ sở và Trung học phổ thông.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Đúng rồi Minh Anh. Ứng dụng này do thầy Lê Quốc Hưng, Trường Tiểu học và Trung học cơ sở Nghĩa Hiệp phát triển, giúp giáo viên tiết kiệm tới tám mươi phần trăm thời gian soạn bài mỗi tuần.'
+        text: 'Đúng rồi Minh Anh! Rất nhiều thầy cô dạy liên cấp hoặc dạy Trung học cơ sở, Trung học phổ thông trước đây hỏi cách vào nhanh phân hệ của cấp mình. Bây giờ ngay đầu trang và đầu menu bên trái đã có thanh Truy cập nhanh ba cấp học cực kỳ rõ ràng.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Điểm đặc biệt nhất là giáo án không hề lặp lại một mẫu cứng nhắc, mà phân tích sâu từng động tác, trò chơi và phân hóa rõ ba mức độ hoàn thành đúng tinh thần Công văn năm năm một hai.'
+        text: 'Thầy cô dạy Tiểu học chọn nút Tiểu học một đến năm chuẩn Công văn hai ba bốn lăm; dạy cấp hai chọn nút Trung học cơ sở sáu đến chín chuẩn Công văn năm năm một hai; dạy cấp ba chọn nút Trung học phổ thông mười đến mười hai là mở thẳng phòng soạn bài riêng.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Chuẩn luôn! Kể cả phần giảm tải cho học sinh hòa nhập và chiến lược sáu C lấy học sinh làm trung tâm cũng được lồng ghép cực kỳ tự nhiên và chuẩn mực.'
+        text: 'Thầy cô còn có thể bấm nút sao chép đường dẫn riêng của phân hệ Trung học cơ sở hay Trung học phổ thông gửi qua Zalo cho tổ chuyên môn, mở lên là vào thẳng đúng cấp học luôn.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Và ở cả ba cấp học đều có đầy đủ tự nhảy tiết phân phối chương trình ba mươi lăm tuần, chèn ảnh minh họa và sơ đồ đội hình, xuất tệp Word chuẩn A bốn và tạo Slide trình chiếu tương tác. Mời thầy cô nghe tiếp từng phân hệ ở các mục bên cạnh nhé!'
       }
     ]
   },
   {
-    id: 'highlights',
+    id: 'guide_primary',
     order: 2,
-    title: 'Điểm nổi bật & Tính năng đồng loạt 3 khối, 5 khối',
-    shortTitle: '2. Tính năng nổi bật',
-    estimatedDuration: '~40 giây',
-    summary: 'Tự nhảy tiết PPCT theo tuần, chọn sửa đồng loạt 3–5 khối, kho ảnh SGK và Studio sơ đồ.',
+    title: 'Hướng dẫn chi tiết Phân hệ Tiểu học (Lớp 1–5 · CV 2345)',
+    shortTitle: '2. Cấp Tiểu học (1–5)',
+    estimatedDuration: '~85 giây',
+    summary: 'Quy trình đầy đủ từng bước cho giáo viên Tiểu học: chọn tuần, sinh đồng loạt 3–5 khối, chèn tranh SGK & sơ đồ, xuất Word và Slide.',
     monologueText:
-      'PE SmartPlan hai chấm không tích hợp trọn bộ phân phối chương trình ba mươi lăm tuần cho cả năm khối từ khối một đến khối năm. Khi thầy cô đổi tuần học, hệ thống tự động nhảy chính xác số tiết phân phối chương trình, tên bài sách giáo khoa và địa chỉ tích hợp tương ứng. Đặc biệt, thầy cô có thể chọn và sửa đồng loạt nhóm ba khối hoặc cả năm khối chỉ trong một thao tác, từ sinh giáo án, chỉnh sửa mục khởi động, hồi tĩnh, cho tới tìm và thay thế nội dung trên toàn bộ mười tiết trong tuần. Ngoài ra, ứng dụng còn có hơn ba trăm ảnh kỹ thuật sách giáo khoa chuẩn, Studio tự vẽ sơ đồ đội hình trực quan và thư viện lưu trữ giáo án ba mươi lăm tuần.',
+      'Mời quý thầy cô cấp Tiểu học cùng đi qua quy trình soạn giáo án trọn tuần từ lớp một đến lớp năm chỉ trong vài phút. Bước một, thầy cô bấm vào thanh Truy cập nhanh chọn Phân hệ Tiểu học, sau đó nhấn biểu tượng Bánh răng cài đặt ở góc trên cùng để nhập một lần duy nhất tên trường, họ tên giáo viên, tổ chuyên môn, tên hiệu trưởng và tổ trưởng duyệt bài. Thông tin này sẽ tự động điền vào mọi giáo án suốt cả năm học. Bước hai, thầy cô mở Tab năm Sinh Giáo Án Tuần Mới. Tại thanh trên cùng, chọn Tuần học từ tuần một đến tuần ba mươi lăm; ngay lập tức ứng dụng sẽ tự động nhảy chính xác số tiết phân phối chương trình, ngày tháng thực hiện, tên bài sách giáo khoa và địa chỉ tích hợp cho cả năm khối. Thầy cô tick nhanh nhóm ba khối hoặc cả năm khối mình phụ trách rồi bấm nút Sinh đồng loạt. Hệ thống sẽ tạo đủ bảng bốn cột kèm phân hóa ba mức độ đánh giá, giảm tải cho học sinh hòa nhập, tranh kỹ thuật và sơ đồ đội hình chuẩn. Bước ba, nếu muốn cắt thêm ảnh từ sách giáo khoa điện tử, thầy cô mở Tab một Quét sách giáo khoa hoặc Tab hai Thư viện ảnh. Bước bốn, chuyển sang Tab sáu Xem trước và Xuất in: thầy cô có thể bấm thẳng vào từng ô để sửa câu chữ, bấm đổi ảnh kỹ thuật hoặc mở Studio tự vẽ sơ đồ đội hình, kiểm tra bảng Kế hoạch tuần bảy cột, rồi bấm Lưu vào Thư viện ba mươi lăm tuần. Cuối cùng, bấm Xuất tệp Word khổ A bốn nộp ký duyệt, hoặc bấm Tạo Slide tương tác Pê Pê Tê Ích để trình chiếu trực quan bảy mươi lăm phần trăm kênh hình cho học sinh khi dạy trời mưa trong lớp học.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bây giờ tụi mình hướng dẫn chi tiết cho quý thầy cô cấp Tiểu học từ lớp một đến lớp năm nhé Quốc Bảo! Mới vào lần đầu thầy cô nên làm gì trước tiên?'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Bước một rất đơn giản: thầy cô bấm nút Cài đặt trường học ở góc trên để điền sẵn tên trường, tên thầy cô và tên người ký duyệt một lần duy nhất. Từ đó về sau không cần gõ lại nữa.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Sang bước hai, thầy cô vào Tab năm Sinh Giáo Án Tuần Mới, chọn Tuần học cần dạy. Ứng dụng tự nhảy đúng tiết phân phối chương trình, ngày tháng thực hiện và tên bài sách giáo khoa cho cả năm khối.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thầy cô tick nhanh nhóm ba khối hoặc cả năm khối rồi bấm Sinh đồng loạt. Chỉ vài giây là ra trọn bộ giáo án bốn cột kèm tranh kỹ thuật, sơ đồ đội hình và nội dung giảm tải hòa nhập.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Sang bước ba ở Tab sáu Xem và In Word, thầy cô có thể sửa trực tiếp trên bản xem trước, bấm đổi ảnh hay vẽ sơ đồ đội hình mới, kiểm tra bảng kế hoạch tuần bảy cột rồi bấm Lưu tuần và Xuất file Word khổ A bốn.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Đặc biệt nhớ thử nút Tạo Slide tương tác ngay trên Tab sáu nhé thầy cô! Bản Tiểu học ưu tiên bảy mươi lăm phần trăm kênh hình sinh động, cực kỳ tuyệt vời khi dạy trong lớp học những ngày trời mưa.'
+      }
+    ]
+  },
+  {
+    id: 'guide_thcs',
+    order: 3,
+    title: 'Hướng dẫn chi tiết Phân hệ THCS (Lớp 6–9 · CV 5512)',
+    shortTitle: '3. Cấp THCS (6–9)',
+    estimatedDuration: '~85 giây',
+    summary: 'Hướng dẫn từng bước cho giáo viên THCS: chọn khối 6–9, môn tự chọn, KHT tuần, chèn ảnh & sơ đồ sân đấu, xuất Word CV 5512 và Slide.',
+    monologueText:
+      'Xin chào quý thầy cô cấp Trung học cơ sở! Để soạn kế hoạch bài dạy chuẩn Công văn năm năm một hai cho bốn khối lớp sáu, bảy, tám, chín theo bộ sách Kết nối tri thức, thầy cô làm theo năm bước rất rõ ràng sau đây. Bước một, ở thanh Truy cập nhanh phía trên cùng màn hình, thầy cô bấm chọn nút THCS Lớp sáu đến chín. Bước hai, tại thanh điều khiển phía trên, chọn Khối lớp từ lớp sáu đến lớp chín, chọn Tuần học từ tuần một đến tuần ba mươi lăm, chọn Tiết một hoặc Tiết hai trong tuần và chọn Môn thể thao tự chọn học kì hai gồm Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu. Ngay bên dưới, thầy cô có thể nhập Tên trường Trung học cơ sở và kiểm tra Thời gian thực hiện tự động đồng bộ theo tuần học. Bước ba, nếu muốn rà soát hoặc chỉnh sửa tiến trình dạy học, thầy cô bấm nút Chỉnh sửa giáo án, hoặc ngay trên bản xem trước A bốn cũng có thể bấm nút Chèn Ảnh và Sơ đồ ở bất kỳ hoạt động nào từ Hoạt động một đến Hoạt động bốn. Cửa sổ chọn hình cho phép tải ảnh kỹ thuật từ máy tính, chọn từ kho Sơ đồ đội hình chuẩn giống như Tiểu học, hoặc chọn ngay mười hai Sơ đồ sân đấu và kỹ thuật chuyên dụng như sân Cầu lông, Bóng đá, Bóng rổ, Đá cầu, đường chạy cự li ngắn và hố nhảy xa. Bước bốn, chuyển sang thẻ Kế hoạch Tuần bảy cột để tự động sinh lịch giảng dạy hoặc tải lên tệp kế hoạch tuần sẵn có của thầy cô. Bước năm, chọn bố cục Chuẩn Công văn năm năm một hai hoặc Kẻ bảng hai cột, rồi bấm Tải tệp Word Đốc Ích từng tiết, Tải trọn gói cả tuần nhiều khối hoặc bấm Tạo Slide tương tác Pê Pê Tê Ích trình chiếu ngay trên lớp.',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Giáo viên thể chất tiểu học thường phải dạy cùng lúc ba khối, thậm chí cả năm khối. Vậy PE SmartPlan hai chấm không xử lý chuyện này ra sao hả Minh Anh?'
+        text: 'Rất nhiều thầy cô cấp Trung học cơ sở đang quan tâm phân hệ lớp sáu đến lớp chín chuẩn Công văn năm năm một hai. Minh Anh hướng dẫn thật rõ từng bước cho thầy cô nhé!'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Rất gọn luôn Quốc Bảo! Chỉ cần chọn tuần học, ứng dụng sẽ tự động nhảy đúng số tiết phân phối chương trình và tên bài sách giáo khoa cho tất cả các khối.'
+        text: 'Vâng ạ! Bước một, thầy cô bấm ngay nút THCS Lớp sáu đến chín trên thanh truy cập nhanh màu xanh tím ở đầu trang hoặc đầu menu bên trái.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Và mình còn thấy có chế độ chọn sửa đồng loạt cho ba khối hoặc cả năm khối mà không cần bấm từng khối riêng lẻ nữa.'
+        text: 'Vào trong rồi, bước hai thầy cô chọn Khối lớp sáu, bảy, tám hoặc chín, chọn Tuần học từ một đến ba mươi lăm, chọn Tiết một hay Tiết hai và chọn Môn thể thao tự chọn là Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Chính xác! Thầy cô chỉ cần một cú bấm để sinh đồng loạt, chèn nội dung khởi động hay hồi tĩnh chung, gắn hơn ba trăm ảnh kỹ thuật và vẽ sơ đồ đội hình ngay trong ứng dụng.'
+        text: 'Bước ba là tính năng mới rất hay mà thầy cô mong đợi: ở cả bốn hoạt động Mở đầu, Hình thành kiến thức, Luyện tập và Vận dụng, thầy cô bấm nút Chèn Ảnh và Sơ đồ để gắn ảnh từ máy tính, sơ đồ đội hình chuẩn giống Tiểu học hoặc sơ đồ sân đấu, đường chạy, hố nhảy xa trực tiếp vào giáo án.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Sang bước bốn, thầy cô mở thẻ Kế hoạch tuần bảy cột để kiểm tra lịch dạy các lớp, đồng bộ ngày tháng và tích chọn các khối muốn gộp thành một bộ hồ sơ tuần.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Cuối cùng là bước năm: chọn bố cục Chuẩn Công văn năm năm một hai hay dạng Bảng hai cột, rồi bấm Tải tệp Word Đốc Ích có nhúng sẵn đầy đủ ảnh và sơ đồ, hoặc bấm Tạo Slide tương tác để giảng dạy trực quan trên máy chiếu!'
+      }
+    ]
+  },
+  {
+    id: 'guide_thpt',
+    order: 4,
+    title: 'Hướng dẫn chi tiết Phân hệ THPT (Lớp 10–12 · 5 Môn Tự Chọn)',
+    shortTitle: '4. Cấp THPT (10–12)',
+    estimatedDuration: '~85 giây',
+    summary: 'Hướng dẫn đầy đủ cho giáo viên THPT: chọn 5 môn thể thao tự chọn, khối 10–12, chèn ảnh/sơ đồ chiến thuật, KHT tuần, xuất Word & Slide.',
+    monologueText:
+      'Chào mừng quý thầy cô cấp Trung học phổ thông đến với Phòng soạn Kế hoạch bài dạy lớp mười, mười một và mười hai chuẩn Công văn năm năm một hai! Thầy cô thao tác theo năm bước mạch lạc sau đây. Bước một, bấm nút THPT Lớp mười đến mười hai trên thanh Truy cập nhanh màu xanh ngọc ở đầu màn hình. Bước hai, chọn một trong năm môn thể thao tự chọn theo bộ sách Kết nối tri thức gồm Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu. Tiếp đó, chọn Khối lớp mười, mười một hay mười hai, chọn Tuần học từ một đến ba mươi lăm và chọn Tiết một hoặc Tiết hai để hệ thống tự động tải trọn bộ bốn hoạt động Công văn năm năm một hai chi tiết về kỹ thuật, chiến thuật, lượng vận động và sai lầm thường mắc. Bước ba, ngay trong từng hoạt động trên bản xem trước hoặc khi bật Chỉnh sửa, thầy cô bấm nút Chèn Ảnh và Sơ đồ để gắn ảnh chụp động tác từ máy tính, chọn sơ đồ đội hình chuẩn hoặc chèn sơ đồ sân Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, Đá cầu để học sinh dễ hình dung cự li di chuyển và đội hình chiến thuật. Bước bốn, mở thẻ Kế hoạch tuần bảy cột để sinh lịch dạy theo lớp học, điều chỉnh ngày tháng đồng bộ hoặc tải tệp kế hoạch tuần của trường lên. Bước năm, bấm Tải tệp Word Đốc Ích từng tiết hoặc Tải trọn tuần gộp nhiều khối chuẩn khổ A bốn kèm trọn bộ hình ảnh và sơ đồ nhúng sắc nét, hoặc bấm Tạo Slide tương tác Pê Pê Tê Ích với tỷ lệ bốn mươi phần trăm sơ đồ kỹ thuật và sáu mươi phần trăm phân tích chuyên sâu phù hợp lứa tuổi học sinh Trung học phổ thông.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Tiếp theo là hướng dẫn chi tiết dành riêng cho quý thầy cô cấp Trung học phổ thông lớp mười, mười một và mười hai. Quốc Bảo giới thiệu quy trình năm bước thật dễ nhớ nhé!'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Rất sẵn sàng! Bước một, thầy cô bấm vào nút THPT Lớp mười đến mười hai màu xanh ngọc ở thanh Truy cập nhanh phía trên cùng hoặc đầu thanh menu bên trái.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bước hai, thầy cô chọn đúng Môn thể thao tự chọn đang giảng dạy trong năm môn: Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu; rồi chọn Khối mười, mười một hay mười hai và Tuần học từ một đến ba mươi lăm.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Hệ thống sẽ tự động nạp đầy đủ tiến trình bốn hoạt động Công văn năm năm một hai với phân tích kỹ chiến thuật, định lượng vận động và các lỗi sai thường gặp rất sát thực tế sân tập.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Ở bước ba, thầy cô có thể bấm ngay nút Chèn Ảnh và Sơ đồ trong từng hoạt động để thêm hình ảnh kỹ thuật từ máy tính, sơ đồ đội hình hoặc sơ đồ sân thi đấu chuyên biệt vào thẳng giáo án.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Và bước bốn, bước năm: kiểm tra thẻ Kế hoạch tuần bảy cột, bấm Tải tệp Word Đốc Ích chuẩn A bốn có sẵn ảnh sơ đồ, hoặc mở Studio Tạo Slide tương tác Pê Pê Tê Ích để trình chiếu phân tích chiến thuật ngay tại lớp!'
       }
     ]
   },
   {
     id: 'quick_guide',
-    order: 3,
-    title: 'Hướng dẫn nhanh 5 bước soạn và xuất giáo án',
-    shortTitle: '3. Hướng dẫn 5 bước',
-    estimatedDuration: '~45 giây',
-    summary: 'Quy trình 5 bước khép kín từ chọn tuần, sinh đồng loạt đến xuất file Word chuẩn A4.',
+    order: 5,
+    title: 'Hướng dẫn Chèn Ảnh, Sơ đồ Đội hình & Tạo Slide Tương tác (.PPTX)',
+    shortTitle: '5. Ảnh · Sơ đồ · Slide',
+    estimatedDuration: '~75 giây',
+    summary: 'Cách chèn tranh kỹ thuật, sơ đồ đội hình chuẩn cho cả 3 cấp và xuất bài trình chiếu PowerPoint (.PPTX) chuẩn kênh hình/kênh chữ.',
     monologueText:
-      'Để soạn xong trọn bộ giáo án tuần chỉ trong vài phút, thầy cô thực hiện theo năm bước đơn giản sau. Bước một: Mở thẻ Sinh Giáo Án, chọn tuần học cần soạn và tick nhanh nhóm ba khối hoặc cả năm khối. Bước hai: Bấm Sinh đồng loạt để hệ thống tự tạo đầy đủ bốn cột hoạt động kèm tranh kỹ thuật và sơ đồ đội hình chuẩn sách giáo khoa. Bước ba: Nếu muốn bổ sung hình ảnh riêng, thầy cô vào thẻ Quét sách giáo khoa điện tử để khoanh cắt ảnh hoặc mở Studio vẽ sơ đồ đội hình. Bước bốn: Chuyển sang thẻ Xem trước và Xuất in để kiểm tra bảng lịch giảng dạy bảy cột, rà soát địa chỉ tích hợp và chỉnh sửa trực tiếp nếu cần. Bước năm: Bấm Lưu tuần và Xuất tệp Word hoặc in Pê Đê Ép khổ A bốn sắc nét để nộp Ban giám hiệu ký duyệt.',
+      'Điểm nâng cấp đắt giá nhất giúp giáo án và tiết dạy của thầy cô trở nên trực quan, sinh động chính là bộ công cụ Chèn Ảnh, Sơ đồ và Tạo Slide tương tác áp dụng đồng bộ cho cả ba cấp học. Thứ nhất, về chèn hình ảnh và sơ đồ vào giáo án: ở cấp Tiểu học, thầy cô có sẵn hơn ba trăm ảnh kỹ thuật sách giáo khoa, công cụ Quét cắt ảnh ở Tab một và Studio tự vẽ sơ đồ đội hình kéo thả. Ở cấp Trung học cơ sở và Trung học phổ thông, ngay tại mỗi hoạt động từ Hoạt động một đến Hoạt động bốn đều có nút Chèn Ảnh và Sơ đồ: thầy cô bấm vào sẽ có ba kho tài nguyên gồm Tải ảnh từ máy tính, Kho sơ đồ đội hình chuẩn và tự vẽ giống Tiểu học, cùng mười hai Sơ đồ sân đấu, đường chạy, hố nhảy xa, nhảy cao. Mọi hình ảnh và sơ đồ thầy cô chèn vào đều được tự động căn giữa, kèm chú thích và nhúng thẳng vào tệp Word Đốc Ích cũng như bản in Pê Đê Ép. Thứ hai, về Studio Tạo Slide bài giảng tương tác: tại Tab sáu Tiểu học hoặc ngay thanh tiêu đề của Trung học cơ sở và Trung học phổ thông, thầy cô bấm nút Slide Tương Tác. Ứng dụng sẽ tự động thiết kế bộ slide tám đến chín trang có tỷ lệ kênh hình và kênh chữ phù hợp từng cấp học, có sẵn đồng hồ đếm ngược vận động, câu hỏi trắc nghiệm tương tác trên lớp và nút Tải về tệp PowerPoint Pê Pê Tê Ích chuẩn mười sáu chia chín mở mượt trên mọi máy chiếu.',
     dialogueTurns: [
       {
-        speaker: 'MinhAnh',
-        speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Bây giờ tụi mình đi nhanh năm bước thực hành để thầy cô làm chủ ứng dụng ngay lần đầu nhé! Bước một là mở thẻ Sinh Giáo Án, chọn tuần học và nhóm ba khối hoặc năm khối.'
-      },
-      {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Sang bước hai, thầy cô chỉ việc bấm nút Sinh đồng loạt. Hệ thống sẽ tự điền chuẩn bảng bốn cột, gắn ảnh động tác và sơ đồ đội hình phù hợp từng khối lớp.'
+        text: 'Nhiều thầy cô nhắn hỏi: bây giờ cấp Trung học cơ sở và Trung học phổ thông đã chèn được ảnh và sơ đồ đội hình giống Tiểu học chưa Minh Anh?'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Còn bước ba thì sao nhỉ? Nếu thầy cô muốn thêm tranh minh họa riêng, chỉ cần mở thẻ Quét sách giáo khoa để khoanh vùng cắt ảnh hoặc vào Studio sơ đồ để kéo thả.'
+        text: 'Đã hỗ trợ đầy đủ rồi Quốc Bảo ơi! Ngay trong từng hoạt động của giáo án cấp hai và cấp ba đều có nút Chèn Ảnh và Sơ đồ chỉ với một chạm.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Cuối cùng là bước bốn và bước năm: qua thẻ Xem trước để rà soát lịch tuần bảy cột, sửa nhanh trực tiếp rồi bấm xuất file Word khổ A bốn là sẵn sàng in nộp ký duyệt ngay!'
+        text: 'Khi bấm vào đó thầy cô chọn được cả ba nguồn: tải ảnh động tác trực tiếp từ máy tính, lấy kho Sơ đồ đội hình chuẩn giống Tiểu học, hoặc chọn sơ đồ sân Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, đường chạy và hố nhảy xa.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Tất cả hình ảnh và sơ đồ thầy cô chèn sẽ hiển thị ngay trên bản xem trước và được nhúng sắc nét vào tệp Word Đốc Ích khi tải về.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Ngoài ra, ở cả ba cấp đều có nút Slide Tương Tác để tạo bài trình chiếu trực quan theo đúng lứa tuổi, có đồng hồ bấm giờ tập luyện, câu hỏi kiểm tra nhanh và tải thẳng tệp PowerPoint Pê Pê Tê Ích về dạy trong lớp!'
       }
     ]
   },
   {
     id: 'tips',
-    order: 4,
-    title: 'Mẹo thao tác nhanh và lưu trữ an toàn',
-    shortTitle: '4. Mẹo sử dụng',
-    estimatedDuration: '~30 giây',
-    summary: 'Lưu nháp tự động, lịch sử phiên bản, thu gọn banner và tải cẩm nang PDF.',
+    order: 6,
+    title: 'Mẹo đồng bộ ngày tháng, dạy trời mưa & lưu trữ an toàn',
+    shortTitle: '6. Mẹo dùng hiệu quả',
+    estimatedDuration: '~65 giây',
+    summary: 'Tự động lưu nháp, sao lưu JSON giữa máy tính và điện thoại, chế độ dạy trong lớp khi trời mưa và cách chia sẻ link nhanh.',
     monologueText:
-      'Một vài mẹo nhỏ giúp thầy cô làm việc thật thảnh thơi trên PE SmartPlan hai chấm không. Mọi chỉnh sửa của thầy cô đều được tự động lưu nháp và ghi lại trong Lịch sử phiên bản, nên thầy cô luôn có thể khôi phục bản hoàn hảo nhất bất cứ lúc nào. Khi cần không gian soạn bài rộng rãi hơn, hãy bấm nút Ẩn bảng tiêu đề ở góc trên. Thầy cô cũng có thể tải trọn bộ Cẩm nang hướng dẫn sử dụng bản Pê Đê Ép ngay trên trang này hoặc dùng nút sao lưu để đồng bộ dữ liệu an toàn giữa máy tính và điện thoại. Chúc quý thầy cô có những giờ dạy Giáo dục Thể chất thật hào hứng và hiệu quả!',
+      'Để thầy cô sử dụng PE SmartPlan hai chấm không thật nhàn và không bao giờ lo mất dữ liệu, xin gửi tới thầy cô năm mẹo thực chiến sau đây. Mẹo một: mọi chỉnh sửa giáo án, hình ảnh và sơ đồ ở cả Tiểu học, Trung học cơ sở và Trung học phổ thông đều được tự động lưu nháp ngay trên trình duyệt, kèm Lịch sử phiên bản để thầy cô khôi phục bản trước bất cứ lúc nào. Mẹo hai: khi cần chuyển dữ liệu giữa máy tính ở trường và máy tính ở nhà, hãy dùng nút Sao lưu và Khôi phục ở thanh bên trái để tải tệp dự phòng cực nhẹ. Mẹo ba: ngày tháng thực hiện và ngày ký duyệt luôn tự động đồng bộ chính xác theo tuần học từ tuần một đến tuần ba mươi lăm, thầy cô chỉ cần đổi tuần là toàn bộ ngày tháng tự cập nhật, không còn cảnh sửa tay từng trang. Mẹo bốn: gặp ngày trời mưa không thể ra sân tập, thầy cô hãy bật ngay nút Tạo Slide tương tác hoặc xem bài mẫu Dạy trong lớp trời mưa ngay trên trang Giới thiệu để học sinh vẫn nắm chắc kỹ thuật và hào hứng vận động tại chỗ. Mẹo năm: nếu tổ chuyên môn có giáo viên dạy cấp hai hoặc cấp ba, thầy cô bấm nút Sao chép link THCS hoặc link THPT ở thanh đầu trang gửi qua tin nhắn để đồng nghiệp vào thẳng đúng phân hệ. Chúc quý thầy cô một năm học thật nhiều sức khỏe và có những giờ lên lớp đầy năng lượng!',
     dialogueTurns: [
       {
-        speaker: 'QuocBao',
-        speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Trước khi kết thúc, tụi mình chia sẻ thêm vài mẹo nhỏ để thầy cô thao tác thật nhàn nhé. Đầu tiên là đừng lo mất bài, vì ứng dụng tự động lưu nháp và lưu cả lịch sử phiên bản.'
-      },
-      {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Thêm nữa, nếu muốn màn hình rộng rãi hơn lúc chỉnh sửa bảng giáo án, thầy cô cứ bấm nút ẩn banner phía trên và mở menu công cụ gọn bên cạnh.'
+        text: 'Cuối cùng, tụi mình mách thầy cô vài mẹo nhỏ nhưng cực kỳ hữu ích khi dùng PE SmartPlan suốt cả năm học nhé!'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Thầy cô cũng có thể tải bản Pê Đê Ép Cẩm nang hướng dẫn chi tiết ngay bên dưới để xem lại bất cứ lúc nào.'
+        text: 'Mẹo đầu tiên là về lưu dữ liệu: mọi nội dung và hình ảnh thầy cô chỉnh sửa ở cả ba cấp học đều tự động lưu nháp ngay trên máy. Khi cần đổi máy tính, thầy cô dùng nút Sao lưu và Khôi phục ở menu bên trái là mang đi trọn bộ.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Chúc quý thầy cô soạn giáo án thật nhanh, thật chuẩn và luôn có những tiết học Giáo dục Thể chất tràn đầy năng lượng!'
+        text: 'Mẹo thứ hai là đồng bộ ngày tháng: chỉ cần chọn đúng Tuần học từ một đến ba mươi lăm là ngày thực hiện và ngày ký duyệt tự động nhảy khớp hết từ Kế hoạch tuần tới từng giáo án.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Mẹo thứ ba là những hôm trời mưa không ra sân được, thầy cô mở ngay Studio Slide Tương Tác hoặc bấm xem ví dụ bài dạy trời mưa để tổ chức giờ học sinh động ngay trong phòng học.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Chúc quý thầy cô cả ba cấp Tiểu học, Trung học cơ sở và Trung học phổ thông soạn bài thật nhanh, thật chuẩn và luôn có những tiết Giáo dục Thể chất tràn đầy niềm vui!'
       }
     ]
   }
@@ -222,32 +351,37 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_scan',
     tabId: 'tab-scan',
     stepNumber: '1',
-    title: 'Hướng dẫn thao tác Tab 1: Quét & Bóc Tách Ảnh SGK',
+    title: 'Hướng dẫn chi tiết Tab 1: Quét & Bóc Tách Ảnh SGK',
     shortTitle: 'Tab 1 · Quét SGK',
-    estimatedDuration: '~35 giây',
-    summary: 'Tải file PDF/ảnh sách giáo khoa, khoanh vùng cắt động tác và phân đúng 6 nhóm ảnh.',
+    estimatedDuration: '~70 giây',
+    summary: 'Tải file PDF/ảnh sách giáo khoa, khoanh vùng cắt động tác, làm sạch nền và phân đúng 6 nhóm ảnh để tự ghép vào giáo án.',
     monologueText:
-      'Chào thầy cô đến với Tab một, Quét và Bóc tách ảnh sách giáo khoa. Để bổ sung tranh minh họa mới, thầy cô làm theo ba bước gọn nhẹ sau. Bước một: Bấm chọn tệp Pê Đê Ép sách giáo khoa điện tử hoặc tải ảnh trang sách lên màn hình. Bước hai: Dùng chuột hoặc ngón tay khoanh trực tiếp khung hình động tác cần lấy, sau đó đặt tên động tác và chọn đúng khối lớp cùng phân loại trong sáu thư mục như Khởi động, Hình thành kiến thức, Luyện tập, Trò chơi hay Hồi tĩnh. Bước ba: Bấm lưu vào kho ảnh, hoặc dùng nút làm sạch nền thông minh để ảnh sắc nét trước khi tự động gắn vào giáo án.',
+      'Chào thầy cô đến với Tab một, Quét và Bóc tách ảnh sách giáo khoa điện tử. Khi thầy cô muốn bổ sung thêm hình ảnh động tác chuẩn từ sách giáo khoa mới hoặc tài liệu riêng của nhà trường, hãy thao tác theo bốn bước chi tiết sau đây. Bước một: Bấm nút Chọn tệp Pê Đê Ép sách giáo khoa hoặc tải trực tiếp trang ảnh chụp từ máy tính, điện thoại lên khung hiển thị; nếu là tệp Pê Đê Ép nhiều trang, thầy cô dùng nút chuyển trang để tới đúng trang chứa động tác cần lấy. Bước hai: Dùng chuột hoặc ngón tay kéo khung chữ nhật khoanh thật gọn đúng hình minh họa động tác, tránh cắt dính chữ thừa xung quanh. Bước ba: Ở khung thông tin bên cạnh, đặt tên động tác rõ ràng, chọn đúng Khối lớp từ lớp một đến lớp năm và chọn chính xác một trong sáu nhóm thư mục gồm Khởi động, Hình thành kiến thức, Luyện tập, Trò chơi vận động, Hồi tĩnh hoặc Sơ đồ. Bước bốn: Nếu ảnh chụp bị hơi tối nền, thầy cô bấm nút Làm sạch nền để ảnh sáng trắng như tranh in, sau đó bấm Lưu vào Thư viện ảnh. Ngay lập tức tranh mới sẽ xuất hiện ở Tab hai và tự động được ưu tiên gợi ý khi thầy cô sinh giáo án ở Tab năm.',
     dialogueTurns: [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Chào thầy cô! Ở Tab một Quét sách giáo khoa này, nếu muốn tự cắt thêm tranh động tác riêng thì thao tác ra sao hả Quốc Bảo?'
+        text: 'Chào thầy cô! Ở Tab một Quét sách giáo khoa này, nếu thầy cô muốn tự cắt thêm tranh động tác sắc nét để chèn vào giáo án thì làm từng bước ra sao hả Quốc Bảo?'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Rất đơn giản Minh Anh! Bước một, thầy cô tải trang ảnh hoặc file Pê Đê Ép sách giáo khoa lên. Bước hai, kéo khung khoanh đúng hình động tác muốn cắt.'
+        text: 'Rất dễ thao tác luôn Minh Anh! Bước một, thầy cô bấm tải tệp Pê Đê Ép sách giáo khoa điện tử hoặc ảnh chụp trang sách lên, rồi lật tới đúng trang có hình động tác cần cắt.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Nhớ chọn đúng khối lớp và một trong sáu nhóm phân loại như Khởi động, Luyện tập hay Trò chơi để lúc sinh giáo án hệ thống ghép chuẩn xác nhé thầy cô.'
+        text: 'Bước hai, dùng chuột kéo khung khoanh gọn xung quanh hình động tác. Mẹo nhỏ là thầy cô khoanh sát hình để khi chèn vào bảng giáo án Word hình hiện to và rõ nhất.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Cuối cùng bấm Lưu ảnh là tranh sẽ vào thẳng Thư viện ảnh, sẵn sàng chèn vào mọi tiết dạy luôn!'
+        text: 'Bước ba, đặt tên động tác dễ nhớ, chọn đúng Khối lớp và một trong sáu nhóm hoạt động như Khởi động, Hình thành kiến thức, Luyện tập hay Trò chơi để hệ thống tự nhận diện chuẩn xác.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Cuối cùng ở bước bốn, thầy cô có thể bấm Làm sạch nền cho tranh sáng đẹp rồi bấm Lưu ảnh. Tranh sẽ vào thẳng Tab hai Thư viện ảnh và sẵn sàng gắn vào mọi tiết dạy!'
       }
     ]
   },
@@ -255,32 +389,37 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_img_library',
     tabId: 'tab-img-library',
     stepNumber: '2',
-    title: 'Hướng dẫn thao tác Tab 2: Thư Viện Ảnh SGK',
+    title: 'Hướng dẫn chi tiết Tab 2: Thư Viện Ảnh SGK & Quản Lý Kho Tranh',
     shortTitle: 'Tab 2 · Thư viện Ảnh',
-    estimatedDuration: '~35 giây',
-    summary: 'Lọc ảnh theo khối lớp và phân mục, tìm kiếm nhanh, tải ảnh mới hoặc dọn ảnh thừa.',
+    estimatedDuration: '~70 giây',
+    summary: 'Lọc hơn 300 ảnh theo khối lớp và phân mục, tìm kiếm theo từ khóa, tải ảnh mới, sửa thẻ phân loại và đồng bộ sang giáo án.',
     monologueText:
-      'Đây là Tab hai, Thư viện ảnh sách giáo khoa với hơn ba trăm hình ảnh kỹ thuật chuẩn đã phân sẵn cho năm khối. Để tìm ảnh nhanh, thầy cô chọn bộ lọc theo Khối lớp từ Khối một đến Khối năm, lọc theo nhóm hoạt động hoặc gõ tên động tác vào ô tìm kiếm phía trên. Thầy cô có thể bấm tải lên ảnh mới từ máy tính, điện thoại, chỉnh sửa lại tên gọi và thẻ phân loại, hoặc xóa những ảnh không dùng nữa. Mọi ảnh thầy cô thêm vào đây đều được lưu an toàn và tự động gợi ý khi soạn giáo án ở Tab năm.',
+      'Chào thầy cô đến với Tab hai, Thư viện ảnh sách giáo khoa — nơi lưu trữ hơn ba trăm hình ảnh kỹ thuật chuẩn đã được sắp xếp khoa học cho cả năm khối lớp Tiểu học. Để tìm và quản lý ảnh thật nhanh mà không mất công cuộn trang dài, thầy cô sử dụng ba công cụ phía trên cùng. Thứ nhất là bộ lọc Khối lớp từ Khối một đến Khối năm, bấm vào khối nào hệ thống chỉ hiển thị tranh kỹ thuật của khối đó. Thứ hai là bộ lọc Nhóm hoạt động như Khởi động, Kiến thức mới, Luyện tập, Trò chơi và Hồi tĩnh. Thứ ba là ô Tìm kiếm thông minh: chỉ cần gõ vài chữ như vươn thở, bật nhảy, đi đều hay chạy nhanh là hình tương ứng hiện lên ngay lập tức. Nếu muốn bổ sung hình ảnh tự chụp học sinh hoặc tranh sưu tầm riêng, thầy cô bấm nút Tải ảnh lên từ máy tính hay điện thoại, gắn nhãn khối lớp và nhóm hoạt động. Trên mỗi khung ảnh đều có nút sửa tên thẻ phân loại và nút xóa ảnh thừa. Mọi hình ảnh được lưu tại đây đều tự động đồng bộ tức thì sang phần Sinh giáo án ở Tab năm và phần Chèn ảnh trực tiếp trên bản xem trước Tab sáu.',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Tab hai này là kho báu tranh kỹ thuật với hơn ba trăm ảnh sẵn cho cả năm khối rồi. Thầy cô tìm nhanh bằng cách nào cho đỡ phải cuộn dài nhỉ?'
+        text: 'Tab hai Thư viện ảnh này có hơn ba trăm hình kỹ thuật chuẩn cho năm khối rồi. Thầy cô tìm đúng bức tranh mình cần trong vài giây bằng cách nào Minh Anh nhỉ?'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Thầy cô chỉ cần bấm lọc đúng Khối lớp ở thanh trên cùng, chọn nhóm hoạt động như Khởi động hay Trò chơi, hoặc gõ vài chữ tên động tác vào ô tìm kiếm là hiện ra ngay.'
+        text: 'Thầy cô dùng bộ ba công cụ lọc ngay đầu trang nhé: chọn đúng Khối lớp một đến năm, lọc theo Nhóm hoạt động như Khởi động hay Trò chơi, hoặc gõ nhanh từ khóa tên động tác vào ô tìm kiếm.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Thầy cô cũng có thể tải thêm ảnh riêng từ điện thoại, sửa lại tên thẻ hoặc xóa bớt ảnh trùng ngay trên từng khung hình.'
+        text: 'Còn nếu thầy cô có sẵn ảnh kỹ thuật trên điện thoại hoặc máy tính muốn thêm vào kho thì thao tác thế nào?'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Mọi thay đổi đều đồng bộ tức thì sang phần sinh giáo án, rất gọn và dễ quản lý!'
+        text: 'Chỉ cần bấm nút Tải ảnh lên, chọn ảnh từ máy, đặt tên và chọn đúng khối lớp cùng phân mục là ảnh được lưu an toàn ngay.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Trên từng khung ảnh cũng có nút sửa tên phân loại hoặc xóa ảnh trùng lặp. Mọi cập nhật ở đây đều liên thông ngay với Tab năm và Tab sáu để thầy cô gắn vào giáo án cực kỳ tiện lợi!'
       }
     ]
   },
@@ -288,27 +427,32 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_extract',
     tabId: 'tab-extract',
     stepNumber: '3',
-    title: 'Hướng dẫn thao tác Tab 3: Giáo Án Mẫu & Sửa Trực Tiếp',
+    title: 'Hướng dẫn chi tiết Tab 3: Giáo Án Mẫu & Tùy Biến Khung Chuẩn',
     shortTitle: 'Tab 3 · Giáo án Mẫu',
-    estimatedDuration: '~35 giây',
-    summary: 'Mở giáo án chuẩn theo khối, tinh chỉnh từng hoạt động mẫu và lưu thành chuẩn riêng của bạn.',
+    estimatedDuration: '~70 giây',
+    summary: 'Mở khung mẫu chuẩn theo khối, nạp tệp giáo án mẫu của trường, sửa lời dẫn trực tiếp và lưu thành mẫu kế thừa cho cả năm.',
     monologueText:
-      'Chào thầy cô đến với Tab ba, Giáo án mẫu và sửa trực tiếp. Đây là nơi thầy cô xem và tùy biến bộ khung mẫu chuẩn Công văn năm năm một hai trước khi sinh bài hàng loạt. Thầy cô hãy chọn khối lớp hoặc nạp một tệp giáo án mẫu Word, Pê Đê Ép của nhà trường vào hệ thống. Sau đó, bấm trực tiếp vào từng ô nội dung hoạt động của giáo viên và học sinh để chỉnh sửa câu chữ theo phong cách riêng của mình. Khi ưng ý, bấm lưu mẫu để các tuần sau hệ thống kế thừa đúng định dạng và cách diễn đạt mà thầy cô mong muốn.',
+      'Chào thầy cô đến với Tab ba, Giáo án mẫu và Chỉnh sửa trực tiếp. Mỗi nhà trường và tổ chuyên môn thường có những yêu cầu riêng về cách diễn đạt mục tiêu, khẩu lệnh hay phần nhận xét đánh giá. Tab ba giúp thầy cô chuẩn hóa bộ khung mẫu mang đúng phong cách của mình trước khi sinh bài hàng loạt cho ba mươi lăm tuần. Bước một: Chọn Khối lớp cần xem khung mẫu chuẩn, hoặc bấm nút Tải tệp giáo án Word hay Pê Đê Ép sẵn có của nhà trường để hệ thống trích xuất câu chữ làm tài liệu tham khảo. Bước hai: Bấm trực tiếp vào từng ô nội dung trong phần Mở đầu, Kiến thức mới, Luyện tập, Vận dụng và Điều chỉnh sau bài dạy để biên tập lại lời dẫn của giáo viên và hoạt động của học sinh sao cho ngắn gọn, sát thực tế sân tập trường mình. Bước ba: Sau khi tinh chỉnh ưng ý, thầy cô bấm nút Lưu bộ mẫu chuẩn. Kể từ thời điểm đó, mỗi tuần mới khi thầy cô bấm sinh giáo án ở Tab năm, hệ thống sẽ tự động kế thừa cấu trúc trình bày và văn phong chuẩn mực mà thầy cô vừa thiết lập.',
     dialogueTurns: [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Nhiều thầy cô muốn giáo án mang đúng dấu ấn câu chữ và quy chuẩn riêng của trường mình. Tab ba Giáo án mẫu này giải quyết đúng nhu cầu đó luôn!'
+        text: 'Nhiều thầy cô muốn giáo án của mình vừa nhanh, vừa mang đúng cách hành văn và yêu cầu riêng của tổ chuyên môn trường mình. Tab ba Giáo án mẫu này sinh ra cho đúng việc đó!'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Đúng vậy! Thầy cô chỉ cần mở bộ mẫu theo khối hoặc nạp file mẫu sẵn có của trường, rồi bấm trực tiếp vào từng ô cột để sửa lời dẫn của giáo viên và học sinh.'
+        text: 'Chính xác Minh Anh! Bước một, thầy cô chọn khối lớp muốn xem mẫu gốc, hoặc nạp thêm file giáo án Word hay Pê Đê Ép của trường để đối chiếu.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Sửa xong thầy cô nhớ bấm Lưu lại nhé, các tuần sau khi sinh giáo án hệ thống sẽ tự động kế thừa cấu trúc và lời văn chuẩn ấy.'
+        text: 'Bước hai, thầy cô bấm trực tiếp vào từng ô hoạt động của giáo viên và học sinh để chỉnh sửa câu chữ, khẩu lệnh, lượng vận động hay mục tiêu đánh giá cho vừa ý nhất.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Cuối cùng ở bước ba, nhớ bấm nút Lưu mẫu lại nhé thầy cô! Các tuần tiếp theo khi sinh giáo án ở Tab năm, hệ thống sẽ tự động kế thừa đúng khung chuẩn riêng mà thầy cô đã lưu.'
       }
     ]
   },
@@ -316,27 +460,32 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_library',
     tabId: 'tab-library',
     stepNumber: '4',
-    title: 'Hướng dẫn thao tác Tab 4: Thư Viện Kịch Bản Giảng Dạy',
+    title: 'Hướng dẫn chi tiết Tab 4: Thư Viện Kịch Bản Giảng Dạy Dùng Chung',
     shortTitle: 'Tab 4 · Kịch bản',
-    estimatedDuration: '~35 giây',
-    summary: 'Tra cứu, thêm mới và chỉnh sửa kịch bản khởi động, trò chơi vận động, hồi tĩnh dùng lại nhiều lần.',
+    estimatedDuration: '~70 giây',
+    summary: 'Tra cứu, thêm mới và sửa kịch bản khởi động, trò chơi vận động, thể lực, hồi tĩnh để tái sử dụng nhanh cho mọi khối lớp.',
     monologueText:
-      'Đây là Tab bốn, Thư viện kịch bản giảng dạy dùng chung. Tại đây lưu sẵn các kịch bản chi tiết cho phần Khởi động, Trò chơi vận động, Bài tập thể lực và Hồi tĩnh để thầy cô tái sử dụng xuyên suốt cả năm học. Thầy cô có thể lọc theo loại hoạt động hoặc khối lớp, bấm vào nút thêm kịch bản mới để nhập các trò chơi sở trường của mình, hoặc sửa trực tiếp luật chơi, đội hình và định lượng thời gian. Mỗi khi chỉnh sửa xong, kịch bản mới sẽ sẵn sàng để chèn nhanh vào giáo án ở Tab năm và Tab sáu.',
+      'Chào thầy cô đến với Tab bốn, Thư viện kịch bản giảng dạy dùng chung. Trong bộ môn Giáo dục Thể chất, các bài khởi động chung, bài khởi động chuyên môn, trò chơi vận động bổ trợ và các bài tập thả lỏng hồi tĩnh thường được linh hoạt sử dụng lại cho nhiều khối lớp trong suốt năm học. Thay vì phải gõ đi gõ lại mỗi tuần, thầy cô hãy quản lý toàn bộ kho kịch bản sở trường ngay tại Tab bốn này. Bước một: Dùng thanh bộ lọc theo nhóm hoạt động như Khởi động, Trò chơi, Thể lực, Hồi tĩnh hoặc lọc theo Khối lớp để xem các kịch bản mẫu chuẩn đã được soạn sẵn chi tiết mục đích, đội hình và cách chơi. Bước hai: Bấm nút Thêm kịch bản mới để nhập thêm các trò chơi dân gian, trò chơi tiếp sức hay bài khởi động sáng tạo của riêng thầy cô. Bước ba: Với bất kỳ kịch bản nào có sẵn, thầy cô đều có thể bấm Chỉnh sửa để cập nhật lại thời lượng, luật chơi hoặc ghi chú an toàn sân bãi. Mọi kịch bản lưu tại đây sẽ xuất hiện sẵn trong bảng chọn nhanh ở Tab năm và Tab sáu để thầy cô chèn hàng loạt vào giáo án chỉ bằng một cú bấm chuột.',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Trong giờ Thể chất có rất nhiều trò chơi vận động và bài khởi động quen thuộc lặp lại giữa các khối. Tab bốn Thư viện kịch bản giúp ích thế nào hả Minh Anh?'
+        text: 'Trong dạy Thể chất có rất nhiều trò chơi vận động và bài khởi động hay mà thầy cô muốn dùng luân phiên cho nhiều khối lớp. Tab bốn Thư viện kịch bản giúp tối ưu khâu này thế nào Minh Anh?'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Thay vì gõ đi gõ lại mỗi tuần, thầy cô chỉ cần lưu sẵn trò chơi, bài khởi động hay bài hồi tĩnh tâm đắc vào đây một lần duy nhất.'
+        text: 'Cực kỳ tiện luôn Quốc Bảo! Thầy cô chỉ cần lọc theo nhóm Khởi động, Trò chơi vận động, Thể lực hay Hồi tĩnh là thấy ngay kho kịch bản chuẩn đã soạn sẵn đầy đủ luật chơi và đội hình.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Thầy cô có thể lọc nhanh theo nhóm, bấm Thêm kịch bản mới hoặc sửa trực tiếp luật chơi và thời lượng ngay tại chỗ, rồi gọi ra chèn vào giáo án chỉ bằng một chạm!'
+        text: 'Nếu thầy cô có những trò chơi dân gian hay bài khởi động sở trường riêng thì cứ bấm Thêm kịch bản mới để lưu một lần dùng trọn cả năm học.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Thầy cô cũng sửa trực tiếp được định lượng thời gian và luật chơi ngay tại đây. Sau đó sang Tab năm hay Tab sáu chỉ việc chọn một chạm là chèn vào giáo án cực nhanh!'
       }
     ]
   },
@@ -344,32 +493,37 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_generator',
     tabId: 'tab-generator',
     stepNumber: '5',
-    title: 'Hướng dẫn thao tác Tab 5: Sinh Giáo Án Tuần Mới',
+    title: 'Hướng dẫn chi tiết Tab 5: Sinh Giáo Án Tuần Mới Đồng Loạt',
     shortTitle: 'Tab 5 · Sinh Giáo án',
-    estimatedDuration: '~45 giây',
-    summary: 'Chọn tuần tự nhảy tiết PPCT, tick đồng loạt 3 khối hoặc 5 khối, sinh bài và sửa nhanh hàng loạt.',
+    estimatedDuration: '~80 giây',
+    summary: 'Chọn tuần học tự nhảy tiết PPCT & ngày tháng, tick đồng loạt 3–5 khối, sinh bài tự động kèm ảnh/sơ đồ và sửa hàng loạt.',
     monologueText:
-      'Chào thầy cô đến với Tab năm, trái tim của ứng dụng — Sinh Giáo Án Tuần Mới. Để soạn nhanh trọn tuần, thầy cô làm đúng ba bước sau. Bước một: Chọn Tuần học từ tuần một đến tuần ba mươi lăm ở thanh trên cùng; hệ thống sẽ tự động nhảy chính xác số tiết phân phối chương trình và tên bài sách giáo khoa cho tất cả các khối. Bước hai: Bấm nút chọn nhanh nhóm ba khối hoặc cả năm khối mà thầy cô đang giảng dạy, rồi bấm nút Sinh đồng loạt để tạo đầy đủ bảng bốn cột kèm ảnh kỹ thuật và sơ đồ đội hình. Bước ba: Nếu cần sửa chung phần khởi động, hồi tĩnh hoặc tìm và thay thế từ ngữ cho nhiều khối cùng lúc, hãy mở khung Chỉnh sửa đồng loạt ngay bên dưới rồi chuyển sang Tab sáu để xuất bản in.',
+      'Chào thầy cô đến với Tab năm, trung tâm điều khiển quan trọng nhất của phân hệ Tiểu học — Sinh Giáo Án Tuần Mới. Để soạn xong trọn bộ giáo án cho cả ba khối hoặc cả năm khối chỉ trong hai phút, thầy cô thực hiện lần lượt bốn bước sau. Bước một: Chọn Tuần học từ tuần một đến tuần ba mươi lăm ở thanh trên cùng. Hệ thống sẽ tự động nhảy chính xác số tiết phân phối chương trình, ngày tháng thực hiện trong tuần, tên bài sách giáo khoa và địa chỉ tích hợp cho từng khối mà không bao giờ sợ lệch tiết. Bước hai: Bấm nút chọn nhanh nhóm ba khối hoặc cả năm khối mà thầy cô đang giảng dạy, kiểm tra lại tên lớp dạy nếu cần. Bước ba: Bấm nút Sinh Giáo Án Đồng Loạt. Ứng dụng sẽ tự động kiến tạo toàn bộ các tiết dạy trong tuần theo chuẩn bốn cột Công văn hai ba bốn lăm, tự động gắn ảnh kỹ thuật sách giáo khoa phù hợp từng động tác, tự gắn sơ đồ đội hình chuẩn theo từng khối, kèm đầy đủ phân hóa ba mức độ đánh giá và giảm tải cho học sinh hòa nhập. Bước bốn: Nếu muốn thay đổi chung phần khởi động, chèn thêm trò chơi vận động hoặc tìm và thay thế một cụm từ trên nhiều khối lớp cùng lúc, thầy cô mở khung Chỉnh sửa đồng loạt ngay bên dưới rồi bấm sang Tab sáu để xem trước, xuất Word và tạo Slide.',
     dialogueTurns: [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Tab năm Sinh Giáo Án là nơi thầy cô thao tác nhiều nhất mỗi tuần. Điểm sướng nhất ở bản mới này là gì Quốc Bảo nhỉ?'
+        text: 'Tab năm Sinh Giáo Án Tuần Mới là nơi thầy cô thao tác thường xuyên nhất mỗi cuối tuần. Quốc Bảo hướng dẫn từng bước để thầy cô soạn xong trọn tuần trong hai phút nhé!'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Thứ nhất là chỉ cần chọn Tuần học, ứng dụng tự động nhảy đúng số tiết phân phối chương trình và tên bài của cả năm khối, không lo lệch tiết.'
+        text: 'Bước một, thầy cô chọn Tuần học từ một đến ba mươi lăm ở thanh trên cùng. Toàn bộ số tiết phân phối chương trình, ngày tháng thực hiện và tên bài sách giáo khoa của cả năm khối tự động nhảy chuẩn xác.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Thứ hai là có nút tick chọn nhanh ba khối hoặc cả năm khối, bấm một lần Sinh đồng loạt là ra đủ toàn bộ mười tiết trong tuần kèm ảnh động tác và sơ đồ!'
+        text: 'Bước hai, thầy cô tick chọn các khối mình giảng dạy — có sẵn nút tick nhanh ba khối hoặc cả năm khối cực gọn.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Và nếu muốn sửa chung phần khởi động hay thay thế cụm từ trên nhiều khối một lúc, thầy cô chỉ việc dùng bảng Sửa đồng loạt ngay trong tab này là xong gọn!'
+        text: 'Bước ba, bấm nút Sinh đồng loạt. Hệ thống tự tạo đủ bảng bốn cột, gắn tranh kỹ thuật sách giáo khoa, sơ đồ đội hình chuẩn và nội dung giảm tải hòa nhập cho từng tiết.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Cuối cùng ở bước bốn, nếu cần sửa chung phần khởi động, hồi tĩnh hay thay thế từ ngữ cho nhiều khối một lúc, thầy cô dùng bảng Chỉnh sửa đồng loạt bên dưới rồi chuyển sang Tab sáu xuất bản in nhé!'
       }
     ]
   },
@@ -377,32 +531,37 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_export',
     tabId: 'tab-export',
     stepNumber: '6',
-    title: 'Hướng dẫn thao tác Tab 6: Xem Trước, Xuất Word & In A4',
+    title: 'Hướng dẫn chi tiết Tab 6: Xem Trước A4, Chèn Ảnh/Sơ đồ, Xuất Word & Slide',
     shortTitle: 'Tab 6 · Xem & In Word',
-    estimatedDuration: '~40 giây',
-    summary: 'Rà soát bảng lịch tuần 7 cột, sửa trực tiếp trên bản xem trước, lưu thư viện và xuất Word/PDF A4.',
+    estimatedDuration: '~80 giây',
+    summary: 'Sửa trực tiếp trên bản xem trước A4, đổi ảnh/vẽ sơ đồ đội hình, lưu thư viện 35 tuần, xuất Word/PDF và tạo Slide tương tác.',
     monologueText:
-      'Đây là Tab sáu, Xem trước, Xuất tệp Word và In khổ A bốn. Tại đây thầy cô sẽ nhìn thấy toàn bộ giáo án hoàn chỉnh giống hệt bản in nộp Ban giám hiệu, bao gồm bảng kế hoạch dạy học chung bảy cột và chi tiết từng tiết dạy. Thầy cô có thể bấm thẳng vào bất kỳ đoạn chữ, ảnh minh họa hay sơ đồ nào để chỉnh sửa trực tiếp, đổi ảnh khác hoặc vẽ lại sơ đồ đội hình ngay trên bản xem trước. Khi đã ưng ý, đừng quên bấm Lưu vào Thư viện ba mươi lăm tuần để lưu trữ lâu dài, sau đó bấm Xuất tệp Word hoặc In Pê Đê Ép khổ A bốn chuẩn căn lề.',
+      'Chào thầy cô đến với Tab sáu, Xem trước khổ A bốn, Xuất tệp Word và Tạo Slide trình chiếu. Mọi thứ hiển thị ở đây chính xác như bản in khi thầy cô nộp Ban giám hiệu ký duyệt. Thầy cô hãy khai thác trọn vẹn năm tiện ích chính trên màn hình này. Thứ nhất, kiểm tra Bảng Kế hoạch dạy học tuần bảy cột ở đầu tài liệu: lịch dạy, số tiết, tên lớp và thiết bị đều được tự động tổng hợp, thầy cô có thể bấm sửa trực tiếp nếu có đổi tiết dạy bù. Thứ hai, cuộn xuống từng tiết dạy để bấm trực tiếp vào bất kỳ đoạn chữ nào chỉnh sửa ngay tại chỗ. Thứ ba, tại mỗi hoạt động, thầy cô bấm vào ảnh minh họa hoặc nút Thêm ảnh, Vẽ sơ đồ đội hình để đổi tranh kỹ thuật khác trong thư viện, tải ảnh từ máy tính hoặc mở Studio kéo thả sơ đồ đội hình chuyên nghiệp. Thứ tư, đừng quên bấm nút Lưu vào Thư viện ba mươi lăm tuần để lưu trữ lâu dài và dễ dàng mở lại kiểm tra hồ sơ bất cứ lúc nào. Thứ năm, trên thanh công cụ phía trên có đầy đủ nút Xuất tệp Word Đốc Ích sắc nét chuẩn căn lề A bốn, nút In Pê Đê Ép, và đặc biệt là nút Tạo Slide Tương Tác Pê Pê Tê Ích giúp biến ngay tiết giáo án này thành bài giảng trình chiếu sinh động cho học sinh Tiểu học.',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Sau khi sinh bài ở Tab năm xong, sang Tab sáu Xem và In Word này thầy cô cần chú ý ba nút quan trọng nhất nào Minh Anh?'
+        text: 'Sau khi sinh bài ở Tab năm xong, sang Tab sáu Xem trước và Xuất in này có rất nhiều công cụ giá trị. Minh Anh điểm qua năm thao tác quan trọng nhất cho thầy cô nhé!'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Đầu tiên là thầy cô có thể bấm trực tiếp lên bảng xem trước để sửa nhanh câu chữ, đổi ảnh kỹ thuật hoặc chỉnh lại lịch tuần bảy cột ngay tại chỗ.'
+        text: 'Thứ nhất là kiểm tra Bảng kế hoạch dạy học tuần bảy cột ngay đầu bản xem trước, thầy cô có thể gõ sửa trực tiếp lịch dạy hay ghi chú tích hợp.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Thứ hai là bấm nút Lưu tuần để cất giáo án gọn gàng vào Thư viện ba mươi lăm tuần, cần mở lại hay đối chiếu rất tiện.'
+        text: 'Thứ hai và thứ ba là trên từng tiết giáo án, thầy cô bấm trực tiếp vào chữ để sửa, hoặc bấm vào khung hình để đổi tranh kỹ thuật, tải ảnh riêng và mở Studio tự vẽ sơ đồ đội hình.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Và cuối cùng là bấm Xuất file Word hoặc In Pê Đê Ép khổ A bốn sắc nét để gửi ký duyệt ngay lập tức!'
+        text: 'Thứ tư, thầy cô nhớ bấm Lưu vào Thư viện ba mươi lăm tuần để lưu hồ sơ ngăn nắp theo từng tuần.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Và thứ năm là bấm Xuất tệp Word Đốc Ích chuẩn khổ A bốn nộp ký duyệt, hoặc bấm nút Tạo Slide Tương Tác để tải bài trình chiếu PowerPoint dạy trên lớp những hôm trời mưa!'
       }
     ]
   },
@@ -410,27 +569,32 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_template_lab',
     tabId: 'tab-template-lab',
     stepNumber: '7',
-    title: 'Hướng dẫn thao tác Tab 7: Thử Nghiệm Mẫu Giáo Án Riêng',
+    title: 'Hướng dẫn chi tiết Tab 7: Thử Nghiệm Mẫu Giáo Án Riêng Của Trường',
     shortTitle: 'Tab 7 · Thử mẫu riêng',
-    estimatedDuration: '~35 giây',
-    summary: 'Tải giáo án Word/PDF của trường để phân tích cấu trúc bố cục và áp dụng thử không ảnh hưởng bản gốc.',
+    estimatedDuration: '~65 giây',
+    summary: 'Tải giáo án Word/PDF đặc thù của nhà trường để phân tích cấu trúc bảng, xem thử trực tiếp và áp dụng an toàn không mất bản gốc.',
     monologueText:
-      'Chào thầy cô đến với Tab bảy, Phòng thử nghiệm mẫu giáo án riêng. Nếu tổ chuyên môn hoặc nhà trường có biểu mẫu trình bày giáo án đặc thù khác với mẫu mặc định, thầy cô hãy tải tệp Word hoặc Pê Đê Ép mẫu của trường vào đây. Hệ thống sẽ tự động đọc hiểu cấu trúc tiêu đề, số cột bảng và bố cục ký duyệt để tạo thành một bản thiết kế mẫu mới của riêng bạn. Thầy cô có thể xem thử kết quả ngay trên màn hình và bấm Áp dụng mẫu này cho toàn ứng dụng mà hoàn toàn không làm ảnh hưởng đến dữ liệu giáo án cũ.',
+      'Chào thầy cô đến với Tab bảy, Phòng thử nghiệm mẫu giáo án riêng. Trong thực tế, một số Sở hoặc Phòng Giáo dục có yêu cầu trình bày biểu mẫu kế hoạch bài dạy khác một chút về thứ tự đề mục, tỷ lệ cột bảng hay khung ký duyệt cuối trang. Tab bảy cho phép thầy cô tùy biến giao diện xuất bản sao cho khớp hoàn toàn với biểu mẫu của địa phương mình mà không lo ảnh hưởng dữ liệu gốc. Bước một: Bấm tải lên một tệp giáo án mẫu định dạng Word hoặc Pê Đê Ép đang dùng tại trường của thầy cô. Bước hai: Hệ thống sẽ tự động phân tích cấu trúc quốc hiệu, tiêu ngữ, thông tin đầu trang, số lượng cột trong bảng tiến trình và vị trí khung ký duyệt của tổ trưởng, hiệu trưởng. Bước ba: Xem trước kết quả mô phỏng trực tiếp ngay bên phải màn hình và điều chỉnh lại cỡ chữ, tên cột nếu cần. Bước bốn: Khi thấy hoàn toàn ưng ý, bấm Áp dụng mẫu này cho ứng dụng. Nếu bất cứ lúc nào muốn quay về mẫu chuẩn mặc định, thầy cô chỉ cần bấm Khôi phục mẫu gốc một chạm là xong.',
     dialogueTurns: [
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Quốc Bảo ơi, nếu trường của thầy cô yêu cầu khung bảng hay tiêu đề giáo án hơi khác một chút thì Tab bảy này giúp được gì?'
+        text: 'Quốc Bảo ơi, nếu nhà trường hoặc tổ chuyên môn yêu cầu khung bảng và tiêu đề giáo án theo biểu mẫu riêng của địa phương thì Tab bảy này xử lý ra sao?'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Quá chuẩn luôn Minh Anh! Thầy cô chỉ cần tải một file giáo án mẫu Word hoặc Pê Đê Ép của trường vào Tab bảy này.'
+        text: 'Cực kỳ linh hoạt Minh Anh! Bước một, thầy cô chỉ cần tải một file giáo án mẫu Word hoặc Pê Đê Ép của trường lên Tab bảy này.'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Hệ thống sẽ tự động phân tích bố cục cột và khung ký duyệt để thầy cô xem thử trực tiếp. Ưng ý rồi mới bấm Áp dụng, rất an toàn vì không làm hỏng bản gốc!'
+        text: 'Bước hai, hệ thống tự phân tích cấu trúc tiêu đề, tỷ lệ cột và khung ký duyệt rồi dựng bản xem trước ngay trên màn hình để thầy cô kiểm tra.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Thấy chuẩn rồi thầy cô bấm Áp dụng mẫu. Toàn bộ dữ liệu cũ vẫn được bảo toàn nguyên vẹn và thầy cô luôn quay lại mẫu chuẩn mặc định bất cứ lúc nào!'
       }
     ]
   },
@@ -438,27 +602,113 @@ export const TAB_AUDIO_GUIDE_CHAPTERS: TabAudioGuideChapter[] = [
     id: 'tab_feedback',
     tabId: 'tab-feedback',
     stepNumber: '8',
-    title: 'Hướng dẫn thao tác Tab 8: Đánh Giá & Góp Ý',
+    title: 'Hướng dẫn chi tiết Tab 8: Đánh Giá & Góp Ý Tới Tác Giả',
     shortTitle: 'Tab 8 · Góp ý',
-    estimatedDuration: '~30 giây',
-    summary: 'Đánh giá mức độ hài lòng, gửi báo lỗi nhanh hoặc đề xuất tính năng mới trực tiếp tới tác giả.',
+    estimatedDuration: '~55 giây',
+    summary: 'Gửi đánh giá, báo lỗi nhanh hoặc đề xuất thêm môn học, ảnh kỹ thuật và tính năng mới trực tiếp tới thầy Lê Quốc Hưng.',
     monologueText:
-      'Đây là Tab tám, Đánh giá và Góp ý gửi trực tiếp tới tác giả Lê Quốc Hưng. Nếu trong quá trình soạn giảng thầy cô gặp bất kỳ lỗi nhỏ nào, thiếu hình ảnh động tác, hay muốn đề xuất thêm tính năng mới cho bộ môn Giáo dục Thể chất, hãy chọn mức đánh giá sao, nhập ngắn gọn nội dung góp ý rồi bấm Gửi phản hồi. Mọi ý kiến đóng góp của thầy cô đều được ghi nhận để nâng cấp PE SmartPlan ngày càng thông minh và sát thực tế giảng dạy hơn. Cảm ơn quý thầy cô đã đồng hành!',
+      'Chào thầy cô đến với Tab tám, Đánh giá và Góp ý gửi trực tiếp tới tác giả Lê Quốc Hưng. PE SmartPlan hai chấm không được hoàn thiện từng ngày chính nhờ những phản hồi thực tế quý báu của thầy cô giáo Thể chất trên cả nước — từ tính năng thanh truy cập nhanh ba cấp học, chèn ảnh và sơ đồ cho Trung học cơ sở, Trung học phổ thông cho tới kho âm thanh hướng dẫn chi tiết này. Trong quá trình sử dụng, nếu thầy cô phát hiện bất kỳ lỗi nhỏ nào, thiếu hình ảnh động tác hay cần bổ sung thêm nội dung cho khối lớp mình phụ trách, hãy chọn mức sao đánh giá, nhập vài dòng mô tả cụ thể và để lại tên trường hoặc số điện thoại liên hệ nếu muốn được hỗ trợ trực tiếp, sau đó bấm Gửi phản hồi. Xin trân trọng cảm ơn quý thầy cô đã tin tưởng và đồng hành!',
     dialogueTurns: [
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Cuối cùng là Tab tám Đánh giá và Góp ý. Trong quá trình sử dụng, nếu thầy cô muốn đề xuất thêm tính năng hay báo lỗi nhỏ thì cứ gửi ngay tại đây.'
+        text: 'Cuối cùng là Tab tám Đánh giá và Góp ý. Rất nhiều tính năng mới như phân hệ cấp hai, cấp ba hay chèn sơ đồ đều ra đời từ góp ý trực tiếp của quý thầy cô đấy!'
       },
       {
         speaker: 'MinhAnh',
         speakerLabel: 'Minh Anh (Nữ)',
-        text: 'Thầy cô chỉ cần chọn số sao đánh giá, viết vài dòng góp ý hoặc mô tả nhu cầu rồi bấm Gửi phản hồi là thông tin sẽ tới thẳng tác giả Lê Quốc Hưng để sớm cập nhật trong bản tiếp theo.'
+        text: 'Đúng rồi! Nếu thầy cô thấy thiếu hình ảnh động tác, muốn bổ sung thêm môn tự chọn hay gặp khó khăn ở thao tác nào, cứ chọn mức sao và viết vài dòng góp ý ngay tại đây.'
       },
       {
         speaker: 'QuocBao',
         speakerLabel: 'Quốc Bảo (Nam)',
-        text: 'Chúc quý thầy cô sử dụng PE SmartPlan thật thuận tay và tiết kiệm thật nhiều thời gian soạn bài!'
+        text: 'Bấm Gửi phản hồi là thông tin sẽ chuyển thẳng tới tác giả Lê Quốc Hưng để sớm cập nhật trong các bản nâng cấp tiếp theo. Cảm ơn quý thầy cô rất nhiều!'
+      }
+    ]
+  },
+  {
+    id: 'tab_thcs_studio',
+    tabId: 'tab-thcs-studio',
+    stepNumber: 'THCS',
+    title: 'Hướng dẫn chi tiết Phân hệ THCS (Lớp 6–9 · Chuẩn CV 5512)',
+    shortTitle: 'THCS 6–9 · CV 5512',
+    estimatedDuration: '~85 giây',
+    summary: 'Chọn khối 6–9, tuần 1–35, 4 môn tự chọn, chèn ảnh & sơ đồ sân đấu vào từng hoạt động, lập KHT tuần và xuất Word/Slide.',
+    monologueText:
+      'Chào mừng quý thầy cô đến với Phân hệ Trung học cơ sở lớp sáu đến lớp chín chuẩn Công văn năm năm một hai! Để soạn và xuất trọn bộ giáo án tuần thật nhanh, thầy cô thực hiện theo năm bước cụ thể sau đây. Bước một: Ngay ở thanh chọn phía trên, bấm chọn Khối lớp sáu, bảy, tám hoặc chín; chọn Tuần học từ tuần một đến tuần ba mươi lăm; chọn Tiết một hoặc Tiết hai trong tuần; và chọn Môn thể thao tự chọn học kì hai gồm Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu. Bước hai: Kiểm tra ô Tên trường Trung học cơ sở và ô Thời gian thực hiện ngay bên dưới — ngày tháng và ngày ký duyệt đã được tự động đồng bộ theo tuần học cho cả bốn khối và bảng Kế hoạch tuần. Bước ba: Xem toàn bộ kế hoạch bài dạy chuẩn khổ A bốn bên dưới. Nếu muốn biên tập câu chữ, bấm nút Chỉnh sửa giáo án ở thanh công cụ. Đặc biệt, ở mỗi hoạt động từ Hoạt động một Mở đầu đến Hoạt động bốn Vận dụng, thầy cô có thể bấm ngay nút Chèn Ảnh và Sơ đồ để tải hình ảnh kỹ thuật từ máy tính, chọn từ kho Sơ đồ đội hình chuẩn giống như Tiểu học, hoặc chọn ngay mười hai Sơ đồ sân đấu, đường chạy cự li ngắn, hố nhảy xa và nhảy cao. Mọi hình ảnh chèn vào đều tự lưu nháp và xuất thẳng vào tệp Word. Bước bốn: Chuyển sang thẻ Kế hoạch Tuần bảy cột để xem lịch giảng dạy, tải tệp kế hoạch tuần của trường lên hoặc chọn các khối cần gộp hồ sơ. Bước năm: Chọn bố cục Chuẩn Công văn năm năm một hai hoặc Kẻ bảng hai cột, sau đó bấm Tải tệp Word Đốc Ích từng tiết, bấm Tải Trọn Tuần gộp nhiều khối, hoặc bấm Tạo Slide Tương Tác Pê Pê Tê Ích để trình chiếu trực quan ngay trên lớp!',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Xin chào quý thầy cô cấp Trung học cơ sở! Để làm chủ ngay phòng soạn bài lớp sáu đến lớp chín chuẩn Công văn năm năm một hai này, tụi mình cùng đi qua năm bước rất gọn nhé Quốc Bảo!'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Bước một, ở thanh điều khiển ngay bên dưới, thầy cô chọn Khối sáu, bảy, tám hay chín; chọn Tuần học từ một đến ba mươi lăm; chọn Tiết một hay Tiết hai; và chọn Môn thể thao tự chọn là Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bước hai, thầy cô nhập Tên trường Trung học cơ sở một lần và kiểm tra ngày tháng thực hiện. Ngày tháng tự động đồng bộ cho cả bốn khối và bảng Kế hoạch tuần luôn.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Bước ba cực kỳ hữu ích: ngay tại mỗi hoạt động từ Hoạt động một đến Hoạt động bốn, thầy cô bấm nút Chèn Ảnh và Sơ đồ để gắn ảnh từ máy tính, kho Sơ đồ đội hình chuẩn giống Tiểu học hoặc sơ đồ sân đấu, đường chạy, hố nhảy xa trực tiếp vào giáo án.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bước bốn, mở thẻ Kế hoạch Tuần bảy cột để rà soát lịch dạy các lớp hoặc chọn các khối muốn gộp thành một bộ hồ sơ tuần.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Cuối cùng là bước năm: chọn bố cục Chuẩn Công văn năm năm một hai hay Bảng hai cột, rồi bấm Tải tệp Word Đốc Ích kèm đầy đủ ảnh và sơ đồ, hoặc bấm Tạo Slide Tương Tác Pê Pê Tê Ích trình chiếu trên lớp!'
+      }
+    ]
+  },
+  {
+    id: 'tab_thpt_studio',
+    tabId: 'tab-thpt-studio',
+    stepNumber: 'THPT',
+    title: 'Hướng dẫn chi tiết Phân hệ THPT (Lớp 10–12 · 5 Môn Tự Chọn)',
+    shortTitle: 'THPT 10–12 · CV 5512',
+    estimatedDuration: '~85 giây',
+    summary: 'Chọn 5 môn tự chọn THPT, khối 10–12, tuần 1–35, chèn ảnh/sơ đồ chiến thuật vào 4 hoạt động CV 5512, KHT tuần và xuất Word/Slide.',
+    monologueText:
+      'Chào mừng quý thầy cô đến với Phân hệ Trung học phổ thông lớp mười, mười một và mười hai chuẩn Công văn năm năm một hai! Thầy cô thực hiện theo năm bước rõ ràng sau để hoàn thiện hồ sơ bài dạy chuyên sâu chỉ trong vài phút. Bước một: Ở hàng nút trên cùng, chọn Môn thể thao tự chọn theo bộ sách Kết nối tri thức gồm Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu. Bước hai: Chọn Khối lớp mười, mười một hay mười hai; chọn Tuần học từ tuần một đến tuần ba mươi lăm; chọn Tiết một hoặc Tiết hai trong tuần; và chọn kiểu bố cục Chuẩn Công văn năm năm một hai hoặc Kẻ bảng hai cột. Hệ thống tự động đồng bộ tên trường Trung học phổ thông, ngày tháng thực hiện và ngày ký duyệt theo tuần học. Bước ba: Xem chi tiết giáo án gồm Mục tiêu, Thiết bị, bốn hoạt động tiến trình dạy học và Điều chỉnh sau bài dạy. Khi cần tinh chỉnh nội dung kỹ thuật hay lượng vận động, bấm nút Chỉnh sửa giáo án. Đặc biệt, tại từng hoạt động từ Hoạt động một đến Hoạt động bốn, thầy cô bấm nút Chèn Ảnh và Sơ đồ để tải ảnh kỹ thuật từ máy tính, chọn kho Sơ đồ đội hình chuẩn giống Tiểu học, hoặc chèn sơ đồ sân Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, Đá cầu minh họa trực quan đội hình tập luyện và chiến thuật thi đấu. Bước bốn: Mở thẻ Kế hoạch Tuần bảy cột để rà soát lịch lên lớp các lớp khối mười, mười một, mười hai hoặc tải lên tệp kế hoạch tuần sẵn có. Bước năm: Bấm Tải tệp Word Đốc Ích từng tiết hoặc Tải Trọn Tuần gộp các khối đã chọn — mọi hình ảnh và sơ đồ đều được nhúng sắc nét chuẩn khổ A bốn — và đừng quên nút Tạo Slide Tương Tác Pê Pê Tê Ích để trình chiếu phân tích kỹ chiến thuật cho học sinh Trung học phổ thông!',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Xin chào quý thầy cô cấp Trung học phổ thông! Cùng tụi mình xem nhanh năm bước thao tác chuẩn xác trên Phòng soạn giáo án lớp mười, mười một, mười hai này nhé Minh Anh!'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bước một, ngay hàng trên cùng thầy cô bấm chọn đúng Môn thể thao tự chọn mình phụ trách trong năm môn: Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ hoặc Đá cầu.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Bước hai, chọn Khối lớp mười, mười một hay mười hai, chọn Tuần học từ một đến ba mươi lăm và Tiết một hoặc Tiết hai. Hệ thống tự động nạp đủ bốn hoạt động Công văn năm năm một hai và đồng bộ ngày tháng thực hiện.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Bước ba rất nổi bật: ngay trên từng hoạt động, thầy cô bấm nút Chèn Ảnh và Sơ đồ để gắn ảnh kỹ thuật từ máy tính, chọn Sơ đồ đội hình chuẩn giống Tiểu học hoặc chèn sơ đồ sân đấu Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, Đá cầu.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Quốc Bảo (Nam)',
+        text: 'Bước bốn, kiểm tra thẻ Kế hoạch Tuần bảy cột để đồng bộ danh sách lớp dạy và tick chọn các khối cần gộp vào hồ sơ tuần.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Minh Anh (Nữ)',
+        text: 'Và bước năm: bấm Tải tệp Word Đốc Ích khổ A bốn có sẵn trọn bộ ảnh sơ đồ, hoặc bấm Tạo Slide Tương Tác Pê Pê Tê Ích với bố cục phân tích kỹ chiến thuật chuyên sâu dành riêng cho học sinh Trung học phổ thông!'
       }
     ]
   }
