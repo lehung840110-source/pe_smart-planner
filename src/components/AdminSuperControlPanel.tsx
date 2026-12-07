@@ -23,16 +23,24 @@ import {
   Video,
   FlaskConical,
   UserCheck,
-  Search
+  Search,
+  Gift,
+  RefreshCw,
+  Minus
 } from 'lucide-react';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import {
   AnnouncementTone,
   DEFAULT_APP_CONFIG,
+  DEFAULT_FREE_QUOTA_REOPEN_MESSAGE,
   LiveAppConfig,
+  adminReopenTeacherFreeQuota,
+  adminSetTeacherExtraFreeWeeks,
   adminSetUserFeatureGrants,
   buildLiveVietQrUrl,
+  fetchUserAccountGrant,
   fetchUserFeatureGrant,
+  getCachedUserAccountGrant,
   getCachedUserFeatureGrant,
   normalizeAppConfig
 } from '../services/appConfigService';
@@ -88,6 +96,18 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
   const [isLoadingGrant, setIsLoadingGrant] = useState(false);
   const [isSavingGrant, setIsSavingGrant] = useState(false);
   const [loadedGrantEmail, setLoadedGrantEmail] = useState<string | null>(null);
+
+  // Per-account free-quota reopen states
+  const [reopenEmailInput, setReopenEmailInput] = useState('');
+  const [reopenAddWeeks, setReopenAddWeeks] = useState<number>(4);
+  const [reopenMessage, setReopenMessage] = useState<string>(DEFAULT_FREE_QUOTA_REOPEN_MESSAGE);
+  const [isCheckingReopen, setIsCheckingReopen] = useState(false);
+  const [isReopeningQuota, setIsReopeningQuota] = useState(false);
+  const [loadedReopenInfo, setLoadedReopenInfo] = useState<{
+    email: string;
+    extraFreeWeeks: number;
+    reopenGrantCount: number;
+  } | null>(null);
 
   useEffect(() => {
     setDraft(appConfig);
@@ -218,6 +238,101 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
     }
   };
 
+  const handleCheckReopenAccount = async (rawEmail?: string) => {
+    const clean = (rawEmail ?? reopenEmailInput).trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      showStatus('error', 'Vui lòng nhập đúng địa chỉ Email tài khoản giáo viên cần mở lại lượt.');
+      return;
+    }
+    setReopenEmailInput(clean);
+    setIsCheckingReopen(true);
+    try {
+      const cached = getCachedUserAccountGrant(clean);
+      setLoadedReopenInfo({
+        email: clean,
+        extraFreeWeeks: cached.extraFreeWeeks,
+        reopenGrantCount: cached.reopenGrantCount
+      });
+      const remote = await fetchUserAccountGrant(clean);
+      setLoadedReopenInfo({
+        email: clean,
+        extraFreeWeeks: remote.extraFreeWeeks,
+        reopenGrantCount: remote.reopenGrantCount
+      });
+      if (remote.reopenNoticeText) {
+        setReopenMessage(remote.reopenNoticeText);
+      }
+    } finally {
+      setIsCheckingReopen(false);
+    }
+  };
+
+  const handleReopenTeacherQuota = async () => {
+    const clean = reopenEmailInput.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      showStatus('error', 'Vui lòng nhập Email tài khoản giáo viên hợp lệ trước khi mở lại lượt.');
+      return;
+    }
+    setIsReopeningQuota(true);
+    try {
+      const res = await adminReopenTeacherFreeQuota({
+        email: clean,
+        addWeeks: reopenAddWeeks,
+        baseFreeLimit: draft.freeConsecutiveWeeksCount || 4,
+        customMessage: reopenMessage.trim() || DEFAULT_FREE_QUOTA_REOPEN_MESSAGE,
+        token: authToken
+      });
+      if (res.success) {
+        setLoadedReopenInfo({
+          email: clean,
+          extraFreeWeeks: res.grant.extraFreeWeeks,
+          reopenGrantCount: res.grant.reopenGrantCount
+        });
+        showStatus(
+          'success',
+          `Đã mở lại +${reopenAddWeeks} lượt tạo/tải miễn phí cho ${clean} (tổng cấp thêm: +${res.grant.extraFreeWeeks} lượt) và gửi thông báo chúc mừng trực tiếp tới tài khoản thầy/cô!`
+        );
+      } else {
+        showStatus('error', res.error || 'Không thể mở lại lượt tải cho tài khoản này.');
+      }
+    } finally {
+      setIsReopeningQuota(false);
+    }
+  };
+
+  const handleAdjustTeacherExtraQuota = async (nextExtraWeeks: number, label: string) => {
+    const clean = reopenEmailInput.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      showStatus('error', 'Vui lòng nhập Email tài khoản giáo viên hợp lệ trước khi giảm lượt.');
+      return;
+    }
+    setIsReopeningQuota(true);
+    try {
+      const res = await adminSetTeacherExtraFreeWeeks({
+        email: clean,
+        extraFreeWeeks: Math.max(0, Math.round(nextExtraWeeks)),
+        token: authToken
+      });
+      if (res.success) {
+        setLoadedReopenInfo({
+          email: clean,
+          extraFreeWeeks: res.grant.extraFreeWeeks,
+          reopenGrantCount: res.grant.reopenGrantCount
+        });
+        showStatus(
+          'success',
+          res.grant.extraFreeWeeks === 0
+            ? `Đã đặt lại lượt mở thêm của ${clean} về 0 (trở về giới hạn mặc định).`
+            : `Đã điều chỉnh (${label}) lượt mở thêm của ${clean} còn +${res.grant.extraFreeWeeks} lượt.`
+        );
+      } else {
+        showStatus('error', res.error || 'Không thể điều chỉnh lượt cho tài khoản này.');
+      }
+    } finally {
+      setIsReopeningQuota(false);
+    }
+  };
+
   const handleSaveAllDraft = async () => {
     await handleSavePatch(draft, 'Đã lưu toàn bộ cấu hình quản trị và áp dụng ngay cho ứng dụng!');
   };
@@ -280,6 +395,165 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       window.dispatchEvent(new CustomEvent('gdtc_open_banner_customizer'));
     }
   };
+
+  const renderReopenFreeQuotaCard = () => (
+    <div className="p-3 rounded-xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/50 space-y-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-extrabold text-emerald-950 text-xs flex items-center gap-1.5">
+            <Gift className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Mở Lại Tài Khoản Hết Lượt Tải &amp; Tạo Cho Quý Thầy Cô</span>
+          </p>
+          <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+            Cấp thêm lượt tạo &amp; tải giáo án miễn phí cho thầy/cô đã hết lượt để tiếp tục trải nghiệm. Hệ thống tự động bật thông báo chúc mừng kèm nút gửi đánh giá góp ý &amp; chia sẻ ngay trên màn hình thầy/cô.
+          </p>
+        </div>
+        {loadedReopenInfo && (
+          <span className="px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10.5px] font-extrabold shrink-0">
+            Đã cấp thêm: +{loadedReopenInfo.extraFreeWeeks} lượt ({loadedReopenInfo.reopenGrantCount} lần mở)
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="email"
+          list="admin-known-teacher-emails-reopen"
+          value={reopenEmailInput}
+          onChange={(e) => setReopenEmailInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleCheckReopenAccount();
+            }
+          }}
+          placeholder="Nhập email thầy/cô hết lượt (vd: giaovien@gmail.com)..."
+          className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-500"
+        />
+        {knownTeacherEmails.length > 0 && (
+          <datalist id="admin-known-teacher-emails-reopen">
+            {knownTeacherEmails.map((em) => (
+              <option key={em} value={em} />
+            ))}
+          </datalist>
+        )}
+        <button
+          type="button"
+          disabled={isCheckingReopen}
+          onClick={() => handleCheckReopenAccount()}
+          className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold text-[11px] inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+        >
+          {isCheckingReopen ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Search className="w-3.5 h-3.5" />
+          )}
+          <span>Kiểm tra lượt</span>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-bold text-emerald-950">Số lượt tạo &amp; tải cấp thêm:</span>
+        <div className="flex flex-wrap items-center gap-1">
+          {[1, 2, 4, 8].map((cnt) => (
+            <button
+              key={cnt}
+              type="button"
+              onClick={() => setReopenAddWeeks(cnt)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
+                reopenAddWeeks === cnt
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
+              }`}
+            >
+              +{cnt} lượt
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[11px] font-bold text-slate-700">
+            Thông báo hiển thị trên màn hình Quý thầy cô khi mở lại tài khoản:
+          </label>
+          <button
+            type="button"
+            onClick={() => setReopenMessage(DEFAULT_FREE_QUOTA_REOPEN_MESSAGE)}
+            className="text-[10.5px] font-bold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Dùng lời nhắn chuẩn</span>
+          </button>
+        </div>
+        <textarea
+          rows={3}
+          value={reopenMessage}
+          onChange={(e) => setReopenMessage(e.target.value)}
+          className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11.5px] leading-relaxed text-slate-800 focus:outline-none focus:border-emerald-500"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {loadedReopenInfo && loadedReopenInfo.extraFreeWeeks > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={isReopeningQuota}
+                onClick={() =>
+                  handleAdjustTeacherExtraQuota(loadedReopenInfo.extraFreeWeeks - 1, '-1 lượt')
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 disabled:opacity-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+              >
+                <Minus className="w-3 h-3" />
+                <span>Giảm 1 lượt</span>
+              </button>
+              {loadedReopenInfo.extraFreeWeeks >= 2 && (
+                <button
+                  type="button"
+                  disabled={isReopeningQuota}
+                  onClick={() =>
+                    handleAdjustTeacherExtraQuota(
+                      Math.max(0, loadedReopenInfo.extraFreeWeeks - 4),
+                      '-4 lượt'
+                    )
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 disabled:opacity-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                >
+                  <Minus className="w-3 h-3" />
+                  <span>Giảm {Math.min(4, loadedReopenInfo.extraFreeWeeks)} lượt</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isReopeningQuota}
+                onClick={() => handleAdjustTeacherExtraQuota(0, 'Đặt về 0')}
+                className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-300 text-rose-800 font-bold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Đặt về 0</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={isReopeningQuota || !reopenEmailInput.trim()}
+          onClick={handleReopenTeacherQuota}
+          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+        >
+          {isReopeningQuota ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Unlock className="w-3.5 h-3.5" />
+          )}
+          <span>Mở lại tài khoản (+{reopenAddWeeks} lượt) &amp; Gửi thông báo</span>
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="border-2 border-indigo-300 rounded-2xl overflow-hidden bg-white shadow-xs">
@@ -575,12 +849,18 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Per-Account Free-Quota Reopen Card */}
+            {renderReopenFreeQuotaCard()}
           </div>
         )}
 
         {/* SUB-TAB 1: FREE EXPERIENCE & FEATURE FLAGS */}
         {subTab === 'features' && (
           <div className="space-y-2.5">
+            {/* Per-Account Free-Quota Reopen Card */}
+            {renderReopenFreeQuotaCard()}
+
             {/* Toggle 0: Library Free Download Gate (DEFAULT LOCKED) */}
             <div
               className={`p-3 rounded-xl border-2 flex items-center justify-between gap-3 ${

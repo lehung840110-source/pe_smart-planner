@@ -520,11 +520,52 @@ export function buildLiveVietQrUrl(
 }
 
 // ============================================================
-// PER-ACCOUNT FEATURE UNLOCK GRANTS (Zero-PII Firestore + Server)
+// PER-ACCOUNT FEATURE UNLOCK & FREE-QUOTA REOPEN GRANTS
+// (Zero-PII Firestore + Express Server + LocalStorage)
 // ============================================================
 const FIRESTORE_FEATURE_GRANTS_COLLECTION = 'user_feature_grants';
-const LOCAL_FEATURE_GRANTS_CACHE_KEY = 'gdtc_user_feature_grants_cache_v1';
+const LOCAL_FEATURE_GRANTS_CACHE_KEY = 'gdtc_user_feature_grants_cache_v2';
+const LEGACY_FEATURE_GRANTS_CACHE_KEY = 'gdtc_user_feature_grants_cache_v1';
 export const USER_FEATURE_GRANTS_UPDATED_EVENT = 'gdtc_user_feature_grants_updated';
+
+export const DEFAULT_FREE_QUOTA_REOPEN_MESSAGE =
+  'Kính thưa Quý thầy cô, tài khoản miễn phí của thầy cô được quản trị viên cấp quyền sử dụng lượt tạo tiếp theo. Cảm ơn Quý thầy cô! Gửi đánh giá góp ý và chia sẻ ứng dụng cho Quý thầy cô khác để được thêm lượt tạo mới.';
+
+export interface UserAccountGrantRecord {
+  features: AppFeatureKey[];
+  extraFreeWeeks: number;
+  reopenGrantCount: number;
+  reopenNoticeAtMs: number;
+  reopenNoticeText: string;
+  updatedAtMs: number;
+}
+
+export const EMPTY_USER_ACCOUNT_GRANT: UserAccountGrantRecord = {
+  features: [],
+  extraFreeWeeks: 0,
+  reopenGrantCount: 0,
+  reopenNoticeAtMs: 0,
+  reopenNoticeText: '',
+  updatedAtMs: 0
+};
+
+function normalizeUserAccountGrant(raw: unknown): UserAccountGrantRecord {
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_USER_ACCOUNT_GRANT };
+  const r = raw as Record<string, unknown>;
+  const extraRaw = Number(r.extraFreeWeeks);
+  const countRaw = Number(r.reopenGrantCount);
+  const noticeAtRaw = Number(r.reopenNoticeAtMs);
+  const updatedAtRaw = Number(r.updatedAtMs);
+  return {
+    features: sanitizeFeatureKeyList(r.features),
+    extraFreeWeeks: Number.isFinite(extraRaw) ? Math.max(0, Math.min(100, Math.round(extraRaw))) : 0,
+    reopenGrantCount: Number.isFinite(countRaw) ? Math.max(0, Math.min(50, Math.round(countRaw))) : 0,
+    reopenNoticeAtMs: Number.isFinite(noticeAtRaw) ? Math.max(0, Math.round(noticeAtRaw)) : 0,
+    reopenNoticeText:
+      typeof r.reopenNoticeText === 'string' ? r.reopenNoticeText.trim().slice(0, 360) : '',
+    updatedAtMs: Number.isFinite(updatedAtRaw) ? Math.max(0, Math.round(updatedAtRaw)) : 0
+  };
+}
 
 function normalizeEmailForGrant(email: string): string {
   return String(email || '')
@@ -569,23 +610,46 @@ export async function computeFeatureGrantDocId(email: string): Promise<string | 
   return `grant_${fallbackDeterministicHash(`pe_smartplan_grant_v1:${clean}`)}`;
 }
 
-function readLocalFeatureGrantsMap(): Record<string, AppFeatureKey[]> {
+function readLocalAccountGrantsMap(): Record<string, UserAccountGrantRecord> {
+  const out: Record<string, UserAccountGrantRecord> = {};
+  try {
+    const legacyRaw = localStorage.getItem(LEGACY_FEATURE_GRANTS_CACHE_KEY);
+    if (legacyRaw) {
+      const parsed = JSON.parse(legacyRaw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (Array.isArray(v)) {
+            out[k] = { ...EMPTY_USER_ACCOUNT_GRANT, features: sanitizeFeatureKeyList(v) };
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
   try {
     const raw = localStorage.getItem(LOCAL_FEATURE_GRANTS_CACHE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          out[k] = normalizeUserAccountGrant(v);
+        }
+      }
+    }
   } catch {
-    return {};
+    // ignore
   }
+  return out;
 }
 
-function writeLocalFeatureGrant(email: string, features: AppFeatureKey[]): void {
+function writeLocalAccountGrant(email: string, grant: UserAccountGrantRecord): void {
   const clean = normalizeEmailForGrant(email);
   if (!clean) return;
+  const normalized = normalizeUserAccountGrant(grant);
   try {
-    const map = readLocalFeatureGrantsMap();
-    map[clean] = sanitizeFeatureKeyList(features);
+    const map = readLocalAccountGrantsMap();
+    map[clean] = normalized;
     localStorage.setItem(LOCAL_FEATURE_GRANTS_CACHE_KEY, JSON.stringify(map));
   } catch {
     // ignore storage quota
@@ -593,23 +657,27 @@ function writeLocalFeatureGrant(email: string, features: AppFeatureKey[]): void 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent(USER_FEATURE_GRANTS_UPDATED_EVENT, {
-        detail: { email: clean, features: sanitizeFeatureKeyList(features) }
+        detail: { email: clean, features: normalized.features, grant: normalized }
       })
     );
   }
 }
 
-export function getCachedUserFeatureGrant(email: string): AppFeatureKey[] {
+export function getCachedUserAccountGrant(email: string): UserAccountGrantRecord {
   const clean = normalizeEmailForGrant(email);
-  if (!clean) return [];
-  const map = readLocalFeatureGrantsMap();
-  return sanitizeFeatureKeyList(map[clean]);
+  if (!clean) return { ...EMPTY_USER_ACCOUNT_GRANT };
+  const map = readLocalAccountGrantsMap();
+  return map[clean] ? normalizeUserAccountGrant(map[clean]) : { ...EMPTY_USER_ACCOUNT_GRANT };
 }
 
-export async function fetchUserFeatureGrant(email: string): Promise<AppFeatureKey[]> {
+export function getCachedUserFeatureGrant(email: string): AppFeatureKey[] {
+  return getCachedUserAccountGrant(email).features;
+}
+
+export async function fetchUserAccountGrant(email: string): Promise<UserAccountGrantRecord> {
   const clean = normalizeEmailForGrant(email);
-  if (!clean) return [];
-  const cached = getCachedUserFeatureGrant(clean);
+  if (!clean) return { ...EMPTY_USER_ACCOUNT_GRANT };
+  const cached = getCachedUserAccountGrant(clean);
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return cached;
 
   const grantId = await computeFeatureGrantDocId(clean);
@@ -619,17 +687,22 @@ export async function fetchUserFeatureGrant(email: string): Promise<AppFeatureKe
     const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
     const snap = await getDoc(ref);
     if (!snap.exists()) return cached;
-    const features = sanitizeFeatureKeyList(snap.data()?.features);
-    writeLocalFeatureGrant(clean, features);
-    return features;
+    const normalized = normalizeUserAccountGrant(snap.data());
+    writeLocalAccountGrant(clean, normalized);
+    return normalized;
   } catch {
     return cached;
   }
 }
 
-export function subscribeUserFeatureGrant(
+export async function fetchUserFeatureGrant(email: string): Promise<AppFeatureKey[]> {
+  const rec = await fetchUserAccountGrant(email);
+  return rec.features;
+}
+
+export function subscribeUserAccountGrant(
   email: string,
-  onUpdate: (features: AppFeatureKey[]) => void
+  onUpdate: (grant: UserAccountGrantRecord) => void
 ): () => void {
   const clean = normalizeEmailForGrant(email);
   if (!clean) return () => {};
@@ -637,9 +710,20 @@ export function subscribeUserFeatureGrant(
   let unsubFirestore: (() => void) | null = null;
 
   const handleLocalEvt = (ev: Event) => {
-    const detail = (ev as CustomEvent<{ email?: string; features?: AppFeatureKey[] }>).detail;
-    if (detail?.email === clean && Array.isArray(detail.features) && active) {
-      onUpdate(sanitizeFeatureKeyList(detail.features));
+    const detail = (
+      ev as CustomEvent<{
+        email?: string;
+        features?: AppFeatureKey[];
+        grant?: UserAccountGrantRecord;
+      }>
+    ).detail;
+    if (detail?.email === clean && active) {
+      if (detail.grant) {
+        onUpdate(normalizeUserAccountGrant(detail.grant));
+      } else if (Array.isArray(detail.features)) {
+        const prev = getCachedUserAccountGrant(clean);
+        onUpdate({ ...prev, features: sanitizeFeatureKeyList(detail.features) });
+      }
     }
   };
   if (typeof window !== 'undefined') {
@@ -655,12 +739,12 @@ export function subscribeUserFeatureGrant(
         (snap) => {
           if (!active) return;
           if (!snap.exists()) {
-            onUpdate([]);
+            onUpdate({ ...EMPTY_USER_ACCOUNT_GRANT });
             return;
           }
-          const features = sanitizeFeatureKeyList(snap.data()?.features);
-          writeLocalFeatureGrant(clean, features);
-          onUpdate(features);
+          const normalized = normalizeUserAccountGrant(snap.data());
+          writeLocalAccountGrant(clean, normalized);
+          onUpdate(normalized);
         },
         () => {
           // Ignore network/offline errors cleanly
@@ -680,6 +764,65 @@ export function subscribeUserFeatureGrant(
   };
 }
 
+export function subscribeUserFeatureGrant(
+  email: string,
+  onUpdate: (features: AppFeatureKey[]) => void
+): () => void {
+  return subscribeUserAccountGrant(email, (grant) => onUpdate(grant.features));
+}
+
+async function writeUserAccountGrantToFirestore(
+  cleanEmail: string,
+  grant: UserAccountGrantRecord,
+  allowInteractiveAdminLogin: boolean
+): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (isFirestoreWriteQuotaExhausted()) return false;
+  try {
+    let fbUser = auth.currentUser;
+    if (!isFirebaseAdminUser(fbUser) && allowInteractiveAdminLogin) {
+      try {
+        fbUser = await signInFirebaseAdminPopup();
+      } catch {
+        fbUser = null;
+      }
+    }
+    const grantId = await computeFeatureGrantDocId(cleanEmail);
+    if (!fbUser || !isFirebaseAdminUser(fbUser) || !grantId) return false;
+
+    const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
+    const clean = normalizeUserAccountGrant(grant);
+    const payload = {
+      features: clean.features,
+      extraFreeWeeks: clean.extraFreeWeeks,
+      reopenGrantCount: clean.reopenGrantCount,
+      reopenNoticeAtMs: clean.reopenNoticeAtMs,
+      reopenNoticeText: clean.reopenNoticeText.slice(0, 360),
+      updatedAtMs: Math.max(0, Math.round(clean.updatedAtMs || Date.now())),
+      updatedByUid: fbUser.uid.slice(0, 128)
+    };
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    return true;
+  } catch (err) {
+    if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreWriteQuotaExhausted();
+    }
+    return false;
+  }
+}
+
 export async function adminSetUserFeatureGrants(
   email: string,
   features: AppFeatureKey[],
@@ -696,6 +839,7 @@ export async function adminSetUserFeatureGrants(
   }
 
   const cleanFeatures = sanitizeFeatureKeyList(features);
+  const existingGrant = await fetchUserAccountGrant(cleanEmail);
   let serverSynced = false;
   let serverAuthError: string | undefined;
 
@@ -721,57 +865,26 @@ export async function adminSetUserFeatureGrants(
   if (serverAuthError && !isFirebaseAdminUser(auth.currentUser)) {
     return {
       success: false,
-      features: getCachedUserFeatureGrant(cleanEmail),
+      features: existingGrant.features,
       syncedToCloud: false,
       error: serverAuthError
     };
   }
 
-  // 2. Sync to Firestore (zero-PII hash doc ID so Vercel & all devices update live!)
-  let firestoreSynced = false;
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-    if (!isFirestoreWriteQuotaExhausted()) {
-      try {
-        let fbUser = auth.currentUser;
-        if (!isFirebaseAdminUser(fbUser) && !serverSynced) {
-          try {
-            fbUser = await signInFirebaseAdminPopup();
-          } catch {
-            fbUser = null;
-          }
-        }
-        const grantId = await computeFeatureGrantDocId(cleanEmail);
-        if (fbUser && isFirebaseAdminUser(fbUser) && grantId) {
-          const ref = doc(db, FIRESTORE_FEATURE_GRANTS_COLLECTION, grantId);
-          const payload = {
-            features: cleanFeatures,
-            updatedAtMs: Date.now(),
-            updatedByUid: fbUser.uid.slice(0, 128)
-          };
-          const existingSnap = await getDoc(ref);
-          if (existingSnap.exists()) {
-            await updateDoc(ref, {
-              ...payload,
-              updatedAt: serverTimestamp()
-            });
-          } else {
-            await setDoc(ref, {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            });
-          }
-          firestoreSynced = true;
-        }
-      } catch (err) {
-        if (isFirestoreQuotaExceededError(err)) {
-          markFirestoreWriteQuotaExhausted();
-        }
-      }
-    }
-  }
+  const nextGrant: UserAccountGrantRecord = {
+    ...existingGrant,
+    features: cleanFeatures,
+    updatedAtMs: Date.now()
+  };
 
-  writeLocalFeatureGrant(cleanEmail, cleanFeatures);
+  // 2. Sync to Firestore (zero-PII hash doc ID so Vercel & all devices update live!)
+  const firestoreSynced = await writeUserAccountGrantToFirestore(
+    cleanEmail,
+    nextGrant,
+    !serverSynced
+  );
+
+  writeLocalAccountGrant(cleanEmail, nextGrant);
   return {
     success: true,
     features: cleanFeatures,
@@ -779,3 +892,186 @@ export async function adminSetUserFeatureGrants(
   };
 }
 
+export async function adminReopenTeacherFreeQuota(params: {
+  email: string;
+  addWeeks?: number;
+  currentUsedWeeks?: number;
+  baseFreeLimit?: number;
+  customMessage?: string;
+  token: string | null | undefined;
+}): Promise<{
+  success: boolean;
+  grant: UserAccountGrantRecord;
+  syncedToCloud: boolean;
+  error?: string;
+}> {
+  const cleanEmail = normalizeEmailForGrant(params.email);
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return {
+      success: false,
+      grant: { ...EMPTY_USER_ACCOUNT_GRANT },
+      syncedToCloud: false,
+      error: 'Email tài khoản giáo viên không hợp lệ.'
+    };
+  }
+
+  const addWeeks = Math.max(1, Math.min(20, Math.round(Number(params.addWeeks) || 4)));
+  const baseLimit = Math.max(1, Math.round(Number(params.baseFreeLimit) || 4));
+  const usedWeeks = Math.max(0, Math.round(Number(params.currentUsedWeeks) || 0));
+  const noticeText = (params.customMessage || DEFAULT_FREE_QUOTA_REOPEN_MESSAGE)
+    .trim()
+    .slice(0, 360);
+
+  const existingGrant = await fetchUserAccountGrant(cleanEmail);
+  const currentTotalLimit = baseLimit + existingGrant.extraFreeWeeks;
+  const deficit = Math.max(0, usedWeeks - currentTotalLimit);
+  const nextExtraFreeWeeks = Math.min(100, existingGrant.extraFreeWeeks + deficit + addWeeks);
+  const nowMs = Date.now();
+
+  const nextGrant: UserAccountGrantRecord = {
+    features: existingGrant.features,
+    extraFreeWeeks: nextExtraFreeWeeks,
+    reopenGrantCount: Math.min(50, existingGrant.reopenGrantCount + 1),
+    reopenNoticeAtMs: nowMs,
+    reopenNoticeText: noticeText || DEFAULT_FREE_QUOTA_REOPEN_MESSAGE,
+    updatedAtMs: nowMs
+  };
+
+  let serverSynced = false;
+  let serverAuthError: string | undefined;
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (params.token) headers.Authorization = `Bearer ${params.token}`;
+    const res = await fetch('/api/admin/reopen-free-quota', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        email: cleanEmail,
+        addWeeks,
+        extraFreeWeeks: nextGrant.extraFreeWeeks,
+        reopenGrantCount: nextGrant.reopenGrantCount,
+        reopenNoticeAtMs: nextGrant.reopenNoticeAtMs,
+        reopenNoticeText: nextGrant.reopenNoticeText
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      serverSynced = true;
+    } else if (res.status === 401 || res.status === 403) {
+      serverAuthError = data?.error || 'Chỉ quản trị viên mới có quyền mở lại lượt tải cho tài khoản.';
+    }
+  } catch {
+    // Express API unavailable (e.g. Vercel) -> rely on Firestore sync below
+  }
+
+  if (serverAuthError && !isFirebaseAdminUser(auth.currentUser)) {
+    return {
+      success: false,
+      grant: existingGrant,
+      syncedToCloud: false,
+      error: serverAuthError
+    };
+  }
+
+  const firestoreSynced = await writeUserAccountGrantToFirestore(
+    cleanEmail,
+    nextGrant,
+    !serverSynced
+  );
+
+  writeLocalAccountGrant(cleanEmail, nextGrant);
+  return {
+    success: true,
+    grant: nextGrant,
+    syncedToCloud: Boolean(serverSynced || firestoreSynced)
+  };
+}
+
+/**
+ * Allows Admin to reduce, set to an exact number, or reset (0) a teacher's extra granted free weeks
+ * without re-triggering a new congratulatory reopen popup.
+ */
+export async function adminSetTeacherExtraFreeWeeks(params: {
+  email: string;
+  extraFreeWeeks: number;
+  token: string | null | undefined;
+}): Promise<{
+  success: boolean;
+  grant: UserAccountGrantRecord;
+  syncedToCloud: boolean;
+  error?: string;
+}> {
+  const cleanEmail = normalizeEmailForGrant(params.email);
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return {
+      success: false,
+      grant: { ...EMPTY_USER_ACCOUNT_GRANT },
+      syncedToCloud: false,
+      error: 'Email tài khoản giáo viên không hợp lệ.'
+    };
+  }
+
+  const targetExtra = Math.max(0, Math.min(100, Math.round(Number(params.extraFreeWeeks) || 0)));
+  const existingGrant = await fetchUserAccountGrant(cleanEmail);
+  const nowMs = Date.now();
+
+  const nextGrant: UserAccountGrantRecord = {
+    features: existingGrant.features,
+    extraFreeWeeks: targetExtra,
+    reopenGrantCount: targetExtra === 0 ? 0 : existingGrant.reopenGrantCount,
+    reopenNoticeAtMs: targetExtra === 0 ? 0 : existingGrant.reopenNoticeAtMs,
+    reopenNoticeText: targetExtra === 0 ? '' : existingGrant.reopenNoticeText,
+    updatedAtMs: nowMs
+  };
+
+  let serverSynced = false;
+  let serverAuthError: string | undefined;
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (params.token) headers.Authorization = `Bearer ${params.token}`;
+    const res = await fetch('/api/admin/reopen-free-quota', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        email: cleanEmail,
+        mode: 'set',
+        extraFreeWeeks: nextGrant.extraFreeWeeks,
+        reopenGrantCount: nextGrant.reopenGrantCount,
+        reopenNoticeAtMs: nextGrant.reopenNoticeAtMs,
+        reopenNoticeText: nextGrant.reopenNoticeText
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      serverSynced = true;
+    } else if (res.status === 401 || res.status === 403) {
+      serverAuthError = data?.error || 'Chỉ quản trị viên mới có quyền điều chỉnh lượt miễn phí.';
+    }
+  } catch {
+    // Express API unavailable (e.g., Vercel static deployment) -> rely on Firestore sync below
+  }
+
+  if (serverAuthError && !isFirebaseAdminUser(auth.currentUser)) {
+    return {
+      success: false,
+      grant: existingGrant,
+      syncedToCloud: false,
+      error: serverAuthError
+    };
+  }
+
+  const firestoreSynced = await writeUserAccountGrantToFirestore(
+    cleanEmail,
+    nextGrant,
+    !serverSynced
+  );
+
+  writeLocalAccountGrant(cleanEmail, nextGrant);
+  return {
+    success: true,
+    grant: nextGrant,
+    syncedToCloud: Boolean(serverSynced || firestoreSynced)
+  };
+}

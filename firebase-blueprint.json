@@ -438,12 +438,29 @@
     },
     "UserFeatureGrant": {
       "title": "UserFeatureGrant",
-      "description": "Non-PII per-account feature unlock list keyed by an opaque SHA-256 hash of the account email. Strictly written by Admin only; fetched by exact opaque ID.",
+      "description": "Non-PII per-account feature unlocks and Admin-granted extra free quota refills keyed by an opaque SHA-256 hash of the account email. Strictly written by Admin only; fetched by exact opaque ID.",
       "type": "object",
       "properties": {
         "features": {
           "type": "array",
           "description": "Bounded list of up to 10 unlocked app feature keys granted by Admin to this account."
+        },
+        "extraFreeWeeks": {
+          "type": "number",
+          "description": "Additional free week creation/download turns granted by Admin (0..100)."
+        },
+        "reopenGrantCount": {
+          "type": "number",
+          "description": "Number of times Admin has reopened free quota for this account (0..50)."
+        },
+        "reopenNoticeAtMs": {
+          "type": "number",
+          "description": "Millisecond timestamp of the latest Admin free-quota reopen notice."
+        },
+        "reopenNoticeText": {
+          "type": "string",
+          "maxLength": 360,
+          "description": "Non-PII notification message displayed to the teacher when Admin reopens their free quota."
         },
         "updatedAtMs": {
           "type": "number",
@@ -468,6 +485,10 @@
       },
       "required": [
         "features",
+        "extraFreeWeeks",
+        "reopenGrantCount",
+        "reopenNoticeAtMs",
+        "reopenNoticeText",
         "updatedAtMs",
         "updatedByUid",
         "createdAt",

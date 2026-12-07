@@ -22,7 +22,13 @@ import {
   localAdminExtendUser
 } from '../utils/localAuthFallback';
 import type { PlanTier, SubscriptionPlanId } from '../utils/subscriptionPlans';
-import { loadCachedAppConfig } from '../services/appConfigService';
+import {
+  EMPTY_USER_ACCOUNT_GRANT,
+  UserAccountGrantRecord,
+  getCachedUserAccountGrant,
+  loadCachedAppConfig,
+  subscribeUserAccountGrant
+} from '../services/appConfigService';
 import { safeLocalStorageSet } from '../utils/db';
 import { detectClientDeviceInfo, ClientDeviceType } from '../utils/deviceInfo';
 import {
@@ -57,6 +63,10 @@ export interface AuthUser {
   weekDownloadQuota?: number;
   unlockedWeeks?: number[];
   unlockedFeatures?: AppFeatureKey[];
+  extraFreeWeeks?: number;
+  reopenGrantCount?: number;
+  reopenNoticeAtMs?: number;
+  reopenNoticeText?: string;
   planTier?: PlanTier;
   activeUntil?: number | null;
   daysRemaining?: number;
@@ -2184,9 +2194,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [authHeaders, getActiveToken]);
 
+  const [liveAccountGrant, setLiveAccountGrant] = useState<UserAccountGrantRecord>(
+    EMPTY_USER_ACCOUNT_GRANT
+  );
+
+  useEffect(() => {
+    const email = user?.email;
+    if (!email) {
+      setLiveAccountGrant(EMPTY_USER_ACCOUNT_GRANT);
+      return;
+    }
+    setLiveAccountGrant(getCachedUserAccountGrant(email));
+    return subscribeUserAccountGrant(email, (grant) => {
+      setLiveAccountGrant(grant);
+    });
+  }, [user?.email]);
+
+  const effectiveUser = useMemo<AuthUser | null>(() => {
+    if (!user) return null;
+    const mergedFeatures = Array.from(
+      new Set([...(user.unlockedFeatures || []), ...(liveAccountGrant.features || [])])
+    );
+    const mergedExtraFreeWeeks = Math.max(
+      Number(user.extraFreeWeeks) || 0,
+      Number(liveAccountGrant.extraFreeWeeks) || 0
+    );
+    const mergedReopenCount = Math.max(
+      Number(user.reopenGrantCount) || 0,
+      Number(liveAccountGrant.reopenGrantCount) || 0
+    );
+    const serverNoticeAt = Number(user.reopenNoticeAtMs) || 0;
+    const cloudNoticeAt = Number(liveAccountGrant.reopenNoticeAtMs) || 0;
+    const useCloudNotice = cloudNoticeAt >= serverNoticeAt;
+    const mergedNoticeAt = useCloudNotice ? cloudNoticeAt : serverNoticeAt;
+    const mergedNoticeText = useCloudNotice
+      ? liveAccountGrant.reopenNoticeText || user.reopenNoticeText || ''
+      : user.reopenNoticeText || liveAccountGrant.reopenNoticeText || '';
+
+    const baseLimit = Math.max(1, Number(user.freeWeeksLimit) || 4);
+    const usedCount = Math.max(
+      0,
+      Number(user.usedFreeWeeksCount) ||
+        new Set([...(user.createdWeeks || []), ...(user.downloadedWeeks || [])]).size
+    );
+    const nextLimit = baseLimit + mergedExtraFreeWeeks;
+    const nextRemaining =
+      user.planTier === 'admin_lifetime' || user.planTier === 'paid'
+        ? nextLimit
+        : Math.max(0, nextLimit - usedCount);
+
+    return {
+      ...user,
+      unlockedFeatures: mergedFeatures,
+      extraFreeWeeks: mergedExtraFreeWeeks,
+      reopenGrantCount: mergedReopenCount,
+      reopenNoticeAtMs: mergedNoticeAt,
+      reopenNoticeText: mergedNoticeText,
+      freeWeeksLimit: nextLimit,
+      remainingFreeWeeks: nextRemaining
+    };
+  }, [user, liveAccountGrant]);
+
   const contextValue = useMemo<AuthContextValue>(
     () => ({
-      user,
+      user: effectiveUser,
       token,
       isLoading,
       isSyncing,
@@ -2226,7 +2297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     // Only recompute provider value when reactive auth state changes (methods read fresh closure values via those same deps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, token, isLoading, isSyncing, lastSyncedAt, rememberedAccounts]
+    [effectiveUser, token, isLoading, isSyncing, lastSyncedAt, rememberedAccounts]
   );
 
   return (

@@ -320,8 +320,11 @@ export function buildActivationSuccessEmailToUser(info: {
   activationLink: string;
 }): SendGmailParams {
   const subject = `[PE SmartPlan] Mã & Link kích hoạt ${info.planLabel} — PE SmartPlan 2.0`;
+  const bannerHtml = buildEmailAppBannerHtml(PUBLIC_PRODUCTION_APP_URL);
+  const quickRatingHtml = buildEmailQuickStarAndSurveyHtml({ appUrl: PUBLIC_PRODUCTION_APP_URL });
   const htmlBody = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d1fae5; border-radius: 12px; overflow: hidden;">
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #d1fae5; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      ${bannerHtml}
       <div style="background: #059669; color: #ffffff; padding: 18px 24px;">
         <h2 style="margin: 0; font-size: 18px;">🔑 MÃ &amp; LINK KÍCH HOẠT PHẦN MỀM PE SMARTPLAN</h2>
         <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.95;">Gói đăng ký: ${info.planLabel} · Tài khoản ${info.recipientEmail}</p>
@@ -347,9 +350,10 @@ export function buildActivationSuccessEmailToUser(info: {
           Hoặc sao chép link kích hoạt: <br/>
           <a href="${info.activationLink}" style="color: #1d4ed8; word-break: break-all;">${info.activationLink}</a>
         </p>
-        <p style="font-size: 12.5px; color: #047857; font-weight: bold; margin-bottom: 0;">
+        <p style="font-size: 12.5px; color: #047857; font-weight: bold;">
           ✅ Sau khi kích hoạt mã thành công, tài khoản sẽ tự động mở khóa tải giáo án (Word .DOC/.DOCX, PDF) đúng theo gói ${info.planLabel} đã đăng ký!
         </p>
+        ${quickRatingHtml}
       </div>
     </div>
   `.trim();
@@ -408,6 +412,139 @@ function escapeEmailHtml(val: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const APP_EMAIL_BANNER_PATH = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.png';
+
+function resolveEmailPublicBaseUrl(appUrl?: string): string {
+  const raw = (appUrl || '').trim().replace(/\/+$/, '');
+  if (
+    !raw ||
+    raw.includes('localhost') ||
+    raw.includes('127.0.0.1') ||
+    raw.includes('.run.app') ||
+    raw.includes('aistudio') ||
+    raw.includes('googleusercontent')
+  ) {
+    return PUBLIC_PRODUCTION_APP_URL;
+  }
+  return raw;
+}
+
+export function getPublicAppBannerUrl(appUrl?: string): string {
+  return `${resolveEmailPublicBaseUrl(appUrl)}${APP_EMAIL_BANNER_PATH}`;
+}
+
+export function getQuickStarFeedbackUrl(
+  stars: number,
+  options?: {
+    appUrl?: string;
+    fit?: 'very_well' | 'mostly' | 'needs_work' | 'not_yet';
+    extend?: 'yes' | 'no';
+  }
+): string {
+  const base = resolveEmailPublicBaseUrl(options?.appUrl);
+  const clampedStars = Math.max(1, Math.min(5, Math.round(stars || 5)));
+  const params = new URLSearchParams({
+    tab: 'feedback',
+    survey: '1',
+    stars: String(clampedStars)
+  });
+  if (options?.fit) params.set('fit', options.fit);
+  if (options?.extend) params.set('extend', options.extend);
+  return `${base}/?${params.toString()}#feedback-submit-section`;
+}
+
+/**
+ * Reusable PE SMART PLAN 2.0 App Banner block for HTML notification emails
+ */
+function buildEmailAppBannerHtml(appUrl?: string): string {
+  const safeBaseUrl = escapeEmailHtml(resolveEmailPublicBaseUrl(appUrl));
+  const safeBannerUrl = escapeEmailHtml(getPublicAppBannerUrl(appUrl));
+  return `
+    <div style="background: #f0f9ff; border-bottom: 1px solid #dbeafe; text-align: center;">
+      <a href="${safeBaseUrl}" target="_blank" rel="noopener noreferrer" style="display: block; text-decoration: none;">
+        <img
+          src="${safeBannerUrl}"
+          alt="PE SMART PLAN 2.0 — Soạn giáo án Giáo dục thể chất nhẹ nhàng hơn"
+          width="600"
+          style="display: block; width: 100%; max-width: 620px; height: auto; border: 0; margin: 0 auto;"
+        />
+      </a>
+    </div>
+  `.trim();
+}
+
+/**
+ * Reusable 1-Click Quick Star Rating + Quick Survey & Feedback CTA block for HTML notification emails
+ */
+function buildEmailQuickStarAndSurveyHtml(options?: {
+  appUrl?: string;
+  includeQuotaExtensionButtons?: boolean;
+}): string {
+  const baseUrl = resolveEmailPublicBaseUrl(options?.appUrl);
+  const safeSurveyUrl = escapeEmailHtml(getFeedbackSurveyUrl(baseUrl));
+  const starItems = [
+    { stars: 5, label: '5 ⭐ Rất hài lòng', bg: '#f59e0b', color: '#ffffff', border: '#d97706' },
+    { stars: 4, label: '4 ⭐ Hài lòng', bg: '#fffbeb', color: '#92400e', border: '#fcd34d' },
+    { stars: 3, label: '3 ⭐ Tạm ổn', bg: '#ffffff', color: '#475569', border: '#cbd5e1' },
+    { stars: 2, label: '2 ⭐ Cần sửa', bg: '#ffffff', color: '#64748b', border: '#cbd5e1' },
+    { stars: 1, label: '1 ⭐ Chưa ổn', bg: '#ffffff', color: '#64748b', border: '#cbd5e1' }
+  ];
+
+  const starButtonsHtml = starItems
+    .map((item) => {
+      const href = escapeEmailHtml(
+        getQuickStarFeedbackUrl(item.stars, {
+          appUrl: baseUrl,
+          fit: item.stars >= 5 ? 'very_well' : item.stars === 4 ? 'mostly' : 'needs_work'
+        })
+      );
+      return `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 3px 3px; padding: 7px 11px; border-radius: 8px; background: ${item.bg}; color: ${item.color}; border: 1px solid ${item.border}; text-decoration: none; font-size: 12.5px; font-weight: bold;">${item.label}</a>`;
+    })
+    .join('');
+
+  const quickExtensionHtml = options?.includeQuotaExtensionButtons
+    ? `
+      <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed #fcd34d;">
+        <div style="font-size: 12.5px; font-weight: bold; color: #065f46; margin-bottom: 8px;">
+          📋 Khảo sát nhanh 1 chạm — Quý thầy cô chọn mức độ phù hợp &amp; đề nghị gia hạn lượt:
+        </div>
+        <div>
+          <a href="${escapeEmailHtml(
+            getQuickStarFeedbackUrl(5, { appUrl: baseUrl, fit: 'very_well', extend: 'yes' })
+          )}" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 4px 4px; padding: 9px 14px; border-radius: 8px; background: #059669; color: #ffffff; text-decoration: none; font-size: 12.5px; font-weight: bold;">
+            ✅ Rất phù hợp · Xin gia hạn thêm lượt
+          </a>
+          <a href="${escapeEmailHtml(
+            getQuickStarFeedbackUrl(4, { appUrl: baseUrl, fit: 'mostly', extend: 'yes' })
+          )}" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 4px 4px; padding: 9px 14px; border-radius: 8px; background: #2563eb; color: #ffffff; text-decoration: none; font-size: 12.5px; font-weight: bold;">
+            👍 Khá phù hợp · Góp ý &amp; mở thêm lượt
+          </a>
+        </div>
+      </div>
+    `
+    : '';
+
+  return `
+    <div style="margin: 18px 0; padding: 16px 18px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; text-align: center;">
+      <div style="font-size: 14px; font-weight: bold; color: #92400e; margin-bottom: 6px;">
+        ⭐ Tặng Sao Nhanh &amp; Góp Ý Để Hoàn Thiện PE SMART PLAN 2.0
+      </div>
+      <div style="font-size: 12.5px; color: #78350f; margin-bottom: 10px;">
+        Quý thầy cô bấm chọn số sao bên dưới — hệ thống tự mở sẵn Tab 8 (Khảo sát &amp; Góp ý nhanh):
+      </div>
+      <div style="margin: 6px 0;">
+        ${starButtonsHtml}
+      </div>
+      ${quickExtensionHtml}
+      <div style="margin-top: 12px;">
+        <a href="${safeSurveyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 20px; border-radius: 9px; background: #1d4ed8; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: bold;">
+          📝 Mở Khảo Sát 1 Phút &amp; Góp Ý Nhanh (Tab 8)
+        </a>
+      </div>
+    </div>
+  `.trim();
+}
+
 /**
  * Build email sent to teacher confirming they created / downloaded a weekly lesson plan ("đã tạo giáo án tuần thứ ...")
  */
@@ -450,8 +587,11 @@ export function buildWeeklyCreationNoticeEmailToUser(info: {
       : `đã tải giáo án Tuần thứ ${info.week}`;
 
   const subject = `[PE SmartPlan] Thông báo: Bạn ${actionLabel} (${info.gradeLabel})`;
+  const bannerHtml = buildEmailAppBannerHtml(info.appUrl);
+  const quickRatingHtml = buildEmailQuickStarAndSurveyHtml({ appUrl: info.appUrl });
   const htmlBody = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      ${bannerHtml}
       <div style="background: #1d4ed8; color: #ffffff; padding: 18px 24px;">
         <h2 style="margin: 0; font-size: 17px;">📘 Ghi Nhận Hoạt Động Giáo Án Tuần Thứ ${info.week}</h2>
         <p style="margin: 4px 0 0; font-size: 12.5px; opacity: 0.92;">PE SmartPlan 2.0 · Tài khoản ${escapeEmailHtml(info.recipientEmail)}</p>
@@ -487,12 +627,13 @@ export function buildWeeklyCreationNoticeEmailToUser(info: {
         ${
           info.appUrl
             ? `<div style="text-align: center; margin: 16px 0;">
-                <a href="${escapeEmailHtml(info.appUrl)}" style="display: inline-block; padding: 11px 22px; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 8px; font-size: 13.5px;">
+                <a href="${escapeEmailHtml(resolveEmailPublicBaseUrl(info.appUrl))}" style="display: inline-block; padding: 11px 22px; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: bold; border-radius: 8px; font-size: 13.5px;">
                   Mở PE SmartPlan 2.0
                 </a>
               </div>`
             : ''
         }
+        ${quickRatingHtml}
         <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Trân trọng, Thầy Lê Quốc Hưng · PE SmartPlan 2.0 (${ADMIN_NOTIFICATION_EMAIL})</p>
       </div>
     </div>
@@ -533,17 +674,29 @@ export function buildFreeQuotaNoticePlainText(info: FreeQuotaNoticeInfo): {
   const isExhausted = remaining <= 0;
 
   const subject = isExhausted
-    ? `[PE Smart Plan 2.0] Thông báo tài khoản ${info.recipientEmail} đã hết lượt tạo và tải miễn phí trong ${limit} tuần`
-    : `[PE Smart Plan 2.0] Thông báo tài khoản ${info.recipientEmail} chỉ còn ${remaining} lượt tạo và tải miễn phí trong ${limit} tuần`;
+    ? `[PE SMART PLAN 2.0] Thông báo hết lượt miễn phí & Hỏi thăm trải nghiệm soạn giảng của Quý thầy cô`
+    : `[PE SMART PLAN 2.0] Tài khoản còn ${remaining}/${limit} lượt miễn phí & Hỏi thăm trải nghiệm soạn giảng`;
 
   const mainNotice = isExhausted
-    ? `Tài khoản của Quý thầy/cô hiện chỉ còn 0 lượt — số lượt tạo và tải về miễn phí trong ${limit} tuần đã hết. Quý thầy/cô vui lòng liên hệ tác giả để mở thêm lượt tạo mới hoặc đăng ký bản quyền sử dụng tiếp PE Smart Plan.`
-    : `Tài khoản của Quý thầy/cô chỉ còn ${remaining} lượt tạo và tải về miễn phí trong gói trải nghiệm ${limit} tuần (khi hết ${limit} tuần miễn phí, vui lòng liên hệ tác giả để mở thêm lượt tạo mới hoặc đăng ký bản quyền sử dụng tiếp PE Smart Plan).`;
+    ? `Tài khoản của Quý thầy cô (${info.recipientEmail}) hiện đã sử dụng hết ${limit}/${limit} lượt tạo và tải về miễn phí.`
+    : `Tài khoản của Quý thầy cô (${info.recipientEmail}) hiện chỉ còn ${remaining}/${limit} lượt tạo và tải về miễn phí trong gói trải nghiệm.`;
+
+  const baseUrl = resolveEmailPublicBaseUrl(info.appUrl);
+  const quick5StarUrl = getQuickStarFeedbackUrl(5, {
+    appUrl: baseUrl,
+    fit: 'very_well',
+    extend: 'yes'
+  });
+  const surveyUrl = getFeedbackSurveyUrl(baseUrl);
 
   const lines = [
     `Kính gửi Quý thầy/cô ${name}${info.schoolName ? ` (${info.schoolName})` : ''},`,
     '',
     mainNotice,
+    '',
+    'Trước khi Quản trị viên cấp thêm lượt tạo và tải về mới, rất mong nhận được đôi lời chia sẻ từ Quý thầy cô:',
+    '1. Quý thầy cô thấy ứng dụng có phù hợp cho công việc soạn giảng tuần của Quý thầy cô không?',
+    '2. Quý thầy cô có cần gia hạn thêm lượt tạo, tải về để tiếp tục trải nghiệm ứng dụng không?',
     '',
     `Thống kê sử dụng tài khoản (${info.recipientEmail}):`,
     `- Số lần đăng nhập: ${info.loginCount} lần${info.deviceSummary ? ` (${info.deviceSummary})` : ''}`,
@@ -551,20 +704,26 @@ export function buildFreeQuotaNoticePlainText(info: FreeQuotaNoticeInfo): {
     `- Số lượt đã tải về: ${info.downloadCount} lượt`,
     `- Trải nghiệm miễn phí ${limit} tuần: đã dùng ${info.usedFreeWeeksCount}/${limit} tuần · còn lại ${remaining} lượt`,
     '',
-    'Thông tin liên hệ tác giả (Thầy Lê Quốc Hưng):',
-    `- Email: ${ADMIN_NOTIFICATION_EMAIL}`,
-    '- Điện thoại / Zalo: 0915900112',
-    ...(info.appUrl ? [`- Truy cập ứng dụng: ${info.appUrl}`] : []),
+    '⭐ Tặng 5 sao nhanh & đề nghị mở thêm lượt (1 chạm):',
+    quick5StarUrl,
     '',
-    'Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở Tab 8 trong ứng dụng.',
-    'Trân trọng cảm ơn quý thầy cô!'
+    '📝 Khảo sát & góp ý nhanh tại Tab 8:',
+    surveyUrl,
+    '',
+    'Quý thầy cô cũng có thể trả lời trực tiếp email này (hoặc nhắn Zalo) để Quản trị viên mở ngay lượt tạo mới cho Quý thầy cô!',
+    `- Email phản hồi: ${ADMIN_NOTIFICATION_EMAIL}`,
+    '- Điện thoại / Zalo: 0915900112 (Thầy Lê Quốc Hưng)',
+    `- Truy cập ứng dụng: ${baseUrl}`,
+    '',
+    'Trân trọng cảm ơn Quý thầy cô đã đồng hành, lan tỏa PE SMART PLAN 2.0 để thầy cô giảm bớt phần nào vất vả, tập trung giảng dạy, để mỗi giờ lên lớp đầy tâm huyết, yêu thương và hạnh phúc hơn với nghề!'
   ];
 
   return { subject, body: lines.join('\n') };
 }
 
 /**
- * Build HTML email sent by Admin to notify teacher of remaining / exhausted 4-week free create & download quota
+ * Build HTML email sent by Admin to notify teacher of remaining / exhausted free create & download quota
+ * with PE SMART PLAN 2.0 Banner, suitability + extension inquiry, 1-click quick stars & fast survey CTA
  */
 export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): SendGmailParams {
   const { subject } = buildFreeQuotaNoticePlainText(info);
@@ -572,6 +731,8 @@ export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): Send
   const safeEmail = escapeEmailHtml(info.recipientEmail);
   const safeSchool = escapeEmailHtml(info.schoolName || '');
   const safeDevice = escapeEmailHtml(info.deviceSummary || '');
+  const baseUrl = resolveEmailPublicBaseUrl(info.appUrl);
+  const safeAppUrl = escapeEmailHtml(baseUrl);
   const remaining = Math.max(0, info.remainingFreeWeeks);
   const limit = Math.max(1, info.freeWeeksLimit || 4);
   const isExhausted = remaining <= 0;
@@ -582,21 +743,38 @@ export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): Send
   const alertText = isExhausted ? '#9f1239' : '#92400e';
 
   const noticeHeadline = isExhausted
-    ? `Tài khoản chỉ còn <strong>0 lượt</strong> — gói tạo và tải về miễn phí trong <strong>${limit} tuần đã hết</strong>.`
-    : `Tài khoản chỉ còn <strong>${remaining} lượt</strong> tạo và tải về miễn phí trong gói trải nghiệm <strong>${limit} tuần</strong>.`;
+    ? `Tài khoản của Quý thầy cô hiện chỉ còn <strong>0 lượt</strong> — đã sử dụng hết <strong>${limit}/${limit} lượt tạo và tải về miễn phí</strong>.`
+    : `Tài khoản của Quý thầy cô hiện chỉ còn <strong>${remaining}/${limit} lượt</strong> tạo và tải về miễn phí trong gói trải nghiệm.`;
+
+  const bannerHtml = buildEmailAppBannerHtml(baseUrl);
+  const quickStarSurveyHtml = buildEmailQuickStarAndSurveyHtml({
+    appUrl: baseUrl,
+    includeQuotaExtensionButtons: true
+  });
 
   const htmlBody = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-      <div style="background: ${headerBg}; color: #ffffff; padding: 18px 24px;">
-        <h2 style="margin: 0; font-size: 17px;">📢 Thông Báo Lượt Tạo &amp; Tải Miễn Phí PE Smart Plan 2.0</h2>
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
+      ${bannerHtml}
+      <div style="background: ${headerBg}; color: #ffffff; padding: 16px 24px;">
+        <h2 style="margin: 0; font-size: 17px;">📢 Thông Báo Lượt Tạo &amp; Tải Miễn Phí — PE SMART PLAN 2.0</h2>
         <p style="margin: 4px 0 0; font-size: 12.5px; opacity: 0.94;">Tài khoản: ${safeEmail}</p>
       </div>
-      <div style="padding: 20px 24px; color: #1e293b; font-size: 14px; line-height: 1.65;">
+      <div style="padding: 20px 24px; color: #1e293b; font-size: 14px; line-height: 1.68;">
         <p style="margin-top:0;">Kính gửi Quý thầy/cô <strong>${safeName}</strong>${safeSchool ? ` (${safeSchool})` : ''},</p>
         <div style="margin: 14px 0; padding: 14px 16px; background: ${alertBg}; border: 1px solid ${alertBorder}; border-radius: 10px; color: ${alertText}; font-size: 13.5px;">
-          ${noticeHeadline}<br/>
-          Vui lòng liên hệ tác giả để <strong>mở thêm lượt tạo mới</strong> hoặc <strong>đăng ký bản quyền sử dụng tiếp PE Smart Plan</strong>.
+          ${noticeHeadline}
         </div>
+        <div style="margin: 14px 0; padding: 14px 16px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; color: #065f46; font-size: 13.5px;">
+          <p style="margin: 0 0 8px; font-weight: bold;">💬 Trước khi Quản trị viên mở thêm lượt mới, rất mong Quý thầy cô chia sẻ nhanh:</p>
+          <ol style="margin: 0; padding-left: 20px;">
+            <li style="margin-bottom: 6px;">Quý thầy cô thấy ứng dụng <strong>có phù hợp cho công việc soạn giảng tuần</strong> của Quý thầy cô không?</li>
+            <li>Quý thầy cô <strong>có cần gia hạn thêm lượt tạo, tải về</strong> để tiếp tục trải nghiệm ứng dụng không?</li>
+          </ol>
+          <p style="margin: 10px 0 0; font-size: 12.5px; color: #047857;">
+            👉 Quý thầy cô chỉ cần <strong>Trả lời trực tiếp email này</strong>, nhắn Zalo hoặc bấm chọn nhanh ở khung <strong>Tặng sao &amp; Khảo sát</strong> bên dưới!
+          </p>
+        </div>
+        ${quickStarSurveyHtml}
         <table style="width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px;">
           <tr>
             <td style="padding: 8px 12px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: bold; width: 42%;">Số lần đăng nhập</td>
@@ -612,13 +790,13 @@ export function buildFreeQuotaNoticeEmailToUser(info: FreeQuotaNoticeInfo): Send
           </tr>
         </table>
         <div style="margin: 14px 0; padding: 12px 14px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; font-size: 13px; color: #0c4a6e;">
-          <strong>Liên hệ tác giả — Thầy Lê Quốc Hưng:</strong><br/>
+          <strong>Liên hệ &amp; phản hồi nhanh — Thầy Lê Quốc Hưng:</strong><br/>
           📧 Email: <strong>${ADMIN_NOTIFICATION_EMAIL}</strong><br/>
-          📞 Điện thoại / Zalo: <strong>0915900112</strong>
+          📞 Điện thoại / Zalo: <strong>0915900112</strong><br/>
+          🌐 Ứng dụng: <a href="${safeAppUrl}" style="color: #0369a1; font-weight: bold;">${safeAppUrl}</a>
         </div>
-        <p style="font-size: 13px; color: #475569; margin-bottom: 0;">
-          Nếu quý thầy cô cảm thấy hữu ích, vui lòng đánh giá và góp ý ở <strong>Tab 8</strong> trong ứng dụng.<br/>
-          <strong>Trân trọng cảm ơn quý thầy cô!</strong>
+        <p style="font-size: 13.5px; color: #334155; margin-bottom: 0; padding: 12px 14px; background: #f8fafc; border-left: 4px solid #10b981; border-radius: 6px; font-style: italic;">
+          Trân trọng cảm ơn Quý thầy cô đã đồng hành, lan tỏa <strong>PE SMART PLAN 2.0</strong> để thầy cô giảm bớt phần nào vất vả, tập trung giảng dạy, để mỗi giờ lên lớp đầy tâm huyết, yêu thương và hạnh phúc hơn với nghề!
         </p>
       </div>
     </div>
@@ -699,21 +877,24 @@ export function buildThankYouSurveyPlainText(info: ThankYouSurveyEmailInfo): {
  * Build rich HTML Thank-You, 4-Question Survey, Star Rating CTA & Colleague Referral email
  */
 export function buildThankYouSurveyEmailToUser(info: ThankYouSurveyEmailInfo): SendGmailParams {
-  const { subject, surveyUrl } = buildThankYouSurveyPlainText(info);
-  const baseUrl = (info.appUrl || 'https://giaoan2018.vercel.app').replace(/\/+$/, '');
+  const { subject } = buildThankYouSurveyPlainText(info);
+  const baseUrl = resolveEmailPublicBaseUrl(info.appUrl);
   const safeName = escapeEmailHtml(info.fullName?.trim() || '');
   const safeSchool = escapeEmailHtml(info.schoolName?.trim() || '');
   const safeCustomNote = escapeEmailHtml(info.customNote?.trim() || '').replace(/\n/g, '<br/>');
-  const safeSurveyUrl = escapeEmailHtml(surveyUrl);
   const safeBaseUrl = escapeEmailHtml(baseUrl);
 
   const greetingHtml = safeName
     ? `Kính gửi Quý thầy/cô <strong>${safeName}</strong>${safeSchool ? ` (${safeSchool})` : ''},`
     : 'Kính gửi Quý thầy/cô,';
 
+  const bannerHtml = buildEmailAppBannerHtml(baseUrl);
+  const quickStarSurveyHtml = buildEmailQuickStarAndSurveyHtml({ appUrl: baseUrl });
+
   const htmlBody = `
     <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
-      <div style="background: linear-gradient(135deg, #1d4ed8 0%, #0f766e 100%); color: #ffffff; padding: 22px 24px;">
+      ${bannerHtml}
+      <div style="background: linear-gradient(135deg, #1d4ed8 0%, #0f766e 100%); color: #ffffff; padding: 20px 24px;">
         <div style="font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.9; font-weight: bold;">PE SmartPlan 2.0 · Trợ Lý Giáo Án &amp; Học Liệu Số GDTC</div>
         <h2 style="margin: 6px 0 0; font-size: 19px; line-height: 1.35;">💖 Trân Trọng Cảm Ơn Quý Thầy/Cô Đã Trải Nghiệm PE SmartPlan 2.0</h2>
       </div>
@@ -742,18 +923,11 @@ export function buildThankYouSurveyEmailToUser(info: ThankYouSurveyEmailInfo): S
           </ol>
         </div>
 
-        <div style="text-align: center; margin: 22px 0;">
-          <a href="${safeSurveyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: linear-gradient(135deg, #059669 0%, #2563eb 100%); color: #ffffff; text-decoration: none; font-weight: bold; font-size: 14.5px; padding: 13px 26px; border-radius: 10px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
-            ⭐ Mở Tab Góp Ý · Làm Khảo Sát &amp; Tặng Sao Ngay
-          </a>
-          <div style="margin-top: 8px; font-size: 11.5px; color: #64748b;">
-            Hoặc mở trực tiếp đường dẫn: <a href="${safeSurveyUrl}" style="color: #2563eb;">${safeSurveyUrl}</a>
-          </div>
-        </div>
+        ${quickStarSurveyHtml}
 
-        <div style="margin: 16px 0; padding: 14px 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; color: #78350f; font-size: 13.5px;">
+        <div style="margin: 16px 0; padding: 14px 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; color: #166534; font-size: 13.5px;">
           <strong>🤝 Cùng lan tỏa tới đồng nghiệp GDTC:</strong><br/>
-          Mỗi một góp ý, đánh giá sao của Quý thầy/cô là động lực vô cùng quý giá để sản phẩm ngày càng hoàn thiện. Kính nhờ Quý thầy/cô chia sẻ <strong>PE SmartPlan 2.0</strong> (<a href="${safeBaseUrl}" style="color: #b45309; font-weight: bold;">${safeBaseUrl}</a>) đến các anh chị em đồng nghiệp đang giảng dạy bộ môn GDTC nhé!
+          Mỗi một góp ý, đánh giá sao của Quý thầy/cô là động lực vô cùng quý giá để sản phẩm ngày càng hoàn thiện. Kính nhờ Quý thầy/cô chia sẻ <strong>PE SmartPlan 2.0</strong> (<a href="${safeBaseUrl}" style="color: #15803d; font-weight: bold;">${safeBaseUrl}</a>) đến các anh chị em đồng nghiệp đang giảng dạy bộ môn GDTC nhé!
         </div>
 
         <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #475569;">

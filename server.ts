@@ -3047,6 +3047,10 @@ interface StoredUser {
   weekDownloadQuota?: number;
   unlockedWeeks?: number[];
   unlockedFeatures?: string[];
+  extraFreeWeeks?: number;
+  reopenGrantCount?: number;
+  reopenNoticeAtMs?: number;
+  reopenNoticeText?: string;
   registrationConfirmed?: boolean;
   confirmedAt?: number;
 }
@@ -3585,6 +3589,10 @@ function toPublicUser(u: StoredUser) {
     weekDownloadQuota: sub.weekDownloadQuota,
     unlockedWeeks: sub.unlockedWeeks,
     unlockedFeatures: Array.isArray(u.unlockedFeatures) ? u.unlockedFeatures : [],
+    extraFreeWeeks: Math.max(0, Number(u.extraFreeWeeks) || 0),
+    reopenGrantCount: Math.max(0, Number(u.reopenGrantCount) || 0),
+    reopenNoticeAtMs: Math.max(0, Number(u.reopenNoticeAtMs) || 0),
+    reopenNoticeText: typeof u.reopenNoticeText === 'string' ? u.reopenNoticeText : '',
     planTier: sub.planTier,
     activeUntil: sub.activeUntil,
     daysRemaining: sub.daysRemaining,
@@ -4526,6 +4534,94 @@ app.post('/api/admin/user-features', (req: Request, res: Response) => {
     success: true,
     email,
     features: cleanFeatures
+  });
+});
+
+// Super Admin reopen exhausted free account quota + notification message
+app.post('/api/admin/reopen-free-quota', (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  if (!authUser || (authUser.role !== 'admin' && authUser.email !== ADMIN_NOTIFICATION_EMAIL)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền mở lại lượt tải miễn phí cho tài khoản.'
+    });
+  }
+
+  const email = String(req.body?.email || '')
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, '')
+    .trim()
+    .toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, error: 'Email tài khoản giáo viên không hợp lệ.' });
+  }
+
+  const mode: 'add' | 'set' = req.body?.mode === 'set' ? 'set' : 'add';
+  const addWeeks = Math.max(1, Math.min(20, Math.round(Number(req.body?.addWeeks) || 4)));
+  const requestedExtra = Number(req.body?.extraFreeWeeks);
+  const requestedCount = Number(req.body?.reopenGrantCount);
+  const requestedNoticeAt = Number(req.body?.reopenNoticeAtMs);
+  const noticeText =
+    typeof req.body?.reopenNoticeText === 'string'
+      ? req.body.reopenNoticeText.trim().slice(0, 360)
+      : mode === 'set'
+      ? ''
+      : 'Kính thưa Quý thầy cô, tài khoản miễn phí của thầy cô được quản trị viên cấp quyền sử dụng lượt tạo tiếp theo. Cảm ơn Quý thầy cô! Gửi đánh giá góp ý và chia sẻ ứng dụng cho Quý thầy cô khác để được thêm lượt tạo mới.';
+
+  const users = readUsersList();
+  const idx = users.findIndex((u) => u.email === email);
+  if (idx >= 0) {
+    const prevExtra = Math.max(0, Number(users[idx].extraFreeWeeks) || 0);
+    const prevCount = Math.max(0, Number(users[idx].reopenGrantCount) || 0);
+    if (mode === 'set') {
+      const nextExtra = Number.isFinite(requestedExtra)
+        ? Math.max(0, Math.min(100, Math.round(requestedExtra)))
+        : 0;
+      users[idx].extraFreeWeeks = nextExtra;
+      users[idx].reopenGrantCount = Number.isFinite(requestedCount)
+        ? Math.max(0, Math.min(50, Math.round(requestedCount)))
+        : nextExtra === 0
+        ? 0
+        : prevCount;
+      users[idx].reopenNoticeAtMs = Number.isFinite(requestedNoticeAt)
+        ? Math.max(0, Math.round(requestedNoticeAt))
+        : nextExtra === 0
+        ? 0
+        : users[idx].reopenNoticeAtMs || 0;
+      if (nextExtra === 0) {
+        users[idx].reopenNoticeText = '';
+      } else if (noticeText) {
+        users[idx].reopenNoticeText = noticeText;
+      }
+    } else {
+      users[idx].extraFreeWeeks = Number.isFinite(requestedExtra)
+        ? Math.max(prevExtra, Math.min(100, Math.round(requestedExtra)))
+        : Math.min(100, prevExtra + addWeeks);
+      users[idx].reopenGrantCount = Number.isFinite(requestedCount)
+        ? Math.max(prevCount, Math.min(50, Math.round(requestedCount)))
+        : Math.min(50, prevCount + 1);
+      users[idx].reopenNoticeAtMs =
+        Number.isFinite(requestedNoticeAt) && requestedNoticeAt > 0
+          ? Math.round(requestedNoticeAt)
+          : Date.now();
+      users[idx].reopenNoticeText = noticeText;
+    }
+    writeUsersList(users);
+    return res.json({
+      success: true,
+      email,
+      extraFreeWeeks: users[idx].extraFreeWeeks,
+      user: toPublicUser(users[idx])
+    });
+  }
+
+  return res.json({
+    success: true,
+    email,
+    extraFreeWeeks: Number.isFinite(requestedExtra)
+      ? Math.max(0, Math.min(100, Math.round(requestedExtra)))
+      : mode === 'set'
+      ? 0
+      : addWeeks
   });
 });
 

@@ -207,6 +207,10 @@ service cloud.firestore {
     function isValidUserFeatureGrant(data) {
       return data.keys().hasAll([
         'features',
+        'extraFreeWeeks',
+        'reopenGrantCount',
+        'reopenNoticeAtMs',
+        'reopenNoticeText',
         'updatedAtMs',
         'updatedByUid',
         'createdAt',
@@ -214,6 +218,10 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'features',
+        'extraFreeWeeks',
+        'reopenGrantCount',
+        'reopenNoticeAtMs',
+        'reopenNoticeText',
         'updatedAtMs',
         'updatedByUid',
         'createdAt',
@@ -230,6 +238,16 @@ service cloud.firestore {
         'template_lab'
       ]) &&
       (data.features.size() == 0 || (data.features[0] is string && data.features[0].size() <= 40)) &&
+      data.extraFreeWeeks is int &&
+      data.extraFreeWeeks >= 0 &&
+      data.extraFreeWeeks <= 100 &&
+      data.reopenGrantCount is int &&
+      data.reopenGrantCount >= 0 &&
+      data.reopenGrantCount <= 50 &&
+      data.reopenNoticeAtMs is int &&
+      data.reopenNoticeAtMs >= 0 &&
+      data.reopenNoticeText is string &&
+      data.reopenNoticeText.size() <= 360 &&
       data.updatedAtMs is int &&
       data.updatedAtMs >= 0 &&
       data.updatedByUid is string &&
@@ -543,7 +561,7 @@ service cloud.firestore {
         isAdmin();
     }
 
-    // 9. Per-Account Feature Unlock Grants (Non-PII opaque SHA-256 hash doc ID; Admin-only write)
+    // 9. Per-Account Feature & Free-Quota Reopen Grants (Non-PII opaque SHA-256 hash doc ID; Admin-only write)
     match /user_feature_grants/{grantId} {
       allow get: if isValidId(grantId);
       allow list: if false;
@@ -562,6 +580,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'features',
+          'extraFreeWeeks',
+          'reopenGrantCount',
+          'reopenNoticeAtMs',
+          'reopenNoticeText',
           'updatedAtMs',
           'updatedByUid',
           'updatedAt'

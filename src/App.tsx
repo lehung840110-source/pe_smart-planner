@@ -198,6 +198,7 @@ import {
   getAppFeatureDefinition
 } from './utils/featureAccess';
 import { FeatureLockedNoticeModal } from './components/FeatureLockedNoticeModal';
+import { FreeQuotaReopenedModal } from './components/FreeQuotaReopenedModal';
 
 export default function App() {
   const {
@@ -216,11 +217,14 @@ export default function App() {
   const isAdminOwner = authUser?.planTier === 'admin_lifetime';
   const [userGrantedFeatures, setUserGrantedFeatures] = useState<AppFeatureKey[]>([]);
   const [lockedFeatureModalKey, setLockedFeatureModalKey] = useState<AppFeatureKey | null>(null);
+  const [reopenNoticeModalOpen, setReopenNoticeModalOpen] = useState(false);
+  const [activeReopenNoticeMs, setActiveReopenNoticeMs] = useState<number>(0);
 
   useEffect(() => {
     const email = authUser?.email;
     if (!email) {
       setUserGrantedFeatures([]);
+      setReopenNoticeModalOpen(false);
       return;
     }
     setUserGrantedFeatures(getCachedUserFeatureGrant(email));
@@ -228,6 +232,43 @@ export default function App() {
       setUserGrantedFeatures(features);
     });
   }, [authUser?.email]);
+
+  useEffect(() => {
+    if (
+      !authUser ||
+      authUser.planTier === 'admin_lifetime' ||
+      !authUser.reopenNoticeAtMs ||
+      authUser.reopenNoticeAtMs <= 0 ||
+      !(authUser.extraFreeWeeks && authUser.extraFreeWeeks > 0)
+    ) {
+      return;
+    }
+    const emailKey = authUser.email.trim().toLowerCase();
+    const seenKey = `gdtc_seen_reopen_notice_${emailKey}`;
+    let lastSeenMs = 0;
+    try {
+      lastSeenMs = Number(localStorage.getItem(seenKey) || '0') || 0;
+    } catch {
+      lastSeenMs = 0;
+    }
+    if (authUser.reopenNoticeAtMs > lastSeenMs) {
+      setActiveReopenNoticeMs(authUser.reopenNoticeAtMs);
+      setReopenNoticeModalOpen(true);
+    }
+  }, [authUser?.email, authUser?.planTier, authUser?.reopenNoticeAtMs, authUser?.extraFreeWeeks]);
+
+  const handleCloseReopenNoticeModal = () => {
+    setReopenNoticeModalOpen(false);
+    if (authUser?.email) {
+      const seenKey = `gdtc_seen_reopen_notice_${authUser.email.trim().toLowerCase()}`;
+      const stamp = Math.max(activeReopenNoticeMs || 0, authUser.reopenNoticeAtMs || 0, Date.now());
+      try {
+        localStorage.setItem(seenKey, String(stamp));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
 
   const canUseImageScan = canUseAppFeature('image_scan', authUser, appConfig, userGrantedFeatures);
   const canCreateAiHdHocLieu = canUseAppFeature('ai_hd_create', authUser, appConfig, userGrantedFeatures);
@@ -5385,6 +5426,19 @@ export default function App() {
               : null
           )
         }
+      />
+
+      {/* Teacher Free-Quota Reopened Congratulations & Feedback/Share Notice Modal */}
+      <FreeQuotaReopenedModal
+        isOpen={reopenNoticeModalOpen && Boolean(authUser)}
+        teacherName={authUser?.fullName || authUser?.email}
+        noticeText={authUser?.reopenNoticeText}
+        remainingFreeWeeks={authUser?.remainingFreeWeeks}
+        freeWeeksLimit={authUser?.freeWeeksLimit}
+        extraFreeWeeks={authUser?.extraFreeWeeks}
+        onClose={handleCloseReopenNoticeModal}
+        onNavigateToFeedback={() => handleTabChange('tab-feedback')}
+        onShareCopied={(msg) => showToast(msg)}
       />
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}

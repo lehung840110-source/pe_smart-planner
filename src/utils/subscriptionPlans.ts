@@ -322,19 +322,24 @@ export function getFreeLibraryPolicyStatus(
     | {
         createdWeeks?: number[];
         downloadedWeeks?: number[];
+        extraFreeWeeks?: number;
       }
     | null
     | undefined,
   freeFlags?: FreeExperienceUnlockFlags,
   extraUsedWeeks?: number[]
 ): FreeLibraryPolicyStatus {
-  const isLibraryFreeUnlocked = Boolean(freeFlags?.allowFreeLibraryDownload);
-  const isUnlimitedEvent = Boolean(isLibraryFreeUnlocked && freeFlags?.allowFreeAllWeeksDownload);
-  const freeWeeksLimit = freeFlags?.allowFreeConsecutiveWeeksDownload
+  const extraGrantedWeeks = Math.max(0, Math.round(Number(user?.extraFreeWeeks) || 0));
+  const isLibraryFreeUnlocked = Boolean(freeFlags?.allowFreeLibraryDownload || extraGrantedWeeks > 0);
+  const isUnlimitedEvent = Boolean(
+    freeFlags?.allowFreeLibraryDownload && freeFlags?.allowFreeAllWeeksDownload
+  );
+  const baseFreeWeeksLimit = freeFlags?.allowFreeConsecutiveWeeksDownload
     ? Math.max(1, Number(freeFlags.freeConsecutiveWeeksCount) || 4)
     : freeFlags?.allowFreeCurrentWeekDownload
     ? 1
     : Math.max(1, Number(freeFlags?.freeConsecutiveWeeksCount) || 4);
+  const freeWeeksLimit = baseFreeWeeksLimit + extraGrantedWeeks;
 
   const usedFreeWeeks = Array.from(
     new Set(
@@ -469,6 +474,7 @@ export function getWeeklyDownloadAccess(
         pendingBonusAfterRelogin?: number;
         createdWeeks?: number[];
         downloadedWeeks?: number[];
+        extraFreeWeeks?: number;
       }
     | null
     | undefined,
@@ -489,9 +495,10 @@ export function getWeeklyDownloadAccess(
     }
   }
 
-  // Library free downloads are LOCKED by default until Admin explicitly turns on allowFreeLibraryDownload.
-  // Once Admin opens it, enforce the Free Account Policy quota (freeWeeksLimit distinct weeks unless special all-35-weeks event).
-  if (freeFlags?.allowFreeLibraryDownload) {
+  // Library free downloads are LOCKED by default until Admin explicitly turns on allowFreeLibraryDownload
+  // OR explicitly reopens extraFreeWeeks for this specific teacher account.
+  const extraGrantedWeeks = Math.max(0, Math.round(Number(user.extraFreeWeeks) || 0));
+  if (freeFlags?.allowFreeLibraryDownload || extraGrantedWeeks > 0) {
     const policy = getFreeLibraryPolicyStatus(user, freeFlags, extraUsedWeeks);
     if (
       policy.isUnlimitedEvent ||

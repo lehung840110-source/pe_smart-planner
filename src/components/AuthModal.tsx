@@ -44,7 +44,9 @@ import {
   Phone,
   MessageSquare,
   UploadCloud,
-  ExternalLink
+  ExternalLink,
+  Minus,
+  RotateCcw
 } from 'lucide-react';
 import {
   useAuth,
@@ -93,8 +95,12 @@ const AdminSuperControlPanel = lazy(() =>
   import('./AdminSuperControlPanel').then((m) => ({ default: m.AdminSuperControlPanel }))
 );
 import {
+  DEFAULT_FREE_QUOTA_REOPEN_MESSAGE,
   adminManageUserAccount,
+  adminReopenTeacherFreeQuota,
+  adminSetTeacherExtraFreeWeeks,
   adminSetUserFeatureGrants,
+  getCachedUserAccountGrant,
   getCachedUserFeatureGrant
 } from '../services/appConfigService';
 import {
@@ -202,6 +208,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     Record<string, AppFeatureKey[]>
   >({});
   const [savingFeatureGrantKey, setSavingFeatureGrantKey] = useState<string | null>(null);
+  const [reopeningQuotaKey, setReopeningQuotaKey] = useState<string | null>(null);
+  const [reopenedExtraByEmail, setReopenedExtraByEmail] = useState<Record<string, number>>({});
   const [myLessonHistory, setMyLessonHistory] = useState<LessonActivityRecord[]>([]);
   const [myHistoryFilter, setMyHistoryFilter] = useState<'all' | 'created' | 'downloaded'>('all');
   const [adminLessonHistory, setAdminLessonHistory] = useState<LessonActivityRecord[]>([]);
@@ -343,15 +351,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const buildUserQuotaNoticePayload = (u: AuthUser) => {
-    const freeLimit = u.freeWeeksLimit || 4;
+    const emailKey = u.email.trim().toLowerCase();
+    const cachedGrantExtra = getCachedUserAccountGrant(emailKey).extraFreeWeeks || 0;
+    const extraGranted =
+      reopenedExtraByEmail[emailKey] !== undefined
+        ? reopenedExtraByEmail[emailKey]
+        : cachedGrantExtra > 0
+        ? cachedGrantExtra
+        : u.extraFreeWeeks || 0;
+    const baseFreeLimit = appConfig.freeConsecutiveWeeksCount || 4;
+    const freeLimit = baseFreeLimit + extraGranted;
     const usedWeeksCount =
       u.usedFreeWeeksCount ??
       Array.from(new Set([...(u.createdWeeks || []), ...(u.downloadedWeeks || [])])).length;
     const remaining =
-      u.remainingFreeWeeks ??
-      (u.planTier === 'admin_lifetime' || u.planTier === 'paid'
+      u.planTier === 'admin_lifetime' || u.planTier === 'paid'
         ? freeLimit
-        : Math.max(0, freeLimit - usedWeeksCount));
+        : Math.max(0, freeLimit - usedWeeksCount);
     const deviceSummary =
       u.deviceBreakdown && u.deviceBreakdown.length > 0
         ? u.deviceBreakdown.map((d) => `${d.deviceLabel}: ${d.loginCount} lần ĐN`).join('; ')
@@ -366,9 +382,80 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       usedFreeWeeksCount: usedWeeksCount,
       freeWeeksLimit: freeLimit,
       remainingFreeWeeks: remaining,
+      extraGrantedWeeks: extraGranted,
       deviceSummary,
       appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://giaoan2018.vercel.app'
     };
+  };
+
+  const handleAdminReopenFreeQuota = async (u: AuthUser, addWeeks: number) => {
+    const emailKey = u.email.trim().toLowerCase();
+    const actionKey = `${emailKey}_add_${addWeeks}`;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setReopeningQuotaKey(actionKey);
+    try {
+      const payload = buildUserQuotaNoticePayload(u);
+      const res = await adminReopenTeacherFreeQuota({
+        email: emailKey,
+        addWeeks,
+        currentUsedWeeks: payload.usedFreeWeeksCount,
+        baseFreeLimit: appConfig.freeConsecutiveWeeksCount || 4,
+        customMessage: DEFAULT_FREE_QUOTA_REOPEN_MESSAGE,
+        token
+      });
+      if (res.success) {
+        setReopenedExtraByEmail((prev) => ({
+          ...prev,
+          [emailKey]: res.grant.extraFreeWeeks
+        }));
+        const msg = `🎉 Đã mở lại +${addWeeks} lượt tạo/tải cho ${u.fullName || u.email} (tổng mở thêm: +${res.grant.extraFreeWeeks} lượt)!`;
+        setSuccessMsg(msg);
+        showToast(msg);
+        await loadAdminData();
+      } else {
+        setErrorMsg(res.error || 'Không thể mở lại lượt cho tài khoản này.');
+      }
+    } finally {
+      setReopeningQuotaKey(null);
+    }
+  };
+
+  const handleAdminSetExtraFreeQuota = async (
+    u: AuthUser,
+    nextExtraWeeks: number,
+    actionLabel: string
+  ) => {
+    const emailKey = u.email.trim().toLowerCase();
+    const clampedNext = Math.max(0, Math.round(nextExtraWeeks));
+    const actionKey = `${emailKey}_set_${clampedNext}`;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setReopeningQuotaKey(actionKey);
+    try {
+      const res = await adminSetTeacherExtraFreeWeeks({
+        email: emailKey,
+        extraFreeWeeks: clampedNext,
+        token
+      });
+      if (res.success) {
+        setReopenedExtraByEmail((prev) => ({
+          ...prev,
+          [emailKey]: res.grant.extraFreeWeeks
+        }));
+        const msg =
+          res.grant.extraFreeWeeks === 0
+            ? `✅ Đã đặt lại lượt mở thêm của ${u.fullName || u.email} về 0 (mặc định).`
+            : `✅ Đã điều chỉnh (${actionLabel}) lượt mở thêm của ${u.fullName || u.email} còn +${res.grant.extraFreeWeeks} lượt.`;
+        setSuccessMsg(msg);
+        showToast(msg);
+        await loadAdminData();
+      } else {
+        setErrorMsg(res.error || 'Không thể điều chỉnh lượt mở thêm cho tài khoản này.');
+      }
+    } finally {
+      setReopeningQuotaKey(null);
+    }
   };
 
   const handleSendFreeQuotaNoticeViaGmail = async (u: AuthUser) => {
@@ -2535,8 +2622,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     )}
                                     <span>
                                       {isExhausted
-                                        ? 'Báo đã hết 4 tuần'
-                                        : `Báo còn ${quotaPayload.remainingFreeWeeks} lượt`}
+                                        ? 'B1: Gửi báo hết lượt & hỏi thăm'
+                                        : `B1: Báo còn ${quotaPayload.remainingFreeWeeks} lượt & hỏi thăm`}
                                     </span>
                                   </button>
                                   <a
@@ -2560,6 +2647,113 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                     )}
                                     <span>{copiedKeyCode === `quota_${u.email}` ? 'Đã chép' : 'Chép tin'}</span>
                                   </button>
+                                </div>
+                              )}
+
+                              {u.planTier !== 'admin_lifetime' && u.planTier !== 'paid' && (
+                                <div
+                                  className={`space-y-1.5 p-2 rounded-lg border ${
+                                    isExhausted
+                                      ? 'bg-emerald-50/90 border-emerald-300'
+                                      : 'bg-teal-50/50 border-teal-200/80'
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-extrabold text-emerald-950 inline-flex items-center gap-1 flex-wrap">
+                                      <Gift className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                      <span>
+                                        {isExhausted
+                                          ? 'B2 · Mở lại tải & tạo:'
+                                          : 'B2 · Mở thêm / Giảm lượt:'}
+                                      </span>
+                                      {quotaPayload.extraGrantedWeeks > 0 && (
+                                        <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-extrabold">
+                                          +{quotaPayload.extraGrantedWeeks} đã mở
+                                        </span>
+                                      )}
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {[
+                                        { weeks: 4, label: 'Mở lại (+4 lượt)', primary: true },
+                                        { weeks: 2, label: '+2 lượt', primary: false },
+                                        { weeks: 1, label: '+1 lượt', primary: false }
+                                      ].map((opt) => {
+                                        const busyKey = `${u.email.trim().toLowerCase()}_add_${opt.weeks}`;
+                                        const isBusy = reopeningQuotaKey === busyKey;
+                                        return (
+                                          <button
+                                            key={opt.weeks}
+                                            type="button"
+                                            disabled={Boolean(reopeningQuotaKey)}
+                                            onClick={() => handleAdminReopenFreeQuota(u, opt.weeks)}
+                                            className={`px-2 py-1 rounded-md font-extrabold text-[10px] inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                                              opt.primary
+                                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                                : 'bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                            }`}
+                                          >
+                                            {isBusy ? (
+                                              <Loader2 className="w-3 h-3 animate-spin" />
+                                            ) : opt.primary ? (
+                                              <Sparkles className="w-3 h-3" />
+                                            ) : null}
+                                            <span>{opt.label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  {quotaPayload.extraGrantedWeeks > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-emerald-200/80">
+                                      <span className="text-[9.5px] font-bold text-amber-900">
+                                        Giảm lại / Hủy lượt mở dư:
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(reopeningQuotaKey)}
+                                          onClick={() =>
+                                            handleAdminSetExtraFreeQuota(
+                                              u,
+                                              quotaPayload.extraGrantedWeeks - 1,
+                                              '-1 lượt'
+                                            )
+                                          }
+                                          className="px-1.5 py-0.5 rounded bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 font-extrabold text-[9.5px] inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                        >
+                                          <Minus className="w-2.5 h-2.5" />
+                                          <span>-1 lượt</span>
+                                        </button>
+                                        {quotaPayload.extraGrantedWeeks >= 2 && (
+                                          <button
+                                            type="button"
+                                            disabled={Boolean(reopeningQuotaKey)}
+                                            onClick={() =>
+                                              handleAdminSetExtraFreeQuota(
+                                                u,
+                                                Math.max(0, quotaPayload.extraGrantedWeeks - 4),
+                                                '-4 lượt'
+                                              )
+                                            }
+                                            className="px-1.5 py-0.5 rounded bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 font-extrabold text-[9.5px] inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                          >
+                                            <Minus className="w-2.5 h-2.5" />
+                                            <span>-{Math.min(4, quotaPayload.extraGrantedWeeks)} lượt</span>
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(reopeningQuotaKey)}
+                                          onClick={() => handleAdminSetExtraFreeQuota(u, 0, 'Về 0')}
+                                          className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 font-extrabold text-[9.5px] inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                        >
+                                          <RotateCcw className="w-2.5 h-2.5" />
+                                          <span>Về 0</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               )}
 

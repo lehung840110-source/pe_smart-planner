@@ -468,22 +468,63 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
     if (authUser?.email && !email) setEmail(authUser.email);
   }, [authUser, authorName, schoolName, email]);
 
-  // Detect email survey deep-link (?tab=feedback&survey=1) and focus the survey & star form
+  // Detect email survey & quick-star deep-link (?tab=feedback&survey=1&stars=5&fit=very_well&extend=yes)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    const starsParam = Number(params.get('stars'));
+    const fitParam = params.get('fit');
+    const extendParam = params.get('extend');
     const hasSurveyParam =
-      params.get('survey') === '1' || window.location.hash === '#feedback-submit-section';
+      params.get('survey') === '1' ||
+      (Number.isFinite(starsParam) && starsParam >= 1 && starsParam <= 5) ||
+      window.location.hash === '#feedback-submit-section';
+
+    if (Number.isFinite(starsParam) && starsParam >= 1 && starsParam <= 5) {
+      const clamped = Math.round(starsParam);
+      setQuickPostStars(clamped);
+      setRatings({
+        usefulness: clamped,
+        curriculum: clamped,
+        easeOfUse: clamped,
+        innovation: clamped,
+        dedication: clamped
+      });
+    }
+
+    if (
+      fitParam === 'very_well' ||
+      fitParam === 'mostly' ||
+      fitParam === 'needs_work' ||
+      fitParam === 'not_yet'
+    ) {
+      setSolvedProblem(fitParam);
+    }
+
+    if (extendParam === 'yes') {
+      const defaultMsg =
+        fitParam === 'mostly'
+          ? 'Ứng dụng PE SMART PLAN 2.0 khá phù hợp cho công việc soạn giảng tuần của tôi. Mong Quản trị viên mở thêm lượt tạo và tải về để tôi tiếp tục trải nghiệm!'
+          : 'Ứng dụng PE SMART PLAN 2.0 rất phù hợp cho công việc soạn giảng tuần của tôi. Mong Quản trị viên gia hạn thêm lượt tạo và tải về để tôi tiếp tục trải nghiệm!';
+      setComment((prev) => (prev.trim() ? prev : defaultMsg));
+      setQuickPostText((prev) => (prev.trim() ? prev : defaultMsg));
+    }
+
     if (hasSurveyParam) {
       setIsFromSurveyLink(true);
       setActiveView('community');
+      if (Number.isFinite(starsParam) && starsParam >= 1 && starsParam <= 5) {
+        showToast?.(
+          `⭐ Đã chọn sẵn ${Math.round(starsParam)} sao từ email — Quý thầy cô bấm Gửi để hoàn tất đánh giá nhé!`
+        );
+      }
       const timer = window.setTimeout(() => {
         const el = document.getElementById('feedback-submit-section');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 220);
       return () => window.clearTimeout(timer);
     }
-  }, []);
+  }, [showToast]);
 
   // Fetch community reviews from backend API (with localStorage fallback)
   useEffect(() => {

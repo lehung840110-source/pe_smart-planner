@@ -515,13 +515,16 @@ export function computeRemainingFreeWeeks(params: {
   createCount?: number;
   downloadCount?: number;
   freeWeeksLimit?: number;
+  extraFreeWeeks?: number;
 }): {
   freeWeeksLimit: number;
   usedFreeWeeks: number[];
   usedFreeWeeksCount: number;
   remainingFreeWeeks: number;
 } {
-  const freeWeeksLimit = Math.max(1, params.freeWeeksLimit || getFreeExperienceWeeksLimit());
+  const baseLimit = Math.max(1, params.freeWeeksLimit || getFreeExperienceWeeksLimit());
+  const extraWeeks = Math.max(0, Math.round(Number(params.extraFreeWeeks) || 0));
+  const freeWeeksLimit = baseLimit + extraWeeks;
   const usedFreeWeeks = Array.from(
     new Set([...(params.createdWeeks || []), ...(params.downloadedWeeks || [])].filter((w) => w > 0))
   ).sort((a, b) => a - b);
