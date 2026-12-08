@@ -61,6 +61,14 @@ const RelaxationLoungeModal = lazy(() => import('./components/RelaxationLoungeMo
 const RealTeacherRainyDemoModal = lazy(() =>
   import('./components/RealTeacherRainyDemoModal').then((m) => ({ default: m.RealTeacherRainyDemoModal }))
 );
+const PerformanceBoosterModal = lazy(() =>
+  import('./components/PerformanceBoosterModal').then((m) => ({ default: m.PerformanceBoosterModal }))
+);
+import {
+  getPerformanceMode,
+  PERFORMANCE_MODE_CHANGED_EVENT,
+  scheduleIdleTask
+} from './utils/performanceBooster';
 import {
   findMatchingGameSlotsAcrossPlans,
   applyGameImageToMatchingPlans,
@@ -295,6 +303,18 @@ export default function App() {
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
+  const [isPerformanceBoosterOpen, setIsPerformanceBoosterOpen] = useState<boolean>(false);
+  const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
+
+  useEffect(() => {
+    const onPerfChanged = () => setIsTurboMode(getPerformanceMode() === 'turbo');
+    window.addEventListener(PERFORMANCE_MODE_CHANGED_EVENT, onPerfChanged);
+    return () => window.removeEventListener(PERFORMANCE_MODE_CHANGED_EVENT, onPerfChanged);
+  }, []);
+
+  const handleOpenPerformanceBooster = useCallback(() => {
+    setIsPerformanceBoosterOpen(true);
+  }, []);
   const [educationLevel, setEducationLevel] = useState<'primary' | 'thcs' | 'thpt'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1540,33 +1560,51 @@ export default function App() {
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
+    let cancelIdle: (() => void) | null = null;
     const t = window.setTimeout(() => {
-      setAppStateDB('master_plan', currentMasterPlan);
-    }, 500);
-    return () => window.clearTimeout(t);
+      cancelIdle = scheduleIdleTask(() => {
+        setAppStateDB('master_plan', currentMasterPlan);
+      }, 1000);
+    }, 800);
+    return () => {
+      window.clearTimeout(t);
+      cancelIdle?.();
+    };
   }, [currentMasterPlan]);
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
+    let cancelIdle: (() => void) | null = null;
     const t = window.setTimeout(() => {
-      setAppStateDB('gdtc_all_master_plans', allMasterPlans);
-    }, 500);
-    return () => window.clearTimeout(t);
+      cancelIdle = scheduleIdleTask(() => {
+        setAppStateDB('gdtc_all_master_plans', allMasterPlans);
+      }, 1500);
+    }, 1100);
+    return () => {
+      window.clearTimeout(t);
+      cancelIdle?.();
+    };
   }, [allMasterPlans]);
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
+    let cancelIdle: (() => void) | null = null;
     const t = window.setTimeout(() => {
-      savePlanVersionStoreDB(planVersionStore).catch((e) => console.warn('Error syncing version store', e));
-    }, 500);
-    return () => window.clearTimeout(t);
+      cancelIdle = scheduleIdleTask(() => {
+        savePlanVersionStoreDB(planVersionStore).catch((e) => console.warn('Error syncing version store', e));
+      }, 1500);
+    }, 1100);
+    return () => {
+      window.clearTimeout(t);
+      cancelIdle?.();
+    };
   }, [planVersionStore]);
 
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
     const t = window.setTimeout(() => {
       setAppStateDB('user_custom_templates', userCustomTemplates);
-    }, 350);
+    }, 450);
     return () => window.clearTimeout(t);
   }, [userCustomTemplates]);
 
@@ -2471,14 +2509,8 @@ export default function App() {
     if (anyChanged) {
       planVersionStoreRef.current = updatedStore;
       setPlanVersionStore(updatedStore);
-      savePlanVersionStoreDB(updatedStore).catch(() => {});
     }
     setAllMasterPlans((prev) => ({ ...prev, ...dictUpdates }));
-    if (sourceTab === 'tab-generator' && plansToSave[0]) {
-      const firstNorm = normalizeMasterPlan(plansToSave[0]);
-      setAppStateDB('master_plan', firstNorm).catch(() => {});
-      setAppStateDB('current_lesson_rows', firstNorm.rows).catch(() => {});
-    }
     updateLibraryMetaForPlans(plansToSave, sourceTab === 'tab-export' ? 'edited' : 'generated');
   };
 
@@ -2639,12 +2671,32 @@ export default function App() {
     );
   };
 
+  const handlePruneVersionsForBooster = useCallback(() => {
+    const res = pruneVersionsKeepLatest(planVersionStoreRef.current, 2);
+    if (res.removedCount > 0) {
+      planVersionStoreRef.current = res.store;
+      setPlanVersionStore(res.store);
+      savePlanVersionStoreDB(res.store).catch(() => {});
+      setVersionRefreshNonce((n) => n + 1);
+    }
+    return {
+      removedCount: res.removedCount,
+      freedBytesApprox: res.freedBytesApprox
+    };
+  }, []);
+
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
+    let cancelIdle: (() => void) | null = null;
     const t = window.setTimeout(() => {
-      setAppStateDB('current_lesson_rows', lessonRows);
-    }, 650);
-    return () => window.clearTimeout(t);
+      cancelIdle = scheduleIdleTask(() => {
+        setAppStateDB('current_lesson_rows', lessonRows);
+      }, 1200);
+    }, 950);
+    return () => {
+      window.clearTimeout(t);
+      cancelIdle?.();
+    };
   }, [lessonRows]);
 
   // Context switching in Tab 5 & Tab 6: always keep (week <-> lessonNum PPCT) strictly synced
@@ -2885,7 +2937,7 @@ export default function App() {
       });
       setCurrentMasterPlan(syncedPlan);
       handleAutoSaveDraftPlans([syncedPlan], 'tab-generator');
-    }, 350);
+    }, 900);
 
     return () => clearTimeout(timer);
   }, [lessonRows, week, grade, lessonNum, topic, title, isSubscriptionExpired]);
@@ -3960,6 +4012,8 @@ export default function App() {
                 : 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
           );
         }}
+        onOpenPerformanceBooster={handleOpenPerformanceBooster}
+        isTurboMode={isTurboMode}
         showToast={showToast}
       />
 
@@ -5411,6 +5465,17 @@ export default function App() {
             onClose={() => setIsRainyTeacherDemoOpen(false)}
             showToast={showToast}
             initialGrade={grade}
+          />
+        )}
+
+        {/* Safe Performance Cleaner & Turbo Speed Booster Modal (Desktop + Mobile) */}
+        {isPerformanceBoosterOpen && (
+          <PerformanceBoosterModal
+            isOpen={isPerformanceBoosterOpen}
+            onClose={() => setIsPerformanceBoosterOpen(false)}
+            planVersionStore={planVersionStore}
+            onPruneOldVersions={handlePruneVersionsForBooster}
+            showToast={showToast}
           />
         )}
       </Suspense>

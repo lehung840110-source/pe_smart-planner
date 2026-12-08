@@ -365,6 +365,47 @@ html[data-ui-scale="large"] {
   }
 }
 
+/* Turbo Speed Mode ("Chế độ Siêu mượt / Tăng tốc") — works on both Desktop & Mobile */
+html[data-perf-mode="turbo"],
+html[data-perf-mode="turbo"] body {
+  background-image: none !important;
+  background-attachment: scroll !important;
+  transition: none !important;
+}
+
+html[data-perf-mode="turbo"] .season-header-glass,
+html[data-perf-mode="turbo"] .backdrop-blur-xs,
+html[data-perf-mode="turbo"] .backdrop-blur-sm,
+html[data-perf-mode="turbo"] .backdrop-blur-md,
+html[data-perf-mode="turbo"] .backdrop-blur-lg,
+html[data-perf-mode="turbo"] .backdrop-blur-xl {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf-mode="turbo"] .season-header-glass {
+  background-color: var(--season-surface) !important;
+}
+
+html[data-perf-mode="turbo"] *,
+html[data-perf-mode="turbo"] *::before,
+html[data-perf-mode="turbo"] *::after {
+  transition-duration: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-perf-mode="turbo"] .season-particle-fall,
+html[data-perf-mode="turbo"] .season-particle-mote,
+html[data-perf-mode="turbo"] .hero-slide-fade {
+  animation: none !important;
+}
+
+html[data-perf-mode="turbo"] .official-lesson-page,
+html[data-perf-mode="turbo"] .official-master-overview-page {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+
 @media (pointer: coarse) {
   button:active:not(:disabled),
   [role="button"]:active {

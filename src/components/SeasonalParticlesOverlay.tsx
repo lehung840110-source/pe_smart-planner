@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { getPerformanceMode, PERFORMANCE_MODE_CHANGED_EVENT } from '../utils/performanceBooster';
 
 interface ParticleSpec {
   id: number;
@@ -13,15 +14,23 @@ interface ParticleSpec {
 
 export const SeasonalParticlesOverlay: React.FC = React.memo(() => {
   const { season, effectsEnabled } = useSeasonTheme();
+  const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
+
+  useEffect(() => {
+    const syncPerf = () => setIsTurboMode(getPerformanceMode() === 'turbo');
+    window.addEventListener(PERFORMANCE_MODE_CHANGED_EVENT, syncPerf);
+    return () => window.removeEventListener(PERFORMANCE_MODE_CHANGED_EVENT, syncPerf);
+  }, []);
 
   const shouldSkipParticles = useMemo(() => {
+    if (isTurboMode) return true;
     if (typeof window === 'undefined') return true;
     if (window.innerWidth < 768) return true;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return true;
     }
     return false;
-  }, []);
+  }, [isTurboMode]);
 
   const particles = useMemo<ParticleSpec[]>(() => {
     if (shouldSkipParticles) return [];

@@ -35,7 +35,8 @@ import {
   Compass,
   CloudRain,
   GraduationCap,
-  Award
+  Award,
+  Zap
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -75,6 +76,8 @@ interface HeaderProps {
   onOpenMobileSidebar?: () => void;
   educationLevel?: 'primary' | 'thcs' | 'thpt';
   onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
+  onOpenPerformanceBooster?: () => void;
+  isTurboMode?: boolean;
   showToast?: (msg: string) => void;
 }
 
@@ -115,6 +118,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onOpenMobileSidebar,
   educationLevel = 'primary',
   onChangeEducationLevel,
+  onOpenPerformanceBooster,
+  isTurboMode = false,
   showToast,
 }) => {
   const { season, seasonMeta, setSeason, cycleSeason, uiScale, toggleUiScale, activeSoundTrack } =
@@ -221,6 +226,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   const ActiveSeasonIcon = SEASON_ICON_MAP[season];
 
   const utilityTools = [
+    onOpenPerformanceBooster
+      ? {
+          id: 'performance-booster',
+          label: isTurboMode ? 'Dọn Dẹp & Tăng Tốc (Siêu mượt)' : 'Dọn Dẹp & Tăng Tốc',
+          desc: 'Giải phóng RAM, dọn bộ nhớ tạm & bật Siêu mượt cho PC/điện thoại',
+          icon: Zap,
+          onClick: onOpenPerformanceBooster,
+          locked: false,
+        }
+      : null,
     onOpenHocLieuGdtc
       ? {
           id: 'hoc-lieu-gdtc',
@@ -461,6 +476,26 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 >
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
                   <span className="tabular-nums">T.{currentWeek}</span>
+                </button>
+              )}
+
+              {onOpenPerformanceBooster && (
+                <button
+                  type="button"
+                  onClick={onOpenPerformanceBooster}
+                  className={`min-h-[42px] min-w-[40px] px-2 py-1.5 rounded-xl border font-extrabold text-xs flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-95 ${
+                    isTurboMode
+                      ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                      : 'bg-amber-50 border-amber-300 text-amber-800 active:bg-amber-100'
+                  }`}
+                  title={
+                    isTurboMode
+                      ? 'Đang bật Chế độ Siêu mượt — Bấm để dọn dẹp bộ nhớ & tăng tốc'
+                      : 'Dọn dẹp bộ nhớ tạm & Tăng tốc ứng dụng trên điện thoại'
+                  }
+                  aria-label="Dọn dẹp và tăng tốc ứng dụng"
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
                 </button>
               )}
 
@@ -779,6 +814,27 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 >
                   <Calendar className="w-4 h-4 shrink-0" />
                   <span>Tuần {currentWeek}</span>
+                </button>
+              )}
+
+              {onOpenPerformanceBooster && (
+                <button
+                  type="button"
+                  onClick={onOpenPerformanceBooster}
+                  className={`min-h-[42px] px-3 py-2 rounded-xl border font-extrabold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    isTurboMode
+                      ? 'bg-emerald-600 border-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                      : 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-900 shadow-2xs'
+                  }`}
+                  title={
+                    isTurboMode
+                      ? 'Đang bật Siêu mượt (Turbo) — Bấm để dọn bộ nhớ tạm & tối ưu tốc độ'
+                      : 'Dọn dẹp bộ nhớ tạm, giải phóng RAM & Tăng tốc ứng dụng (PC & Điện thoại)'
+                  }
+                  aria-label="Dọn dẹp và tăng tốc ứng dụng"
+                >
+                  <Zap className={`w-4 h-4 shrink-0 ${isTurboMode ? 'text-amber-200' : 'text-amber-600'}`} />
+                  <span className="hidden 2xl:inline">{isTurboMode ? 'Siêu mượt' : 'Tăng tốc'}</span>
                 </button>
               )}
 
@@ -1204,6 +1260,27 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <div>
                 <p className="text-xs font-extrabold text-slate-700 mb-2">Công cụ giảng dạy &amp; Thư giãn</p>
                 <div className="grid grid-cols-2 gap-2.5">
+                  {onOpenPerformanceBooster && (
+                    <button
+                      type="button"
+                      onClick={() => runToolAndClose(onOpenPerformanceBooster)}
+                      className={`col-span-2 min-h-[52px] px-3.5 py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-between gap-2 text-left shadow-xs ${
+                        isTurboMode
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-amber-500 text-slate-950'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Zap className="w-5 h-5 shrink-0" />
+                        <span>
+                          {isTurboMode
+                            ? 'Dọn Dẹp & Tăng Tốc · Đang bật Siêu mượt'
+                            : 'Dọn Dẹp Bộ Nhớ & Tăng Tốc Ứng Dụng'}
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    </button>
+                  )}
                   {onOpenRelaxLounge && (
                     <button
                       type="button"

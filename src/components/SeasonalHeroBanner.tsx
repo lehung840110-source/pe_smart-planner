@@ -207,10 +207,31 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
     [effectiveSlides.length]
   );
 
+  const [isTurboPerfMode, setIsTurboPerfMode] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('pe_smartplan_perf_mode') === 'turbo';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const syncPerf = () => {
+      try {
+        setIsTurboPerfMode(window.localStorage.getItem('pe_smartplan_perf_mode') === 'turbo');
+      } catch {
+        setIsTurboPerfMode(false);
+      }
+    };
+    window.addEventListener('pe_smartplan_perf_mode_changed', syncPerf);
+    return () => window.removeEventListener('pe_smartplan_perf_mode_changed', syncPerf);
+  }, []);
+
   useEffect(() => {
     if (
       bannerCollapsed ||
       !isAutoPlaying ||
+      isTurboPerfMode ||
       isHovered ||
       isRepositionMode ||
       effectiveSlides.length <= 1
@@ -222,7 +243,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
       setSlideIdx((prev) => (prev + 1) % effectiveSlides.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [bannerCollapsed, isAutoPlaying, isHovered, isRepositionMode, effectiveSlides.length]);
+  }, [bannerCollapsed, isAutoPlaying, isTurboPerfMode, isHovered, isRepositionMode, effectiveSlides.length]);
 
   const currentSlide = effectiveSlides[slideIdx] || effectiveSlides[0] || null;
   const targetSeasonMeta =

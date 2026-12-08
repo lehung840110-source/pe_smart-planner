@@ -14,6 +14,7 @@ import { FormationElement, formationStudioPresets, renderFormationSvgString } fr
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import {
   resolveSmartFormationDiagram,
+  clearSmartFormationCache,
   type SmartFormationContext
 } from '../utils/smartFormationEngine';
 
@@ -25,6 +26,23 @@ const GRADE_STYLES_STORAGE_KEY = 'gdtc_grade_formation_styles';
 const MAX_CUSTOM_FORMATIONS = 250;
 
 let memoryCustomFormationsCache: FormationDiagram[] | null = null;
+let memoryCustomFormationsRaw: string | null | undefined = undefined;
+let memoryGradeStylesCache: GradeFormationStyleMap | null = null;
+
+export function invalidateFormationCaches(): void {
+  memoryCustomFormationsCache = null;
+  memoryCustomFormationsRaw = undefined;
+  memoryGradeStylesCache = null;
+  clearSmartFormationCache();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === CUSTOM_FORMATIONS_STORAGE_KEY || e.key === GRADE_STYLES_STORAGE_KEY || e.key === null) {
+      invalidateFormationCaches();
+    }
+  });
+}
 
 const escXml = (str: string) =>
   (str || '')
@@ -1828,17 +1846,22 @@ const DEFAULT_GRADE_FORMATION_STYLES: GradeFormationStyleMap = {
 };
 
 export function getGradeFormationStyles(): GradeFormationStyleMap {
+  if (memoryGradeStylesCache) return memoryGradeStylesCache;
   try {
-    const raw = localStorage.getItem('gdtc_grade_formation_styles');
-    if (!raw) return { ...DEFAULT_GRADE_FORMATION_STYLES };
+    const raw = localStorage.getItem(GRADE_STYLES_STORAGE_KEY);
+    if (!raw) {
+      memoryGradeStylesCache = { ...DEFAULT_GRADE_FORMATION_STYLES };
+      return memoryGradeStylesCache;
+    }
     const parsed = JSON.parse(raw);
-    return {
+    memoryGradeStylesCache = {
       1: parsed?.[1] || DEFAULT_GRADE_FORMATION_STYLES[1],
       2: parsed?.[2] || DEFAULT_GRADE_FORMATION_STYLES[2],
       3: parsed?.[3] || DEFAULT_GRADE_FORMATION_STYLES[3],
       4: parsed?.[4] || DEFAULT_GRADE_FORMATION_STYLES[4],
       5: parsed?.[5] || DEFAULT_GRADE_FORMATION_STYLES[5]
     };
+    return memoryGradeStylesCache;
   } catch {
     return { ...DEFAULT_GRADE_FORMATION_STYLES };
   }
@@ -1871,8 +1894,10 @@ export function saveGradeFormationStyles(
   styles: GradeFormationStyleMap,
   options?: { silentEvent?: boolean }
 ): void {
-  safeDiagramStorageSet(GRADE_STYLES_STORAGE_KEY, JSON.stringify(styles));
-  setAppStateDB(GRADE_STYLES_STORAGE_KEY, styles).catch(() => {});
+  memoryGradeStylesCache = { ...DEFAULT_GRADE_FORMATION_STYLES, ...styles };
+  safeDiagramStorageSet(GRADE_STYLES_STORAGE_KEY, JSON.stringify(memoryGradeStylesCache));
+  setAppStateDB(GRADE_STYLES_STORAGE_KEY, memoryGradeStylesCache).catch(() => {});
+  clearSmartFormationCache();
   if (!options?.silentEvent) {
     dispatchCustomFormationsChanged({ source: 'grade_styles' });
   }
@@ -1968,7 +1993,15 @@ export function mergeCustomFormationsLists(
 
 export function getSavedCustomFormations(): FormationDiagram[] {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return memoryCustomFormationsCache || [];
+    }
     const raw = localStorage.getItem(CUSTOM_FORMATIONS_STORAGE_KEY);
+    // Ultra-fast O(1) cache hit when localStorage hasn't changed since last read
+    if (memoryCustomFormationsCache !== null && raw === memoryCustomFormationsRaw) {
+      return memoryCustomFormationsCache;
+    }
+    memoryCustomFormationsRaw = raw;
     const fromLs = raw ? sanitizeCustomFormationsList(JSON.parse(raw)) : [];
     if (memoryCustomFormationsCache && memoryCustomFormationsCache.length > 0) {
       if (fromLs.length === 0) return memoryCustomFormationsCache;
@@ -1988,9 +2021,12 @@ export function saveCustomFormationsList(
   options?: { silentEvent?: boolean; source?: string }
 ): FormationDiagram[] {
   const sanitized = sanitizeCustomFormationsList(formations);
+  const serialized = JSON.stringify(sanitized);
   memoryCustomFormationsCache = sanitized;
-  safeDiagramStorageSet(CUSTOM_FORMATIONS_STORAGE_KEY, JSON.stringify(sanitized));
+  memoryCustomFormationsRaw = serialized;
+  safeDiagramStorageSet(CUSTOM_FORMATIONS_STORAGE_KEY, serialized);
   setAppStateDB(CUSTOM_FORMATIONS_STORAGE_KEY, sanitized).catch(() => {});
+  clearSmartFormationCache();
   if (!options?.silentEvent) {
     dispatchCustomFormationsChanged({ count: sanitized.length, source: options?.source || 'save_list' });
   }
@@ -2007,7 +2043,9 @@ export async function hydrateCustomFormationsFromDB(): Promise<FormationDiagram[
     memoryCustomFormationsCache = merged;
 
     if (merged.length > 0) {
-      safeDiagramStorageSet(CUSTOM_FORMATIONS_STORAGE_KEY, JSON.stringify(merged));
+      const serialized = JSON.stringify(merged);
+      memoryCustomFormationsRaw = serialized;
+      safeDiagramStorageSet(CUSTOM_FORMATIONS_STORAGE_KEY, serialized);
       if (merged.length !== fromIdb.length) {
         await setAppStateDB(CUSTOM_FORMATIONS_STORAGE_KEY, merged);
       }
@@ -2018,13 +2056,16 @@ export async function hydrateCustomFormationsFromDB(): Promise<FormationDiagram[
       const hasLsStyles = Boolean(localStorage.getItem(GRADE_STYLES_STORAGE_KEY));
       const idbStyles = await getAppStateDB<GradeFormationStyleMap | null>(GRADE_STYLES_STORAGE_KEY, null);
       if (!hasLsStyles && idbStyles && typeof idbStyles === 'object') {
-        safeDiagramStorageSet(GRADE_STYLES_STORAGE_KEY, JSON.stringify({ ...DEFAULT_GRADE_FORMATION_STYLES, ...idbStyles }));
+        const nextStyles = { ...DEFAULT_GRADE_FORMATION_STYLES, ...idbStyles };
+        memoryGradeStylesCache = nextStyles;
+        safeDiagramStorageSet(GRADE_STYLES_STORAGE_KEY, JSON.stringify(nextStyles));
       }
     } catch {
       // ignore style hydration error
     }
 
     if (addedFromRemote > 0) {
+      clearSmartFormationCache();
       dispatchCustomFormationsChanged({ count: merged.length, source: 'hydrate_idb' });
     }
     return merged;

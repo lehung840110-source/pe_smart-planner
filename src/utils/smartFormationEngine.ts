@@ -2409,6 +2409,8 @@ function extractLayoutFingerprint(diagram: FormationDiagram): string {
   return `id:${diagram.id}`;
 }
 
+type LazyCandidate = () => FormationDiagram;
+
 function pickCandidateForSingleWeek(
   ctx: SmartFormationContext,
   analysis: AnalyzedLessonFormation,
@@ -2423,85 +2425,106 @@ function pickCandidateForSingleWeek(
   // Deterministic weekly rotation index (strictly increments by 1 every week!)
   const weeklyStep = week - 1 + (grade - 1) + phaseOffset + extraOffset;
 
-  // 1. Separate high-relevance custom formations (matching specific lesson/game/apparatus)
-  //    vs general phase-matched custom formations from teacher's Studio library.
   const specificCustoms = customMatches.filter((m) => m.isSpecificMatch);
   const generalCustoms = customMatches.filter((m) => !m.isSpecificMatch);
 
-  // Build ordered candidate pool for this week:
-  // - If teacher created specific custom diagram(s) matching this exact movement/game/apparatus,
-  //   put them FIRST in the pool so the app actively uses teacher's custom designs!
-  // - Always append distinct auto-analyzed procedural variants so even if there's only 1 custom
-  //   diagram across consecutive weeks, Week W NEVER repeats Week W-1!
-  const candidatePool: FormationDiagram[] = [];
+  // Build LAZY candidate getters so we only synthesize & encode SVG for the winning diagram (1 instead of 4-8!)
+  const candidatePool: LazyCandidate[] = [];
 
   if (specificCustoms.length >= 2) {
-    // Rotate directly across teacher's matching custom diagrams week-by-week!
     const rotatedIdx = ((weeklyStep % specificCustoms.length) + specificCustoms.length) % specificCustoms.length;
     for (let i = 0; i < specificCustoms.length; i++) {
-      candidatePool.push(specificCustoms[(rotatedIdx + i) % specificCustoms.length].diagram);
+      const diag = specificCustoms[(rotatedIdx + i) % specificCustoms.length].diagram;
+      candidatePool.push(() => diag);
     }
-    candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep));
-    candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + 1));
+    candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, weeklyStep));
+    candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + 1));
   } else if (specificCustoms.length === 1) {
-    // Teacher has 1 specific custom diagram matching this lesson/movement/game:
-    // - If it's a very high-precision match (exact game/lesson name, score >= 22) and not a continuation period (Tiết 3-6/Ôn tập),
-    //   use it directly; if the same lesson/unit continues across multiple weeks, alternate cleanly by week parity so Week W != Week W-1!
     const single = specificCustoms[0];
-    const isExactUniqueMatch = single.score >= 22 && !/\b(tiet\s*[3-9]|on tap|luyen tap|cung co)\b/.test(normalizeViSearch(ctx.lessonTitle || ''));
-    const useCustomThisWeek = isExactUniqueMatch || (weeklyStep % 2 === 0);
+    const isExactUniqueMatch =
+      single.score >= 22 &&
+      !/\b(tiet\s*[3-9]|on tap|luyen tap|cung co)\b/.test(normalizeViSearch(ctx.lessonTitle || ''));
+    const useCustomThisWeek = isExactUniqueMatch || weeklyStep % 2 === 0;
     if (useCustomThisWeek) {
-      candidatePool.push(single.diagram);
+      candidatePool.push(() => single.diagram);
       for (let k = 0; k < 4; k++) {
-        candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + k));
+        const step = weeklyStep + k;
+        candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, step));
       }
     } else {
       for (let k = 0; k < 4; k++) {
-        candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + k));
+        const step = weeklyStep + k;
+        candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, step));
       }
-      candidatePool.push(single.diagram);
+      candidatePool.push(() => single.diagram);
     }
   } else if (generalCustoms.length >= 2) {
-    // Teacher created 2+ custom formations for this phase (e.g., 3 custom Khởi động diagrams):
-    // Rotate weekly through teacher's custom diagrams!
     const rotatedIdx = ((weeklyStep % generalCustoms.length) + generalCustoms.length) % generalCustoms.length;
     for (let i = 0; i < generalCustoms.length; i++) {
-      candidatePool.push(generalCustoms[(rotatedIdx + i) % generalCustoms.length].diagram);
+      const diag = generalCustoms[(rotatedIdx + i) % generalCustoms.length].diagram;
+      candidatePool.push(() => diag);
     }
-    candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep));
+    candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, weeklyStep));
   } else if (generalCustoms.length === 1) {
-    // Teacher created 1 general custom formation for this phase:
-    // Interleave it cleanly in a 4-week cycle (e.g. Week 1, 5, 9... uses custom; Weeks 2, 3, 4 use auto variants)
-    // so the teacher's custom diagram is actively used AND never repeats in consecutive weeks!
     const cycleSlot = ((weeklyStep % 4) + 4) % 4;
     if (cycleSlot === 0) {
-      candidatePool.push(generalCustoms[0].diagram);
+      candidatePool.push(() => generalCustoms[0].diagram);
       for (let k = 0; k < 4; k++) {
-        candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + k));
+        const step = weeklyStep + k;
+        candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, step));
       }
     } else {
       for (let k = 0; k < 4; k++) {
-        candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + k));
+        const step = weeklyStep + k;
+        candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, step));
       }
-      candidatePool.push(generalCustoms[0].diagram);
+      candidatePool.push(() => generalCustoms[0].diagram);
     }
   } else {
-    // Zero matching custom diagrams in Studio -> Pure automated lesson-analyzed weekly rotation!
     for (let k = 0; k < 4; k++) {
-      candidatePool.push(generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + k));
+      const step = weeklyStep + k;
+      candidatePool.push(() => generateAutomatedFormationDiagram(ctx, analysis, step));
     }
   }
 
-  // Pick the first candidate whose fingerprint is NOT blocked by previous week (W - 1) or excludeDiagramIds
-  for (const cand of candidatePool) {
+  for (const getCand of candidatePool) {
+    const cand = getCand();
     const fp = extractLayoutFingerprint(cand);
     if (!blockedFingerprints.has(fp) && !blockedFingerprints.has(cand.id)) {
       return cand;
     }
   }
 
-  // Ultimate fallback: force a shifted procedural variant
   return generateAutomatedFormationDiagram(ctx, analysis, weeklyStep + 2);
+}
+
+// Bounded in-memory LRU cache to keep repeated renders, week switches & 5-grade batch builds instant
+const MAX_SMART_FORMATION_CACHE = 260;
+const smartFormationCache = new Map<string, FormationDiagram>();
+
+function computeCustomFormationsSig(customFormations: FormationDiagram[]): string {
+  if (!customFormations || customFormations.length === 0) return '0';
+  let sig = `${customFormations.length}:`;
+  const limit = Math.min(customFormations.length, 24);
+  for (let i = 0; i < limit; i++) {
+    const f = customFormations[i];
+    sig += `${f.id}@${f.updatedAt || 0},`;
+  }
+  return sig;
+}
+
+export function clearSmartFormationCache(): number {
+  const count = smartFormationCache.size;
+  smartFormationCache.clear();
+  return count;
+}
+
+export function getSmartFormationCacheStats(): { entries: number; approxBytes: number } {
+  let approxBytes = 0;
+  smartFormationCache.forEach((diag, key) => {
+    approxBytes += key.length * 2 + (diag.svgDataUrl?.length || 0) * 2 + 256;
+  });
+  return { entries: smartFormationCache.size, approxBytes };
 }
 
 /**
@@ -2516,6 +2539,19 @@ export function resolveSmartFormationDiagram(
   customFormations: FormationDiagram[] = []
 ): FormationDiagram {
   const week = normalizeWeek(ctx.week);
+  const grade = clampGrade(ctx.grade);
+  const excludeSig = ctx.excludeDiagramIds?.length ? ctx.excludeDiagramIds.join(',') : '';
+  const customSig = computeCustomFormationsSig(customFormations);
+  const cacheKey = `${grade}|${week}|${ctx.phase}|${ctx.lessonTitle || ''}|${ctx.topic || ''}|${(ctx.rowContent || '').slice(0, 140)}|${ctx.isWarmupGame ? 1 : 0}|${ctx.variantOffset || 0}|${excludeSig}|${customSig}`;
+
+  const cached = smartFormationCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU order
+    smartFormationCache.delete(cacheKey);
+    smartFormationCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const analysis = analyzeLessonFormationContext(ctx);
   const customMatches = matchCustomFormationsFromLibrary(customFormations, ctx, analysis);
 
@@ -2538,5 +2574,14 @@ export function resolveSmartFormationDiagram(
     blocked.add(prevPicked.id);
   }
 
-  return pickCandidateForSingleWeek(ctx, analysis, customMatches, blocked);
+  const result = pickCandidateForSingleWeek(ctx, analysis, customMatches, blocked);
+
+  if (smartFormationCache.size >= MAX_SMART_FORMATION_CACHE) {
+    const oldestKey = smartFormationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      smartFormationCache.delete(oldestKey);
+    }
+  }
+  smartFormationCache.set(cacheKey, result);
+  return result;
 }

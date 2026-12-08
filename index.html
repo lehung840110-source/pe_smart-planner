@@ -166,9 +166,12 @@
           document.documentElement.dataset.season = valid;
           var sc = localStorage.getItem('pe_smartplan_ui_scale');
           document.documentElement.dataset.uiScale = sc === 'large' ? 'large' : 'normal';
+          var pm = localStorage.getItem('pe_smartplan_perf_mode');
+          document.documentElement.dataset.perfMode = pm === 'turbo' ? 'turbo' : 'standard';
         } catch (e) {
           document.documentElement.dataset.season = 'xuan';
           document.documentElement.dataset.uiScale = 'normal';
+          document.documentElement.dataset.perfMode = 'standard';
         }
       })();
     </script>

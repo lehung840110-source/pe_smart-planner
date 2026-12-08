@@ -56,17 +56,41 @@ export function getFormationPhaseBindingKey(grade: number, phase: FormationDiagr
   return `${grade}::${phase}`;
 }
 
+let memoryRegistryCache: AssetBindingRegistry | null = null;
+let memoryRegistryRaw: string | null | undefined = undefined;
+
+export function invalidateAssetBindingCache(): void {
+  memoryRegistryCache = null;
+  memoryRegistryRaw = undefined;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === ASSET_BINDINGS_STORAGE_KEY || e.key === null) {
+      invalidateAssetBindingCache();
+    }
+  });
+}
+
 export function getAssetBindingRegistry(): AssetBindingRegistry {
   if (typeof window === 'undefined') return EMPTY_REGISTRY;
   try {
     const raw = window.localStorage.getItem(ASSET_BINDINGS_STORAGE_KEY);
-    if (!raw) return EMPTY_REGISTRY;
+    if (memoryRegistryCache !== null && raw === memoryRegistryRaw) {
+      return memoryRegistryCache;
+    }
+    memoryRegistryRaw = raw;
+    if (!raw) {
+      memoryRegistryCache = EMPTY_REGISTRY;
+      return EMPTY_REGISTRY;
+    }
     const parsed = JSON.parse(raw);
-    return {
+    memoryRegistryCache = {
       version: 1,
       lessonSlots: parsed?.lessonSlots && typeof parsed.lessonSlots === 'object' ? parsed.lessonSlots : {},
       formations: parsed?.formations && typeof parsed.formations === 'object' ? parsed.formations : {}
     };
+    return memoryRegistryCache;
   } catch {
     return EMPTY_REGISTRY;
   }
@@ -75,7 +99,10 @@ export function getAssetBindingRegistry(): AssetBindingRegistry {
 function persistRegistry(reg: AssetBindingRegistry): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(ASSET_BINDINGS_STORAGE_KEY, JSON.stringify(reg));
+    const serialized = JSON.stringify(reg);
+    memoryRegistryCache = reg;
+    memoryRegistryRaw = serialized;
+    window.localStorage.setItem(ASSET_BINDINGS_STORAGE_KEY, serialized);
     dispatchBindingsUpdated();
   } catch (err) {
     console.warn('Could not persist asset binding registry:', err);
