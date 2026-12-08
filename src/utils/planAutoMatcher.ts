@@ -1,5 +1,6 @@
-import { DiagramAttachment, LessonRow, SgkImageItem, SubFolderType } from '../types/gdtc';
+import { DiagramAttachment, GradeLevel, LessonRow, SgkImageItem, SubFolderType } from '../types/gdtc';
 import { MasterPlanItem, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
+import { getPpctPeriodItem, getStoredPpctData } from '../data/defaultPpctData';
 import {
   standardFormationDiagrams,
   FormationDiagram,
@@ -24,6 +25,7 @@ import { sortLibraryImages, detectPracticeSubSlotType } from './libraryImageOrde
 import {
   detectCompoundConceptId,
   detectLessonContextDomain,
+  isBasicPostureMotorSkillText,
   isCalisthenicsMovementLesson,
   isNonCalisthenicsCoordinationText,
   matchTechnicalImagesByContext,
@@ -54,6 +56,77 @@ import {
   getSgvPeriodSlice,
   buildWeeklyFitnessForAnyPlan
 } from './sgvPeriodSplitter';
+
+/**
+ * Resolves the authoritative curriculum topic (Chủ đề 1/2/3/4...) from explicit topic or PPCT lookup,
+ * while respecting a teacher's manually typed title if it clearly belongs to a different domain.
+ * Prevents Chủ đề 3 (Tư thế & kĩ năng vận động cơ bản) and Chủ đề 2 (Bài tập thể dục) from ever cross-matching
+ * across all 5 grades even when callers omit the `topic` argument.
+ */
+export function inferAuthoritativeTopicForLesson(
+  grade: number,
+  title: string = '',
+  week?: number,
+  period?: number,
+  explicitTopic?: string
+): string {
+  const cleanExplicit = (explicitTopic || '').trim();
+  if (cleanExplicit) return cleanExplicit;
+
+  const g = Math.min(5, Math.max(1, Math.round(grade || 1))) as GradeLevel;
+  const titleDomain = detectLessonContextDomain(title, '');
+
+  // 1. Exact PPCT period lookup (when period 1..70 is available)
+  if (typeof period === 'number' && period >= 1 && period <= 70) {
+    const ppctItem = getPpctPeriodItem(g, period);
+    if (ppctItem?.topic) {
+      const ppctDomain = detectLessonContextDomain(ppctItem.lessonTitle || '', ppctItem.topic);
+      // Only adopt the period's PPCT topic if it doesn't contradict an explicitly typed title domain
+      if (titleDomain === 'other' || ppctDomain === 'other' || titleDomain === ppctDomain) {
+        return ppctItem.topic;
+      }
+    }
+  }
+
+  // 2. Fallback: match cleaned lesson title against this grade's PPCT table
+  const normTitle = normalizeViSearch(
+    (title || '')
+      .replace(/^bai\s*\d+\s*[:.\-–]?\s*/i, '')
+      .replace(/\(\s*tiet\s*\d+(?:\s*\/\s*\d+)?\s*\)/gi, '')
+  );
+  if (normTitle.length >= 6) {
+    const ppctItems = getStoredPpctData().filter((item) => item.grade === g);
+    const matchedTopics = new Set<string>();
+    const matchedDomains = new Set<string>();
+    for (const item of ppctItems) {
+      const itemNorm = normalizeViSearch(
+        (item.lessonTitle || '')
+          .replace(/^bai\s*\d+\s*[:.\-–]?\s*/i, '')
+          .replace(/\(\s*tiet\s*\d+(?:\s*\/\s*\d+)?\s*\)/gi, '')
+      );
+      if (!itemNorm || itemNorm.length < 5) continue;
+      if (itemNorm === normTitle || normTitle.includes(itemNorm) || itemNorm.includes(normTitle)) {
+        const d = detectLessonContextDomain(item.lessonTitle || '', item.topic || '');
+        if (titleDomain !== 'other' && d !== 'other' && d !== titleDomain) continue;
+        if (item.topic) {
+          matchedTopics.add(item.topic);
+          matchedDomains.add(d);
+        }
+      }
+    }
+    if (matchedDomains.size === 1 && matchedTopics.size >= 1) {
+      return Array.from(matchedTopics)[0];
+    }
+  }
+
+  // 3. Fallback by week when title is generic
+  if (typeof week === 'number' && week >= 1 && week <= 35 && titleDomain === 'other') {
+    const p1 = getPpctPeriodItem(g, week * 2 - 1);
+    if (p1?.topic) return p1.topic;
+  }
+
+  return '';
+}
 
 export function isFitnessRowContent(contentOrLower: string = ''): boolean {
   const c = (contentOrLower || '').toLowerCase();
@@ -396,7 +469,8 @@ export function isInvalidColumn1AttachmentForRow(
   imgTitle: string | undefined,
   grade: number,
   lessonTitle: string = '',
-  userPinned: boolean = false
+  userPinned: boolean = false,
+  topic: string = ''
 ): boolean {
   if (!imgUrl || userPinned) return false;
   const uLower = imgUrl.toLowerCase();
@@ -469,14 +543,15 @@ export function isInvalidColumn1AttachmentForRow(
     const isAssessment = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(`${lessonTitle} ${rowContent}`);
     if (isAssessment && (tNorm.includes('vươn thở') || uLower.includes('vuon_tho'))) return true;
 
-    if (lessonTitle) {
-      const lessonDomain = detectLessonContextDomain(lessonTitle);
+    if (lessonTitle || topic) {
+      const lessonDomain = detectLessonContextDomain(lessonTitle, topic);
       const isBtdPhotoTitle =
         !isNonCalisthenicsCoordinationText(tNorm) &&
+        !isBasicPostureMotorSkillText(tNorm) &&
         (/động\s*tác\s*(vươn\s*thở|tay|chân|lườn|bụng|vặn\s*mình|toàn\s*thân|phối\s*hợp|nhảy|điều\s*h[oò]a)\b/i.test(tNorm) ||
-          /\/k[1-5]_(vuon_tho|tay|chan|luon|bung|van_minh|toan_than|phoi_hop|dieu_hoa)/i.test(uLower));
+          /\/k[1-5]_(?:cd2_)?(vuon_tho|tay|chan|luon|bung|van_minh|toan_than|phoi_hop|dieu_hoa)/i.test(uLower));
 
-      // Reject Bài thể dục movement photos sitting inside non-BTD lessons (e.g. "Phối hợp di chuyển", "Vận động đầu, cổ", "Vận động của tay/chân")
+      // Reject Bài thể dục (Chủ đề 2) movement photos sitting inside non-BTD lessons (e.g. Chủ đề 3 Tư thế & kĩ năng VĐCB)
       if (
         (lessonDomain === 'dhdn' || lessonDomain === 'tu_the_vdcb' || lessonDomain === 'tttc') &&
         isBtdPhotoTitle
@@ -484,8 +559,12 @@ export function isInvalidColumn1AttachmentForRow(
         return true;
       }
 
-      // Reject non-BTD coordination photos sitting inside Bài thể dục lessons
-      if (lessonDomain === 'bai_the_duc' && isNonCalisthenicsCoordinationText(tNorm)) {
+      // Reject Chủ đề 3 basic posture / coordination photos sitting inside Chủ đề 2 Bài thể dục lessons
+      const isBasicPosturePhotoTitle =
+        isNonCalisthenicsCoordinationText(tNorm) ||
+        isBasicPostureMotorSkillText(tNorm) ||
+        /\/k[1-5]_(?:cd3|vd_)/i.test(uLower);
+      if (lessonDomain === 'bai_the_duc' && isBasicPosturePhotoTitle) {
         return true;
       }
     }
@@ -528,7 +607,8 @@ export function isInvalidColumn1AttachmentForRow(
 export function sanitizeRowColumn1Media(
   row: LessonRow,
   grade: number,
-  lessonTitle: string = ''
+  lessonTitle: string = '',
+  topic: string = ''
 ): LessonRow {
   // Never strip media from rows the teacher has manually edited
   if (row.userEditedMedia) {
@@ -556,7 +636,8 @@ export function sanitizeRowColumn1Media(
           item.title || row.contentImgTitle,
           grade,
           lessonTitle,
-          Boolean(item.userPinned)
+          Boolean(item.userPinned),
+          topic
         ))
   );
 
@@ -1408,9 +1489,10 @@ export function resolveAccurateMovement(
   period?: number,
   explicitUnitPeriodIndex?: number
 ): AccurateMovementDetails {
-  const targetLesson = title ? findSgkLessonByTopicOrTitle(grade, title, topic) : undefined;
-  const lessonDomain = detectLessonContextDomain(title, topic, targetLesson);
-  const isBtdLesson = isCalisthenicsMovementLesson(title, topic, targetLesson);
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, title, week, period, topic);
+  const targetLesson = title ? findSgkLessonByTopicOrTitle(grade, title, effectiveTopic) : undefined;
+  const lessonDomain = detectLessonContextDomain(title, effectiveTopic, targetLesson);
+  const isBtdLesson = isCalisthenicsMovementLesson(title, effectiveTopic, targetLesson);
   const contentLower = (content || '').toLowerCase();
   const titleLower = (title || '').toLowerCase();
 
@@ -1512,7 +1594,7 @@ export function resolveAccurateMovement(
   }
 
   // 0c. OFFICIAL SGV (SÁCH GIÁO VIÊN) VERBATIM GROUNDING — split accurately by PPCT period (Tiết k/N), NEVER dumping a whole multi-period unit into 1 period!
-  const sgvLesson = findOfficialSgvLesson(grade, title, topic);
+  const sgvLesson = findOfficialSgvLesson(grade, title, effectiveTopic);
   if (sgvLesson && sgvLesson.movements && sgvLesson.movements.length > 0) {
     const sgvSlice = getSgvPeriodSlice(sgvLesson, {
       ppctPeriod: period,
@@ -1541,7 +1623,7 @@ export function resolveAccurateMovement(
       const matchedTechImgs = matchTechnicalImagesByContext(
         grade,
         title,
-        topic,
+        effectiveTopic || sgvLesson.topic,
         periodContextContent,
         targetLesson,
         userImages,
@@ -1786,7 +1868,7 @@ export function resolveAccurateMovement(
   const selectedLibraryImgs = matchTechnicalImagesByContext(
     grade,
     title,
-    topic,
+    effectiveTopic,
     content,
     targetLesson,
     userImages,
@@ -2774,8 +2856,9 @@ export function resolveLessonSlotAssets(
   period?: number,
   explicitUnitPeriodIndex?: number
 ): ResolvedLessonSlotAssets {
-  const effectiveLesson = findSgkLessonByTopicOrTitle(grade, title, topic);
-  const sgvLesson = findOfficialSgvLesson(grade, title, topic);
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, title, week, period, topic);
+  const effectiveLesson = findSgkLessonByTopicOrTitle(grade, title, effectiveTopic);
+  const sgvLesson = findOfficialSgvLesson(grade, title, effectiveTopic);
   const sgvPeriodSlice = sgvLesson
     ? getSgvPeriodSlice(sgvLesson, { ppctPeriod: period, week, title, explicitUnitPeriodIndex })
     : undefined;
@@ -2784,7 +2867,7 @@ export function resolveLessonSlotAssets(
     title,
     grade,
     userImages,
-    topic,
+    effectiveTopic,
     week,
     period,
     explicitUnitPeriodIndex
@@ -2904,12 +2987,14 @@ export function createBalanced7LessonRows(
   customPracticeGame?: string,
   week?: number,
   period?: number,
-  explicitUnitPeriodIndex?: number
+  explicitUnitPeriodIndex?: number,
+  topic: string = ''
 ): LessonRow[] {
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, title, week, period, topic);
   const resolved = resolveLessonSlotAssets(
     grade,
     title,
-    '',
+    effectiveTopic,
     userImages,
     customWarmupGame,
     customPracticeGame,
@@ -2930,15 +3015,16 @@ export function createBalanced7LessonRows(
       ? 'Đồng hồ bấm giây, còi, vạch xuất phát, phiếu đánh giá.'
       : 'Vạch xuất phát, cọc tiêu an toàn theo chuẩn SGK.';
 
-  const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
-  const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade);
-  const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade);
-  const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade);
-  const diagThiDua = getFormationDiagramForPhaseAndGrade('thi_dua', grade);
+  const formOpts = { week, period, lessonTitle: title, topic: effectiveTopic, rowContent: mName };
+  const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade, undefined, formOpts);
+  const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade, mName, formOpts);
+  const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade, mName, formOpts);
+  const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade, mName, formOpts);
+  const diagThiDua = getFormationDiagramForPhaseAndGrade('thi_dua', grade, mName, formOpts);
   const diagTroChoi = resolvedPractice
-    ? getFormationDiagramByKeyword(resolvedPractice, 'tro_choi', grade)
-    : diagThiDua;
-  const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
+    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, formOpts)
+    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, formOpts);
+  const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, undefined, formOpts);
 
   const sgv = resolved.sgvLesson;
   const sgvSlice = !isAssessmentLesson ? resolved.sgvPeriodSlice : undefined;
@@ -3219,7 +3305,7 @@ export function createBalanced7LessonRows(
       ? applyOfficialIntegrationsToLessonRows(generatedRows, grade, week, period, title)
       : generatedRows;
 
-  return enforceStrict3ColumnSeparation(finalRows, grade, title);
+  return enforceStrict3ColumnSeparation(finalRows, grade, title, effectiveTopic || sgv?.topic);
 }
 
 /**
@@ -3253,7 +3339,8 @@ export function applySgvOfficialLessonToRows(
     sgvLesson.practiceGame?.name || undefined,
     week,
     period,
-    slice.periodIndex
+    slice.periodIndex,
+    sgvLesson.topic
   );
 
   // Lock all rows strictly to this period's SGV slice + strict 3-column separation
@@ -3360,7 +3447,7 @@ export function applySgvOfficialLessonToRows(
       ? applyOfficialIntegrationsToLessonRows(mappedRows, grade, week, period, effectiveTitle)
       : mappedRows;
 
-  return enforceStrict3ColumnSeparation(rowsWithIntegrations, grade, effectiveTitle);
+  return enforceStrict3ColumnSeparation(rowsWithIntegrations, grade, effectiveTitle, sgvLesson.topic);
 }
 
 /**
@@ -3732,13 +3819,13 @@ export function sanitizeVanDungRow(row: LessonRow): LessonRow {
  * Sanitizes all rows in a plan while preserving separation between Row 10 (4.1 Hồi tĩnh)
  * and Row 11 (4.2 Vận dụng), automatically healing any duplicated 4.2 Vận dụng row.
  */
-export function sanitizePlanRowsVanDung(rows: LessonRow[], grade: number = 1): LessonRow[] {
+export function sanitizePlanRowsVanDung(rows: LessonRow[], grade: number = 1, week?: number): LessonRow[] {
   if (!Array.isArray(rows) || rows.length === 0) return rows;
   const isGranular = rows.length >= 9;
   const lastIdx = rows.length - 1;
   const secondLastIdx = rows.length - 2;
 
-  const hoiTinhDiag = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
+  const hoiTinhDiag = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, undefined, { week });
 
   return rows.map((row, idx) => {
     const cLower = (row.content || '').toLowerCase();
@@ -3884,12 +3971,14 @@ export function createBalancedGranularLessonRows(
   customWarmupGame?: string,
   customPracticeGame?: string,
   week?: number,
-  period?: number
+  period?: number,
+  topic: string = ''
 ): LessonRow[] {
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, title, week, period, topic);
   const resolved = resolveLessonSlotAssets(
     grade,
     title,
-    '',
+    effectiveTopic,
     userImages,
     customWarmupGame,
     customPracticeGame,
@@ -3953,17 +4042,23 @@ export function createBalancedGranularLessonRows(
     ? sgvSlice.practice.row33Content
     : `3.3. Tập luyện cặp đôi & cá nhân sửa sai:\n- Từng cặp hai bạn quay mặt đối diện nhau để tập luyện.\n- 1 bạn thực hiện ${mName} kết hợp tự đếm nhịp, 1 bạn quan sát nhận xét, sau đó đổi vai.\n- Tự giác hoàn thiện kỹ thuật cá nhân; khắc phục triệt để các lỗi sai đã được chỉ dẫn.`;
 
-  const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
-  const diagKhoiDong = getFormationDiagramForPhaseAndGrade('khoi_dong', grade);
-  const diagWarmupGame = resolvedWarmup ? getFormationDiagramByKeyword(resolvedWarmup, 'khoi_dong', grade) : diagKhoiDong;
-  const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade);
-  const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade);
-  const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade);
+  const formOpts = { week, period, lessonTitle: title, topic: effectiveTopic, rowContent: mName };
+  const diagNhanLop = getFormationDiagramForPhaseAndGrade('nhan_lop', grade, undefined, formOpts);
+  const diagKhoiDong = getFormationDiagramForPhaseAndGrade('khoi_dong', grade, undefined, formOpts);
+  const diagWarmupGame = resolvedWarmup
+    ? getFormationDiagramByKeyword(`Trò chơi khởi động "${resolvedWarmup}"`, 'khoi_dong', grade, {
+        ...formOpts,
+        isWarmupGame: true
+      })
+    : diagKhoiDong;
+  const diagTapMau = getFormationDiagramForPhaseAndGrade('tap_mau', grade, mName, formOpts);
+  const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade, mName, formOpts);
+  const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade, mName, formOpts);
   const diagTroChoi = resolvedPractice
-    ? getFormationDiagramByKeyword(resolvedPractice, 'tro_choi', grade)
-    : getFormationDiagramForPhaseAndGrade('tro_choi', grade);
-  const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
-  const diagXuongLop = getFormationDiagramForPhaseAndGrade('xuong_lop', grade);
+    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, formOpts)
+    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, formOpts);
+  const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, undefined, formOpts);
+  const diagXuongLop = getFormationDiagramForPhaseAndGrade('xuong_lop', grade, undefined, formOpts);
 
   const generatedRows: LessonRow[] = [
     // 1. NHẬN LỚP (10 phút chung cho toàn bộ Hoạt động Mở đầu)
@@ -4267,7 +4362,7 @@ export function createBalancedGranularLessonRows(
       ? applyOfficialIntegrationsToLessonRows(generatedRows, grade, week, period, title)
       : generatedRows;
 
-  return enforceStrict3ColumnSeparation(finalRows, grade, title);
+  return enforceStrict3ColumnSeparation(finalRows, grade, title, effectiveTopic || resolved.sgvLesson?.topic);
 }
 
 /**
@@ -4470,13 +4565,23 @@ export function autoScanLibraryAndAttachToRows(
   rows: LessonRow[],
   userImages: SgkImageItem[],
   grade: number,
-  lessonTitle: string
+  lessonTitle: string,
+  topic: string = '',
+  week?: number
 ): { updatedRows: LessonRow[]; attachedCount: number; messages: string[] } {
   let attachedCount = 0;
   const messages: string[] = [];
-  const resolved = resolveLessonSlotAssets(grade, lessonTitle, '', userImages);
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, lessonTitle, week, undefined, topic);
+  const resolved = resolveLessonSlotAssets(grade, lessonTitle, effectiveTopic, userImages, undefined, undefined, week);
   const effectiveLesson = resolved.effectiveLesson;
   const updatedRows = stripFabricatedGameRows(rows).map((r) => ({ ...r }));
+  const baseFormOpts = { week, lessonTitle, topic: effectiveTopic };
+  const canRefreshAutoDiag = (r: LessonRow) =>
+    !r.userClearedHsImages &&
+    !isUserCustomDiagramRow(r) &&
+    (!r.hsImgUrl ||
+      isLegacySharedStandardFormationUrl(r.hsImgUrl) ||
+      (r.hsImages || []).some((img) => /^(diag_smart_|diag_std_|diag_g\d|diag_auto_|diag_\d+_)/.test(img.id || '')));
 
   updatedRows.forEach((row, idx) => {
     // Strictly preserve any row whose media was manually edited/pinned/cleared by the teacher
@@ -4514,11 +4619,14 @@ export function autoScanLibraryAndAttachToRows(
       delete row.contentImgUrl;
       delete row.contentImgTitle;
       row.contentImages = [];
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const warmupDiagram = getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
+      if (canRefreshAutoDiag(row)) {
+        const warmupDiagram = getFormationDiagramForPhaseAndGrade('nhan_lop', grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = warmupDiagram.svgDataUrl;
         row.hsImgTitle = warmupDiagram.name;
-        row.hsImages = [{ id: `diag_auto_${idx}`, url: warmupDiagram.svgDataUrl, title: warmupDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_nhan_lop`, url: warmupDiagram.svgDataUrl, title: warmupDiagram.name }];
         attachedCount++;
         messages.push(`Dòng ${idx + 1} (Nhận lớp): Gắn "${warmupDiagram.name}"`);
       }
@@ -4542,11 +4650,14 @@ export function autoScanLibraryAndAttachToRows(
           messages.push(`Dòng ${idx + 1} (Khởi động chung): Chưa tìm được ảnh xoay khớp phù hợp trong Thư viện`);
         }
       }
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const kdDiagram = getFormationDiagramForPhaseAndGrade('khoi_dong', grade);
+      if (canRefreshAutoDiag(row)) {
+        const kdDiagram = getFormationDiagramForPhaseAndGrade('khoi_dong', grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = kdDiagram.svgDataUrl;
         row.hsImgTitle = kdDiagram.name;
-        row.hsImages = [{ id: `diag_kd_${idx}`, url: kdDiagram.svgDataUrl, title: kdDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_khoi_dong`, url: kdDiagram.svgDataUrl, title: kdDiagram.name }];
       }
       return;
     }
@@ -4571,11 +4682,15 @@ export function autoScanLibraryAndAttachToRows(
           messages.push(`Dòng ${idx + 1} (Trò chơi khởi động "${gName}"): Chưa tìm được ảnh SGK phù hợp`);
         }
       }
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const wgDiagram = getFormationDiagramByKeyword(gName, 'khoi_dong', grade);
+      if (canRefreshAutoDiag(row)) {
+        const wgDiagram = getFormationDiagramByKeyword(`Trò chơi khởi động "${gName}"`, 'khoi_dong', grade, {
+          ...baseFormOpts,
+          rowContent: row.content,
+          isWarmupGame: true
+        });
         row.hsImgUrl = wgDiagram.svgDataUrl;
         row.hsImgTitle = wgDiagram.name;
-        row.hsImages = [{ id: `diag_tckd_${idx}`, url: wgDiagram.svgDataUrl, title: wgDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_tckd`, url: wgDiagram.svgDataUrl, title: wgDiagram.name }];
       }
       return;
     }
@@ -4583,7 +4698,7 @@ export function autoScanLibraryAndAttachToRows(
     if (isKnowledgeRow) {
       const compacted = compactOverlongKnowledgeRow(row);
       row.content = compacted.content;
-      const accurate = resolveAccurateMovement(row.content, lessonTitle, grade, userImages);
+      const accurate = resolveAccurateMovement(row.content, lessonTitle, grade, userImages, effectiveTopic);
       if (accurate.imgUrl) {
         row.contentImgUrl = accurate.imgUrl;
         row.contentImgTitle = accurate.imgTitle;
@@ -4599,11 +4714,14 @@ export function autoScanLibraryAndAttachToRows(
         row.contentImages = [];
         messages.push(`Dòng ${idx + 1} (${accurate.movementName}): Chưa xác định được ảnh đúng Khối ${grade} — Cần tìm hình ảnh trong Thư viện`);
       }
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const obsDiagram = getFormationDiagramForPhaseAndGrade('tap_mau', grade);
+      if (canRefreshAutoDiag(row)) {
+        const obsDiagram = getFormationDiagramForPhaseAndGrade('tap_mau', grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = obsDiagram.svgDataUrl;
         row.hsImgTitle = obsDiagram.name;
-        row.hsImages = [{ id: `diag_kt_${idx}`, url: obsDiagram.svgDataUrl, title: obsDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_tap_mau`, url: obsDiagram.svgDataUrl, title: obsDiagram.name }];
       }
       return;
     }
@@ -4655,16 +4773,19 @@ export function autoScanLibraryAndAttachToRows(
         attachedCount++;
         messages.push(`Dòng ${idx + 1} (Luyện tập): Gắn "${matchedPracticeSubImg.title}"`);
       }
-      if (!row.userClearedHsImages && (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl))) {
+      if (canRefreshAutoDiag(row)) {
         const ltPhase = c.includes('3.1.')
           ? 'dong_loat'
           : c.includes('3.2.')
           ? 'to_nhom'
           : 'thi_dua';
-        const diag = getFormationDiagramForPhaseAndGrade(ltPhase, grade);
+        const diag = getFormationDiagramForPhaseAndGrade(ltPhase, grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = diag.svgDataUrl;
         row.hsImgTitle = diag.name;
-        row.hsImages = [{ id: `diag_lt_${idx}`, url: diag.svgDataUrl, title: diag.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_${ltPhase}`, url: diag.svgDataUrl, title: diag.name }];
         attachedCount++;
       }
       return;
@@ -4690,11 +4811,16 @@ export function autoScanLibraryAndAttachToRows(
           messages.push(`Dòng ${idx + 1} (Trò chơi vận động "${gName}"): Chưa tìm được ảnh SGK phù hợp`);
         }
       }
-      const matchedDiagram = getFormationDiagramByKeyword(row.content, 'tro_choi', grade);
-      row.hsImgUrl = matchedDiagram.svgDataUrl;
-      row.hsImgTitle = matchedDiagram.name;
-      row.hsImages = [{ id: `diag_tc_${idx}`, url: matchedDiagram.svgDataUrl, title: matchedDiagram.name }];
-      attachedCount++;
+      if (canRefreshAutoDiag(row)) {
+        const matchedDiagram = getFormationDiagramByKeyword(row.content, 'tro_choi', grade, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
+        row.hsImgUrl = matchedDiagram.svgDataUrl;
+        row.hsImgTitle = matchedDiagram.name;
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_tro_choi`, url: matchedDiagram.svgDataUrl, title: matchedDiagram.name }];
+        attachedCount++;
+      }
       return;
     }
 
@@ -4714,11 +4840,14 @@ export function autoScanLibraryAndAttachToRows(
         attachedCount++;
         messages.push(`Dòng ${idx + 1} (Vận dụng SGK): Gắn "${resolved.vanDungImg.title}"`);
       }
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const endDiagram = getFormationDiagramForPhaseAndGrade('xuong_lop', grade);
+      if (canRefreshAutoDiag(row)) {
+        const endDiagram = getFormationDiagramForPhaseAndGrade('xuong_lop', grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = endDiagram.svgDataUrl;
         row.hsImgTitle = endDiagram.name;
-        row.hsImages = [{ id: `diag_vd_end_${idx}`, url: endDiagram.svgDataUrl, title: endDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_xuong_lop`, url: endDiagram.svgDataUrl, title: endDiagram.name }];
       }
       return;
     }
@@ -4727,11 +4856,14 @@ export function autoScanLibraryAndAttachToRows(
       delete row.contentImgUrl;
       delete row.contentImgTitle;
       row.contentImages = [];
-      if (!row.hsImgUrl || isLegacySharedStandardFormationUrl(row.hsImgUrl)) {
-        const cooldownDiagram = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
+      if (canRefreshAutoDiag(row)) {
+        const cooldownDiagram = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, row.content, {
+          ...baseFormOpts,
+          rowContent: row.content
+        });
         row.hsImgUrl = cooldownDiagram.svgDataUrl;
         row.hsImgTitle = cooldownDiagram.name;
-        row.hsImages = [{ id: `diag_ht_${idx}`, url: cooldownDiagram.svgDataUrl, title: cooldownDiagram.name }];
+        row.hsImages = [{ id: `diag_smart_w${week || 0}_g${grade}_hoi_tinh`, url: cooldownDiagram.svgDataUrl, title: cooldownDiagram.name }];
         attachedCount++;
       }
     }
@@ -4783,7 +4915,8 @@ function isUserCustomDiagramRow(row: LessonRow): boolean {
 export function applyGradeDistinctFormationsToRows(
   rows: LessonRow[],
   grade: number,
-  forceUpgrade: boolean = false
+  forceUpgrade: boolean = false,
+  context?: { week?: number; lessonTitle?: string; topic?: string }
 ): LessonRow[] {
   return rows.map((row) => {
     // Strictly preserve any row whose media was manually edited, cleared, or pinned by the teacher
@@ -4846,19 +4979,30 @@ export function applyGradeDistinctFormationsToRows(
       }
     }
 
+    const isAutoManagedDiag = (row.hsImages || []).some((i) =>
+      /^(diag_smart_|diag_std_|diag_g\d|diag_auto_|diag_\d+_)/.test(i.id || '')
+    );
     const shouldUpgrade =
       !row.hsImgUrl ||
       isLegacySharedStandardFormationUrl(row.hsImgUrl) ||
+      (Boolean(context?.week) && isAutoManagedDiag && !isUserCustomDiagramRow(row)) ||
       (forceUpgrade && !isUserCustomDiagramRow(row));
 
     if (!shouldUpgrade) return row;
 
     const cLower = (row.content || '').toLowerCase();
     const isWarmupGame = cLower.includes('1.3') || (cLower.includes('trò chơi') && cLower.includes('khởi động'));
+    const resolveOpts = {
+      week: context?.week,
+      lessonTitle: context?.lessonTitle,
+      topic: context?.topic,
+      rowContent: row.content || '',
+      isWarmupGame
+    };
     const nextDiag =
       phase === 'tro_choi' || isWarmupGame
-        ? getFormationDiagramByKeyword(row.content || '', phase === 'tro_choi' ? 'tro_choi' : 'khoi_dong', grade)
-        : getFormationDiagramForPhaseAndGrade(phase, grade);
+        ? getFormationDiagramByKeyword(row.content || '', phase === 'tro_choi' ? 'tro_choi' : 'khoi_dong', grade, resolveOpts)
+        : getFormationDiagramForPhaseAndGrade(phase, grade, row.content || '', resolveOpts);
 
     return {
       ...row,
@@ -4866,7 +5010,7 @@ export function applyGradeDistinctFormationsToRows(
       hsImgTitle: nextDiag.name,
       hsImages: [
         {
-          id: `diag_g${grade}_${phase}`,
+          id: `diag_smart_w${context?.week || 0}_g${grade}_${phase}`,
           url: nextDiag.svgDataUrl,
           title: nextDiag.name
         }
@@ -4899,7 +5043,9 @@ function stripLegacyGeneralKnowledgeLines(text: string): string {
 export function normalizeLessonRowsForCompactStandard(
   rows: LessonRow[],
   grade: number,
-  lessonTitle: string = ''
+  lessonTitle: string = '',
+  topic: string = '',
+  week?: number
 ): LessonRow[] {
   if (!Array.isArray(rows) || rows.length === 0) return rows;
 
@@ -5142,17 +5288,24 @@ export function normalizeLessonRowsForCompactStandard(
         }
       } else {
         const isWarmupGame = isWarmupGameSub || (c.includes('1.3') && c.includes('trò chơi'));
+        const resolveOpts = {
+          week,
+          lessonTitle,
+          topic,
+          rowContent: content || '',
+          isWarmupGame
+        };
         const matchedDiag =
           phase === 'tro_choi' || isWarmupGame
-            ? getFormationDiagramByKeyword(content || lessonTitle, phase === 'tro_choi' ? 'tro_choi' : 'khoi_dong', grade)
-            : getFormationDiagramForPhaseAndGrade(phase, grade);
+            ? getFormationDiagramByKeyword(content || lessonTitle, phase === 'tro_choi' ? 'tro_choi' : 'khoi_dong', grade, resolveOpts)
+            : getFormationDiagramForPhaseAndGrade(phase, grade, content || lessonTitle, resolveOpts);
         nextRow = {
           ...nextRow,
           hsImgUrl: matchedDiag.svgDataUrl,
           hsImgTitle: matchedDiag.name,
           hsImages: [
             {
-              id: `diag_std_g${grade}_${phase}`,
+              id: `diag_smart_w${week || 0}_g${grade}_${phase}`,
               url: matchedDiag.svgDataUrl,
               title: matchedDiag.name
             }
@@ -5165,5 +5318,6 @@ export function normalizeLessonRowsForCompactStandard(
   });
 
   // Always enforce strict CV 5512 3-column pedagogical separation (Col 1 pure content+purpose, Col 3 pure GV, Col 4 pure HS)
-  return enforceStrict3ColumnSeparation(standardizedRows, grade, lessonTitle);
+  const effectiveTopic = inferAuthoritativeTopicForLesson(grade, lessonTitle, undefined, undefined, topic);
+  return enforceStrict3ColumnSeparation(standardizedRows, grade, lessonTitle, effectiveTopic);
 }

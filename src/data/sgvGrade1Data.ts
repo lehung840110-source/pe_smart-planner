@@ -611,6 +611,9 @@ export const SGV_GRADE_1_LESSONS: SgvLessonUnit[] = [
     keywords: [
       'vận động của đầu, cổ',
       'vận động đầu, cổ',
+      'tư thế vận động cơ bản của đầu, cổ',
+      'tư thế vận động cơ bản của đầu và cổ',
+      'tư thế cơ bản của đầu, cổ',
       'đầu, cổ',
       'cúi đầu',
       'ngửa đầu',
@@ -735,6 +738,9 @@ export const SGV_GRADE_1_LESSONS: SgvLessonUnit[] = [
     keywords: [
       'vận động của tay',
       'tư thế cơ bản vận động của tay',
+      'tư thế vận động cơ bản của tay',
+      'tư thế cơ bản của tay',
+      'vận động cơ bản của tay',
       'đưa hai tay ra trước',
       'đưa hai tay lên cao',
       'đưa hai tay dang ngang',
@@ -815,6 +821,9 @@ export const SGV_GRADE_1_LESSONS: SgvLessonUnit[] = [
     keywords: [
       'vận động của chân',
       'tư thế cơ bản vận động của chân',
+      'tư thế vận động cơ bản của chân',
+      'tư thế cơ bản của chân',
+      'vận động cơ bản của chân',
       'đứng kiễng gót',
       'đứng đưa một chân ra trước',
       'đứng đưa một chân sang ngang',
@@ -893,6 +902,8 @@ export const SGV_GRADE_1_LESSONS: SgvLessonUnit[] = [
     pdfAssetUrl: PDF_G1,
     keywords: [
       'vận động phối hợp của cơ thể',
+      'tư thế vận động phối hợp của cơ thể',
+      'tư thế vận động cơ bản phối hợp của cơ thể',
       'bài tập vận động phối hợp của cơ thể',
       'bài 4 vận động phối hợp'
     ],

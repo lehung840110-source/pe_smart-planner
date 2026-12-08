@@ -45,7 +45,11 @@ import { buildLessonStrategy6C } from './movementCompetencyAnalyzer';
 import { cleanLessonTitleForHeader, getCurriculumRule } from './curriculumAuditSync';
 import { PlanVersionStore, getPreferredVersionForPlan } from './planVersionHistory';
 import { hasInlineMedia } from './inlineImageHelper';
-import { isCalisthenicsMovementLesson } from './keywordImageMatcher';
+import {
+  detectLessonContextDomain,
+  isCalisthenicsMovementLesson,
+  isCrossTopicKnowledgeContaminated
+} from './keywordImageMatcher';
 
 export interface ResolvedWeekBundle {
   plans: MasterPlanItem[];
@@ -157,8 +161,18 @@ export function buildBaselinePlanForSlot(
     return false;
   };
 
+  const expectedResolvedDomain = detectLessonContextDomain(resolvedTitle, resolvedTopic);
+  const baseKnowledgeRow = (normalized.rows || []).find((r) => {
+    const cl = (r.content || '').toLowerCase();
+    return cl.includes('2.1') || cl.includes('khám phá') || cl.includes('kiến thức mới');
+  });
+  const baseHasCrossTopicContamination = Boolean(
+    baseKnowledgeRow && isCrossTopicKnowledgeContaminated(expectedResolvedDomain, baseKnowledgeRow.content || '')
+  );
+
   const isMismatched =
     isAssessmentResolved ||
+    baseHasCrossTopicContamination ||
     (cleanBaseTitle !== cleanResolvedTitle &&
       !cleanBaseTitle.includes(cleanResolvedTitle.slice(0, 10)) &&
       !cleanResolvedTitle.includes(cleanBaseTitle.slice(0, 10))) ||
@@ -180,7 +194,7 @@ export function buildBaselinePlanForSlot(
       generalComp = auth9.generalCompetencies;
       qualitiesComp = auth9.qualities;
     } else {
-      rawRows = createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum);
+      rawRows = createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum, undefined, resolvedTopic);
       specialComp = {
         healthCare: `Biết chuẩn bị trang phục, giày tập, vệ sinh sân tập; gắn kết kiến thức an toàn và tự chăm sóc sức khỏe trước, trong và sau khi tập luyện nội dung ${mLabel}.`,
         basicMovement: `Tự tin thực hiện được ${mLabel} theo hướng dẫn ngắn gọn, trực quan; biết lựa chọn mức độ luyện tập phù hợp và xử lí tình huống đơn giản trong trò chơi vận động.`,
@@ -212,7 +226,7 @@ export function buildBaselinePlanForSlot(
     rawRows =
       normalized.rows && normalized.rows.length >= 5
         ? normalized.rows
-        : createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum);
+        : createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum, undefined, resolvedTopic);
   }
 
   if (!specialComp?.disabledStudents || specialComp.disabledStudents.trim().length === 0) {
@@ -330,7 +344,7 @@ export function buildBaselinePlanForSlot(
       const isBtdLesson = isCalisthenicsMovementLesson(resolvedTitle, resolvedTopic);
       const isWrongImage =
         !currentUrl ||
-        isInvalidColumn1AttachmentForRow(compactedMovRow.content, currentUrl, compactedMovRow.contentImgTitle, g, resolvedTitle) ||
+        isInvalidColumn1AttachmentForRow(compactedMovRow.content, currentUrl, compactedMovRow.contentImgTitle, g, resolvedTitle, false, resolvedTopic) ||
         isMismatched ||
         (isBtdLesson && g === 5 && (tLower.includes('bụng') || cLower.includes('bụng')) && !mediaCorpus.includes('bụng') && !mediaCorpus.includes('bung')) ||
         (isBtdLesson && g === 5 && (tLower.includes('vặn mình') || cLower.includes('vặn mình')) && !mediaCorpus.includes('vặn mình') && !mediaCorpus.includes('van_minh')) ||
@@ -359,7 +373,7 @@ export function buildBaselinePlanForSlot(
           contentImages: []
         };
       }
-      return sanitizeRowColumn1Media(compactedMovRow, g, resolvedTitle);
+      return sanitizeRowColumn1Media(compactedMovRow, g, resolvedTitle, resolvedTopic);
     }
 
     if (isPracticeSubRow) {
@@ -535,14 +549,16 @@ export function buildBaselinePlanForSlot(
 
   const standardizedBaselineRows = normalizeLessonRowsForCompactStandard(
     applyOfficialIntegrationsToLessonRows(
-      sanitizePlanRowsVanDung(rows, g),
+      sanitizePlanRowsVanDung(rows, g, targetWeek),
       g,
       targetWeek,
       pNum,
       resolvedTitle
     ),
     g,
-    resolvedTitle
+    resolvedTitle,
+    resolvedTopic,
+    targetWeek
   );
 
   const resolvedStrategy6C = buildLessonStrategy6C({
@@ -627,6 +643,19 @@ export function resolveWeekSlotPlan(
     return a !== b && !a.includes(b.slice(0, 14)) && !b.includes(a.slice(0, 14));
   };
 
+  // Detects cached plans where Chủ đề 3 (Tư thế & kĩ năng VĐCB) accidentally carries Chủ đề 2 (Bài tập thể dục 2×8 nhịp) content or vice versa
+  const hasCrossTopicContamination = (planObj: MasterPlanItem): boolean => {
+    const targetTitle = expectedPpctPeriod?.lessonTitle || planObj.title || expectedRule.cleanTitle;
+    const targetTopic = expectedPpctPeriod?.topic || planObj.topic || expectedRule.topic;
+    const expectedDomain = detectLessonContextDomain(targetTitle, targetTopic);
+    const kRow = (planObj.rows || []).find((r) => {
+      const cl = (r.content || '').toLowerCase();
+      return cl.includes('2.1') || cl.includes('khám phá') || cl.includes('kiến thức mới');
+    });
+    if (!kRow) return false;
+    return isCrossTopicKnowledgeContaminated(expectedDomain, kRow.content || '');
+  };
+
   const hydrateEmptySlotImages = (
     rowsIn: LessonRow[],
     gradeNum: number,
@@ -654,7 +683,7 @@ export function resolveWeekSlotPlan(
       if (origRow.userEditedMedia || origRow.userClearedContentImages) {
         return origRow;
       }
-      const cleaned = sanitizeRowColumn1Media(origRow, gradeNum, lessonTitleStr);
+      const cleaned = sanitizeRowColumn1Media(origRow, gradeNum, lessonTitleStr, lessonTopicStr);
       if (
         cleaned.contentImgUrl !== origRow.contentImgUrl ||
         (cleaned.contentImages?.length || 0) !== (origRow.contentImages?.length || 0)
@@ -803,7 +832,7 @@ export function resolveWeekSlotPlan(
       preferredVer.isStarredBest;
     const isUnpinnedAutoDraft = !isUserEditedSource && preferredVer.status === 'draft' && !preferredVer.isStarredBest;
 
-    if (!(isUnpinnedAutoDraft && (hasStaleExerciseLeakInAssessment(snap) || hasStalePpctTitleMismatch(snap)))) {
+    if (!(isUnpinnedAutoDraft && (hasStaleExerciseLeakInAssessment(snap) || hasStalePpctTitleMismatch(snap) || hasCrossTopicContamination(snap)))) {
       const finalRows = isUserEditedSource
         ? stripFabricatedGameRows(snap.rows)
         : applyGradeDistinctFormationsToRows(
@@ -816,10 +845,16 @@ export function resolveWeekSlotPlan(
                 expectedRule.warmupGame,
                 expectedRule.practiceGame
               ).rows,
-              g
+              g,
+              targetWeek
             ),
             g,
-            false
+            false,
+            {
+              week: targetWeek,
+              lessonTitle: snap.title || expectedRule.cleanTitle,
+              topic: snap.topic || expectedRule.topic
+            }
           );
       const officialSnapInteg = buildMasterPlanIntegrationsFromAddress(
         g,
@@ -852,7 +887,9 @@ export function resolveWeekSlotPlan(
               normalizeLessonRowsForCompactStandard(
                 rowsWithIntegrations,
                 g,
-                snap.title || expectedRule.cleanTitle
+                snap.title || expectedRule.cleanTitle,
+                snap.topic || expectedRule.topic,
+                targetWeek
               ),
               g,
               snap.title || expectedRule.cleanTitle,
@@ -861,7 +898,8 @@ export function resolveWeekSlotPlan(
               pNum
             ),
             g,
-            snap.title || expectedRule.cleanTitle
+            snap.title || expectedRule.cleanTitle,
+            snap.topic || expectedRule.topic
           );
       const hydratedSnapStrategy6C =
         snap.strategy6C?.confidence && snap.strategy6C?.connection
@@ -910,7 +948,7 @@ export function resolveWeekSlotPlan(
   const savedDictPlan = weekSpecific || fallbackDict;
   if (savedDictPlan && savedDictPlan.rows && savedDictPlan.rows.length >= 5) {
     const snap = normalizeMasterPlan(savedDictPlan);
-    if (!hasStaleExerciseLeakInAssessment(snap) && !hasStalePpctTitleMismatch(snap)) {
+    if (!hasStaleExerciseLeakInAssessment(snap) && !hasStalePpctTitleMismatch(snap) && !hasCrossTopicContamination(snap)) {
       const officialDictInteg = buildMasterPlanIntegrationsFromAddress(
         g,
         targetWeek,
@@ -931,9 +969,14 @@ export function resolveWeekSlotPlan(
         expectedRule.practiceGame
       ).rows;
       const cleanedDictRows = applyGradeDistinctFormationsToRows(
-        sanitizePlanRowsVanDung(hydratedDictRows, g),
+        sanitizePlanRowsVanDung(hydratedDictRows, g, targetWeek),
         g,
-        false
+        false,
+        {
+          week: targetWeek,
+          lessonTitle: snap.title || expectedRule.cleanTitle,
+          topic: snap.topic || expectedRule.topic
+        }
       );
       const hasExplicitDictInteg = hasExplicitOfficialIntegration(g, targetWeek, pNum, snap.title || expectedRule.cleanTitle);
       const needsDictIntegSync = hasExplicitDictInteg
@@ -953,7 +996,9 @@ export function resolveWeekSlotPlan(
           normalizeLessonRowsForCompactStandard(
             dictRowsWithIntegrations,
             g,
-            snap.title || expectedRule.cleanTitle
+            snap.title || expectedRule.cleanTitle,
+            snap.topic || expectedRule.topic,
+            targetWeek
           ),
           g,
           snap.title || expectedRule.cleanTitle,
@@ -962,7 +1007,8 @@ export function resolveWeekSlotPlan(
           pNum
         ),
         g,
-        snap.title || expectedRule.cleanTitle
+        snap.title || expectedRule.cleanTitle,
+        snap.topic || expectedRule.topic
       );
       const hydratedDictStrategy6C =
         snap.strategy6C?.confidence && snap.strategy6C?.connection

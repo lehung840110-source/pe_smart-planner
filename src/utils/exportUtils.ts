@@ -655,7 +655,7 @@ export async function buildWordExportPackage(
   // 1. Pre-process and rasterize all images across all plans with exact column-fitted bounds
   const processedPlans = await Promise.all(
     plans.map(async (plan) => {
-      const standardizedRows = normalizeLessonRowsForCompactStandard(plan.rows, plan.grade, plan.title);
+      const standardizedRows = normalizeLessonRowsForCompactStandard(plan.rows, plan.grade, plan.title, plan.topic, plan.week);
       const processedRows = await Promise.all(
         standardizedRows.map(async (rawRow) => {
           const row = compactOverlongKnowledgeRow(sanitizeRowColumn1Media(rawRow, plan.grade, plan.title));

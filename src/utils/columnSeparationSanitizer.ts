@@ -158,11 +158,30 @@ function resolveGradeBand(grade?: number, content: string = ''): GradeBand {
   return 'k23';
 }
 
-function detectPeDomain(text: string = ''): PeDomain {
+function detectPeDomain(text: string = '', topic: string = ''): PeDomain {
   const lower = (text || '').toLowerCase();
+  const topicLower = (topic || '').toLowerCase();
+
+  // Explicit topic domain takes priority
+  if (/\bbơi\b|bơi lội/i.test(topicLower)) return 'boi';
+  if (/bóng rổ/i.test(topicLower)) return 'bong_ro';
+  const topicIsBasicPosture =
+    /chủ đề\s*3\b|tư thế\s*(?:và\s*k[ĩỹ]\s*năng\s*)?vận động cơ bản|k[ĩỹ]\s*năng\s*vận động cơ bản/i.test(topicLower);
+  if (topicIsBasicPosture) return 'tu_the_knvd';
+  if (/chủ đề\s*2\b|bài tập thể dục|bài thể dục/i.test(topicLower)) return 'bai_the_duc';
+  if (/chủ đề\s*1\b|đội hình\s*đội ngũ/i.test(topicLower)) return 'dhdn';
+
   if (/\bbơi\b|trườn sấp|trong nước|thành bể|nhịn thở|lướt nước/i.test(lower)) return 'boi';
   if (/bóng rổ|dẫn bóng|ném rổ|chuyền bóng|bắt bóng|bổ trợ với bóng/i.test(lower)) return 'bong_ro';
-  if (/vươn thở|động tác tay|động tác chân|động tác lườn|động tác bụng|động tác vặn mình|động tác lưng bụng|động tác toàn thân|động tác nhảy|động tác điều hoà|động tác điều hòa|bài thể dục|với gậy|với vòng/i.test(lower)) {
+
+  // Check strong Chủ đề 3 (Tư thế & kĩ năng vận động cơ bản) BEFORE generic "động tác tay/chân"
+  const textIsBasicPosture =
+    /chủ đề\s*3\b|tư thế\s*(?:và\s*k[ĩỹ]\s*năng\s*)?vận động cơ bản|tư thế\s*cơ bản|vận động\s*(?:cơ bản\s*)?của\s*(?:đầu|cổ|tay|chân|thân|cơ thể)|phối hợp của cơ thể|phối hợp các tư thế|bài tập phối hợp các động tác\s*(?:tay|chân|đầu|cơ thể)|tư thế\s*(?:quỳ|ngồi)|quỳ cao|quỳ thấp|ngồi xổm|đứng đưa\s*(?:một|hai)\s*chân|đưa hai tay ra trước|đưa hai tay sang ngang|đưa hai tay lên cao|đi theo vạch kẻ|đi vượt qua chướng ngại vật/i.test(
+      lower
+    );
+  if (textIsBasicPosture) return 'tu_the_knvd';
+
+  if (/vươn thở|động tác tay|động tác chân|động tác lườn|động tác bụng|động tác vặn mình|động tác lưng bụng|động tác toàn thân|động tác nhảy|động tác điều hoà|động tác điều hòa|bài thể dục|bài tập thể dục|với gậy|với vòng/i.test(lower)) {
     return 'bai_the_duc';
   }
   if (/đội hình|đội ngũ|hàng dọc|hàng ngang|vòng tròn|đứng nghiêm|đứng nghỉ|đi đều|quay trái|quay phải|quay sau|biến đổi đội hình|dàn hàng|dồn hàng/i.test(lower)) {
@@ -236,11 +255,11 @@ function truncateCleanAtBoundary(text: string, maxLen: number = 68): string {
  * Extracts actual movement names, review movements, and game names from Column 1
  * so Column 3 & Column 4 speak specifically about THIS lesson's content instead of generic boilerplate.
  */
-export function extractRowFocusContext(content: string = '', grade?: number): RowPedagogicalContext {
+export function extractRowFocusContext(content: string = '', grade?: number, topic?: string): RowPedagogicalContext {
   const role = detectRowPedagogicalRole(content);
   const phase = detectRowPhase(content);
   const gradeBand = resolveGradeBand(grade, content);
-  const domain = detectPeDomain(content);
+  const domain = detectPeDomain(content, topic);
   const { motorCue, qualityCue } = getDomainCues(domain);
 
   // Extract quoted game name if present
@@ -380,9 +399,10 @@ export function buildBalancedGdpt2018TeacherText(
   role: LessonRowPedagogicalRole,
   phase: LessonRowPhase = 'default',
   content: string = '',
-  grade?: number
+  grade?: number,
+  topic?: string
 ): string {
-  const ctx = extractRowFocusContext(content, grade);
+  const ctx = extractRowFocusContext(content, grade, topic);
   return generateCompetencyDrivenTeacherText({
     role,
     phase,
@@ -391,7 +411,8 @@ export function buildBalancedGdpt2018TeacherText(
     gradeBand: ctx.gradeBand,
     movementFocus: ctx.movementFocus,
     reviewFocus: ctx.reviewFocus,
-    gameName: ctx.gameName
+    gameName: ctx.gameName,
+    topic
   });
 }
 
@@ -399,9 +420,10 @@ export function buildBalancedGdpt2018StudentText(
   role: LessonRowPedagogicalRole,
   phase: LessonRowPhase = 'default',
   content: string = '',
-  grade?: number
+  grade?: number,
+  topic?: string
 ): string {
-  const ctx = extractRowFocusContext(content, grade);
+  const ctx = extractRowFocusContext(content, grade, topic);
   return generateCompetencyDrivenStudentText({
     role,
     phase,
@@ -410,7 +432,8 @@ export function buildBalancedGdpt2018StudentText(
     gradeBand: ctx.gradeBand,
     movementFocus: ctx.movementFocus,
     reviewFocus: ctx.reviewFocus,
-    gameName: ctx.gameName
+    gameName: ctx.gameName,
+    topic
   });
 }
 
@@ -1119,9 +1142,12 @@ function compactLegacyReviewRowContent(
 export function enforceStrict3ColumnSeparation(
   rows: LessonRow[],
   grade?: number,
-  lessonTitle?: string
+  lessonTitle?: string,
+  topic?: string
 ): LessonRow[] {
   if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+  const planDomain = detectPeDomain(`${lessonTitle || ''}`, topic || '');
 
   const titleLower = (lessonTitle || '').toLowerCase();
   const isAssessmentPlan = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(titleLower);
@@ -1195,15 +1221,26 @@ export function enforceStrict3ColumnSeparation(
     const sanitizedHsBody = sanitizeColumn4Student(hsSplit.body);
 
     const col1WasCompactedForReview = cleanCol1 !== sanitizedCol1;
+    // Auto-heal stale Column 3 / Column 4 rows that mistakenly carry Chủ đề 2 (8-beat calisthenics) cues inside a Chủ đề 3 (basic posture) lesson
+    const hasCalisthenicsCueDriftInGv =
+      planDomain === 'tu_the_knvd' &&
+      /nhịp đếm 8 nhịp|sai nhịp 2\s*[×x]\s*8|trình tự 8 nhịp|bài thể dục phát triển chung/i.test(sanitizedGvBody);
+    const hasCalisthenicsCueDriftInHs =
+      planDomain === 'tu_the_knvd' &&
+      /nhịp đếm 8 nhịp|sai nhịp 2\s*[×x]\s*8|trình tự 8 nhịp|bài thể dục phát triển chung/i.test(sanitizedHsBody);
 
     const finalGvBody =
-      col1WasCompactedForReview || needsContextualTeacherUpgrade(gvSplit.body, sanitizedGvBody, role)
-        ? buildBalancedGdpt2018TeacherText(role, effectivePhase, cleanCol1, grade)
+      col1WasCompactedForReview ||
+      hasCalisthenicsCueDriftInGv ||
+      needsContextualTeacherUpgrade(gvSplit.body, sanitizedGvBody, role)
+        ? buildBalancedGdpt2018TeacherText(role, effectivePhase, cleanCol1, grade, topic)
         : sanitizedGvBody;
 
     const finalHsBody =
-      col1WasCompactedForReview || needsContextualStudentUpgrade(hsSplit.body, sanitizedHsBody, role)
-        ? buildBalancedGdpt2018StudentText(role, effectivePhase, cleanCol1, grade)
+      col1WasCompactedForReview ||
+      hasCalisthenicsCueDriftInHs ||
+      needsContextualStudentUpgrade(hsSplit.body, sanitizedHsBody, role)
+        ? buildBalancedGdpt2018StudentText(role, effectivePhase, cleanCol1, grade, topic)
         : sanitizedHsBody;
 
     // 3. Re-attach preserved integration lines cleanly sanitized for their respective column

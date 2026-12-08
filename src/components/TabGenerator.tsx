@@ -79,6 +79,7 @@ import {
   ASSET_BINDINGS_EVENT,
   saveLessonSlotBinding
 } from '../utils/assetBindingRegistry';
+import { CUSTOM_FORMATIONS_CHANGED_EVENT } from '../data/formationDiagrams';
 import { auditPlanAgainstCurriculum, ComplianceAuditReport } from '../utils/curriculumAuditSync';
 import {
   getIntegrationAddressForLesson,
@@ -413,7 +414,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           ppctItem?.topic || (idx === 1 ? ppct.period2Topic : ppct.period1Topic) || ppct.defaultTopic;
         const nextTitle =
           ppctItem?.lessonTitle || (idx === 1 ? ppct.period2Title : ppct.period1Title) || ppct.defaultTitle;
-        const baseRows = createBalancedGranularLessonRows(g, nextTitle, images, undefined, undefined, week, pNum);
+        const baseRows = createBalancedGranularLessonRows(g, nextTitle, images, undefined, undefined, week, pNum, nextTopic);
         const finalRows = enforceStrict3ColumnSeparation(
           ensureWeeklyFitnessRowInRows(
             applyOfficialIntegrationsToLessonRows(baseRows, g, week, pNum, nextTitle),
@@ -424,7 +425,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             pNum
           ),
           g,
-          nextTitle
+          nextTitle,
+          nextTopic
         );
         const officialInteg = buildMasterPlanIntegrationsFromAddress(g, week, pNum, nextTitle);
         synced.push(
@@ -658,11 +660,15 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
   const [bindingRevision, setBindingRevision] = useState<number>(0);
 
-  // Lắng nghe thay đổi từ Quản Lý Khớp Ảnh & Sơ Đồ (hoặc Tab 1 / Tab 2)
+  // Lắng nghe thay đổi từ Quản Lý Khớp Ảnh & Sơ Đồ hoặc Kho Sơ Đồ Tự Thiết Kế
   useEffect(() => {
     const onBindingsUpdated = () => setBindingRevision((r) => r + 1);
     window.addEventListener(ASSET_BINDINGS_EVENT, onBindingsUpdated);
-    return () => window.removeEventListener(ASSET_BINDINGS_EVENT, onBindingsUpdated);
+    window.addEventListener(CUSTOM_FORMATIONS_CHANGED_EVENT, onBindingsUpdated);
+    return () => {
+      window.removeEventListener(ASSET_BINDINGS_EVENT, onBindingsUpdated);
+      window.removeEventListener(CUSTOM_FORMATIONS_CHANGED_EVENT, onBindingsUpdated);
+    };
   }, []);
 
   // Tự động cấp ảnh còn thiếu (đặc biệt ảnh Vận dụng như "vận dụng đầu cổ" hoặc ảnh vừa ghim khóa) ngay khi mở Tab 5
@@ -784,13 +790,17 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       });
 
       if (bindingRevision > 0) {
-        const withUpdatedFormations = applyGradeDistinctFormationsToRows(nextRows, grade);
+        const withUpdatedFormations = applyGradeDistinctFormationsToRows(nextRows, grade, false, {
+          week,
+          lessonTitle: title,
+          topic
+        });
         return withUpdatedFormations;
       }
 
       return changed ? nextRows : prevRows;
     });
-  }, [images, grade, title, topic, bindingRevision]);
+  }, [images, grade, week, title, topic, bindingRevision]);
 
   // Advanced inline & column attachment pickers
   const [targetInlinePicker, setTargetInlinePicker] = useState<{
@@ -954,12 +964,12 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       onRequireAuth('Quét Thư viện & tự động gắn ảnh kỹ thuật');
       return;
     }
-    const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title);
-    const cleaned = enforceStrict3ColumnSeparation(result.updatedRows, grade, title);
+    const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title, topic, week);
+    const cleaned = enforceStrict3ColumnSeparation(result.updatedRows, grade, title, topic);
     setLessonRows(cleaned);
     persistGeneratedSnapshot(grade, week, lessonNum, topic, title, cleaned, 'edited');
     showToast(
-      `⚡ Đã quét thư viện (${images.length} ảnh): Tự động gắn ${result.attachedCount} ảnh kỹ thuật & sơ đồ đội hình và lưu lại!`
+      `⚡ Đã quét thư viện (${images.length} ảnh) & sơ đồ tự thiết kế: Tự động gắn ${result.attachedCount} ảnh kỹ thuật & sơ đồ đội hình Tuần ${week}!`
     );
   };
 
@@ -969,7 +979,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       onRequireAuth('Tách 3.1, 3.2, 3.3 & cân bằng cấu trúc 11 hoạt động');
       return;
     }
-    const balanced = createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum);
+    const balanced = createBalancedGranularLessonRows(grade, title, images, undefined, undefined, week, lessonNum, topic);
     setLessonRows(balanced);
     persistGeneratedSnapshot(grade, week, lessonNum, topic, title, balanced, 'generated');
     showToast(
@@ -983,7 +993,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
       onRequireAuth('Rà soát & chuẩn hóa sư phạm giáo án');
       return;
     }
-    const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title);
+    const result = autoScanLibraryAndAttachToRows(lessonRows, images, grade, title, topic, week);
     const rowsWithInteg =
       week >= 1 && week <= 35
         ? applyOfficialIntegrationsToLessonRows(result.updatedRows, grade, week, lessonNum, title)
@@ -991,7 +1001,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
     const finalRows = enforceStrict3ColumnSeparation(
       ensureWeeklyFitnessRowInRows(rowsWithInteg, grade, title, topic, week, lessonNum),
       grade,
-      title
+      title,
+      topic
     );
     setLessonRows(finalRows);
     persistGeneratedSnapshot(grade, week, lessonNum, topic, title, finalRows, 'edited');
@@ -3817,6 +3828,14 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             }}
             targetRowIndex={targetRowForFormation ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0}
             grade={grade}
+            week={week}
+            lessonTitle={title}
+            lessonTopic={topic}
+            rowContent={
+              lessonRows[
+                targetRowForFormation ?? targetColAttachment?.rowIndex ?? targetInlinePicker?.rowIndex ?? 0
+              ]?.content || ''
+            }
             libraryImages={images}
             onSelectFormation={onConfirmFormationSelection}
           />

@@ -5753,6 +5753,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             }}
             targetRowIndex={formationTarget.rowIndex}
             grade={plansByGrade.find((p) => p.id === formationTarget.planId)?.grade}
+            week={plansByGrade.find((p) => p.id === formationTarget.planId)?.week}
+            lessonTitle={plansByGrade.find((p) => p.id === formationTarget.planId)?.title}
+            lessonTopic={plansByGrade.find((p) => p.id === formationTarget.planId)?.topic}
+            rowContent={
+              plansByGrade.find((p) => p.id === formationTarget.planId)?.rows?.[formationTarget.rowIndex]?.content || ''
+            }
             libraryImages={images}
             onSelectFormation={(rowIdx, diag) => {
               handleAddDiagramToRow(
@@ -5869,7 +5875,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   saveGradeFormationStyles(gradeFormationStyles);
                   const updatedPlans = plansByGrade.map((p) => ({
                     ...p,
-                    rows: applyGradeDistinctFormationsToRows(p.rows, p.grade, true)
+                    rows: applyGradeDistinctFormationsToRows(p.rows, p.grade, true, {
+                      week: p.week,
+                      lessonTitle: p.title,
+                      topic: p.topic
+                    })
                   }));
                   recordHistory(updatedPlans);
                   setIsGradeFormationStyleOpen(false);

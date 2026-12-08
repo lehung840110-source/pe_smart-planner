@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ShieldAlert, ExternalLink, Lock } from 'lucide-react';
 
 interface ContentProtectionGuardProps {
-  /** Admin owner (author) automatically bypasses anti-copy / DevTools restrictions for maintenance */
+  /** Retained for future admin toggle; protection stays active by default even for Admin so testing works immediately */
   isAdminOwner?: boolean;
+  /** Optional explicit bypass flag (default false) */
+  allowAdminBypass?: boolean;
   /** Optional toast callback to display subtle copyright reminder */
   showToast?: (msg: string) => void;
 }
@@ -105,24 +107,30 @@ function isUnauthorizedIframeEmbed(): boolean {
  * so teachers can freely type, edit, and use the uppercase/lowercase toolbar without interruption.
  */
 function isEditableOrCopyAllowedTarget(target: EventTarget | null): boolean {
-  if (!target || !(target instanceof HTMLElement)) return false;
+  if (!target) return false;
+  const el: HTMLElement | null =
+    target instanceof HTMLElement
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  if (!el) return false;
   if (
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT' ||
-    target.isContentEditable
+    el.tagName === 'INPUT' ||
+    el.tagName === 'TEXTAREA' ||
+    el.tagName === 'SELECT' ||
+    el.isContentEditable
   ) {
     return true;
   }
   return Boolean(
-    target.closest(
-      'input, textarea, select, [contenteditable="true"], [data-allow-copy="true"]'
-    )
+    el.closest('input, textarea, select, [contenteditable="true"], [data-allow-copy="true"]')
   );
 }
 
 export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
   isAdminOwner = false,
+  allowAdminBypass = false,
   showToast
 }) => {
   const [cloneBlockReason, setCloneBlockReason] = useState<'host' | 'iframe' | null>(null);
@@ -157,11 +165,11 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
     }
   }, []);
 
-  // 2. Client-side Anti-Copy, Anti-Save-Page, Anti-Drag-Image, Anti-Right-Click & Anti-Inspect Guards
+  // 2. Client-side Anti-Select, Anti-Copy, Anti-Save-Page, Anti-Drag-Image, Anti-Right-Click & Anti-Inspect Guards
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-    if (isAdminOwner) {
+    if (isAdminOwner && allowAdminBypass) {
       document.body.classList.remove('pe-protected-mode');
       return;
     }
@@ -174,6 +182,11 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
         lastWarnAtRef.current = now;
         showToast?.(`🛡️ ${COPYRIGHT_NOTICE}`);
       }
+    };
+
+    const handleSelectStart = (e: Event) => {
+      if (isEditableOrCopyAllowedTarget(e.target)) return;
+      e.preventDefault();
     };
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -230,7 +243,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       }
 
       // Block Ctrl+C / Ctrl+X / Ctrl+A outside editable inputs
-      if (ctrlOrMeta && !e.shiftKey && !e.altKey && (key === 'c' || key === 'x')) {
+      if (ctrlOrMeta && !e.shiftKey && !e.altKey && (key === 'c' || key === 'x' || key === 'a')) {
         if (!isEditableOrCopyAllowedTarget(e.target)) {
           e.preventDefault();
           notifyProtected();
@@ -238,6 +251,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       }
     };
 
+    document.addEventListener('selectstart', handleSelectStart, true);
     document.addEventListener('contextmenu', handleContextMenu, true);
     document.addEventListener('copy', handleCopyOrCut, true);
     document.addEventListener('cut', handleCopyOrCut, true);
@@ -246,13 +260,14 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
 
     return () => {
       document.body.classList.remove('pe-protected-mode');
+      document.removeEventListener('selectstart', handleSelectStart, true);
       document.removeEventListener('contextmenu', handleContextMenu, true);
       document.removeEventListener('copy', handleCopyOrCut, true);
       document.removeEventListener('cut', handleCopyOrCut, true);
       document.removeEventListener('dragstart', handleDragStart, true);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [isAdminOwner, showToast]);
+  }, [isAdminOwner, allowAdminBypass, showToast]);
 
   // 3. Unauthorized Clone / Mirror Lock Screen
   if (cloneBlockReason) {

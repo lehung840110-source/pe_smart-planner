@@ -4696,6 +4696,77 @@ function normalizeCurriculumMatchText(input: string): string {
  * Uses movement/topic/SGK-item scoring instead of hard-rejecting when PPCT Bài numbers differ from SGK Bài numbers,
  * and NEVER blindly defaults to Bài 1 when no authentic textbook lesson matches (e.g., assessment/review-only slots).
  */
+function detectQueryCurriculumDomain(
+  normTitle: string,
+  normTopic: string
+): 'dhdn' | 'bai_the_duc' | 'tu_the_vdcb' | 'tttc' | 'other' {
+  // 1. Explicit PPCT topic always wins
+  if (normTopic) {
+    if (
+      normTopic.includes('chu de 3') ||
+      normTopic.includes('tu the va ki nang') ||
+      normTopic.includes('ki nang van dong co ban') ||
+      normTopic.includes('tu the van dong co ban')
+    ) {
+      return 'tu_the_vdcb';
+    }
+    if (
+      normTopic.includes('chu de 2') ||
+      normTopic.includes('bai tap the duc') ||
+      normTopic.includes('bai the duc')
+    ) {
+      return 'bai_the_duc';
+    }
+    if (normTopic.includes('chu de 1') || normTopic.includes('doi hinh doi ngu')) {
+      return 'dhdn';
+    }
+    if (
+      normTopic.includes('the thao tu chon') ||
+      normTopic.includes('bong ro') ||
+      normTopic.includes('mon boi') ||
+      normTopic.includes('bong da') ||
+      normTopic.includes('aerobic')
+    ) {
+      return 'tttc';
+    }
+  }
+
+  // 2. Unambiguous title signals (TTTC -> Tư thế & KNVĐ cơ bản -> ĐHĐN -> Bài tập thể dục)
+  if (/\bboi\b|trong nuoc|boi ech|truon sap|tap tho|lan nhin tho|bong ro|dan bong|nem ro|chuyen bong|lam quen voi bong|di chuyen khong bong|bong da|aerobic/.test(normTitle)) {
+    return 'tttc';
+  }
+  const isDhdnTitle = /doi hinh|doi ngu|dung nghiem|dung nghi|tap hop|dong hang|diem so|dan hang|don hang|quay cac huong|quay phai|quay trai|quay sau|bien doi|di deu|dung lai|doi chan|giam chan tai cho/.test(normTitle);
+  if (!isDhdnTitle) {
+    if (
+      /tu the\s*(va\s*ki\s*nang\s*)?van dong\s*co ban|tu the\s*co ban|van dong\s*co ban|van dong\s*cua\s*(dau|co\b|tay|chan|than|co the)|van dong\s*phoi hop\s*cua\s*co the|cac dong tac\s*(quy|ngoi)|quy ngoi|phoi hop di chuyen|chuong ngai vat|vach ke thang|duong thang|gap khuc|dia hinh|tung bat bong|nhay day|chay doi huong|chay cu ly|ki nang lan|lan phai|lan trai/.test(normTitle)
+    ) {
+      return 'tu_the_vdcb';
+    }
+  }
+  if (isDhdnTitle) return 'dhdn';
+  if (
+    /bai (tap )?the duc|vuon tho|van minh|dieu hoa|voi gay|voi vong/.test(normTitle) ||
+    /dong tac (vuon tho|tay|chan|luon|bung|van minh|toan than|phoi hop|nhay|dieu hoa)\b/.test(normTitle)
+  ) {
+    return 'bai_the_duc';
+  }
+  return 'other';
+}
+
+function getFolderCurriculumDomain(folder: SgkLessonFolder): 'dhdn' | 'bai_the_duc' | 'tu_the_vdcb' | 'tttc' | 'other' {
+  const tid = (folder.topicId || '').toLowerCase();
+  if (tid.includes('cd3')) return 'tu_the_vdcb';
+  if (tid.includes('cd2')) return 'bai_the_duc';
+  if (tid.includes('cd1')) return 'dhdn';
+  if (tid.includes('tttc')) return 'tttc';
+  const tName = normalizeCurriculumMatchText(folder.topicName || '');
+  if (tName.includes('chu de 3') || tName.includes('tu the') || tName.includes('ki nang van dong')) return 'tu_the_vdcb';
+  if (tName.includes('chu de 2') || tName.includes('bai tap the duc') || tName.includes('bai the duc')) return 'bai_the_duc';
+  if (tName.includes('chu de 1') || tName.includes('doi hinh')) return 'dhdn';
+  if (tName.includes('bong ro') || tName.includes('boi') || tName.includes('bong da') || tName.includes('aerobic')) return 'tttc';
+  return 'other';
+}
+
 export function findSgkLessonByTopicOrTitle(
   grade: number,
   title: string,
@@ -4706,7 +4777,6 @@ export function findSgkLessonByTopicOrTitle(
   if (gradeFolders.length === 0) return undefined;
 
   const cleanTitle = (title || '').toLowerCase();
-  const cleanTopic = (topic || '').toLowerCase();
   const normTitle = normalizeCurriculumMatchText(title);
   const normTopic = normalizeCurriculumMatchText(topic || '');
   const combinedNorm = `${normTopic} ${normTitle}`.trim();
@@ -4716,24 +4786,42 @@ export function findSgkLessonByTopicOrTitle(
     return undefined;
   }
 
+  // HARD DOMAIN ISOLATION: Chủ đề 2 (Bài tập thể dục) and Chủ đề 3 (Tư thế & KNVĐ cơ bản) NEVER cross-match!
+  const queryDomain = detectQueryCurriculumDomain(normTitle, normTopic);
+  const domainFilteredFolders =
+    queryDomain !== 'other'
+      ? gradeFolders.filter((f) => getFolderCurriculumDomain(f) === queryDomain)
+      : gradeFolders;
+  const searchPool = domainFilteredFolders.length > 0 ? domainFilteredFolders : gradeFolders;
+
   const bMatchTitle = cleanTitle.match(/bài\s*(\d+)/i);
-  const stopWords = new Set(['dong', 'tac', 'thuc', 'hien', 'bai', 'tap', 'phoi', 'hop', 'voi', 'cho', 'cac', 'trong', 'tren', 'cua']);
+  const stopWords = new Set(['dong', 'tac', 'thuc', 'hien', 'bai', 'tap', 'phoi', 'hop', 'voi', 'cho', 'cac', 'trong', 'tren', 'cua', 'tu', 'the', 'co', 'ban', 'van']);
 
   let bestFolder: SgkLessonFolder | undefined;
   let bestScore = 0;
 
-  for (const folder of gradeFolders) {
+  for (const folder of searchPool) {
+    const folderDomain = getFolderCurriculumDomain(folder);
+    // Double-lock barrier even if searchPool fell back
+    if (queryDomain === 'tu_the_vdcb' && folderDomain === 'bai_the_duc') continue;
+    if (queryDomain === 'bai_the_duc' && folderDomain === 'tu_the_vdcb') continue;
+
     let score = 0;
     const normLessonName = normalizeCurriculumMatchText(folder.lessonName.replace(/\s*\([^)]*\)/g, ''));
     const normTopicName = normalizeCurriculumMatchText(folder.topicName);
 
-    // 1. Movement overlap (highest signal when PPCT splits or renumbers lessons)
+    // 1. Movement overlap (strict: avoid bare ambiguous words like "tay", "chan", "nhay", "phoi hop" across topics!)
+    const AMBIGUOUS_SINGLE_CORES = new Set(['tay', 'chan', 'nhay', 'phoi hop', 'bung', 'luon']);
     for (const m of folder.movements) {
       const mNorm = normalizeCurriculumMatchText(m);
       const mCore = mNorm.replace(/^dong tac\s+/, '').replace(/\s+voi gay$/, '').replace(/\s+voi vong.*$/, '').trim();
       if (mNorm && normTitle.includes(mNorm)) {
         score += 34;
-      } else if (mCore.length >= 3 && normTitle.includes(mCore)) {
+      } else if (
+        mCore.length >= 3 &&
+        normTitle.includes(mCore) &&
+        (!AMBIGUOUS_SINGLE_CORES.has(mCore) || folderDomain === queryDomain)
+      ) {
         score += 20;
       }
     }
@@ -4747,7 +4835,9 @@ export function findSgkLessonByTopicOrTitle(
     }
 
     // 2. Topic alignment
-    if (normTopic || normTitle) {
+    if (queryDomain !== 'other' && folderDomain === queryDomain) {
+      score += 20;
+    } else if (normTopic || normTitle) {
       if (normTopicName.includes('bai tap the duc') && combinedNorm.includes('the duc')) score += 12;
       if (normTopicName.includes('doi hinh') && combinedNorm.includes('doi hinh')) score += 12;
       if ((normTopicName.includes('ki nang') || normTopicName.includes('tu the')) && (combinedNorm.includes('ki nang') || combinedNorm.includes('tu the') || combinedNorm.includes('chuong ngai vat') || combinedNorm.includes('tung') || combinedNorm.includes('bat bong') || combinedNorm.includes('lan'))) score += 12;
@@ -4774,12 +4864,12 @@ export function findSgkLessonByTopicOrTitle(
     let wordHits = 0;
     for (const w of words) {
       if (combinedNorm.includes(w)) {
-        score += 4;
+        score += 6;
         wordHits++;
       }
     }
     if (words.length > 0 && wordHits >= Math.ceil(words.length * 0.6)) {
-      score += 14;
+      score += 18;
     }
 
     if (score > bestScore) {

@@ -12,6 +12,7 @@
  */
 import { SGV_GRADE_1_LESSONS, SGV_GRADE_1_PDF_URL } from './sgvGrade1Data';
 import { SGV_GRADE_2_LESSONS, SGV_GRADE_4_LESSONS } from './sgvGrade24Data';
+import { detectLessonContextDomain, LessonContextDomain } from '../utils/keywordImageMatcher';
 export { SGV_GRADE_1_LESSONS, SGV_GRADE_1_PDF_URL, SGV_GRADE_2_LESSONS, SGV_GRADE_4_LESSONS };
 
 export interface SgvGameSpec {
@@ -2597,10 +2598,12 @@ export function findOfficialSgvLesson(
 
   const combinedQuery = `${normTitle} ${normTopic}`.trim();
 
-  // Domain guard to prevent cross-topic collisions (e.g., Bóng rổ vs Bơi vs Thể dục)
-  // Check normTitle first so combined topic labels like "Thể thao tự chọn (Bóng rổ / Bơi)" never misclassify basketball titles as swim!
+  // Authoritative 4-topic Domain Guard (prevents ANY cross-topic collision across all 5 grades:
+  // Chủ đề 1 ĐHĐN vs Chủ đề 2 Bài tập thể dục vs Chủ đề 3 Tư thế & KNVĐ cơ bản vs Thể thao tự chọn Bóng rổ/Bơi)
+  const queryDomain: LessonContextDomain = detectLessonContextDomain(title, topic);
+
   const titleIsSwim = /\bbơi\b|làm quen nước|trong nước|thành bể|đáy bể|khua tay|đập chân|trườn sấp|tập thở|điểm tì|\blặn\b|nhịn thở/.test(normTitle);
-  const topicIsTtknvdcb = /tư thế và kỹ năng|tư thế và kĩ năng/.test(normTopic);
+  const topicIsTtknvdcb = queryDomain === 'tu_the_vdcb';
   const titleIsBasketball =
     !topicIsTtknvdcb &&
     /bóng rổ|dẫn bóng|ném rổ|chuyền bóng|chuyền.*bắt bóng|tung.*bắt bóng|điều khiển bóng|nhồi bóng|bổ trợ với bóng|làm quen với bóng|di chuyển không bóng/.test(
@@ -2609,17 +2612,32 @@ export function findOfficialSgvLesson(
   const isSwimQuery = titleIsSwim || (!titleIsBasketball && /\bmôn bơi\b/.test(normTopic));
   const isBasketballQuery = titleIsBasketball && !titleIsSwim;
 
+  const getUnitDomain = (u: SgvLessonUnit): LessonContextDomain => {
+    const ut = normalizeViText(u.topic);
+    if (ut.includes('môn bơi') || ut.includes('bóng rổ') || ut.includes('thể thao tự chọn')) return 'tttc';
+    if (ut.includes('chủ đề 3') || ut.includes('tư thế') || ut.includes('kỹ năng vận động cơ bản')) return 'tu_the_vdcb';
+    if (ut.includes('chủ đề 2') || ut.includes('bài tập thể dục') || ut.includes('bài thể dục')) return 'bai_the_duc';
+    if (ut.includes('chủ đề 1') || ut.includes('đội hình')) return 'dhdn';
+    return 'other';
+  };
+
   let bestMatch: SgvLessonUnit | undefined;
   let bestScore = 0;
 
   for (const unit of candidates) {
     const unitTopicNorm = normalizeViText(unit.topic);
+    const unitDomain = getUnitDomain(unit);
     const unitIsSwim = unitTopicNorm.includes('môn bơi');
     const unitIsBasketball = unitTopicNorm.includes('bóng rổ');
 
+    // HARD DOMAIN BARRIER: NEVER let Chủ đề 2 (Bài tập thể dục) match Chủ đề 3 (Tư thế & KNVĐ cơ bản) or vice versa!
+    if (queryDomain === 'tu_the_vdcb' && unitDomain !== 'tu_the_vdcb') continue;
+    if (queryDomain === 'bai_the_duc' && unitDomain !== 'bai_the_duc') continue;
+    if (queryDomain === 'dhdn' && unitDomain !== 'dhdn') continue;
     if (isSwimQuery && !unitIsSwim) continue;
     if (!isSwimQuery && unitIsSwim && !normTitle.includes('bơi')) continue;
     if (isBasketballQuery && !unitIsBasketball) continue;
+    if (queryDomain === 'tttc' && unitDomain !== 'tttc') continue;
 
     let score = 0;
     const unitTitleNorm = normalizeViText(unit.title.replace(/^bài\s*\d+\s*[:\.\-]?\s*/i, ''));
@@ -2649,7 +2667,9 @@ export function findOfficialSgvLesson(
     }
 
     // Topic alignment bonus
-    if (normTopic) {
+    if (queryDomain !== 'other' && unitDomain === queryDomain) {
+      score += 25;
+    } else if (normTopic) {
       if (normTopic.includes('đội hình') && unitTopicNorm.includes('đội hình')) score += 15;
       if ((normTopic.includes('thể dục') || normTopic.includes('bài tập thể dục')) && unitTopicNorm.includes('bài tập thể dục')) score += 15;
       if (normTopic.includes('tư thế') && unitTopicNorm.includes('tư thế')) score += 15;

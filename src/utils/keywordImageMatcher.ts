@@ -33,16 +33,50 @@ export function isNonCalisthenicsCoordinationText(raw: string = ''): boolean {
   const n = normalizeViSearch(raw);
   if (!n) return false;
   return (
-    /phoi hop\s+(di chuyen|van dong|dau|co\b|co the|tay|chan|doi hinh|bien doi|di deu|dan bong|nem ro|tung|bat bong|chuyen bong|cac tu the|quy|ngoi|chay|bat|nhay xa|tho|boi|vuot)/.test(n) ||
+    /tu the\s*(va\s*ki\s*nang\s*)?van dong\s*co ban/.test(n) ||
+    /tu the\s*co ban\s*(cua\s*)?(dau|co\b|tay|chan|than|co the|van dong)/.test(n) ||
+    /van dong\s*co ban\s*(cua\s*)?(dau|co\b|tay|chan|than|co the)/.test(n) ||
+    /van dong\s*cua\s*(dau|co\b|tay|chan|than|co the)/.test(n) ||
+    /cac tu the\s*(co ban|van dong|quy|ngoi)/.test(n) ||
+    /phoi hop\s+(di chuyen|van dong|dau|co\b|co the|tay|chan|doi hinh|bien doi|di deu|dan bong|nem ro|tung|bat bong|chuyen bong|cac tu the|cac dong tac\s*(dau|tay|chan)|quy|ngoi|chay|bat|nhay xa|tho|boi|vuot)/.test(n) ||
     /van dong\s+phoi hop/.test(n) ||
     /bai tap\s+phoi hop/.test(n) ||
     (n.includes('phoi hop') &&
-      /(di chuyen|chuong ngai vat|duong thang|gap khuc|dia hinh|vach ke|dau co|van dong cua|co the|doi hinh|bien doi|di deu|bong ro|dan bong|nem ro|tung|bat bong|quy|ngoi|chay|boi|nuoc)/.test(n))
+      /(di chuyen|chuong ngai vat|duong thang|gap khuc|dia hinh|vach ke|dau co|van dong cua|co the|doi hinh|bien doi|di deu|bong ro|dan bong|nem ro|tung|bat bong|quy|ngoi|chay|boi|nuoc|tu the)/.test(n))
+  );
+}
+
+/**
+ * Returns true if the text explicitly belongs to Chủ đề 3 (Tư thế và kĩ năng vận động cơ bản)
+ * rather than Chủ đề 2 (Bài tập thể dục phát triển chung).
+ */
+export function isBasicPostureMotorSkillText(raw: string = ''): boolean {
+  const n = normalizeViSearch(raw);
+  if (!n) return false;
+  // Never confuse ĐHĐN "Các tư thế đứng nghiêm, đứng nghỉ" with Chủ đề 3
+  if (/dung nghiem|dung nghi|doi hinh|doi ngu|tap hop|dong hang|diem so|quay cac huong|di deu/.test(n) && !/tu the va ki nang|chu de 3/.test(n)) {
+    return false;
+  }
+  return (
+    /chu de 3\b|tu the va ki nang|ki nang van dong co ban/.test(n) ||
+    /tu the\s*(van dong\s*)?co ban/.test(n) ||
+    /van dong\s*co ban\s*(cua\s*)?(dau|co\b|tay|chan|than|co the)/.test(n) ||
+    /van dong\s*cua\s*(dau|co\b|tay|chan|than|co the)/.test(n) ||
+    /van dong\s*phoi hop\s*cua\s*co the/.test(n) ||
+    /cac tu the\s*(co ban|van dong|quy|ngoi)/.test(n) ||
+    /cac dong tac\s*(quy|ngoi|dau|co\b)|dong tac\s*(quy|ngoi)\s*co ban/.test(n) ||
+    /(cui dau|ngua dau|nghieng dau|quay dau|xoay dau|dung kieng got|dung dua mot chan|dua hai tay ra truoc|dua hai tay len cao|dua hai tay dang ngang|dua hai tay ra sau|quy cao|quy thap|ngoi xom|ngoi kiet|ngoi bet)/.test(n) ||
+    /(phoi hop di chuyen|chuong ngai vat|vach ke thang|duong thang|gap khuc|dia hinh|di nhanh chuyen sang chay|chay doi huong|lan phai|lan trai|nua vong|ki nang lan|tung bat bong|nhay day|bat xa|bat cao|chay cu ly)/.test(n)
   );
 }
 
 /**
  * Determines the authoritative pedagogical domain of a lesson from its title, topic, and SGK folder.
+ * Priority order is STRICTLY:
+ * 1. Assessment / evaluation lessons
+ * 2. Explicit `topic` passed by PPCT / lesson plan (NEVER overridden by a potentially mis-matched targetLesson!)
+ * 3. Strong unambiguous title cues (TTTC -> Tư thế & KNVĐ cơ bản -> ĐHĐN -> Bài tập thể dục)
+ * 4. Matched SGK `targetLesson.topicId` / `targetLesson.topicName` fallback
  */
 export function detectLessonContextDomain(
   title: string = '',
@@ -50,54 +84,60 @@ export function detectLessonContextDomain(
   targetLesson?: SgkLessonFolder
 ): LessonContextDomain {
   const tNorm = normalizeViSearch(title);
-  const topicNorm = normalizeViSearch(`${topic} ${targetLesson?.topicName || ''} ${targetLesson?.topicId || ''}`);
-  const combined = `${tNorm} ${topicNorm}`.trim();
+  const explicitTopicNorm = normalizeViSearch(topic);
+  const folderTopicNorm = normalizeViSearch(`${targetLesson?.topicName || ''} ${targetLesson?.topicId || ''}`);
 
   if (/kiem tra|danh gia|tong ket|so ket|xep loai|tieu chuan ren luyen/.test(tNorm)) {
     return 'danh_gia';
   }
 
-  // Explicit topicId from matched SGK lesson tree is highly authoritative
-  if (targetLesson?.topicId) {
-    const tid = targetLesson.topicId.toLowerCase();
-    if (tid.includes('cd2')) return 'bai_the_duc';
-    if (tid.includes('cd1')) return 'dhdn';
-    if (tid.includes('cd3')) return 'tu_the_vdcb';
-    if (tid.includes('tttc')) return 'tttc';
+  // 1. Explicit PPCT / lesson topic ALWAYS takes highest authority so a mis-resolved folder can never hijack domain
+  if (explicitTopicNorm) {
+    if (
+      explicitTopicNorm.includes('chu de 3') ||
+      explicitTopicNorm.includes('tu the va ki nang') ||
+      explicitTopicNorm.includes('ki nang van dong co ban') ||
+      explicitTopicNorm.includes('tu the van dong co ban')
+    ) {
+      return 'tu_the_vdcb';
+    }
+    if (
+      explicitTopicNorm.includes('chu de 2') ||
+      explicitTopicNorm.includes('bai tap the duc') ||
+      explicitTopicNorm.includes('bai the duc')
+    ) {
+      return 'bai_the_duc';
+    }
+    if (explicitTopicNorm.includes('chu de 1') || explicitTopicNorm.includes('doi hinh doi ngu')) {
+      return 'dhdn';
+    }
+    if (
+      explicitTopicNorm.includes('the thao tu chon') ||
+      explicitTopicNorm.includes('bong ro') ||
+      explicitTopicNorm.includes('mon boi') ||
+      explicitTopicNorm.includes('bong da') ||
+      explicitTopicNorm.includes('aerobic')
+    ) {
+      return 'tttc';
+    }
   }
 
-  // Explicit topic text
-  if (topicNorm.includes('chu de 2') || topicNorm.includes('bai tap the duc') || topicNorm.includes('bai the duc')) {
-    return 'bai_the_duc';
-  }
-  if (topicNorm.includes('chu de 1') || topicNorm.includes('doi hinh doi ngu')) {
-    return 'dhdn';
-  }
-  if (topicNorm.includes('chu de 3') || topicNorm.includes('tu the') || topicNorm.includes('ki nang van dong co ban')) {
-    return 'tu_the_vdcb';
-  }
-  if (topicNorm.includes('the thao tu chon') || topicNorm.includes('bong ro') || topicNorm.includes('mon boi') || topicNorm.includes('bong da')) {
-    return 'tttc';
-  }
-
-  // Title-based strong non-calisthenics signals (MUST be checked BEFORE generic calisthenics keywords!)
+  // 2. Strong non-calisthenics title cues MUST be evaluated BEFORE calisthenics keywords or targetLesson fallback!
   if (
-    /bong ro|dan bong|nem ro|chuyen bong|lam quen voi bong|di chuyen khong bong|trong nuoc|boi ech|tap tho|lan nhin tho/.test(tNorm)
+    /\bboi\b|trong nuoc|boi ech|truon sap|tap tho|lan nhin tho|thanh be|day be|bong ro|dan bong|nem ro|chuyen bong|lam quen voi bong|di chuyen khong bong|bong da|aerobic/.test(tNorm)
   ) {
     return 'tttc';
   }
-  if (
-    /van dong cua dau|dau co|van dong cua tay|van dong cua chan|van dong phoi hop|phoi hop di chuyen|chuong ngai vat|vach ke|duong thang|gap khuc|dia hinh|tung bat bong|tu the quy|ngoi co ban|nhay day|chay cu ly/.test(tNorm)
-  ) {
+  if (isBasicPostureMotorSkillText(tNorm)) {
     return 'tu_the_vdcb';
   }
   if (
-    /doi hinh|dung nghiem|dung nghi|tap hop|dong hang|dan hang|don hang|quay cac huong|quay phai|quay trai|bien doi|di deu|dung lai|doi chan/.test(tNorm)
+    /doi hinh|doi ngu|dung nghiem|dung nghi|tap hop|dong hang|diem so|dan hang|don hang|quay cac huong|quay phai|quay trai|quay sau|bien doi|di deu|dung lai|doi chan|giam chan tai cho/.test(tNorm)
   ) {
     return 'dhdn';
   }
 
-  // Calisthenics (Bài thể dục phát triển chung) signals
+  // 3. Calisthenics (Chủ đề 2: Bài tập thể dục phát triển chung) title cues
   if (
     !isNonCalisthenicsCoordinationText(tNorm) &&
     (/bai (tap )?the duc|vuon tho|van minh|dieu hoa|voi gay|voi vong/.test(tNorm) ||
@@ -106,8 +146,27 @@ export function detectLessonContextDomain(
     return 'bai_the_duc';
   }
 
-  if (combined.includes('bai the duc') || combined.includes('bai tap the duc')) {
-    return 'bai_the_duc';
+  // 4. Fallback to matched SGK folder metadata only when title & explicit topic were generic
+  if (targetLesson?.topicId) {
+    const tid = targetLesson.topicId.toLowerCase();
+    if (tid.includes('cd3')) return 'tu_the_vdcb';
+    if (tid.includes('cd2')) return 'bai_the_duc';
+    if (tid.includes('cd1')) return 'dhdn';
+    if (tid.includes('tttc')) return 'tttc';
+  }
+  if (folderTopicNorm) {
+    if (folderTopicNorm.includes('chu de 3') || folderTopicNorm.includes('tu the') || folderTopicNorm.includes('ki nang van dong co ban')) {
+      return 'tu_the_vdcb';
+    }
+    if (folderTopicNorm.includes('chu de 2') || folderTopicNorm.includes('bai tap the duc') || folderTopicNorm.includes('bai the duc')) {
+      return 'bai_the_duc';
+    }
+    if (folderTopicNorm.includes('chu de 1') || folderTopicNorm.includes('doi hinh doi ngu')) {
+      return 'dhdn';
+    }
+    if (folderTopicNorm.includes('the thao tu chon') || folderTopicNorm.includes('bong ro') || folderTopicNorm.includes('mon boi')) {
+      return 'tttc';
+    }
   }
 
   return 'other';
@@ -125,6 +184,39 @@ export function isCalisthenicsMovementLesson(
 }
 
 /**
+ * Detects cross-topic contamination in a lesson's Column 1 Knowledge content (Row 2.1):
+ * - A Chủ đề 3 (Tư thế & KNVĐ cơ bản) lesson accidentally carrying Chủ đề 2 (Bài tập thể dục 2×8 nhịp) content
+ * - A Chủ đề 2 (Bài tập thể dục) lesson accidentally carrying Chủ đề 3 (Tư thế & KNVĐ cơ bản) content
+ */
+export function isCrossTopicKnowledgeContaminated(
+  expectedDomain: LessonContextDomain,
+  rowContent: string = ''
+): boolean {
+  const n = normalizeViSearch(rowContent);
+  if (!n) return false;
+
+  if (expectedDomain === 'tu_the_vdcb') {
+    // Signature calisthenics (Chủ đề 2) patterns that NEVER belong inside Tư thế & KNVĐ cơ bản
+    const hasCalisthenicsFootprint =
+      /kieng hai got chan hai tay dang ngang|khuyu hai goi hai tay chong hong|dong tac vuon tho|dong tac luon|dong tac van minh|dong tac bung|dong tac toan than|dong tac dieu hoa|bai tap the duc phat trien chung|voi gay|voi vong/.test(n) ||
+      (/\*\s*dong tac\s*(tay|chan|nhay|phoi hop)\s*:/i.test(rowContent) && !/tu the co ban|van dong cua/.test(n));
+    return hasCalisthenicsFootprint;
+  }
+
+  if (expectedDomain === 'bai_the_duc') {
+    const hasBasicPostureFootprint =
+      /cac tu the co ban van dong cua|van dong cua dau co|dung dua mot chan ra truoc|dua hai tay ra truoc bang vai|quy cao|quy thap|ngoi xom|vuot qua chuong ngai vat|di chuyen theo vach ke thang/.test(n);
+    return hasBasicPostureFootprint;
+  }
+
+  if (expectedDomain === 'dhdn') {
+    return /dong tac vuon tho|kieng hai got chan hai tay dang ngang|van dong cua dau co|cac tu the co ban van dong cua/.test(n);
+  }
+
+  return false;
+}
+
+/**
  * Detects whether a library image belongs specifically to Chủ đề 2 (Bài thể dục phát triển chung).
  */
 export function isCalisthenicsImage(img: SgkImageItem): boolean {
@@ -138,6 +230,7 @@ export function isCalisthenicsImage(img: SgkImageItem): boolean {
   const lessonNorm = normalizeViSearch(img.lessonTitle || '');
 
   if (isNonCalisthenicsCoordinationText(`${subject} ${lessonNorm}`)) return false;
+  if (isBasicPostureMotorSkillText(`${subject} ${lessonNorm} ${topicNorm}`)) return false;
   if (topicNorm.includes('chu de 2') || topicNorm.includes('bai the duc') || topicNorm.includes('bai tap the duc')) {
     return true;
   }
@@ -213,63 +306,83 @@ export function detectCompoundConceptId(
   if (!n) return 'generic';
 
   // 1. Sport / TTTC concepts
-  if (/phoi hop dan bong|dan bong nem ro|dan bong.*nem ro/.test(n)) return 'tttc_phoi_hop_dan_nem';
-  if (/nem ro|ban ro/.test(n)) return 'tttc_nem_ro';
-  if (/chuyen bong|chuyen bat bong/.test(n)) return 'tttc_chuyen_bong';
-  if (/dan bong|nhoi bong/.test(n)) return 'tttc_dan_bong';
-  if (/di chuyen khong bong|truot ngang|tu the thu/.test(n)) return 'tttc_di_chuyen_khong_bong';
-  if (/lam quen voi bong|cam bong bang hai tay/.test(n)) return 'tttc_lam_quen_bong';
-  if (/trong nuoc|boi ech|tap tho|lan nhin tho|ngup tho/.test(n)) return 'tttc_boi';
+  if (domainHint !== 'bai_the_duc') {
+    if (/phoi hop dan bong|dan bong nem ro|dan bong.*nem ro/.test(n)) return 'tttc_phoi_hop_dan_nem';
+    if (/nem ro|ban ro/.test(n)) return 'tttc_nem_ro';
+    if (/chuyen bong|chuyen bat bong/.test(n)) return 'tttc_chuyen_bong';
+    if (/dan bong|nhoi bong/.test(n)) return 'tttc_dan_bong';
+    if (/di chuyen khong bong|truot ngang|tu the thu/.test(n)) return 'tttc_di_chuyen_khong_bong';
+    if (/lam quen voi bong|cam bong bang hai tay/.test(n)) return 'tttc_lam_quen_bong';
+    if (/trong nuoc|boi ech|tap tho|lan nhin tho|ngup tho/.test(n)) return 'tttc_boi';
+  }
 
   // 2. Tư thế & KN vận động cơ bản (Chủ đề 3) — ALWAYS check before Bài thể dục single words!
-  if (/dau co|van dong cua dau|cui dau|ngua dau|nghieng dau|xoay dau|phoi hop dau|phoi hop van dong dau/.test(n)) {
-    return 'vd_dau_co';
-  }
-  if (/van dong cua tay|van dong tay|phoi hop van dong tay|dua tay ra truoc|dua tay len cao|dang hai tay|cac huong tay/.test(n) && !n.includes('chan')) {
-    return 'vd_tay';
-  }
-  if (/van dong cua chan|van dong chan|phoi hop van dong chan|dung co mot chan|dung mot chan|thang bang chan/.test(n) && !n.includes('tay')) {
-    return 'vd_chan';
-  }
-  if (/van dong phoi hop|phoi hop cua co the|phoi hop van dong tay chan|phoi hop tay chan|di kieng got|di bang got chan|di chuyen huong/.test(n)) {
-    return 'vd_co_the';
-  }
-  if (/di chuyen tung bat|vua di vua tung|chuyen bong khi di chuyen/.test(n)) {
-    return 'vd_tung_bat_di_chuyen';
-  }
-  if (/tai cho tung|tung bat bong|tung bong len cao|bat bong hai tay/.test(n)) {
-    return 'vd_tung_bat_tai_cho';
-  }
-  if (/tu the quy|ngoi co ban|quy ngoi/.test(n)) {
-    return 'vd_quy_ngoi';
-  }
-  if (/duong gap khuc|luon coc|zic zac|sang trai va sang phai/.test(n)) {
-    return 'vd_di_chuyen_gap_khuc';
-  }
-  if (/tren dia hinh|vuot dia hinh|ghe the duc|cau go|bo chui/.test(n)) {
-    return 'vd_di_chuyen_dia_hinh';
-  }
-  if (/vong trai vong phai|di chuyen vong/.test(n)) {
-    return 'vd_di_chuyen_vong';
-  }
-  if (/tren duong thang|theo vach ke thang|buoc qua chuong ngai vat|nhay qua chuong ngai vat|nhanh dan theo vach ke/.test(n)) {
-    return 'vd_di_chuyen_thang';
-  }
-  if (/phoi hop di chuyen|chuong ngai vat|vuot qua/.test(n)) {
-    return 'vd_di_chuyen_chung';
+  if (domainHint !== 'bai_the_duc') {
+    if (/dau co|van dong cua dau|tu the.*dau|cui dau|ngua dau|nghieng dau|xoay dau|phoi hop dau|phoi hop van dong dau/.test(n)) {
+      return 'vd_dau_co';
+    }
+    if (
+      (/van dong cua tay|van dong tay|tu the.*(van dong\s*)?(co ban\s*)?(cua\s*)?tay|phoi hop van dong tay|dua hai tay|dua tay ra truoc|dua tay len cao|dang hai tay|cac huong tay/.test(n) ||
+        (domainHint === 'tu_the_vdcb' && /\btay\b/.test(n) && !/\bchan\b/.test(n))) &&
+      !n.includes('chan')
+    ) {
+      return 'vd_tay';
+    }
+    if (
+      (/van dong cua chan|van dong chan|tu the.*(van dong\s*)?(co ban\s*)?(cua\s*)?chan|phoi hop van dong chan|dung kieng got|dung dua mot chan|dung co mot chan|dung mot chan|thang bang chan/.test(n) ||
+        (domainHint === 'tu_the_vdcb' && /\bchan\b/.test(n) && !/\btay\b/.test(n))) &&
+      !n.includes('tay')
+    ) {
+      return 'vd_chan';
+    }
+    if (/van dong phoi hop|phoi hop cua co the|phoi hop van dong tay chan|phoi hop tay chan|di kieng got|di bang got chan|di chuyen huong/.test(n)) {
+      return 'vd_co_the';
+    }
+    if (/di chuyen tung bat|vua di vua tung|chuyen bong khi di chuyen/.test(n)) {
+      return 'vd_tung_bat_di_chuyen';
+    }
+    if (/tai cho tung|tung bat bong|tung bong len cao|bat bong hai tay/.test(n)) {
+      return 'vd_tung_bat_tai_cho';
+    }
+    if (/tu the quy|ngoi co ban|quy ngoi|quy cao|quy thap/.test(n)) {
+      return 'vd_quy_ngoi';
+    }
+    if (/duong gap khuc|luon coc|zic zac|sang trai va sang phai/.test(n)) {
+      return 'vd_di_chuyen_gap_khuc';
+    }
+    if (/tren dia hinh|vuot dia hinh|ghe the duc|cau go|bo chui/.test(n)) {
+      return 'vd_di_chuyen_dia_hinh';
+    }
+    if (/vong trai vong phai|di chuyen vong/.test(n)) {
+      return 'vd_di_chuyen_vong';
+    }
+    if (/tren duong thang|theo vach ke thang|buoc qua chuong ngai vat|nhay qua chuong ngai vat|nhanh dan theo vach ke/.test(n)) {
+      return 'vd_di_chuyen_thang';
+    }
+    if (/phoi hop di chuyen|chuong ngai vat|vuot qua/.test(n)) {
+      return 'vd_di_chuyen_chung';
+    }
   }
 
   // 3. Đội hình đội ngũ (Chủ đề 1)
-  if (/di deu|dung lai|doi chan/.test(n)) return 'dhdn_di_deu';
-  if (/quay cac huong|quay phai|quay trai|quay sau/.test(n)) return 'dhdn_quay';
-  if (/vong tron/.test(n)) return 'dhdn_vong_tron';
-  if (/hang ngang|dan hang|don hang/.test(n)) return 'dhdn_hang_ngang';
-  if (/hang doc/.test(n)) return 'dhdn_hang_doc';
-  if (/dung nghiem|dung nghi/.test(n)) return 'dhdn_nghiem_nghi';
-  if (/phoi hop doi hinh|phoi hop bien doi|bien doi doi hinh|doi hinh doi ngu/.test(n)) return 'dhdn_phoi_hop';
+  if (domainHint !== 'bai_the_duc' && domainHint !== 'tu_the_vdcb') {
+    if (/di deu|dung lai|doi chan/.test(n)) return 'dhdn_di_deu';
+    if (/quay cac huong|quay phai|quay trai|quay sau/.test(n)) return 'dhdn_quay';
+    if (/vong tron/.test(n)) return 'dhdn_vong_tron';
+    if (/hang ngang|dan hang|don hang/.test(n)) return 'dhdn_hang_ngang';
+    if (/hang doc/.test(n)) return 'dhdn_hang_doc';
+    if (/dung nghiem|dung nghi/.test(n)) return 'dhdn_nghiem_nghi';
+    if (/phoi hop doi hinh|phoi hop bien doi|bien doi doi hinh|doi hinh doi ngu/.test(n)) return 'dhdn_phoi_hop';
+  }
 
-  // 4. Bài tập thể dục phát triển chung (Chủ đề 2) — ONLY when NOT non-calisthenics coordination
-  if (!isNonCalisthenicsCoordinationText(n)) {
+  // 4. Bài tập thể dục phát triển chung (Chủ đề 2) — STRICTLY forbidden when domainHint is tu_the_vdcb / dhdn / tttc!
+  if (
+    domainHint !== 'tu_the_vdcb' &&
+    domainHint !== 'dhdn' &&
+    domainHint !== 'tttc' &&
+    !isNonCalisthenicsCoordinationText(n) &&
+    !isBasicPostureMotorSkillText(n)
+  ) {
     if (domainHint === 'bai_the_duc' || /dong tac|bai (tap )?the duc|voi gay|voi vong/.test(n)) {
       if (n.includes('vuon tho')) return 'btd_vuon_tho';
       if (n.includes('van minh')) return 'btd_van_minh';

@@ -394,15 +394,87 @@ const FITNESS_PROFILES: Record<FitnessArchetypeId, FitnessCompetencyProfile> = {
   }
 };
 
-export function detectMovementCompetencyProfile(text: string = ''): MovementCompetencyProfile {
+export function detectMovementCompetencyProfile(text: string = '', topic: string = ''): MovementCompetencyProfile {
   const lower = (text || '').toLowerCase();
+  const topicLower = (topic || '').toLowerCase();
 
-  if (/\bbơi\b|trườn sấp|trong nước|thành bể|nhịn thở|lướt nước|đập chân dưới nước/i.test(lower)) {
+  // Explicit topic domain signals (from PPCT / SGV / lesson metadata) take highest priority
+  const topicIsSwim = /\bbơi\b|bơi lội/i.test(topicLower);
+  const topicIsBasketball = /bóng rổ|thể thao tự chọn/i.test(topicLower) && !topicIsSwim;
+  const topicIsBasicPosture =
+    /chủ đề\s*3\b|tư thế\s*(?:và\s*k[ĩỹ]\s*năng\s*)?vận động cơ bản|k[ĩỹ]\s*năng\s*vận động cơ bản/i.test(topicLower);
+  const topicIsCalisthenics =
+    !topicIsBasicPosture &&
+    /chủ đề\s*2\b|bài tập thể dục|bài thể dục/i.test(topicLower);
+  const topicIsDhdn =
+    !topicIsBasicPosture &&
+    !topicIsCalisthenics &&
+    /chủ đề\s*1\b|đội hình\s*đội ngũ/i.test(topicLower);
+
+  // Strong in-text signals for Chủ đề 3 (Tư thế và kĩ năng vận động cơ bản)
+  // Must be checked BEFORE generic "động tác tay / động tác chân" because SGV G1 Chủ đề 3
+  // uses phrases like "Bài tập phối hợp các động tác tay/chân" & "Vận động của tay/chân".
+  const textIsBasicPosture =
+    /chủ đề\s*3\b|tư thế\s*(?:và\s*k[ĩỹ]\s*năng\s*)?vận động cơ bản|tư thế\s*cơ bản\s*(?:của\s*)?(?:đầu|cổ|tay|chân|thân|cơ thể|quỳ|ngồi)?|vận động\s*(?:cơ bản\s*)?của\s*(?:đầu|cổ|tay|chân|thân|cơ thể)|vận động phối hợp của cơ thể|phối hợp các tư thế|bài tập phối hợp các động tác\s*(?:tay|chân|đầu|cơ thể)|tư thế\s*(?:quỳ|ngồi)|quỳ cao|quỳ thấp|ngồi xổm|ngồi kiễng gót|đứng đưa\s*(?:một|hai)\s*chân|đưa hai tay ra trước|đưa hai tay sang ngang|đưa hai tay lên cao|đi theo vạch kẻ|đi vượt qua chướng ngại vật/i.test(
+      lower
+    );
+
+  if (topicIsSwim || /\bbơi\b|trườn sấp|trong nước|thành bể|nhịn thở|lướt nước|đập chân dưới nước/i.test(lower)) {
     return MOVEMENT_PROFILES.boi_loi;
   }
-  if (/bóng rổ|dẫn bóng|ném rổ|chuyền bóng|bắt bóng|bổ trợ với bóng|làm quen với bóng/i.test(lower)) {
+  if (topicIsBasketball || /bóng rổ|dẫn bóng|ném rổ|chuyền bóng|bắt bóng|bổ trợ với bóng|làm quen với bóng/i.test(lower)) {
     return MOVEMENT_PROFILES.bong_ro;
   }
+
+  // HARD BARRIER for Chủ đề 3: never return Chủ đề 2 calisthenics profiles (td_cac_dong_tac / td_vuon_tho_dieu_hoa / td_dung_cu)
+  if (topicIsBasicPosture || (textIsBasicPosture && !topicIsCalisthenics)) {
+    if (/đầu,\s*cổ|cúi đầu|ngửa đầu|nghiêng đầu|quay đầu|xoay đầu/i.test(lower)) {
+      return MOVEMENT_PROFILES.dau_co;
+    }
+    if (/lăn phải|lăn trái|nửa vòng|k[ĩỹ]\s*năng lăn|lăn dọc/i.test(lower)) {
+      return MOVEMENT_PROFILES.lan_xoay_than;
+    }
+    if (/vượt qua chướng ngại vật|vượt chướng ngại vật|chướng ngại vật|trườn|bò qua/i.test(lower)) {
+      return MOVEMENT_PROFILES.vuot_chuong_ngai;
+    }
+    if (/nhảy dây|bật nhảy|bật xa|bật cao|lò cò/i.test(lower)) {
+      return MOVEMENT_PROFILES.bat_nhay_day;
+    }
+    if (/chạy đổi hướng|dích dắc|chạy nhanh|đi nhanh chuyển sang chạy|chạy con thoi|đi thường|đi kiễng gót|đi theo vạch kẻ|di chuyển/i.test(lower)) {
+      return MOVEMENT_PROFILES.di_chay_doi_huong;
+    }
+    if (/vận động\s*(?:cơ bản\s*)?của\s*tay|tư thế.*của\s*tay|động tác tay|đưa.*tay|dang tay|gập khuỷu|xoay vai/i.test(lower)) {
+      return MOVEMENT_PROFILES.tay;
+    }
+    if (/vận động\s*(?:cơ bản\s*)?của\s*chân|tư thế.*của\s*chân|động tác chân|kiễng gót|khuỵu gối|co gối|đá lăng|bước chân|quỳ|ngồi/i.test(lower)) {
+      return MOVEMENT_PROFILES.chan;
+    }
+    if (/phối hợp của cơ thể|phối hợp vận động|phối hợp các tư thế|thăng bằng/i.test(lower)) {
+      return MOVEMENT_PROFILES.phoi_hop_than;
+    }
+    return MOVEMENT_PROFILES.phoi_hop_than;
+  }
+
+  // HARD BARRIER for Chủ đề 2: Bài tập thể dục (8-beat calisthenics / hoops / sticks)
+  if (topicIsCalisthenics) {
+    if (/với vòng|với gậy|với cờ|với hoa/i.test(lower)) {
+      return MOVEMENT_PROFILES.td_dung_cu;
+    }
+    if (/vươn thở|điều hoà|điều hòa/i.test(lower) && !/động tác tay|động tác chân|động tác nhảy|động tác bụng|động tác lưng/i.test(lower)) {
+      return MOVEMENT_PROFILES.td_vuon_tho_dieu_hoa;
+    }
+    return MOVEMENT_PROFILES.td_cac_dong_tac;
+  }
+
+  // HARD BARRIER for Chủ đề 1: Đội hình đội ngũ
+  if (topicIsDhdn) {
+    if (/quay trái|quay phải|quay sau|đứng nghiêm|đứng nghỉ|giậm chân|đi đều|đổi chân khi đi đều/i.test(lower)) {
+      return MOVEMENT_PROFILES.dhdn_quay_di_deu;
+    }
+    return MOVEMENT_PROFILES.dhdn_hang_ngu;
+  }
+
+  // Fallback content-only detection when no explicit topic is provided
   if (/đầu,\s*cổ|cúi đầu|ngửa đầu|nghiêng đầu|quay đầu|xoay đầu/i.test(lower)) {
     return MOVEMENT_PROFILES.dau_co;
   }
@@ -418,7 +490,7 @@ export function detectMovementCompetencyProfile(text: string = ''): MovementComp
   if (/vươn thở|điều hoà|điều hòa/i.test(lower) && !/động tác tay|động tác chân|động tác nhảy|động tác bụng|động tác lưng/i.test(lower)) {
     return MOVEMENT_PROFILES.td_vuon_tho_dieu_hoa;
   }
-  if (/bài thể dục|động tác vươn thở|động tác tay|động tác chân|động tác lườn|động tác bụng|động tác vặn mình|động tác lưng bụng|động tác toàn thân|động tác nhảy|động tác phối hợp/i.test(lower)) {
+  if (/bài thể dục|bài tập thể dục|động tác vươn thở|động tác tay|động tác chân|động tác lườn|động tác bụng|động tác vặn mình|động tác lưng bụng|động tác toàn thân|động tác nhảy|động tác phối hợp/i.test(lower)) {
     return MOVEMENT_PROFILES.td_cac_dong_tac;
   }
   if (/quay trái|quay phải|quay sau|đứng nghiêm|đứng nghỉ|giậm chân|đi đều|đổi chân khi đi đều/i.test(lower)) {
@@ -488,6 +560,7 @@ export interface CompetencyTextParams {
   movementFocus: string;
   reviewFocus: string;
   gameName: string;
+  topic?: string;
 }
 
 function detectReviewStage(content: string, phase: LessonRowPhase): 1 | 2 | 3 {
@@ -516,9 +589,9 @@ function pickNaturalActivityVariant(seed: string): number {
  * Strictly pure teacher actions (ZERO HS/GV references, ZERO "Bước 1 / Lần 1", ZERO explicit "6C" tags).
  */
 export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams): string {
-  const { role, phase, content, grade, gradeBand, movementFocus, reviewFocus, gameName } = params;
+  const { role, phase, content, grade, gradeBand, movementFocus, reviewFocus, gameName, topic } = params;
   const c = (content || '').toLowerCase();
-  const mp = detectMovementCompetencyProfile(content);
+  const mp = detectMovementCompetencyProfile(content, topic);
   const gp = detectGameCompetencyProfile(content);
   const fp = detectFitnessCompetencyProfile(content);
   const mv = movementFocus || 'động tác trọng tâm';
@@ -809,9 +882,9 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
  * without any explicit "6C" labels. Strictly ZERO "GV / giáo viên / thầy cô".
  */
 export function generateCompetencyDrivenStudentText(params: CompetencyTextParams): string {
-  const { role, phase, content, gradeBand, movementFocus, gameName } = params;
+  const { role, phase, content, gradeBand, movementFocus, gameName, topic } = params;
   const c = (content || '').toLowerCase();
-  const mp = detectMovementCompetencyProfile(content);
+  const mp = detectMovementCompetencyProfile(content, topic);
   const gp = detectGameCompetencyProfile(content);
   const fp = detectFitnessCompetencyProfile(content);
   const mv = movementFocus || 'động tác trọng tâm';
@@ -1116,7 +1189,7 @@ export function buildLessonStrategy6C(params: BuildLessonStrategy6CParams): Less
   const rowCorpus = (params.rows || []).map((r) => r.content || '').join('\n');
   const fullCorpus = `${params.topic || ''}\n${params.title || ''}\n${params.warmupGame || ''}\n${params.practiceGame || ''}\n${rowCorpus}`;
 
-  const mp = detectMovementCompetencyProfile(fullCorpus);
+  const mp = detectMovementCompetencyProfile(fullCorpus, params.topic);
   const gp = detectGameCompetencyProfile(`${params.practiceGame || ''} ${params.warmupGame || ''} ${rowCorpus}`);
   const isAssessment = /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện/i.test(
     `${params.title || ''} ${rowCorpus.slice(0, 260)}`

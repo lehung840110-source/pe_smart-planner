@@ -12,6 +12,10 @@ export interface FormationDiagram {
 
 import { FormationElement, formationStudioPresets, renderFormationSvgString } from '../utils/formationStudioUtils';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
+import {
+  resolveSmartFormationDiagram,
+  type SmartFormationContext
+} from '../utils/smartFormationEngine';
 
 export const CUSTOM_FORMATIONS_CHANGED_EVENT = 'gdtc_custom_formations_changed';
 export const OPEN_BACKUP_RESTORE_EVENT = 'gdtc_open_backup_restore_modal';
@@ -2082,259 +2086,106 @@ export function resetCustomFormations(): void {
 }
 
 
-const LEGACY_SHARED_IDS = new Set([
-  'f_nhan_lop',
-  'f_khoi_dong',
-  'f_tap_mau',
-  'f_dong_loat',
-  'f_to_nhom',
-  'f_cap_doi',
-  'f_thi_dua',
-  'f_tro_choi_vong_tron',
-  'f_hoi_tinh',
-  'f_xuong_lop'
-]);
+export interface FormationResolveOptions {
+  week?: number;
+  period?: number;
+  lessonTitle?: string;
+  topic?: string;
+  rowContent?: string;
+  isWarmupGame?: boolean;
+  excludeDiagramIds?: string[];
+  variantOffset?: number;
+}
 
 /**
- * Checks whether a Column 4 diagram URL matches one of the legacy shared SVG templates
- * (so we can upgrade un-starred/baseline plans to grade-distinct Khối 1 / 3 / 5 formations
+ * Checks whether a Column 4 diagram URL matches one of the legacy static SVG templates
+ * (so we can upgrade un-starred/baseline plans to weekly smart formations
  * without touching user-custom Studio/AI drawings or manually starred plans).
  */
 export function isLegacySharedStandardFormationUrl(svgUrl?: string): boolean {
   if (!svgUrl) return false;
-  return standardFormationDiagrams.some((d) => LEGACY_SHARED_IDS.has(d.id) && d.svgDataUrl === svgUrl);
+  return standardFormationDiagrams.some((d) => d.svgDataUrl === svgUrl);
 }
 
 /**
- * Resolves a distinct formation diagram tailored to a specific grade (1 | 2 | 3 | 4 | 5) & phase.
- * Uses the user's configured style preset per grade (defaulting to distinct K1..K5 styles).
+ * Resolves a smart, weekly non-repeating formation diagram tailored to:
+ * 1. Matching diagrams in the teacher's Custom-Designed library ("Mục Sơ đồ tự thiết kế") first.
+ * 2. Lesson title, topic, movement, apparatus & game analysis via automated vector synthesis.
+ * 3. Guaranteed weekly rotation so Week W NEVER repeats Week W-1.
  */
 export function getFormationDiagramForPhaseAndGrade(
   phase: FormationDiagram['phase'],
   grade?: number,
-  keywordText?: string
+  keywordText?: string,
+  options?: FormationResolveOptions
 ): FormationDiagram {
-  if (keywordText) {
-    const byKeyword = getFormationDiagramByKeyword(keywordText, phase, grade);
-    if (byKeyword) return byKeyword;
-  }
-
-  // Strictly match each pedagogical phase to its exact textbook formation (zero cross-grade or mismatched diagrams)
-  if (phase === 'nhan_lop') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_nhan_lop') || standardFormationDiagrams[0];
-  }
-  if (phase === 'khoi_dong') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_khoi_dong') || standardFormationDiagrams[1];
-  }
-  if (phase === 'tap_mau') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tap_mau') || standardFormationDiagrams[2];
-  }
-  if (phase === 'dong_loat') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_dong_loat') || standardFormationDiagrams[3];
-  }
-  if (phase === 'to_nhom') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_to_nhom') || standardFormationDiagrams[4];
-  }
-  if (phase === 'cap_doi') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_cap_doi') || standardFormationDiagrams[5];
-  }
-  if (phase === 'thi_dua') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_thi_dua') || standardFormationDiagrams[6];
-  }
-  if (phase === 'hoi_tinh') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_hoi_tinh') || standardFormationDiagrams[15];
-  }
-  if (phase === 'xuong_lop') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_xuong_lop') || standardFormationDiagrams[0];
-  }
-  if (phase === 'tro_choi') {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-  }
-
-  const g = ([1, 2, 3, 4, 5] as const).includes(grade as 1 | 2 | 3 | 4 | 5)
-    ? (grade as 1 | 2 | 3 | 4 | 5)
-    : undefined;
-  if (g) {
-    const exact = standardFormationDiagrams.find((f) => f.id === `f_k${g}_${phase}`);
-    if (exact) return exact;
-  }
-
-  return standardFormationDiagrams.find((f) => f.phase === phase) || standardFormationDiagrams[0];
+  const customFormations = getSavedCustomFormations();
+  const ctx: SmartFormationContext = {
+    phase,
+    grade,
+    week: options?.week,
+    period: options?.period,
+    lessonTitle: options?.lessonTitle,
+    topic: options?.topic,
+    rowContent: options?.rowContent || keywordText || '',
+    isWarmupGame: options?.isWarmupGame,
+    excludeDiagramIds: options?.excludeDiagramIds,
+    variantOffset: options?.variantOffset
+  };
+  return resolveSmartFormationDiagram(ctx, customFormations);
 }
 
 /**
- * Intelligent helper to match the most appropriate diagram based on Vietnamese text keywords
- * and optional grade (1 | 3 | 5) so Grade 1, 3, and 5 don't repeat identically.
+ * Intelligent helper to match the most appropriate formation diagram based on Vietnamese text keywords,
+ * teacher's Custom-Designed Formations library ("Mục Sơ đồ tự thiết kế"), lesson context, and week.
  */
-export function getFormationDiagramByKeyword(text: string, defaultPhase?: string, grade?: number): FormationDiagram {
+export function getFormationDiagramByKeyword(
+  text: string,
+  defaultPhase?: string,
+  grade?: number,
+  options?: FormationResolveOptions
+): FormationDiagram {
   const lower = (text || '').toLowerCase();
 
-  // 1. Trò chơi tam giác (Highest priority check!)
-  if (lower.includes('tam giác') || lower.includes('hình tam giác') || lower.includes('tam giac')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_tam_giac') || standardFormationDiagrams[7];
-  }
+  // Infer phase if not explicitly specified
+  let resolvedPhase: FormationDiagram['phase'] = (defaultPhase as FormationDiagram['phase']) || 'dong_loat';
+  const isWarmupGame =
+    Boolean(options?.isWarmupGame) ||
+    (lower.includes('trò chơi') && lower.includes('khởi động')) ||
+    (defaultPhase === 'khoi_dong' && lower.length > 0 && !lower.includes('xoay khớp') && !lower.includes('khởi động chung'));
 
-  // 1b. Trò chơi Kéo co
-  if (lower.includes('kéo co') || lower.includes('keo co') || lower.includes('kéo khoẻ') || lower.includes('kéo khỏe')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_keo_co') || standardFormationDiagrams[7];
-  }
-
-  // 1c. Trò chơi Cướp cờ
-  if (lower.includes('cướp cờ') || lower.includes('cuop co')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_cuop_co') || standardFormationDiagrams[7];
-  }
-
-  // 1d. Trò chơi Ném bóng trúng đích
-  if (lower.includes('ném bóng') || lower.includes('trúng đích') || lower.includes('nem bong')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_nem_bong') || standardFormationDiagrams[7];
-  }
-
-  // 1e. 1 Hàng dọc
-  if (lower.includes('1 hàng dọc') || lower.includes('một hàng dọc')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_1_hang_doc') || standardFormationDiagrams[0];
-  }
-
-  // 1f. 2 Hàng dọc
-  if (lower.includes('2 hàng dọc') || lower.includes('hai hàng dọc')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_2_hang_doc') || standardFormationDiagrams[0];
-  }
-
-  // 1g. 3 Hàng dọc
-  if (lower.includes('3 hàng dọc') || lower.includes('ba hàng dọc')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_3_hang_doc') || standardFormationDiagrams[0];
-  }
-
-  // 1h. 1 Hàng ngang
-  if (lower.includes('1 hàng ngang') || lower.includes('một hàng ngang')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_1_hang_ngang') || standardFormationDiagrams[0];
-  }
-
-  // 1i. 2 Hàng ngang
-  if (lower.includes('2 hàng ngang') || lower.includes('hai hàng ngang')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_2_hang_ngang') || standardFormationDiagrams[0];
-  }
-
-  // 1j. 3 Hàng ngang
-  if (lower.includes('3 hàng ngang') || lower.includes('ba hàng ngang')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_3_hang_ngang') || standardFormationDiagrams[0];
-  }
-
-  // 1k. Cá nhân
-  if (lower.includes('cá nhân') || lower.includes('tự giác') || lower.includes('độc lập')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_tap_ca_nhan') || standardFormationDiagrams[3];
-  }
-
-  // 1l. Tiếp sức 4 làn
-  if (lower.includes('tiếp sức') && (lower.includes('làn') || lower.includes('cọc tiêu') || lower.includes('chạy') || lower.includes('đua'))) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-  }
-
-  // 2. Chuyền gậy tiếp sức
-  if (lower.includes('chuyền gậy') || lower.includes('trao gậy') || (lower.includes('gậy') && lower.includes('tiếp sức'))) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_chuyen_gay') || standardFormationDiagrams[8];
-  }
-
-  // 3. Nhảy lò cò tiếp sức
-  if (lower.includes('lò cò') || lower.includes('lo co')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_lo_co') || standardFormationDiagrams[9];
-  }
-
-  // 4. Mèo đuổi chuột
-  if (lower.includes('mèo đuổi chuột') || (lower.includes('mèo') && lower.includes('chuột'))) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_meo_duoi_chuot') || standardFormationDiagrams[10];
-  }
-
-  // 5. Thỏ nhường hang / thỏ đổi hang
-  if (lower.includes('thỏ') || lower.includes('nhường hang') || lower.includes('đổi hang')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_tho_nhuong_hang') || standardFormationDiagrams[11];
-  }
-
-  // 6. Đi đều vòng quanh sân / vòng phải / vòng trái
-  if (lower.includes('đi đều') && (lower.includes('vòng') || lower.includes('quanh sân'))) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_di_deu_vong') || standardFormationDiagrams[12];
-  }
-
-  // 7. Bài tập với gậy
-  if (lower.includes('với gậy') || lower.includes('gậy thể dục')) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_the_duc_voi_gay') || standardFormationDiagrams[13];
-  }
-
-  // 8. Trò chơi vòng tròn vs trò chơi tiếp sức / chạy vượt chướng ngại vật (match strictly by game name!)
-  if (
-    lower.includes('dung dăng') ||
-    lower.includes('vòng tròn') ||
-    lower.includes('kết bạn') ||
-    lower.includes('làm theo hiệu lệnh') ||
-    lower.includes('tìm người chỉ huy') ||
-    lower.includes('chuyền bóng vòng tròn') ||
-    lower.includes('chim về tổ')
-  ) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_vong_tron') || standardFormationDiagrams[14];
-  }
-  if (
-    lower.includes('tiếp sức') ||
-    lower.includes('chướng ngại vật') ||
-    lower.includes('chân tay khéo') ||
-    lower.includes('chạy đổi chỗ') ||
-    lower.includes('nhảy ô') ||
-    lower.includes('vượt rào') ||
-    lower.includes('chui qua hầm')
-  ) {
-    return standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-  }
-  if (lower.includes('trò chơi')) {
-    return grade === 1
-      ? standardFormationDiagrams.find((f) => f.id === 'f_tro_choi_vong_tron') || standardFormationDiagrams[14]
-      : standardFormationDiagrams.find((f) => f.id === 'f_p_tro_choi_tiep_suc') || standardFormationDiagrams[8];
-  }
-
-  // 9. Cặp đôi
-  if (lower.includes('cặp đôi') || lower.includes('đối diện')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('cap_doi', grade);
-    return standardFormationDiagrams.find((f) => f.id === 'f_cap_doi') || standardFormationDiagrams[5];
-  }
-
-  // 10. Tổ nhóm
-  if (lower.includes('tổ nhóm') || lower.includes('theo tổ') || lower.includes('4 tổ')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('to_nhom', grade);
-    return standardFormationDiagrams.find((f) => f.id === 'f_to_nhom') || standardFormationDiagrams[4];
-  }
-
-  // 11. Thi đua
-  if (lower.includes('thi đua') || lower.includes('trình diễn') || lower.includes('biểu diễn')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('thi_dua', grade);
-    return standardFormationDiagrams.find((f) => f.id === 'f_thi_dua') || standardFormationDiagrams[6];
-  }
-
-  // 12. Hồi tĩnh / thả lỏng
-  if (lower.includes('hồi tĩnh') || lower.includes('thả lỏng') || lower.includes('vận dụng')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('hoi_tinh', grade);
-    return standardFormationDiagrams.find((f) => f.id === 'f_hoi_tinh') || standardFormationDiagrams[15];
-  }
-
-  // 13. Khởi động
-  if (lower.includes('khởi động')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('khoi_dong', grade);
-    return standardFormationDiagrams[1];
-  }
-
-  // 14. Nhận lớp
-  if (lower.includes('nhận lớp') || lower.includes('mở đầu')) {
-    if (grade) return getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
-    return standardFormationDiagrams[0];
-  }
-
-  // 15. Fallback based on phase (and grade!)
-  if (defaultPhase) {
-    if (grade) {
-      return getFormationDiagramForPhaseAndGrade(defaultPhase as FormationDiagram['phase'], grade);
+  if (!defaultPhase) {
+    if (lower.includes('trò chơi') || lower.includes('tam giác') || lower.includes('kéo co') || lower.includes('cướp cờ') || lower.includes('lò cò') || lower.includes('mèo đuổi chuột') || lower.includes('nhường hang') || lower.includes('chuyền gậy')) {
+      resolvedPhase = 'tro_choi';
+    } else if (lower.includes('cặp đôi') || lower.includes('đối diện')) {
+      resolvedPhase = 'cap_doi';
+    } else if (lower.includes('tổ nhóm') || lower.includes('theo tổ') || lower.includes('4 tổ')) {
+      resolvedPhase = 'to_nhom';
+    } else if (lower.includes('thi đua') || lower.includes('trình diễn') || lower.includes('biểu diễn')) {
+      resolvedPhase = 'thi_dua';
+    } else if (lower.includes('hồi tĩnh') || lower.includes('thả lỏng')) {
+      resolvedPhase = 'hoi_tinh';
+    } else if (lower.includes('vận dụng') || lower.includes('xuống lớp')) {
+      resolvedPhase = 'xuong_lop';
+    } else if (lower.includes('khởi động')) {
+      resolvedPhase = 'khoi_dong';
+    } else if (lower.includes('nhận lớp') || lower.includes('mở đầu')) {
+      resolvedPhase = 'nhan_lop';
     }
-    const byPhase = standardFormationDiagrams.find((f) => f.phase === defaultPhase);
-    if (byPhase) return byPhase;
   }
 
-  if (grade) {
-    return getFormationDiagramForPhaseAndGrade('nhan_lop', grade);
-  }
-  return standardFormationDiagrams[0];
+  const customFormations = getSavedCustomFormations();
+  const ctx: SmartFormationContext = {
+    phase: resolvedPhase,
+    grade,
+    week: options?.week,
+    period: options?.period,
+    lessonTitle: options?.lessonTitle,
+    topic: options?.topic,
+    rowContent: options?.rowContent ? `${text} ${options.rowContent}` : text,
+    isWarmupGame,
+    excludeDiagramIds: options?.excludeDiagramIds,
+    variantOffset: options?.variantOffset
+  };
+  return resolveSmartFormationDiagram(ctx, customFormations);
 }

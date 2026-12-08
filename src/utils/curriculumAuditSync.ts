@@ -21,7 +21,11 @@ import {
   getSgkTreeOverrides,
   isFabricatedLegacyGameName
 } from '../data/sgkCurriculumTree';
-import { isCalisthenicsMovementLesson } from './keywordImageMatcher';
+import {
+  detectLessonContextDomain,
+  isCalisthenicsMovementLesson,
+  isCrossTopicKnowledgeContaminated
+} from './keywordImageMatcher';
 import { getPpctPeriodItem } from '../data/defaultPpctData';
 import { buildMasterPlanIntegrationsFromAddress, applyOfficialIntegrationsToLessonRows } from '../data/integrationAddressesData';
 
@@ -544,7 +548,7 @@ export function getCurriculumRule(grade: GradeLevel, ppct: number, week?: number
       : 'CHỦ ĐỀ 2: BÀI TẬP THỂ DỤC');
   const topic = cleanTopicForDisplay(rawTopic, grade);
 
-  const acc = resolveAccurateMovement('', rawTitle, grade);
+  const acc = resolveAccurateMovement('', rawTitle, grade, [], topic, resolvedWeek, ppct);
   const movementName = acc.movementName || (isAssessment ? cleanTitle : 'Kỹ năng vận động bài học');
   const titleLower = cleanTitle.toLowerCase();
   const isBtdTopic = isCalisthenicsMovementLesson(cleanTitle, topic);
@@ -1064,10 +1068,12 @@ export function autoSyncCurriculumAndPlans(
         const resolvedImgUrl = isAssessmentWeek ? '' : acc.imgUrl || '';
         const resolvedImgTitle = isAssessmentWeek ? '' : acc.imgTitle || '';
 
+        const expectedAuditDomain = detectLessonContextDomain(masterTitle, cleanTopic);
         const isStale =
           isAssessmentWeek
             ? (cLower.includes('vươn thở') || cLower.includes('bài thể dục') || !cLower.includes('đánh giá'))
-            : (!cLower.includes(mKey.replace(/_/g, ' ')) && !cLower.includes(mName.toLowerCase().slice(0, 8)));
+            : (isCrossTopicKnowledgeContaminated(expectedAuditDomain, row.content || '') ||
+                (!cLower.includes(mKey.replace(/_/g, ' ')) && !cLower.includes(mName.toLowerCase().slice(0, 8))));
 
         const isReviewMaster =
           !isAssessmentWeek &&
@@ -1308,7 +1314,8 @@ export function autoSyncCurriculumAndPlans(
           plan.lessonNum
         ),
         plan.grade,
-        masterTitle
+        masterTitle,
+        cleanTopic
       ),
       specialCompetencies: specialComp,
       generalCompetencies: generalComp,

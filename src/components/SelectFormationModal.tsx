@@ -40,6 +40,12 @@ import {
 import { downloadSvgAsPng } from '../utils/imageProcessing';
 import { FormationStudioModal } from './FormationStudioModal';
 import { GradeLevel, SgkImageItem } from '../types/gdtc';
+import {
+  analyzeLessonFormationContext,
+  generateAutomatedFormationDiagram,
+  matchCustomFormationsFromLibrary,
+  type FormationPhase
+} from '../utils/smartFormationEngine';
 
 interface SelectFormationModalProps {
   isOpen: boolean;
@@ -47,7 +53,27 @@ interface SelectFormationModalProps {
   targetRowIndex: number;
   onSelectFormation: (rowIndex: number, formation: FormationDiagram) => void;
   grade?: number;
+  week?: number;
+  lessonTitle?: string;
+  lessonTopic?: string;
+  rowContent?: string;
   libraryImages?: SgkImageItem[];
+}
+
+function inferModalPhaseFromRow(rowContent?: string): string {
+  const c = (rowContent || '').toLowerCase();
+  if (!c) return 'khoi_dong';
+  if (c.includes('1.1') || (c.includes('nhận lớp') && !c.includes('1.2'))) return 'khoi_dong';
+  if (c.includes('1.3') || (c.includes('trò chơi') && c.includes('khởi động'))) return 'tro_choi';
+  if (c.includes('1.2') || c.includes('khởi động')) return 'khoi_dong';
+  if (c.includes('2.1') || c.includes('khám phá') || c.includes('hình thành')) return 'tap_mau';
+  if (c.includes('3.1') || c.includes('đồng loạt')) return 'dong_loat';
+  if (c.includes('3.2') || c.includes('theo tổ') || c.includes('nhóm')) return 'to_nhom';
+  if (c.includes('3.3') || c.includes('cặp đôi')) return 'cap_doi';
+  if (c.includes('3.4') && (c.includes('thi đua') || c.includes('trình diễn'))) return 'thi_dua';
+  if (c.includes('trò chơi')) return 'tro_choi';
+  if (c.includes('4.1') || c.includes('4.2') || c.includes('hồi tĩnh') || c.includes('xuống lớp') || c.includes('vận dụng')) return 'hoi_tinh';
+  return 'dong_loat';
 }
 
 export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
@@ -56,6 +82,10 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
   targetRowIndex,
   onSelectFormation,
   grade,
+  week,
+  lessonTitle,
+  lessonTopic,
+  rowContent,
   libraryImages = []
 }) => {
   // Bỏ tab 'all' (Tất Cả) theo yêu cầu người dùng, mặc định vào Khởi Động & Nhận Lớp
@@ -84,6 +114,7 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
   
   // Row selection (Dòng 1 đến 5)
   const [selectedRow, setSelectedRow] = useState<number>(targetRowIndex >= 0 ? targetRowIndex : 2);
+  const [smartVariantOffset, setSmartVariantOffset] = useState<number>(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const importFormationsInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -91,8 +122,12 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
     if (isOpen) {
       setCustomList(getSavedCustomFormations());
       getSavedCustomFormationsAsync().then((hydrated) => setCustomList(hydrated));
+      setSmartVariantOffset(0);
       if (targetRowIndex >= 0) {
         setSelectedRow(targetRowIndex);
+      }
+      if (rowContent) {
+        setSelectedPhase(inferModalPhaseFromRow(rowContent));
       }
       if (grade && [1, 2, 3, 4, 5].includes(grade)) {
         setGradeFilter(String(grade));
@@ -100,7 +135,7 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
         setGradeFilter('all');
       }
     }
-  }, [isOpen, targetRowIndex, grade]);
+  }, [isOpen, targetRowIndex, grade, rowContent]);
 
   // Live refresh when Cloud Auto-Sync or Backup Restore updates custom formations
   useEffect(() => {
@@ -271,6 +306,42 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
     }
     return matched;
   }, [allDiagrams, customList, selectedPhase, gradeFilter, searchKeyword]);
+
+  // Smart automated lesson/movement analysis + matching custom diagram suggestion
+  const smartSuggestion = useMemo(() => {
+    const activePhase: FormationPhase =
+      selectedPhase === 'custom'
+        ? (inferModalPhaseFromRow(rowContent) as FormationPhase)
+        : (selectedPhase as FormationPhase);
+    const activeGrade =
+      ['1', '2', '3', '4', '5'].includes(gradeFilter)
+        ? Number(gradeFilter)
+        : grade || 3;
+    const effectiveWeek = week && week >= 1 ? week : 1;
+    const ctx = {
+      phase: activePhase,
+      grade: activeGrade,
+      week: effectiveWeek,
+      lessonTitle: lessonTitle || '',
+      topic: lessonTopic || '',
+      rowContent: rowContent || '',
+      preferredTheme: courtTheme
+    };
+    const analysis = analyzeLessonFormationContext(ctx);
+    const matchedCustoms = matchCustomFormationsFromLibrary(customList, ctx, analysis);
+    const autoDiagram = generateAutomatedFormationDiagram(
+      ctx,
+      analysis,
+      effectiveWeek - 1 + (activeGrade - 1) + smartVariantOffset
+    );
+    return {
+      analysis,
+      matchedCustom: matchedCustoms[0] || null,
+      matchedCustomCount: matchedCustoms.length,
+      autoDiagram,
+      effectiveWeek
+    };
+  }, [selectedPhase, gradeFilter, grade, week, lessonTitle, lessonTopic, rowContent, courtTheme, customList, smartVariantOffset]);
 
   if (!isOpen) return null;
 
@@ -579,13 +650,111 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
         </div>
 
         {/* Formation Diagrams Grid - Visual First: Ảnh lớn chiếm ưu thế, kèm ghi chú gọn gàng */}
-        <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50">
+        <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50 space-y-3.5">
+          {/* Smart Auto-Analysis & Custom Library Match Banner */}
+          <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 border border-blue-200 rounded-xl p-3 shadow-2xs">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <img
+                  src={smartSuggestion.autoDiagram.svgDataUrl}
+                  alt={smartSuggestion.autoDiagram.name}
+                  onClick={() => handleApplyFormation(smartSuggestion.autoDiagram)}
+                  className="w-36 h-20 object-contain rounded-lg bg-white border border-blue-200 shadow-2xs cursor-pointer hover:scale-[1.03] transition shrink-0"
+                  title="Nhấn để chèn ngay sơ đồ tự động phân tích theo bài học & tuần"
+                />
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md bg-blue-600 text-white">
+                      Tự động phân tích · Tuần {smartSuggestion.effectiveWeek}
+                    </span>
+                    {smartSuggestion.analysis.shortFocusLabel && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-800">
+                        {smartSuggestion.analysis.shortFocusLabel}
+                      </span>
+                    )}
+                    {smartSuggestion.matchedCustom && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+                        Khớp {smartSuggestion.matchedCustomCount} sơ đồ tự thiết kế
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {smartSuggestion.autoDiagram.name}
+                  </p>
+                  <p className="text-[11px] text-slate-600 line-clamp-1">
+                    {smartSuggestion.autoDiagram.description}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                {smartSuggestion.matchedCustom && (
+                  <button
+                    type="button"
+                    onClick={() => handleApplyFormation(smartSuggestion.matchedCustom!.diagram)}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
+                    title={`Dùng sơ đồ tự thiết kế khớp bài: ${smartSuggestion.matchedCustom.diagram.name}`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Dùng Tự Thiết Kế</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSmartVariantOffset((v) => v + 1)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Tạo phương án đội hình phù hợp khác cho bài này"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Đổi Kiểu Khác</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedToEdit(smartSuggestion.autoDiagram);
+                    setOpenStudioWithRef(false);
+                    setIsStudioOpen(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Mở sơ đồ tự tạo trong Studio để chỉnh sửa kéo-thả"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Sửa Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveCustomFormationToStorage({
+                      ...smartSuggestion.autoDiagram,
+                      id: `custom_auto_${Date.now()}`
+                    });
+                    setCustomList(getSavedCustomFormations());
+                    showToast(`💾 Đã lưu "${smartSuggestion.autoDiagram.name}" vào kho Sơ đồ tự thiết kế!`);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Lưu vào kho Sơ đồ tự thiết kế để dùng lại"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Lưu Tự Thiết Kế</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyFormation(smartSuggestion.autoDiagram)}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+                  <span>Chèn Ngay</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {filteredDiagrams.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-center p-6 bg-white rounded-xl border border-dashed border-slate-300 text-slate-500">
               <Users className="w-10 h-10 text-slate-300 mb-2" />
               <p className="font-bold text-sm text-slate-700">Chưa tìm thấy sơ đồ phù hợp trong mục này</p>
               <p className="text-xs text-slate-400 mt-1 max-w-sm">
-                Bạn có thể nhập từ khóa khác, bấm "+ Vẽ Đội Hình Mới", hoặc nhập yêu cầu để AI tự động vẽ sơ đồ cho bạn!
+                Bạn có thể nhập từ khóa khác, bấm "+ Vẽ Đội Hình Mới", hoặc dùng sơ đồ tự động phân tích ở khung phía trên!
               </p>
             </div>
           ) : (

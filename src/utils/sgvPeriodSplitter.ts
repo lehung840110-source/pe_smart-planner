@@ -428,10 +428,12 @@ const GRADE_TOPIC_FITNESS_BANK: Record<1 | 2 | 3 | 4 | 5, Record<FitnessDomainKe
 
 function detectFitnessDomain(title: string = '', topic: string = ''): FitnessDomainKey {
   const combined = `${title} ${topic}`.toLowerCase();
+  const topicLower = (topic || '').toLowerCase();
   if (/kiểm tra|đánh giá|tổng kết|tiêu chuẩn rèn luyện|ôn tập/i.test(combined)) return 'on_tap';
   if (/\bbơi\b|trong nước|trườn sấp|thành bể|đáy bể|lặn|nhịn thở/i.test(combined)) return 'boi';
   if (/bóng rổ|dẫn bóng|ném rổ|chuyền bóng|làm quen với bóng|bổ trợ với bóng/i.test(combined)) return 'bong_ro';
-  if (/bài tập thể dục|vươn thở|vặn mình|điều hoà|điều hòa|với gậy|với vòng/i.test(combined)) return 'bai_the_duc';
+  if (/chủ đề\s*3\b|tư thế\s*(?:và\s*k[ĩỹ]\s*năng\s*)?vận động cơ bản|k[ĩỹ]\s*năng\s*vận động cơ bản/i.test(topicLower)) return 'tu_the_knvd';
+  if (/bài tập thể dục|bài thể dục|vươn thở|vặn mình|điều hoà|điều hòa|với gậy|với vòng/i.test(combined)) return 'bai_the_duc';
   if (/đội hình|đội ngũ|hàng dọc|hàng ngang|vòng tròn|đứng nghiêm|đứng nghỉ|đi đều|quay các hướng/i.test(combined)) return 'doi_hinh';
   return 'tu_the_knvd';
 }
@@ -875,8 +877,8 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
       }
     }
 
-    const warmupGvCol3 = buildBalancedGdpt2018TeacherText('opening', phaseType, warmupContentCol1, sgvLesson.grade);
-    const warmupHsCol4 = buildBalancedGdpt2018StudentText('opening', phaseType, warmupContentCol1, sgvLesson.grade);
+    const warmupGvCol3 = buildBalancedGdpt2018TeacherText('opening', phaseType, warmupContentCol1, sgvLesson.grade, sgvLesson.topic);
+    const warmupHsCol4 = buildBalancedGdpt2018StudentText('opening', phaseType, warmupContentCol1, sgvLesson.grade, sgvLesson.topic);
 
     // ------------------------------------------------------------------------
     // 2. KIẾN THỨC MỚI / ÔN TẬP KỸ THUẬT (CỘT 1 CHỈ GỒM TÊN, KỸ THUẬT & MỤC ĐÍCH)
@@ -918,8 +920,8 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
     const knowledgeContentCol1 = sanitizeColumn1Content(
       `${knowledgeSectionTitle}\n${knowledgeHeading}\n${stepsCol1}`
     );
-    const knowledgeGvLines = [buildBalancedGdpt2018TeacherText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade)];
-    const knowledgeHsLines = [buildBalancedGdpt2018StudentText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade)];
+    const knowledgeGvLines = [buildBalancedGdpt2018TeacherText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade, sgvLesson.topic)];
+    const knowledgeHsLines = [buildBalancedGdpt2018StudentText('knowledge', phaseType, knowledgeContentCol1, sgvLesson.grade, sgvLesson.topic)];
 
     // ------------------------------------------------------------------------
     // 3. HOẠT ĐỘNG LUYỆN TẬP (3.1 Đồng loạt, 3.2 Tổ/nhóm & Trình diễn, 3.3 Cặp đôi)
@@ -963,12 +965,12 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
       row33Content = `3.3. Luyện tập cặp đôi & cá nhân:\n- Hoàn thiện kỹ thuật cuối bài (${allSoFarNames}) theo tiêu chí TT27.`;
     }
 
-    const row31Gv = buildBalancedGdpt2018TeacherText('practice_31', phaseType, row31Content, sgvLesson.grade);
-    const row31Hs = buildBalancedGdpt2018StudentText('practice_31', phaseType, row31Content, sgvLesson.grade);
-    const row32Gv = buildBalancedGdpt2018TeacherText('practice_32', phaseType, row32Content, sgvLesson.grade);
-    const row32Hs = buildBalancedGdpt2018StudentText('practice_32', phaseType, row32Content, sgvLesson.grade);
-    const row33Gv = buildBalancedGdpt2018TeacherText('practice_33', phaseType, row33Content, sgvLesson.grade);
-    const row33Hs = buildBalancedGdpt2018StudentText('practice_33', phaseType, row33Content, sgvLesson.grade);
+    const row31Gv = buildBalancedGdpt2018TeacherText('practice_31', phaseType, row31Content, sgvLesson.grade, sgvLesson.topic);
+    const row31Hs = buildBalancedGdpt2018StudentText('practice_31', phaseType, row31Content, sgvLesson.grade, sgvLesson.topic);
+    const row32Gv = buildBalancedGdpt2018TeacherText('practice_32', phaseType, row32Content, sgvLesson.grade, sgvLesson.topic);
+    const row32Hs = buildBalancedGdpt2018StudentText('practice_32', phaseType, row32Content, sgvLesson.grade, sgvLesson.topic);
+    const row33Gv = buildBalancedGdpt2018TeacherText('practice_33', phaseType, row33Content, sgvLesson.grade, sgvLesson.topic);
+    const row33Hs = buildBalancedGdpt2018StudentText('practice_33', phaseType, row33Content, sgvLesson.grade, sgvLesson.topic);
 
     // ------------------------------------------------------------------------
     // 4. TRÒ CHƠI VẬN ĐỘNG (3.4)
@@ -980,8 +982,8 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
 
     if (pGame?.name) {
       pgContent = formatCompactPracticeGame(pGame, phaseType, periodIndex, totalPeriods);
-      pgGv = buildBalancedGdpt2018TeacherText('practice_game', phaseType, pgContent, sgvLesson.grade);
-      pgHs = buildBalancedGdpt2018StudentText('practice_game', phaseType, pgContent, sgvLesson.grade);
+      pgGv = buildBalancedGdpt2018TeacherText('practice_game', phaseType, pgContent, sgvLesson.grade, sgvLesson.topic);
+      pgHs = buildBalancedGdpt2018StudentText('practice_game', phaseType, pgContent, sgvLesson.grade, sgvLesson.topic);
       if (phaseType === 'intro') {
         pgNote = `Phổ biến luật, làm mẫu, chơi thử & làm quen "${pGame.name}".`;
       } else if (phaseType === 'synthesis_assessment') {
@@ -1032,8 +1034,8 @@ export function buildSgvUnitPeriodPlan(sgvLesson: SgvLessonUnit): SgvPeriodSlice
       appContentCol1 = `4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n4.1. Hồi tĩnh: Thả lỏng toàn thân, hít thở sâu.\n4.2. Vận dụng (${phaseLabel}): Tiếp tục vận dụng ${focusMovementSummary} vào tự tập hằng ngày và sinh hoạt tập thể.\n4.3. Nhận xét & Xuống lớp.`;
     }
 
-    const appGvCol3 = buildBalancedGdpt2018TeacherText('application', phaseType, appContentCol1, sgvLesson.grade);
-    const appHsCol4 = buildBalancedGdpt2018StudentText('application', phaseType, appContentCol1, sgvLesson.grade);
+    const appGvCol3 = buildBalancedGdpt2018TeacherText('application', phaseType, appContentCol1, sgvLesson.grade, sgvLesson.topic);
+    const appHsCol4 = buildBalancedGdpt2018StudentText('application', phaseType, appContentCol1, sgvLesson.grade, sgvLesson.topic);
 
     return {
       unitId: sgvLesson.id,
