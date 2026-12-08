@@ -69,6 +69,36 @@ function extractBase64Data(imageInput: string): { data: string; mimeType: string
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
+app.disable('x-powered-by');
+
+// Anti-clone & anti-scraping protection middleware (blocks offline site copiers & unauthorized framing)
+const CLONER_BOT_UA_REGEX =
+  /\b(httrack|webcopier|sitesucker|teleport\s*pro|offline\s*explorer|webzip|cyotekwebcopy|website\s*extractor|blackwidow|webstripper|wget|scrapy|archiver|saveweb2zip)\b/i;
+
+app.use((req: Request, res: Response, next) => {
+  const ua = String(req.headers['user-agent'] || '');
+  if (ua && CLONER_BOT_UA_REGEX.test(ua)) {
+    res.status(403).type('text/plain; charset=utf-8').send(
+      '403 Forbidden — PE SMART PLAN 2.0 (© Lê Quốc Hưng). Nghiêm cấm sao chép hoặc tải nhân bản website trái phép.'
+    );
+    return;
+  }
+
+  // Never serve source map files publicly
+  if (req.path.endsWith('.map')) {
+    res.status(404).end();
+    return;
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    "frame-ancestors 'self' https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+  );
+  next();
+});
+
 app.get('/favicon.ico', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'image/svg+xml');
   res.setHeader('Cache-Control', 'public, max-age=86400');

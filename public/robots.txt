@@ -1,5 +1,35 @@
+# Block offline website copier & site-cloning bots
+User-agent: HTTrack
+Disallow: /
+
+User-agent: WebCopier
+Disallow: /
+
+User-agent: SiteSucker
+Disallow: /
+
+User-agent: Teleport Pro
+Disallow: /
+
+User-agent: Offline Explorer
+Disallow: /
+
+User-agent: WebZIP
+Disallow: /
+
+User-agent: CyotekWebCopy
+Disallow: /
+
+User-agent: Scrapy
+Disallow: /
+
+User-agent: Wget
+Disallow: /
+
+# Allow legitimate search engines (Google, Bing, etc.)
 User-agent: *
 Allow: /
 Disallow: /api/
 
 Sitemap: /sitemap.xml
+

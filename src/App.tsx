@@ -199,6 +199,7 @@ import {
 } from './utils/featureAccess';
 import { FeatureLockedNoticeModal } from './components/FeatureLockedNoticeModal';
 import { FreeQuotaReopenedModal } from './components/FreeQuotaReopenedModal';
+import { ContentProtectionGuard } from './components/ContentProtectionGuard';
 
 export default function App() {
   const {
@@ -5440,6 +5441,9 @@ export default function App() {
         onNavigateToFeedback={() => handleTabChange('tab-feedback')}
         onShareCopied={(msg) => showToast(msg)}
       />
+
+      {/* Global copyright, anti-copy, anti-clone & domain lock guard (auto-bypassed for Admin owner & editable fields) */}
+      <ContentProtectionGuard isAdminOwner={isAdminOwner} showToast={showToast} />
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />

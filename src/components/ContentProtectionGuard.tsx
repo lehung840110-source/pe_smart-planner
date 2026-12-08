@@ -1,0 +1,300 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ShieldAlert, ExternalLink, Lock } from 'lucide-react';
+
+interface ContentProtectionGuardProps {
+  /** Admin owner (author) automatically bypasses anti-copy / DevTools restrictions for maintenance */
+  isAdminOwner?: boolean;
+  /** Optional toast callback to display subtle copyright reminder */
+  showToast?: (msg: string) => void;
+}
+
+const OFFICIAL_PRODUCTION_URL = 'https://giaoan2018.vercel.app';
+const COPYRIGHT_NOTICE =
+  '© Bản quyền thuộc tác giả Lê Quốc Hưng — PE SMART PLAN 2.0. Nghiêm cấm sao chép hoặc nhân bản trái phép.';
+
+/**
+ * Verify whether the current hostname belongs to an authorized deployment of PE SMART PLAN 2.0
+ * (official Vercel deployment, AI Studio preview, local dev, or packaged offline desktop/PWA runtime).
+ */
+function isAuthorizedRuntimeHost(): boolean {
+  if (typeof window === 'undefined') return true;
+  const protocol = (window.location.protocol || '').toLowerCase();
+  if (protocol === 'file:' || protocol === 'app:' || protocol === 'capacitor:') {
+    return true;
+  }
+  const host = (window.location.hostname || '').toLowerCase();
+  if (!host) return true;
+
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local')
+  ) {
+    return true;
+  }
+
+  // Authorized official production & preview hosts for PE SMART PLAN 2.0
+  const allowedExact = new Set([
+    'giaoan2018.vercel.app',
+    'pe-smart-planner.vercel.app',
+    'smartplan-gdtc.vercel.app',
+    'aistudio.google.com'
+  ]);
+  if (allowedExact.has(host)) return true;
+
+  // Authorized Vercel preview deployments belonging specifically to this project
+  if (
+    (host.startsWith('giaoan2018-') ||
+      host.startsWith('pe-smart-planner-') ||
+      host.startsWith('smartplan-gdtc-')) &&
+    host.endsWith('.vercel.app')
+  ) {
+    return true;
+  }
+
+  // Authorized AI Studio Cloud Run preview hosts
+  if (
+    host.endsWith('.run.app') ||
+    host.endsWith('.aistudio.google.com') ||
+    host.endsWith('.googleusercontent.com')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Detect unauthorized third-party iframe embedding (clickjacking / mirror wrapper).
+ * Always allows official AI Studio preview iframe and same-origin embedding.
+ */
+function isUnauthorizedIframeEmbed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.self === window.top) return false;
+  } catch {
+    // Cross-origin parent frame: check referrer allowlist
+  }
+
+  const ref = (document.referrer || '').toLowerCase();
+  if (!ref) return false; // Some mobile/in-app webviews omit referrer; rely on CSP frame-ancestors
+
+  try {
+    const parentHost = new URL(ref).hostname.toLowerCase();
+    if (
+      parentHost === 'localhost' ||
+      parentHost === '127.0.0.1' ||
+      parentHost === 'giaoan2018.vercel.app' ||
+      parentHost === 'aistudio.google.com' ||
+      parentHost.endsWith('.aistudio.google.com') ||
+      parentHost.endsWith('.googleusercontent.com') ||
+      parentHost.endsWith('.run.app')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true if the target element is an editable field or explicitly marked copy-allowed
+ * so teachers can freely type, edit, and use the uppercase/lowercase toolbar without interruption.
+ */
+function isEditableOrCopyAllowedTarget(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  if (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  ) {
+    return true;
+  }
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], [data-allow-copy="true"]'
+    )
+  );
+}
+
+export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
+  isAdminOwner = false,
+  showToast
+}) => {
+  const [cloneBlockReason, setCloneBlockReason] = useState<'host' | 'iframe' | null>(null);
+  const lastWarnAtRef = useRef<number>(0);
+
+  // 1. Domain Lock + Anti-Unauthorized-Iframe Check + Console Ownership Warning
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (!isAuthorizedRuntimeHost()) {
+      setCloneBlockReason('host');
+      return;
+    }
+
+    if (isUnauthorizedIframeEmbed()) {
+      setCloneBlockReason('iframe');
+      return;
+    }
+
+    // Print clear copyright ownership warning in browser console
+    try {
+      console.log(
+        '%c⛔ DỪNG LẠI — BẢN QUYỀN PE SMART PLAN 2.0',
+        'color: #dc2626; font-size: 20px; font-weight: 800; text-shadow: 0 1px 0 #fee2e2;'
+      );
+      console.log(
+        '%cSản phẩm trí tuệ do Thầy Lê Quốc Hưng tự phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền tác giả.\nTrang chính thức: https://giaoan2018.vercel.app',
+        'color: #0f172a; font-size: 13px; font-weight: 600;'
+      );
+    } catch {
+      // ignore console errors
+    }
+  }, []);
+
+  // 2. Client-side Anti-Copy, Anti-Save-Page, Anti-Drag-Image, Anti-Right-Click & Anti-Inspect Guards
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    if (isAdminOwner) {
+      document.body.classList.remove('pe-protected-mode');
+      return;
+    }
+
+    document.body.classList.add('pe-protected-mode');
+
+    const notifyProtected = () => {
+      const now = Date.now();
+      if (now - lastWarnAtRef.current > 3500) {
+        lastWarnAtRef.current = now;
+        showToast?.(`🛡️ ${COPYRIGHT_NOTICE}`);
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (isEditableOrCopyAllowedTarget(e.target)) return;
+      e.preventDefault();
+      notifyProtected();
+    };
+
+    const handleCopyOrCut = (e: ClipboardEvent) => {
+      if (isEditableOrCopyAllowedTarget(e.target)) return;
+      e.preventDefault();
+      try {
+        e.clipboardData?.setData('text/plain', COPYRIGHT_NOTICE);
+      } catch {
+        // ignore clipboard write failure
+      }
+      notifyProtected();
+    };
+
+    const handleDragStart = (e: DragEvent) => {
+      if (isEditableOrCopyAllowedTarget(e.target)) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'IMG' || el.tagName === 'SVG' || el.tagName === 'A')) {
+        e.preventDefault();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const key = (e.key || '').toLowerCase();
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // Block F12 DevTools
+      if (e.key === 'F12') {
+        e.preventDefault();
+        notifyProtected();
+        return;
+      }
+
+      // Block DevTools shortcuts: Ctrl+Shift+I / J / C / K and Cmd+Opt+I / J / C
+      if (
+        (ctrlOrMeta && e.shiftKey && (key === 'i' || key === 'j' || key === 'c' || key === 'k')) ||
+        (e.metaKey && e.altKey && (key === 'i' || key === 'j' || key === 'c'))
+      ) {
+        e.preventDefault();
+        notifyProtected();
+        return;
+      }
+
+      // Block View Source (Ctrl+U / Cmd+U) and Save Webpage HTML Clone (Ctrl+S / Cmd+S)
+      if (ctrlOrMeta && (key === 'u' || key === 's')) {
+        e.preventDefault();
+        notifyProtected();
+        return;
+      }
+
+      // Block Ctrl+C / Ctrl+X / Ctrl+A outside editable inputs
+      if (ctrlOrMeta && !e.shiftKey && !e.altKey && (key === 'c' || key === 'x')) {
+        if (!isEditableOrCopyAllowedTarget(e.target)) {
+          e.preventDefault();
+          notifyProtected();
+        }
+      }
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu, true);
+    document.addEventListener('copy', handleCopyOrCut, true);
+    document.addEventListener('cut', handleCopyOrCut, true);
+    document.addEventListener('dragstart', handleDragStart, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+
+    return () => {
+      document.body.classList.remove('pe-protected-mode');
+      document.removeEventListener('contextmenu', handleContextMenu, true);
+      document.removeEventListener('copy', handleCopyOrCut, true);
+      document.removeEventListener('cut', handleCopyOrCut, true);
+      document.removeEventListener('dragstart', handleDragStart, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isAdminOwner, showToast]);
+
+  // 3. Unauthorized Clone / Mirror Lock Screen
+  if (cloneBlockReason) {
+    return (
+      <div className="fixed inset-0 z-[9999] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-white rounded-2xl border-2 border-rose-300 shadow-2xl overflow-hidden text-center">
+          <div className="bg-gradient-to-r from-rose-700 to-red-600 text-white px-6 py-5">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 mx-auto flex items-center justify-center mb-3">
+              <ShieldAlert className="w-7 h-7 text-amber-200" />
+            </div>
+            <h1 className="text-lg font-extrabold leading-snug">
+              Cảnh Báo Bản Quyền PE SMART PLAN 2.0
+            </h1>
+            <p className="text-xs text-rose-100 mt-1">
+              {cloneBlockReason === 'iframe'
+                ? 'Phát hiện nhúng website trái phép qua khung trang bên thứ ba'
+                : 'Tên miền hiện tại không phải trang chính thức của PE SMART PLAN 2.0'}
+            </p>
+          </div>
+          <div className="p-6 space-y-4 text-sm text-slate-700">
+            <p className="leading-relaxed">
+              Ứng dụng <strong>PE SMART PLAN 2.0</strong> là sản phẩm độc quyền do{' '}
+              <strong>Thầy Lê Quốc Hưng</strong> phát triển. Mọi hình thức sao chép, nhân bản
+              (clone) hoặc nhúng trang trái phép đều không được phép hoạt động.
+            </p>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>Địa chỉ chính thức duy nhất: <strong>giaoan2018.vercel.app</strong></span>
+            </div>
+            <a
+              href={OFFICIAL_PRODUCTION_URL}
+              rel="noopener noreferrer"
+              className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Chuyển tới trang chính thức PE SMART PLAN 2.0</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+};

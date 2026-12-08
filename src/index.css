@@ -536,6 +536,31 @@ table.table-fixed td img {
   }
 }
 
+/* Content protection mode: discourage casual text copying & image dragging while keeping inputs/editors seamless */
+body.pe-protected-mode {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.pe-protected-mode input,
+body.pe-protected-mode textarea,
+body.pe-protected-mode select,
+body.pe-protected-mode [contenteditable="true"],
+body.pe-protected-mode [contenteditable="true"] *,
+body.pe-protected-mode [data-allow-copy="true"],
+body.pe-protected-mode [data-allow-copy="true"] * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+body.pe-protected-mode img,
+body.pe-protected-mode svg {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
 /* Print optimizations for Ministry of Education standard A4 physical education lesson plans */
 @media print {
   @page {
