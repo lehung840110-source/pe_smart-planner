@@ -65,6 +65,7 @@ export interface WeeklyMasterScheduleRow {
   ppct: number;             // Tiết PPCT: 17, 18
   integrationNotes: string; // ND Tích hợp / Điều chỉnh
   equipment: string;        // ĐDDH: SGK, Tranh ảnh, video, dụng cụ TL
+  extraCells?: Record<string, string>; // Giá trị các cột tự chèn thêm trong Bảng kế hoạch tuần
 }
 
 export type ImageCategory = 'dong_tac' | 'tap_luyen' | 'tro_choi' | 'van_dung' | 'khoi_dong' | 'tro_choi_khoi_dong';

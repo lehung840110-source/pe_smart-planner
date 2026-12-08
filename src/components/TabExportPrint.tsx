@@ -40,7 +40,13 @@ import {
   ChevronDown,
   ChevronUp,
   Wrench,
-  MonitorPlay
+  MonitorPlay,
+  ArrowUpDown,
+  Scissors,
+  Undo2,
+  Redo2,
+  Copy,
+  Clipboard
 } from 'lucide-react';
 import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
 import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
@@ -92,6 +98,52 @@ import {
 import { ASSET_BINDINGS_EVENT } from '../utils/assetBindingRegistry';
 import { standardMovementsLibrary } from '../data/movementLibrary';
 import { exportWordDocument, exportCleanWordDocxFromData } from '../utils/exportUtils';
+import {
+  SCHEDULE_COL_KEYS,
+  SCHEDULE_COL_LABELS,
+  SCHEDULE_COL_COUNT,
+  DEFAULT_AUTO_MERGE_COLUMNS,
+  DEFAULT_SCHEDULE_COLUMNS,
+  ScheduleColumnDef,
+  ScheduleMergeRegion,
+  ScheduleCellStyle,
+  ScheduleCellStyleMap,
+  AutoMergeColumnOptions,
+  ScheduleRenderedCell,
+  loadSavedScheduleColumns,
+  hydrateScheduleColumnsFromDB,
+  saveScheduleColumns,
+  hasCustomScheduleColumns,
+  loadSavedScheduleMerges,
+  hasSavedScheduleMerges,
+  hydrateScheduleMergesFromDB,
+  saveScheduleMerges,
+  getScheduleCellStyleKey,
+  loadSavedScheduleCellStyles,
+  hydrateScheduleCellStylesFromDB,
+  saveScheduleCellStyles,
+  buildAutoSameGradeLessonMerges,
+  buildDefaultSessionScheduleMerges,
+  groupScheduleRowsByGradeAndLesson,
+  buildScheduleMergeGrid,
+  mergeScheduleRange,
+  unmergeScheduleAtCell,
+  unmergeScheduleInRange,
+  getRowCellRawText,
+  setRowCellRawText,
+  insertScheduleColumn,
+  deleteScheduleColumn,
+  moveScheduleRowBlock,
+  loadGlobalScheduleMergeTemplate,
+  hydrateGlobalScheduleMergeTemplateFromDB,
+  applyGlobalRowOrderToWeekRows,
+  normalizeScheduleRowsForWeek,
+  markScheduleRowOrderEdited,
+  resolveScheduleMergesForWeek,
+  setCurrentWeekMergePatternAsDefaultForAllWeeks
+} from '../utils/weeklyScheduleMerge';
+import { EditorContextMenu, EditorContextMenuState } from './EditorContextMenu';
+import { TextCaseMode, transformVietnameseTextCase } from '../utils/textCaseHelper';
 import {
   buildMasterPlanIntegrationsFromAddress,
   applyOfficialIntegrationsToLessonRows,
@@ -394,14 +446,64 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             }
             return r;
           });
-          return sanitized;
+          return normalizeScheduleRowsForWeek(w, sanitized, loadGlobalScheduleMergeTemplate());
         }
       }
     } catch (e) {
       console.error(e);
     }
-    return w === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(w);
+    const fallbackRows = w === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(w);
+    return normalizeScheduleRowsForWeek(w, fallbackRows, loadGlobalScheduleMergeTemplate());
   });
+
+  // 2b. Weekly Schedule Cell/Row/Column Merge Regions (defaults to session-aware merged pattern across all 35 weeks & synced to Word/DOCX/Print)
+  const [scheduleMerges, setScheduleMerges] = useState<ScheduleMergeRegion[]>(() => {
+    const w = initialWeek || currentMasterPlan?.week || 9;
+    return resolveScheduleMergesForWeek(w, weeklyScheduleRows, loadSavedScheduleColumns(w));
+  });
+  const [isScheduleMergeMode, setIsScheduleMergeMode] = useState<boolean>(false);
+  const [mergeSelection, setMergeSelection] = useState<{
+    startRow: number;
+    startCol: number;
+    endRow: number;
+    endCol: number;
+  } | null>(null);
+  const [isDraggingMerge, setIsDraggingMerge] = useState<boolean>(false);
+  const [autoMergeCols, setAutoMergeCols] = useState<Required<AutoMergeColumnOptions>>({
+    ...DEFAULT_AUTO_MERGE_COLUMNS
+  });
+  const [showAutoMergeOptions, setShowAutoMergeOptions] = useState<boolean>(false);
+  const [scheduleCellStyles, setScheduleCellStyles] = useState<ScheduleCellStyleMap>(() => {
+    const w = initialWeek || currentMasterPlan?.week || 9;
+    return loadSavedScheduleCellStyles(w);
+  });
+  const [scheduleColumns, setScheduleColumns] = useState<ScheduleColumnDef[]>(() => {
+    const w = initialWeek || currentMasterPlan?.week || 9;
+    return loadSavedScheduleColumns(w);
+  });
+  const [scheduleUndoStack, setScheduleUndoStack] = useState<
+    Array<{
+      rows: WeeklyMasterScheduleRow[];
+      merges: ScheduleMergeRegion[];
+      cellStyles: ScheduleCellStyleMap;
+      columns: ScheduleColumnDef[];
+    }>
+  >([]);
+  const [scheduleRedoStack, setScheduleRedoStack] = useState<
+    Array<{
+      rows: WeeklyMasterScheduleRow[];
+      merges: ScheduleMergeRegion[];
+      cellStyles: ScheduleCellStyleMap;
+      columns: ScheduleColumnDef[];
+    }>
+  >([]);
+  const [copiedScheduleCells, setCopiedScheduleCells] = useState<{
+    rows: string[][];
+    rowCount: number;
+    colCount: number;
+  } | null>(null);
+  const lastScheduleTextSnapRef = useRef<number>(0);
+  const [editorContextMenu, setEditorContextMenu] = useState<EditorContextMenuState>(null);
 
   // Upload Weekly Plan Modal State
   const [isUploadPlanModalOpen, setIsUploadPlanModalOpen] = useState<boolean>(false);
@@ -1048,6 +1150,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   // Load week schedule/dates/themes & build plans when selectedWeek or versionRefreshNonce changes
   // IMPORTANT: Never depends on currentMasterPlan/lessonRows/weeklyScheduleRows so saving in Tab 6 NEVER resets edits!
   useEffect(() => {
+    let cancelled = false;
     const weekChanged = lastAppliedWeekRef.current !== selectedWeek;
     lastAppliedWeekRef.current = selectedWeek;
 
@@ -1079,6 +1182,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
       setCustomDateRange(resolvedDateRange);
       setCustomApprovalDate(stripLocationFromApprovalDate(resolvedApprovalDate));
 
+      const activeGlobalTpl = loadGlobalScheduleMergeTemplate();
       try {
         const expectedP1 = (selectedWeek - 1) * 2 + 1;
         const expectedP2 = (selectedWeek - 1) * 2 + 2;
@@ -1093,7 +1197,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 Number(r.ppct) === expectedP1 || Number(r.ppct) === expectedP2
             );
           if (hasValidPpctForWeek) {
-            resolvedSchedule = parsed.map((r: WeeklyMasterScheduleRow) => {
+            const sanitized = parsed.map((r: WeeklyMasterScheduleRow) => {
               if (r.grade === 5 && r.lessonTitle?.toLowerCase().includes('thăng bằng')) {
                 return {
                   ...r,
@@ -1102,16 +1206,86 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               }
               return r;
             });
+            resolvedSchedule = normalizeScheduleRowsForWeek(selectedWeek, sanitized, activeGlobalTpl);
           } else {
-            resolvedSchedule = selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek);
+            resolvedSchedule = normalizeScheduleRowsForWeek(
+              selectedWeek,
+              selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek),
+              activeGlobalTpl
+            );
           }
         } else {
-          resolvedSchedule = selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek);
+          resolvedSchedule = normalizeScheduleRowsForWeek(
+            selectedWeek,
+            selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek),
+            activeGlobalTpl
+          );
         }
       } catch (e) {
-        resolvedSchedule = selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek);
+        resolvedSchedule = normalizeScheduleRowsForWeek(
+          selectedWeek,
+          selectedWeek === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(selectedWeek),
+          activeGlobalTpl
+        );
       }
+      const resolvedCols = loadSavedScheduleColumns(selectedWeek);
       setWeeklyScheduleRows(resolvedSchedule);
+      setScheduleColumns(resolvedCols);
+      setScheduleMerges(resolveScheduleMergesForWeek(selectedWeek, resolvedSchedule, resolvedCols));
+      setScheduleCellStyles(loadSavedScheduleCellStyles(selectedWeek));
+      setScheduleUndoStack([]);
+      setScheduleRedoStack([]);
+      setMergeSelection(null);
+      setEditorContextMenu(null);
+      const targetWeekForHydration = selectedWeek;
+      const scheduleRowIdSet = new Set(resolvedSchedule.map((r) => r.id));
+      hydrateScheduleMergesFromDB(targetWeekForHydration)
+        .then((dbMerges) => {
+          if (cancelled) return;
+          if (dbMerges !== null) {
+            const validDbMerges =
+              dbMerges.length === 0
+                ? []
+                : dbMerges.filter((m) => m.rowIds.some((id) => scheduleRowIdSet.has(id)));
+            if (dbMerges.length === 0 || validDbMerges.length > 0) {
+              setScheduleMerges(validDbMerges);
+              return;
+            }
+          }
+          if (!hasSavedScheduleMerges(targetWeekForHydration)) {
+            hydrateGlobalScheduleMergeTemplateFromDB()
+              .then((dbTpl) => {
+                if (cancelled || !dbTpl) return;
+                const reordered = normalizeScheduleRowsForWeek(
+                  targetWeekForHydration,
+                  resolvedSchedule,
+                  dbTpl
+                );
+                setWeeklyScheduleRows(reordered);
+                setScheduleMerges(
+                  resolveScheduleMergesForWeek(targetWeekForHydration, reordered, resolvedCols)
+                );
+              })
+              .catch(() => {});
+          }
+        })
+        .catch(() => {});
+      hydrateScheduleCellStylesFromDB(targetWeekForHydration)
+        .then((dbStyles) => {
+          if (cancelled) return;
+          if (Object.keys(dbStyles).length > 0) {
+            setScheduleCellStyles((prev) => (Object.keys(prev).length === 0 ? dbStyles : prev));
+          }
+        })
+        .catch(() => {});
+      hydrateScheduleColumnsFromDB(targetWeekForHydration)
+        .then((dbCols) => {
+          if (cancelled) return;
+          if (hasCustomScheduleColumns(dbCols)) {
+            setScheduleColumns((prev) => (!hasCustomScheduleColumns(prev) ? dbCols : prev));
+          }
+        })
+        .catch(() => {});
 
       try {
         const savedThemes = localStorage.getItem(`gdtc_themes_w${selectedWeek}`);
@@ -1154,6 +1328,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
 
     setPlansByGrade(list);
     latestPlansRef.current = list;
+    return () => {
+      cancelled = true;
+    };
   }, [selectedWeek, versionRefreshNonce]);
 
   const [bindingRevision, setBindingRevision] = useState(0);
@@ -1510,11 +1687,1027 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
     recordHistory(newPlans);
   };
 
-  // Schedule row change
-  const handleScheduleRowChange = (rowId: string, field: keyof WeeklyMasterScheduleRow, value: any) => {
-    setWeeklyScheduleRows((prev) =>
-      prev.map((r) => (r.id === rowId ? { ...r, [field]: value } : r))
+  // Persist helpers for Weekly Schedule Table
+  const persistScheduleRows = (rows: WeeklyMasterScheduleRow[]) => {
+    safeLocalStorageSet(`gdtc_schedule_w${selectedWeek}`, JSON.stringify(rows));
+    markScheduleRowOrderEdited(selectedWeek);
+    setAppStateDB(`gdtc_schedule_w${selectedWeek}`, rows).catch(() => {});
+  };
+
+  // Persist schedule merge updates per week
+  const updateScheduleMerges = (next: ScheduleMergeRegion[]) => {
+    setScheduleMerges(next);
+    saveScheduleMerges(selectedWeek, next);
+  };
+
+  // Persist schedule dynamic column schema per week
+  const updateScheduleColumns = (next: ScheduleColumnDef[]) => {
+    setScheduleColumns(next);
+    saveScheduleColumns(selectedWeek, next);
+  };
+
+  // Persist per-cell formatting overrides per week
+  const updateScheduleCellStyles = (next: ScheduleCellStyleMap) => {
+    setScheduleCellStyles(next);
+    saveScheduleCellStyles(selectedWeek, next);
+  };
+
+  // Atomic Undo / Redo snapshot management for Weekly Schedule Table (rows + merges + cellStyles + columns)
+  const createScheduleSnapshot = () => ({
+    rows: weeklyScheduleRows.map((r) => ({
+      ...r,
+      ...(r.extraCells ? { extraCells: { ...r.extraCells } } : {})
+    })),
+    merges: scheduleMerges.map((m) => ({ ...m, rowIds: [...m.rowIds] })),
+    cellStyles: Object.fromEntries(
+      Object.entries(scheduleCellStyles).map(([k, v]) => [k, { ...v }])
+    ) as ScheduleCellStyleMap,
+    columns: scheduleColumns.map((c) => ({ ...c }))
+  });
+
+  const pushScheduleSnapshot = () => {
+    const snap = createScheduleSnapshot();
+    setScheduleUndoStack((prev) => [...prev.slice(-39), snap]);
+    setScheduleRedoStack([]);
+  };
+
+  const pushDebouncedScheduleTextSnapshot = () => {
+    const now = Date.now();
+    if (now - lastScheduleTextSnapRef.current > 1200) {
+      pushScheduleSnapshot();
+      lastScheduleTextSnapRef.current = now;
+    }
+  };
+
+  const applyScheduleSnapshot = (snap: {
+    rows: WeeklyMasterScheduleRow[];
+    merges: ScheduleMergeRegion[];
+    cellStyles: ScheduleCellStyleMap;
+    columns: ScheduleColumnDef[];
+  }) => {
+    setWeeklyScheduleRows(snap.rows);
+    persistScheduleRows(snap.rows);
+    updateScheduleMerges(snap.merges);
+    updateScheduleCellStyles(snap.cellStyles);
+    updateScheduleColumns(snap.columns);
+    setMergeSelection(null);
+    setEditorContextMenu(null);
+  };
+
+  const handleUndoSchedule = () => {
+    if (scheduleUndoStack.length === 0) return;
+    const prevSnap = scheduleUndoStack[scheduleUndoStack.length - 1];
+    const currentSnap = createScheduleSnapshot();
+    setScheduleUndoStack((stack) => stack.slice(0, -1));
+    setScheduleRedoStack((stack) => [...stack.slice(-39), currentSnap]);
+    applyScheduleSnapshot(prevSnap);
+    showToast('↩️ Đã hoàn tác thao tác bảng kế hoạch tuần (Undo).');
+  };
+
+  const handleRedoSchedule = () => {
+    if (scheduleRedoStack.length === 0) return;
+    const nextSnap = scheduleRedoStack[scheduleRedoStack.length - 1];
+    const currentSnap = createScheduleSnapshot();
+    setScheduleRedoStack((stack) => stack.slice(0, -1));
+    setScheduleUndoStack((stack) => [...stack.slice(-39), currentSnap]);
+    applyScheduleSnapshot(nextSnap);
+    showToast('↪️ Đã làm lại thao tác bảng kế hoạch tuần (Redo).');
+  };
+
+  // Global mouseup listener to end drag-selection smoothly
+  useEffect(() => {
+    if (!isDraggingMerge) return;
+    const handleMouseUp = () => setIsDraggingMerge(false);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => window.removeEventListener('mouseup', handleMouseUp);
+  }, [isDraggingMerge]);
+
+  // Smart Move: moves a single row OR selected multi-row block up/down, jumping cleanly over neighboring merged blocks without breaking them!
+  const handleMoveScheduleRow = (rowId: string, direction: -1 | 1) => {
+    const bounds = getNormalizedSelectionBounds();
+    let targetRowIds: string[] = [rowId];
+    let keepFullColSpan: { startCol: number; endCol: number } | null = null;
+
+    if (bounds) {
+      const selectedVisRows = filteredWeeklyScheduleRows.slice(bounds.minR, bounds.maxR + 1);
+      if (selectedVisRows.some((r) => r.id === rowId)) {
+        targetRowIds = selectedVisRows.map((r) => r.id);
+        keepFullColSpan = { startCol: bounds.minC, endCol: bounds.maxC };
+      }
+    }
+
+    const masterIndices = targetRowIds
+      .map((id) => weeklyScheduleRows.findIndex((r) => r.id === id))
+      .filter((i) => i >= 0)
+      .sort((a, b) => a - b);
+
+    if (masterIndices.length === 0) return;
+    const startIdx = masterIndices[0];
+    const endIdx = masterIndices[masterIndices.length - 1];
+
+    const moved = moveScheduleRowBlock(
+      weeklyScheduleRows,
+      scheduleMerges,
+      startIdx,
+      endIdx,
+      direction
     );
+    if (!moved) {
+      showToast(direction === -1 ? 'Dòng đang ở vị trí trên cùng.' : 'Dòng đang ở vị trí dưới cùng.');
+      return;
+    }
+
+    pushScheduleSnapshot();
+    setWeeklyScheduleRows(moved.rows);
+    persistScheduleRows(moved.rows);
+
+    // Keep visual selection tracking the moved row(s) cleanly
+    const nextVisibleRows =
+      selectedBundleGrades.length === 5
+        ? moved.rows
+        : moved.rows.filter((r) => selectedBundleGrades.includes(r.grade));
+    const movedSet = new Set(targetRowIds);
+    const visIndices: number[] = [];
+    nextVisibleRows.forEach((r, idx) => {
+      if (movedSet.has(r.id)) visIndices.push(idx);
+    });
+    if (visIndices.length > 0) {
+      const colStart = keepFullColSpan ? keepFullColSpan.startCol : 0;
+      const colEnd = keepFullColSpan ? keepFullColSpan.endCol : Math.max(0, scheduleColumns.length - 1);
+      setMergeSelection({
+        startRow: visIndices[0],
+        startCol: colStart,
+        endRow: visIndices[visIndices.length - 1],
+        endCol: colEnd
+      });
+    }
+
+    if (moved.jumpedBlockSize > 1) {
+      showToast(
+        direction === -1
+          ? `⬆️ Đã chuyển lên vượt qua khối gộp ${moved.jumpedBlockSize} dòng mà không làm vỡ ô gộp!`
+          : `⬇️ Đã chuyển xuống vượt qua khối gộp ${moved.jumpedBlockSize} dòng mà không làm vỡ ô gộp!`
+      );
+    } else {
+      showToast(direction === -1 ? '⬆️ Đã di chuyển dòng lên trên.' : '⬇️ Đã di chuyển dòng xuống dưới.');
+    }
+  };
+
+  const handleMoveSelectedScheduleRows = (direction: -1 | 1) => {
+    const bounds = getNormalizedSelectionBounds();
+    if (!bounds) return;
+    const anchorRow = filteredWeeklyScheduleRows[bounds.minR];
+    if (!anchorRow) return;
+    handleMoveScheduleRow(anchorRow.id, direction);
+  };
+
+  const handleSelectEntireScheduleRow = (rIdx: number) => {
+    if (rIdx < 0 || rIdx >= filteredWeeklyScheduleRows.length) return;
+    setMergeSelection({
+      startRow: rIdx,
+      startCol: 0,
+      endRow: rIdx,
+      endCol: Math.max(0, scheduleColumns.length - 1)
+    });
+    const row = filteredWeeklyScheduleRows[rIdx];
+    showToast(`✅ Đã chọn cả hàng "${row?.dayOfWeek || ''} · ${row?.className || `Dòng ${rIdx + 1}`}" (có thể đưa lên/xuống hoặc sao chép).`);
+  };
+
+  const handleCopyScheduleSelection = () => {
+    const bounds = getNormalizedSelectionBounds();
+    const targetBounds =
+      bounds ||
+      (editorContextMenu?.kind === 'schedule_table'
+        ? {
+            minR: editorContextMenu.rowIndex,
+            maxR: editorContextMenu.rowIndex,
+            minC: editorContextMenu.colIndex,
+            maxC: editorContextMenu.colIndex,
+            rowCount: 1,
+            colCount: 1
+          }
+        : null);
+    if (!targetBounds) return;
+
+    const matrix: string[][] = [];
+    for (let r = targetBounds.minR; r <= targetBounds.maxR; r++) {
+      const row = filteredWeeklyScheduleRows[r];
+      if (!row) continue;
+      const line: string[] = [];
+      for (let c = targetBounds.minC; c <= targetBounds.maxC; c++) {
+        const cell = scheduleMergeGrid[r]?.[c];
+        if (cell && !cell.hidden && cell.colSpan > 1 && cell.region && cell.region.mergedText !== undefined) {
+          line.push(cell.region.mergedText);
+        } else {
+          line.push(getRowCellRawText(row, c, scheduleColumns));
+        }
+      }
+      matrix.push(line);
+    }
+    if (matrix.length === 0) return;
+
+    const rowCount = matrix.length;
+    const colCount = matrix[0]?.length || 1;
+    setCopiedScheduleCells({ rows: matrix, rowCount, colCount });
+
+    const tsv = matrix
+      .map((line) => line.map((v) => v.replace(/\r?\n/g, ' ')).join('\t'))
+      .join('\n');
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(tsv).catch(() => {});
+    }
+    showToast(`📋 Đã sao chép ${rowCount} dòng × ${colCount} cột (dùng Ctrl+V hoặc Chuột phải → Dán).`);
+  };
+
+  const handlePasteScheduleAtSelection = async () => {
+    const bounds = getNormalizedSelectionBounds();
+    const targetBounds =
+      bounds ||
+      (editorContextMenu?.kind === 'schedule_table'
+        ? {
+            minR: editorContextMenu.rowIndex,
+            maxR: editorContextMenu.rowIndex,
+            minC: editorContextMenu.colIndex,
+            maxC: editorContextMenu.colIndex
+          }
+        : null);
+    if (!targetBounds) return;
+
+    let matrix = copiedScheduleCells?.rows || null;
+    if (!matrix && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+      try {
+        const clipText = await navigator.clipboard.readText();
+        if (clipText && clipText.trim()) {
+          matrix = clipText
+            .replace(/\r\n/g, '\n')
+            .split('\n')
+            .filter((line, idx, arr) => !(idx === arr.length - 1 && line === ''))
+            .map((line) => line.split('\t'));
+        }
+      } catch {
+        // Clipboard read blocked by browser permission -> fallback to internal buffer
+      }
+    }
+
+    if (!matrix || matrix.length === 0) {
+      showToast('Chưa có nội dung đã sao chép. Hãy chọn ô hoặc hàng rồi bấm Sao chép (Ctrl+C) trước.');
+      return;
+    }
+
+    pushScheduleSnapshot();
+    const rowUpdateMap = new Map<string, WeeklyMasterScheduleRow>();
+    const maxCols = scheduleColumns.length;
+
+    // If pasting a single cell into a multi-cell selection, fill every cell in the selection!
+    const isSingleSource = matrix.length === 1 && matrix[0].length === 1;
+    const pasteRows = isSingleSource
+      ? Math.max(1, targetBounds.maxR - targetBounds.minR + 1)
+      : matrix.length;
+    const pasteCols = isSingleSource
+      ? Math.max(1, targetBounds.maxC - targetBounds.minC + 1)
+      : matrix[0].length;
+
+    for (let dr = 0; dr < pasteRows; dr++) {
+      const destRow = filteredWeeklyScheduleRows[targetBounds.minR + dr];
+      if (!destRow) break;
+      let working = rowUpdateMap.get(destRow.id) || destRow;
+      for (let dc = 0; dc < pasteCols; dc++) {
+        const destCol = targetBounds.minC + dc;
+        if (destCol >= maxCols) break;
+        const val = isSingleSource ? matrix[0][0] : (matrix[dr]?.[dc] ?? '');
+        working = setRowCellRawText(working, destCol, val, scheduleColumns);
+      }
+      rowUpdateMap.set(destRow.id, working);
+    }
+
+    if (rowUpdateMap.size === 0) return;
+
+    const updatedRows = weeklyScheduleRows.map((r) => rowUpdateMap.get(r.id) || r);
+    setWeeklyScheduleRows(updatedRows);
+    persistScheduleRows(updatedRows);
+    showToast(`📋 Đã dán nội dung vào ${rowUpdateMap.size} dòng (bấm Ctrl+Z nếu muốn hoàn tác).`);
+  };
+
+  const handleInsertScheduleColumn = (insertAtIndex: number, label?: string) => {
+    const res = insertScheduleColumn(
+      scheduleColumns,
+      scheduleMerges,
+      scheduleCellStyles,
+      insertAtIndex,
+      label
+    );
+    if (!res) {
+      showToast('Bảng kế hoạch tuần hỗ trợ tối đa 14 cột để đảm bảo vừa khổ giấy A4.');
+      return;
+    }
+    pushScheduleSnapshot();
+    updateScheduleColumns(res.columns);
+    updateScheduleMerges(res.merges);
+    updateScheduleCellStyles(res.styles);
+    setMergeSelection(null);
+    if (!isEditMode) setIsEditMode(true);
+    showToast(`➕ Đã chèn cột mới "${res.newCol.label}" (đồng bộ In A4 & Xuất Word/DOCX).`);
+  };
+
+  const handleDeleteScheduleColumn = (colIndex: number) => {
+    const target = scheduleColumns[colIndex];
+    if (!target || target.isBuiltIn) {
+      showToast('7 cột chuẩn kế hoạch tuần được bảo vệ cố định; chỉ có thể xóa các cột tự thêm.');
+      return;
+    }
+    const res = deleteScheduleColumn(scheduleColumns, scheduleMerges, scheduleCellStyles, colIndex);
+    if (!res) return;
+    pushScheduleSnapshot();
+    updateScheduleColumns(res.columns);
+    updateScheduleMerges(res.merges);
+    updateScheduleCellStyles(res.styles);
+    setMergeSelection(null);
+    showToast(`🗑️ Đã xóa cột "${target.label}".`);
+  };
+
+  const handleRenameScheduleColumn = (colIndex: number, nextLabel: string) => {
+    pushDebouncedScheduleTextSnapshot();
+    const nextCols = scheduleColumns.map((c, idx) =>
+      idx === colIndex ? { ...c, label: nextLabel } : c
+    );
+    updateScheduleColumns(nextCols);
+  };
+
+  const handleDuplicateScheduleRow = (rowId: string) => {
+    pushScheduleSnapshot();
+    setWeeklyScheduleRows((prev) => {
+      const idx = prev.findIndex((r) => r.id === rowId);
+      if (idx < 0) return prev;
+      const src = prev[idx];
+      const clone: WeeklyMasterScheduleRow = {
+        ...src,
+        ...(src.extraCells ? { extraCells: { ...src.extraCells } } : {}),
+        id: `row_${selectedWeek}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        period: Math.min(8, (Number(src.period) || 1) + 1)
+      };
+      const copy = [...prev];
+      copy.splice(idx + 1, 0, clone);
+      persistScheduleRows(copy);
+      return copy;
+    });
+    showToast('➕ Đã thêm 1 dòng tiết mới ngay phía dưới (cùng khối & bài học).');
+  };
+
+  const handleDeleteScheduleRow = (rowId: string) => {
+    if (weeklyScheduleRows.length <= 1) {
+      showToast('Bảng kế hoạch tuần cần giữ tối thiểu 1 dòng.');
+      return;
+    }
+    pushScheduleSnapshot();
+    setWeeklyScheduleRows((prev) => {
+      const copy = prev.filter((r) => r.id !== rowId);
+      persistScheduleRows(copy);
+      return copy;
+    });
+    const prunedMerges = scheduleMerges
+      .map((m) => ({
+        ...m,
+        rowIds: m.rowIds.filter((id) => id !== rowId),
+        startRowId: m.rowIds.find((id) => id !== rowId) || m.startRowId
+      }))
+      .filter((m) => m.rowIds.length > 1 || (m.rowIds.length === 1 && m.colSpan > 1));
+    updateScheduleMerges(prunedMerges);
+    setMergeSelection(null);
+    showToast('🗑️ Đã xóa dòng khỏi bảng kế hoạch tuần (bấm Ctrl+Z để khôi phục nếu cần).');
+  };
+
+  // Sync edits on merged or single cells across BOTH built-in and custom columns
+  const handleMergedScheduleCellChange = (
+    cell: ScheduleRenderedCell,
+    row: WeeklyMasterScheduleRow,
+    colIndex: number,
+    value: string | number
+  ) => {
+    pushDebouncedScheduleTextSnapshot();
+    if (cell.colSpan > 1 && cell.region) {
+      const regionId = cell.region.id;
+      const nextMerges = scheduleMerges.map((m) =>
+        m.id === regionId ? { ...m, mergedText: String(value ?? '') } : m
+      );
+      updateScheduleMerges(nextMerges);
+      return;
+    }
+    if (cell.rowSpan > 1 && cell.region) {
+      const coveredSet = new Set(cell.region.rowIds);
+      setWeeklyScheduleRows((prev) => {
+        const updated = prev.map((r) =>
+          coveredSet.has(r.id) ? setRowCellRawText(r, colIndex, String(value ?? ''), scheduleColumns) : r
+        );
+        persistScheduleRows(updated);
+        return updated;
+      });
+      return;
+    }
+    setWeeklyScheduleRows((prev) => {
+      const updated = prev.map((r) =>
+        r.id === row.id ? setRowCellRawText(r, colIndex, String(value ?? ''), scheduleColumns) : r
+      );
+      persistScheduleRows(updated);
+      return updated;
+    });
+  };
+
+  // 1-click Auto-Merge consecutive rows of the SAME GRADE teaching the SAME LESSON per session (Thứ – Buổi)
+  const handleAutoMergeSameGradeLesson = () => {
+    const autoRegions = buildDefaultSessionScheduleMerges(
+      filteredWeeklyScheduleRows,
+      autoMergeCols,
+      scheduleColumns
+    );
+    if (autoRegions.length === 0) {
+      showToast(
+        'Chưa thấy các dòng liền kề cùng khối & chung bài học. Hãy bấm "Xếp nhóm khối & Gộp" để gom các lớp cùng khối lại gần nhau trước!'
+      );
+      return;
+    }
+    pushScheduleSnapshot();
+    updateScheduleMerges(autoRegions);
+    setMergeSelection(null);
+    showToast(
+      `✨ Đã tự động gộp ${autoRegions.length} vùng ô chuẩn theo buổi & khối lớp (đồng bộ khi In A4 & Xuất Word/DOCX)!`
+    );
+  };
+
+  // Save current week's exact row order + merge layout as the global default template for ALL remaining weeks (Tuần 1–35)
+  const handleApplyMergePatternToAllWeeks = () => {
+    setCurrentWeekMergePatternAsDefaultForAllWeeks(
+      selectedWeek,
+      weeklyScheduleRows,
+      scheduleMerges
+    );
+    showToast(
+      `⭐ Đã đặt mẫu gộp & thứ tự dòng của Tuần ${selectedWeek} làm mặc định cho tất cả các tuần còn lại (Tuần 1–35) — tự động áp dụng khi mở tuần mới, In A4 & Xuất Word/DOCX!`
+    );
+  };
+
+  // 1-click Group rows by Grade + Lesson consecutively, then Auto-Merge
+  const handleGroupByGradeAndAutoMerge = () => {
+    pushScheduleSnapshot();
+    const grouped = groupScheduleRowsByGradeAndLesson(weeklyScheduleRows);
+    setWeeklyScheduleRows(grouped);
+    persistScheduleRows(grouped);
+
+    const visibleGrouped =
+      selectedBundleGrades.length === 5
+        ? grouped
+        : grouped.filter((r) => selectedBundleGrades.includes(r.grade));
+    const autoRegions = buildAutoSameGradeLessonMerges(
+      visibleGrouped,
+      autoMergeCols,
+      scheduleColumns
+    );
+    updateScheduleMerges(autoRegions);
+    setMergeSelection(null);
+    showToast(
+      `✨ Đã gom nhóm các lớp cùng khối – chung bài học liền kề và tự động gộp ${autoRegions.length} vùng ô!`
+    );
+  };
+
+  // Interactive cell selection (supports left-click drag/2-tap in Merge Mode OR Shift+Click anytime; ignores right-click so context menu preserves selection!)
+  const handleScheduleCellMouseDown = (
+    rIdx: number,
+    cIdx: number,
+    cell: ScheduleRenderedCell,
+    e: React.MouseEvent
+  ) => {
+    // Only handle primary left mouse button (preserve multi-cell selection on right-click!)
+    if (e.button !== 0) return;
+
+    const canSelectHere = isScheduleMergeMode || e.shiftKey;
+    if (!canSelectHere) return;
+
+    // Allow clicking inside an input/textarea if in edit mode (unless holding Shift to extend cell selection)
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (!e.shiftKey && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON')) return;
+
+    const cellEndR = rIdx + cell.rowSpan - 1;
+    const cellEndC = cIdx + cell.colSpan - 1;
+
+    if (e.shiftKey && mergeSelection) {
+      e.preventDefault();
+      setMergeSelection({
+        startRow: Math.min(mergeSelection.startRow, rIdx),
+        startCol: Math.min(mergeSelection.startCol, cIdx),
+        endRow: Math.max(mergeSelection.endRow, cellEndR),
+        endCol: Math.max(mergeSelection.endCol, cellEndC)
+      });
+      return;
+    }
+
+    // 2-tap range selection: if currently a single cell is selected and user taps another cell, expand to rectangle
+    if (
+      mergeSelection &&
+      mergeSelection.startRow === mergeSelection.endRow &&
+      mergeSelection.startCol === mergeSelection.endCol &&
+      (mergeSelection.startRow !== rIdx || mergeSelection.startCol !== cIdx)
+    ) {
+      setMergeSelection({
+        startRow: Math.min(mergeSelection.startRow, rIdx),
+        startCol: Math.min(mergeSelection.startCol, cIdx),
+        endRow: Math.max(mergeSelection.endRow, cellEndR),
+        endCol: Math.max(mergeSelection.endCol, cellEndC)
+      });
+      return;
+    }
+
+    setMergeSelection({
+      startRow: rIdx,
+      startCol: cIdx,
+      endRow: cellEndR,
+      endCol: cellEndC
+    });
+    setIsDraggingMerge(true);
+  };
+
+  const handleScheduleCellMouseEnter = (rIdx: number, cIdx: number, cell: ScheduleRenderedCell) => {
+    if (!isScheduleMergeMode || !isDraggingMerge) return;
+    const cellEndR = rIdx + cell.rowSpan - 1;
+    const cellEndC = cIdx + cell.colSpan - 1;
+    setMergeSelection((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        endRow: rIdx >= prev.startRow ? cellEndR : rIdx,
+        endCol: cIdx >= prev.startCol ? cellEndC : cIdx
+      };
+    });
+  };
+
+  const getNormalizedSelectionBounds = () => {
+    if (!mergeSelection) return null;
+    const minR = Math.min(mergeSelection.startRow, mergeSelection.endRow);
+    const maxR = Math.max(mergeSelection.startRow, mergeSelection.endRow);
+    const minC = Math.min(mergeSelection.startCol, mergeSelection.endCol);
+    const maxC = Math.max(mergeSelection.startCol, mergeSelection.endCol);
+    return {
+      minR,
+      maxR,
+      minC,
+      maxC,
+      rowCount: maxR - minR + 1,
+      colCount: maxC - minC + 1
+    };
+  };
+
+  const handleMergeSelectedCells = () => {
+    const bounds = getNormalizedSelectionBounds();
+    if (!bounds || (bounds.rowCount === 1 && bounds.colCount === 1)) {
+      showToast('Hãy chọn ít nhất 2 ô liền kề (theo dòng, theo cột hoặc cả khối) để gộp.');
+      return;
+    }
+    pushScheduleSnapshot();
+    const next = mergeScheduleRange(
+      filteredWeeklyScheduleRows,
+      scheduleMerges,
+      bounds.minR,
+      bounds.minC,
+      bounds.maxR,
+      bounds.maxC,
+      scheduleColumns
+    );
+    updateScheduleMerges(next);
+    setMergeSelection(null);
+    const colStartLabel = scheduleColumns[bounds.minC]?.label || SCHEDULE_COL_LABELS[bounds.minC] || '';
+    const colEndLabel = scheduleColumns[bounds.maxC]?.label || SCHEDULE_COL_LABELS[bounds.maxC] || '';
+    showToast(
+      `✅ Đã gộp vùng ${bounds.rowCount} dòng × ${bounds.colCount} cột (${colStartLabel}${bounds.colCount > 1 ? ` → ${colEndLabel}` : ''}).`
+    );
+  };
+
+  const handleUnmergeSelectedCells = () => {
+    const bounds = getNormalizedSelectionBounds();
+    if (!bounds) {
+      showToast('Hãy chạm chọn ô đã gộp cần tách.');
+      return;
+    }
+    const next = unmergeScheduleInRange(
+      filteredWeeklyScheduleRows,
+      scheduleMerges,
+      bounds.minR,
+      bounds.minC,
+      bounds.maxR,
+      bounds.maxC,
+      scheduleColumns.length
+    );
+    if (next.length === scheduleMerges.length) {
+      showToast('Vùng đang chọn chưa có ô nào được gộp.');
+      return;
+    }
+    pushScheduleSnapshot();
+    updateScheduleMerges(next);
+    setMergeSelection(null);
+    showToast('✂️ Đã tách các ô gộp trong vùng đã chọn.');
+  };
+
+  const handleUnmergeAllScheduleCells = () => {
+    if (scheduleMerges.length === 0) return;
+    pushScheduleSnapshot();
+    updateScheduleMerges([]);
+    setMergeSelection(null);
+    showToast('🔄 Đã tách toàn bộ các ô gộp về dạng bảng gốc.');
+  };
+
+  const handleInsertScheduleRowAt = (rowId: string, position: 'above' | 'below') => {
+    pushScheduleSnapshot();
+    setWeeklyScheduleRows((prev) => {
+      const idx = prev.findIndex((r) => r.id === rowId);
+      if (idx < 0) return prev;
+      const src = prev[idx];
+      const clone: WeeklyMasterScheduleRow = {
+        ...src,
+        ...(src.extraCells ? { extraCells: { ...src.extraCells } } : {}),
+        id: `row_${selectedWeek}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        period: position === 'below' ? Math.min(8, (Number(src.period) || 1) + 1) : Math.max(1, (Number(src.period) || 1) - 1)
+      };
+      const copy = [...prev];
+      copy.splice(position === 'above' ? idx : idx + 1, 0, clone);
+      persistScheduleRows(copy);
+      return copy;
+    });
+    showToast(position === 'above' ? '➕ Đã chèn 1 dòng mới phía trên.' : '➕ Đã chèn 1 dòng mới phía dưới.');
+  };
+
+  const handleQuickMergeDown = (rIdx: number, cIdx: number) => {
+    const cell = scheduleMergeGrid[rIdx]?.[cIdx];
+    if (!cell) return;
+    const nextRowIdx = rIdx + cell.rowSpan;
+    if (nextRowIdx >= filteredWeeklyScheduleRows.length) return;
+    const belowCell = scheduleMergeGrid[nextRowIdx]?.[cIdx];
+    const targetEndR = belowCell && !belowCell.hidden ? nextRowIdx + belowCell.rowSpan - 1 : nextRowIdx;
+    const targetEndC = cIdx + cell.colSpan - 1;
+    pushScheduleSnapshot();
+    const next = mergeScheduleRange(
+      filteredWeeklyScheduleRows,
+      scheduleMerges,
+      rIdx,
+      cIdx,
+      targetEndR,
+      targetEndC,
+      scheduleColumns
+    );
+    updateScheduleMerges(next);
+    setMergeSelection(null);
+    showToast(`✅ Đã gộp ô "${scheduleColumns[cIdx]?.label || SCHEDULE_COL_LABELS[cIdx] || ''}" xuống dòng phía dưới.`);
+  };
+
+  const handleQuickMergeRight = (rIdx: number, cIdx: number) => {
+    const cell = scheduleMergeGrid[rIdx]?.[cIdx];
+    if (!cell) return;
+    const nextColIdx = cIdx + cell.colSpan;
+    if (nextColIdx >= scheduleColumns.length) return;
+    const rightCell = scheduleMergeGrid[rIdx]?.[nextColIdx];
+    const targetEndC = rightCell && !rightCell.hidden ? nextColIdx + rightCell.colSpan - 1 : nextColIdx;
+    const targetEndR = rIdx + cell.rowSpan - 1;
+    pushScheduleSnapshot();
+    const next = mergeScheduleRange(
+      filteredWeeklyScheduleRows,
+      scheduleMerges,
+      rIdx,
+      cIdx,
+      targetEndR,
+      targetEndC,
+      scheduleColumns
+    );
+    updateScheduleMerges(next);
+    setMergeSelection(null);
+    showToast(
+      `✅ Đã gộp ngang cột "${scheduleColumns[cIdx]?.label || ''}" → "${scheduleColumns[targetEndC]?.label || ''}".`
+    );
+  };
+
+  const handleApplyCellStyleToSelection = (patch: Partial<ScheduleCellStyle>) => {
+    const bounds = getNormalizedSelectionBounds();
+    const targetBounds =
+      bounds ||
+      (editorContextMenu?.kind === 'schedule_table'
+        ? {
+            minR: editorContextMenu.rowIndex,
+            maxR: editorContextMenu.rowIndex,
+            minC: editorContextMenu.colIndex,
+            maxC: editorContextMenu.colIndex
+          }
+        : null);
+    if (!targetBounds) return;
+
+    pushScheduleSnapshot();
+    const next: ScheduleCellStyleMap = { ...scheduleCellStyles };
+    for (let r = targetBounds.minR; r <= targetBounds.maxR; r++) {
+      const row = filteredWeeklyScheduleRows[r];
+      if (!row) continue;
+      for (let c = targetBounds.minC; c <= targetBounds.maxC; c++) {
+        const key = getScheduleCellStyleKey(row.id, c);
+        const mergedStyle: ScheduleCellStyle = { ...(next[key] || {}), ...patch };
+        if (patch.bgColor === undefined && 'bgColor' in patch) {
+          delete mergedStyle.bgColor;
+        }
+        next[key] = mergedStyle;
+      }
+    }
+    updateScheduleCellStyles(next);
+    // Keep context menu active toggles visually in sync while menu stays open!
+    setEditorContextMenu((prev) => {
+      if (!prev || prev.kind !== 'schedule_table') return prev;
+      const updatedStyle: ScheduleCellStyle = { ...prev.currentStyle, ...patch };
+      if (patch.bgColor === undefined && 'bgColor' in patch) {
+        delete updatedStyle.bgColor;
+      }
+      return { ...prev, currentStyle: updatedStyle };
+    });
+  };
+
+  const handleClearCellStyleOnSelection = () => {
+    const bounds = getNormalizedSelectionBounds();
+    const targetBounds =
+      bounds ||
+      (editorContextMenu?.kind === 'schedule_table'
+        ? {
+            minR: editorContextMenu.rowIndex,
+            maxR: editorContextMenu.rowIndex,
+            minC: editorContextMenu.colIndex,
+            maxC: editorContextMenu.colIndex
+          }
+        : null);
+    if (!targetBounds) return;
+
+    pushScheduleSnapshot();
+    const next: ScheduleCellStyleMap = { ...scheduleCellStyles };
+    for (let r = targetBounds.minR; r <= targetBounds.maxR; r++) {
+      const row = filteredWeeklyScheduleRows[r];
+      if (!row) continue;
+      for (let c = targetBounds.minC; c <= targetBounds.maxC; c++) {
+        delete next[getScheduleCellStyleKey(row.id, c)];
+      }
+    }
+    updateScheduleCellStyles(next);
+    showToast('🧹 Đã đưa định dạng ô về mặc định.');
+  };
+
+  const handleApplyScheduleTextCase = (mode: TextCaseMode) => {
+    const bounds = getNormalizedSelectionBounds();
+    const targetBounds =
+      bounds ||
+      (editorContextMenu?.kind === 'schedule_table'
+        ? {
+            minR: editorContextMenu.rowIndex,
+            maxR: editorContextMenu.rowIndex,
+            minC: editorContextMenu.colIndex,
+            maxC: editorContextMenu.colIndex
+          }
+        : null);
+    if (!targetBounds) return;
+
+    const touchedRowIds = new Set<string>();
+    const touchedCols = new Set<number>();
+    for (let r = targetBounds.minR; r <= targetBounds.maxR; r++) {
+      const row = filteredWeeklyScheduleRows[r];
+      if (row) touchedRowIds.add(row.id);
+    }
+    for (let c = targetBounds.minC; c <= targetBounds.maxC; c++) {
+      const col = scheduleColumns[c];
+      // Skip numeric-only columns (Tiết, PPCT)
+      if (col?.builtInKey !== 'period' && col?.builtInKey !== 'ppct') {
+        touchedCols.add(c);
+      }
+    }
+
+    pushScheduleSnapshot();
+    if (touchedCols.size > 0) {
+      setWeeklyScheduleRows((prev) => {
+        const updated = prev.map((row) => {
+          if (!touchedRowIds.has(row.id)) return row;
+          let working = row;
+          touchedCols.forEach((c) => {
+            const currentVal = getRowCellRawText(working, c, scheduleColumns);
+            if (currentVal) {
+              working = setRowCellRawText(
+                working,
+                c,
+                transformVietnameseTextCase(currentVal, mode),
+                scheduleColumns
+              );
+            }
+          });
+          return working;
+        });
+        persistScheduleRows(updated);
+        return updated;
+      });
+    }
+
+    // Also update any horizontal mergedText intersecting the selection
+    const nextMerges = scheduleMerges.map((reg) => {
+      if (reg.colSpan <= 1 || typeof reg.mergedText !== 'string') return reg;
+      const rowHit = reg.rowIds.some((id) => touchedRowIds.has(id));
+      const regEndC = reg.startCol + reg.colSpan - 1;
+      const colHit = !(regEndC < targetBounds.minC || reg.startCol > targetBounds.maxC);
+      if (rowHit && colHit) {
+        return { ...reg, mergedText: transformVietnameseTextCase(reg.mergedText, mode) };
+      }
+      return reg;
+    });
+    updateScheduleMerges(nextMerges);
+  };
+
+  // Keyboard shortcuts for Weekly Schedule Table (Ctrl+Z Undo, Ctrl+Y/Ctrl+Shift+Z Redo, Ctrl+C Copy, Ctrl+V Paste)
+  const scheduleShortcutRef = useRef({
+    canUndo: false,
+    canRedo: false,
+    hasSelection: false,
+    hasCopied: false,
+    undo: () => {},
+    redo: () => {},
+    copy: () => {},
+    paste: () => {}
+  });
+  scheduleShortcutRef.current = {
+    canUndo: scheduleUndoStack.length > 0,
+    canRedo: scheduleRedoStack.length > 0,
+    hasSelection: Boolean(mergeSelection),
+    hasCopied: Boolean(copiedScheduleCells),
+    undo: handleUndoSchedule,
+    redo: handleRedoSchedule,
+    copy: handleCopyScheduleSelection,
+    paste: () => {
+      void handlePasteScheduleAtSelection();
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      const isTypingField = Boolean(
+        active &&
+          (active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.isContentEditable)
+      );
+      if (isTypingField) return;
+
+      const key = e.key.toLowerCase();
+      const s = scheduleShortcutRef.current;
+      if (key === 'z' && !e.shiftKey && s.canUndo) {
+        e.preventDefault();
+        s.undo();
+      } else if ((key === 'y' || (key === 'z' && e.shiftKey)) && s.canRedo) {
+        e.preventDefault();
+        s.redo();
+      } else if (key === 'c' && s.hasSelection) {
+        e.preventDefault();
+        s.copy();
+      } else if (key === 'v' && s.hasSelection) {
+        e.preventDefault();
+        s.paste();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Word-style Right-Click Context Menu handler for ANY cell in the Weekly Schedule Table
+  const handleScheduleCellContextMenu = (
+    rIdx: number,
+    cIdx: number,
+    cell: ScheduleRenderedCell,
+    row: WeeklyMasterScheduleRow,
+    e: React.MouseEvent<HTMLTableCellElement>
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cellEndR = rIdx + cell.rowSpan - 1;
+    const cellEndC = cIdx + cell.colSpan - 1;
+    const existingBounds = getNormalizedSelectionBounds();
+
+    const isInsideExistingSelection = Boolean(
+      existingBounds &&
+        !(
+          cellEndR < existingBounds.minR ||
+          rIdx > existingBounds.maxR ||
+          cellEndC < existingBounds.minC ||
+          cIdx > existingBounds.maxC
+        )
+    );
+
+    const activeBounds = isInsideExistingSelection && existingBounds
+      ? existingBounds
+      : {
+          minR: rIdx,
+          maxR: cellEndR,
+          minC: cIdx,
+          maxC: cellEndC,
+          rowCount: cell.rowSpan,
+          colCount: cell.colSpan
+        };
+
+    if (!isInsideExistingSelection) {
+      setMergeSelection({
+        startRow: rIdx,
+        startCol: cIdx,
+        endRow: cellEndR,
+        endCol: cellEndC
+      });
+    }
+
+    const rowIdSet = new Set(
+      filteredWeeklyScheduleRows.slice(activeBounds.minR, activeBounds.maxR + 1).map((r) => r.id)
+    );
+    const hasMergedInSelection = scheduleMerges.some((reg) => {
+      if (!reg.rowIds.some((id) => rowIdSet.has(id))) return false;
+      const regEndC = reg.startCol + reg.colSpan - 1;
+      return !(regEndC < activeBounds.minC || reg.startCol > activeBounds.maxC);
+    });
+
+    const targetEl = e.target as HTMLElement | null;
+    const editableEl =
+      targetEl instanceof HTMLTextAreaElement ||
+      (targetEl instanceof HTMLInputElement && (targetEl.type === 'text' || !targetEl.type))
+        ? targetEl
+        : null;
+
+    const currentStyle = scheduleCellStyles[getScheduleCellStyleKey(row.id, cIdx)] || {};
+    const selectionCellCount = activeBounds.rowCount * activeBounds.colCount;
+    const canMergeSelection =
+      (activeBounds.rowCount > 1 || activeBounds.colCount > 1) &&
+      !(
+        activeBounds.minR === rIdx &&
+        activeBounds.maxR === cellEndR &&
+        activeBounds.minC === cIdx &&
+        activeBounds.maxC === cellEndC &&
+        (cell.rowSpan > 1 || cell.colSpan > 1)
+      );
+
+    const activeCol = scheduleColumns[cIdx];
+    const startColLabel = scheduleColumns[activeBounds.minC]?.label || SCHEDULE_COL_LABELS[activeBounds.minC] || '';
+    const selectionLabel =
+      activeBounds.rowCount > 1 || activeBounds.colCount > 1
+        ? `${activeBounds.rowCount}×${activeBounds.colCount} · ${startColLabel}`
+        : `${activeCol?.label || SCHEDULE_COL_LABELS[cIdx] || ''} · Dòng ${rIdx + 1}`;
+
+    setEditorContextMenu({
+      kind: 'schedule_table',
+      x: e.clientX,
+      y: e.clientY,
+      rowIndex: rIdx,
+      colIndex: cIdx,
+      rowId: row.id,
+      selectionLabel,
+      selectionCellCount,
+      selectedRowCount: activeBounds.rowCount,
+      canMergeSelection,
+      canMergeDown: rIdx + cell.rowSpan < filteredWeeklyScheduleRows.length,
+      canMergeRight: cIdx + cell.colSpan < scheduleColumns.length,
+      hasMergedInSelection,
+      totalActiveMerges: activeMergedCount,
+      isEditMode,
+      canMoveUp: activeBounds.minR > 0,
+      canMoveDown: activeBounds.maxR < filteredWeeklyScheduleRows.length - 1,
+      canUndo: scheduleUndoStack.length > 0,
+      canRedo: scheduleRedoStack.length > 0,
+      hasCopiedCells: Boolean(copiedScheduleCells),
+      isCustomColumn: Boolean(activeCol && !activeCol.isBuiltIn),
+      canInsertColumn: scheduleColumns.length < 14,
+      columnLabel: activeCol?.label || SCHEDULE_COL_LABELS[cIdx] || 'Cột',
+      currentStyle,
+      editableEl
+    });
+  };
+
+  // Right-Click Text Formatting Menu for ANY editable <textarea> or <input type="text"> in the Lesson Plan pages
+  const handleRootEditableContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    // Schedule table cells handle their own richer table + text menu
+    if (target.closest('[data-schedule-table="true"]')) return;
+
+    const isEditable =
+      (target instanceof HTMLTextAreaElement && !target.readOnly && !target.disabled) ||
+      (target instanceof HTMLInputElement &&
+        (target.type === 'text' || target.type === 'search' || !target.type) &&
+        !target.readOnly &&
+        !target.disabled);
+
+    if (!isEditable) return;
+
+    e.preventDefault();
+    const el = target as HTMLTextAreaElement | HTMLInputElement;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selectedLength = Math.max(0, end - start);
+
+    setEditorContextMenu({
+      kind: 'text_editor',
+      x: e.clientX,
+      y: e.clientY,
+      editableEl: el,
+      hasSelection: selectedLength > 0,
+      selectedLength
+    });
   };
 
   // Multi-diagram: Add diagram to a row (supports inline at cursor or column attachment)
@@ -2359,6 +3552,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
       await setAppStateDB('weekly_schedule_rows', weeklyScheduleRows);
       await setAppStateDB(`gdtc_schedule_w${selectedWeek}`, weeklyScheduleRows);
       safeLocalStorageSet(`gdtc_schedule_w${selectedWeek}`, JSON.stringify(weeklyScheduleRows));
+      saveScheduleMerges(selectedWeek, scheduleMerges);
+      saveScheduleCellStyles(selectedWeek, scheduleCellStyles);
+      saveScheduleColumns(selectedWeek, scheduleColumns);
       await setAppStateDB('school_settings', localSettings);
       await setAppStateDB('active_week', selectedWeek);
       await setAppStateDB('active_lesson_num', resolvePpctPeriodForWeek((initialGrade || 1) as GradeLevel, selectedWeek, initialLessonNum));
@@ -2480,6 +3676,31 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
     if (selectedBundleGrades.length === 5) return weeklyScheduleRows;
     return weeklyScheduleRows.filter((row) => selectedBundleGrades.includes(row.grade));
   }, [weeklyScheduleRows, selectedBundleGrades]);
+
+  const scheduleMergeGrid = useMemo(
+    () => buildScheduleMergeGrid(filteredWeeklyScheduleRows, scheduleMerges, scheduleColumns.length),
+    [filteredWeeklyScheduleRows, scheduleMerges, scheduleColumns.length]
+  );
+
+  const isCustomScheduleCols = useMemo(
+    () => hasCustomScheduleColumns(scheduleColumns),
+    [scheduleColumns]
+  );
+
+  const effectiveScheduleWidths = useMemo(
+    () => (isCustomScheduleCols ? scheduleColumns.map((c) => c.widthPct) : scheduleCols.widths),
+    [isCustomScheduleCols, scheduleColumns, scheduleCols.widths]
+  );
+
+  const activeMergedCount = useMemo(() => {
+    let count = 0;
+    for (const rowCells of scheduleMergeGrid) {
+      for (const c of rowCells) {
+        if (!c.hidden && (c.rowSpan > 1 || c.colSpan > 1)) count++;
+      }
+    }
+    return count;
+  }, [scheduleMergeGrid]);
 
   const [isSemesterBundleOpen, setIsSemesterBundleOpen] = useState(false);
   const safeInitialGrade: GradeLevel = (initialGrade >= 1 && initialGrade <= 5 ? initialGrade : 1) as GradeLevel;
@@ -2611,7 +3832,10 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         dateRange: customDateRange,
         imageMaxHeightPt: Math.max(82, Math.min(130, Math.round(imageHeight * 0.88))),
         lessonPlanColWidths: lessonCols.widths,
-        scheduleColWidths: scheduleCols.widths,
+        scheduleColWidths: effectiveScheduleWidths,
+        scheduleColumns,
+        scheduleMerges,
+        scheduleCellStyles,
         layoutBlueprint: activeLayoutBlueprint || null
       });
 
@@ -2744,7 +3968,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   );
 
   return (
-    <div className="space-y-6">
+    <div
+      className="space-y-6"
+      data-custom-context-menu="true"
+      onContextMenu={handleRootEditableContextMenu}
+    >
       {/* RIGHT FLOATING & DRAGGABLE TOOLS PANEL (1-Click Show/Hide from Anywhere) */}
       <RightFloatingToolsPanel
         isOpen={isRightToolsOpen}
@@ -3687,10 +4915,245 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               </div>
             </div>
 
+            {/* MERGE CELLS / ROWS / COLUMNS CONTROL BAR (NO-PRINT) */}
+            <div className="mb-2.5 p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 space-y-2 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleAutoMergeSameGradeLesson}
+                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-2xs flex items-center gap-1.5 transition"
+                    title="Tự động gộp các ô Thứ, Bài học, PPCT, ND Tích hợp, ĐDDH theo buổi cho các lớp cùng khối dạy chung 1 bài"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-indigo-200" />
+                    <span>Gộp tự động bài cùng khối</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyMergePatternToAllWeeks}
+                    className="px-2.5 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-bold shadow-2xs flex items-center gap-1.5 transition"
+                    title="Lưu nguyên mẫu gộp & thứ tự dòng của tuần hiện tại làm mặc định cho tất cả các tuần còn lại (Tuần 1–35)"
+                  >
+                    <Star className="w-3.5 h-3.5 text-amber-200" />
+                    <span>Mặc định 35 tuần</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGroupByGradeAndAutoMerge}
+                    className="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold shadow-2xs flex items-center gap-1.5 transition"
+                    title="Tự động gom các lớp cùng khối – chung 1 bài về đứng liền kề nhau rồi gộp ô tự động"
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5 text-teal-200" />
+                    <span>Xếp nhóm khối &amp; Gộp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsScheduleMergeMode((prev) => {
+                        const next = !prev;
+                        if (!next) setMergeSelection(null);
+                        return next;
+                      });
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition ${
+                      isScheduleMergeMode
+                        ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-2xs'
+                        : 'bg-white hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+                    }`}
+                    title="Bật chế độ chọn trực tiếp các ô/dòng/cột trong bảng để gộp ngang, gộp dọc, gộp khối hoặc tách ô tùy ý"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{isScheduleMergeMode ? 'Đang chọn ô gộp/tách (Xong)' : 'Gộp / Tách ô tùy chỉnh'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoMergeOptions((v) => !v)}
+                    className="px-2 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition"
+                    title="Chọn các cột sẽ tự động gộp khi bấm Gộp tự động"
+                  >
+                    <Sliders className="w-3 h-3 text-slate-500" />
+                    <span>Cột gộp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sel = getNormalizedSelectionBounds();
+                      const anchorRow =
+                        (sel ? filteredWeeklyScheduleRows[sel.maxR] : null) ||
+                        filteredWeeklyScheduleRows[filteredWeeklyScheduleRows.length - 1];
+                      if (anchorRow) handleInsertScheduleRowAt(anchorRow.id, 'below');
+                    }}
+                    className="px-2 py-1.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
+                    title="Chèn thêm 1 hàng mới vào bảng kế hoạch tuần"
+                  >
+                    <PlusCircle className="w-3 h-3" />
+                    <span>+ Hàng</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleInsertScheduleColumn(scheduleColumns.length)}
+                    disabled={scheduleColumns.length >= 14}
+                    className="px-2 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 disabled:opacity-40 rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
+                    title="Chèn thêm 1 cột tùy chỉnh mới vào bảng (tự lưu & đồng bộ khi In A4 / Xuất Word)"
+                  >
+                    <PlusCircle className="w-3 h-3" />
+                    <span>+ Cột</span>
+                  </button>
+                  <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      disabled={scheduleUndoStack.length === 0}
+                      onClick={handleUndoSchedule}
+                      className="px-2 py-1.5 hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-bold flex items-center gap-1 border-r border-slate-200 transition"
+                      title="Hoàn tác thao tác bảng kế hoạch tuần (Ctrl+Z)"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Undo{scheduleUndoStack.length > 0 ? ` (${scheduleUndoStack.length})` : ''}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={scheduleRedoStack.length === 0}
+                      onClick={handleRedoSchedule}
+                      className="px-2 py-1.5 hover:bg-slate-100 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-bold flex items-center gap-1 transition"
+                      title="Làm lại thao tác vừa hoàn tác (Ctrl+Y)"
+                    >
+                      <Redo2 className="w-3.5 h-3.5" />
+                      <span>Redo</span>
+                    </button>
+                  </div>
+                  {activeMergedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUnmergeAllScheduleCells}
+                      className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1 transition"
+                      title="Tách tất cả các ô đã gộp về dạng từng dòng riêng biệt"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Tách tất cả ({activeMergedCount})</span>
+                    </button>
+                  )}
+                </div>
+                <span className="text-[11px] font-medium text-indigo-900/80">
+                  {activeMergedCount > 0
+                    ? `Đang gộp ${activeMergedCount} vùng ô · ${scheduleColumns.length} cột · Tự lưu & đồng bộ Word/DOCX`
+                    : 'Chuột phải vào bất kỳ ô nào để gộp ô, dời dòng, chèn hàng/cột, sao chép & Undo/Redo'}
+                </span>
+              </div>
+
+              {/* Column selection options for Auto-Merge */}
+              {showAutoMergeOptions && (
+                <div className="flex flex-wrap items-center gap-3 pt-1.5 border-t border-indigo-200/70 text-[11.5px] text-slate-700">
+                  <span className="font-bold text-indigo-900">Cột tự động gộp cùng khối – chung bài:</span>
+                  {(
+                    [
+                      ['dayOfWeek', 'Thứ / Buổi'],
+                      ['lessonTitle', 'Bài học'],
+                      ['ppct', 'PPCT'],
+                      ['integrationNotes', 'ND Tích hợp/điều chỉnh'],
+                      ['equipment', 'ĐDDH']
+                    ] as Array<[keyof AutoMergeColumnOptions, string]>
+                  ).map(([key, label]) => (
+                    <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(autoMergeCols[key])}
+                        onChange={(e) =>
+                          setAutoMergeCols((prev) => ({ ...prev, [key]: e.target.checked }))
+                        }
+                        className="rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* Interactive Manual Merge / Unmerge Action Strip */}
+              {isScheduleMergeMode && (() => {
+                const sel = getNormalizedSelectionBounds();
+                const canMerge = Boolean(sel && (sel.rowCount > 1 || sel.colCount > 1));
+                const selHasMergedCell = Boolean(
+                  sel &&
+                    (() => {
+                      const rowIdSet = new Set(
+                        filteredWeeklyScheduleRows.slice(sel.minR, sel.maxR + 1).map((r) => r.id)
+                      );
+                      return scheduleMerges.some((reg) => {
+                        if (!reg.rowIds.some((id) => rowIdSet.has(id))) return false;
+                        const regEndC = reg.startCol + reg.colSpan - 1;
+                        return !(regEndC < sel.minC || reg.startCol > sel.maxC);
+                      });
+                    })()
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-300/80 bg-amber-50/90 -mx-2.5 -mb-2.5 px-2.5 py-2 rounded-b-xl">
+                    <div className="text-[11.5px] text-amber-950 font-medium">
+                      {sel ? (
+                        <span>
+                          Đang chọn:{' '}
+                          <strong className="text-indigo-800">
+                            {sel.rowCount} dòng × {sel.colCount} cột
+                          </strong>{' '}
+                          ({scheduleColumns[sel.minC]?.label || ''}
+                          {sel.colCount > 1 ? ` → ${scheduleColumns[sel.maxC]?.label || ''}` : ''}, dòng{' '}
+                          {sel.minR + 1}
+                          {sel.rowCount > 1 ? `–${sel.maxR + 1}` : ''})
+                        </span>
+                      ) : (
+                        <span>
+                          Kéo chuột hoặc chạm ô đầu rồi chạm ô cuối (gộp ô, di chuyển dòng vượt khối gộp, sao chép Ctrl+C / dán Ctrl+V).
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={!canMerge}
+                        onClick={handleMergeSelectedCells}
+                        className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-2xs transition"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Gộp vùng chọn</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selHasMergedCell}
+                        onClick={handleUnmergeSelectedCells}
+                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-2xs transition"
+                      >
+                        <Scissors className="w-3.5 h-3.5" />
+                        <span>Tách ô chọn</span>
+                      </button>
+                      {sel && (
+                        <button
+                          type="button"
+                          onClick={() => setMergeSelection(null)}
+                          className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold"
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                      {!isEditMode && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditMode(true)}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                          title="Bật chế độ chỉnh sửa trực tiếp chữ trong các ô đã gộp hoặc đổi thứ tự dòng"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Sửa chữ / Đổi dòng</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
             {/* BẢNG KẾ HOẠCH 7 CỘT CHUẨN MẪU BỘ GIÁO ÁN 3 KHỐI CHUNG */}
             <div className="space-y-2 mb-6">
-              {/* Mobile Readable Schedule Cards (< md, never printed) */}
-              {!isEditMode && (
+              {/* Mobile Readable Schedule Cards (< md, never printed; hidden when editing or merging so user can use full 7-col table) */}
+              {!isEditMode && !isScheduleMergeMode && (
                 <div className="md:hidden print:hidden space-y-2.5 mt-2">
                   {filteredWeeklyScheduleRows.map((row) => (
                     <div
@@ -3721,30 +5184,84 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 </div>
               )}
 
-              {/* Desktop, Edit Mode, & A4 Print 7-Column Table */}
-              <div className={`${!isEditMode ? 'hidden md:block print:block' : 'block'} overflow-x-auto print:overflow-visible`}>
-                <ColumnWidthToolbar
-                  tableKey="weeklySchedule"
-                  widths={scheduleCols.widths}
-                  isCustomized={scheduleCols.isCustomized}
-                  onReset={scheduleCols.resetWidths}
-                  className="mb-1.5"
-                />
-                <table className="w-full table-fixed min-w-[720px] print:min-w-0 border-collapse border border-slate-600 text-xs mt-1">
+              {/* Desktop, Edit Mode, Merge Mode & A4 Print 7-Column Table */}
+              <div className={`${!isEditMode && !isScheduleMergeMode ? 'hidden md:block print:block' : 'block'} overflow-x-auto print:overflow-visible`}>
+                {!isCustomScheduleCols ? (
+                  <ColumnWidthToolbar
+                    tableKey="weeklySchedule"
+                    widths={scheduleCols.widths}
+                    isCustomized={scheduleCols.isCustomized}
+                    onReset={scheduleCols.resetWidths}
+                    className="mb-1.5"
+                  />
+                ) : (
+                  <div className="no-print mb-1.5 flex items-center justify-between px-2.5 py-1 rounded-lg bg-blue-50/80 border border-blue-200 text-[11px] text-blue-900">
+                    <span className="font-semibold">
+                      Bảng đang có {scheduleColumns.length} cột (đã tùy chỉnh cột) · Tự cân tỷ lệ 100% khi In A4 &amp; Xuất Word/DOCX
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pushScheduleSnapshot();
+                        updateScheduleColumns(DEFAULT_SCHEDULE_COLUMNS.map((c) => ({ ...c })));
+                        updateScheduleMerges([]);
+                        showToast('🔄 Đã khôi phục 7 cột chuẩn mặc định.');
+                      }}
+                      className="px-2 py-0.5 rounded bg-white hover:bg-blue-100 border border-blue-300 text-blue-800 font-bold"
+                    >
+                      Khôi phục 7 cột chuẩn
+                    </button>
+                  </div>
+                )}
+                <table
+                  data-schedule-table="true"
+                  data-custom-context-menu="true"
+                  className={`w-full table-fixed min-w-[720px] print:min-w-0 border-collapse border border-slate-600 text-xs mt-1 ${
+                    isScheduleMergeMode ? 'select-none' : ''
+                  }`}
+                >
                   <colgroup>
-                    {scheduleCols.widths.map((w, idx) => (
-                      <col key={idx} style={{ width: `${w}%` }} />
+                    {effectiveScheduleWidths.map((w, idx) => (
+                      <col key={scheduleColumns[idx]?.id || idx} style={{ width: `${w}%` }} />
                     ))}
                   </colgroup>
                   <thead>
                     <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-600 text-center">
-                      {['Thứ', 'Tiết', 'Lớp', 'Bài học', 'PPCT', 'ND Tích hợp/điều chỉnh', 'ĐDDH'].map((label, colIdx) => (
+                      {scheduleColumns.map((col, colIdx) => (
                         <th
-                          key={label}
-                          className={`relative border border-slate-600 ${colIdx === 1 || colIdx === 4 ? 'p-1' : colIdx === 2 ? 'p-1.5' : 'p-2'} select-none`}
+                          key={col.id}
+                          className={`relative border border-slate-600 ${
+                            col.builtInKey === 'period' || col.builtInKey === 'ppct'
+                              ? 'p-1'
+                              : col.builtInKey === 'className'
+                              ? 'p-1.5'
+                              : 'p-2'
+                          } select-none`}
                         >
-                          {label}
-                          {colIdx < 6 && (
+                          {isEditMode ? (
+                            <div className="flex items-center justify-center gap-0.5">
+                              <input
+                                type="text"
+                                value={col.label}
+                                onChange={(e) => handleRenameScheduleColumn(colIdx, e.target.value)}
+                                className="w-full text-center text-xs font-bold bg-white/80 hover:bg-white focus:bg-white border border-transparent focus:border-indigo-400 rounded px-0.5 py-0.5 outline-none"
+                                title="Bấm để đổi tên tiêu đề cột"
+                              />
+                              {!col.isBuiltIn && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteScheduleColumn(colIdx)}
+                                  className="shrink-0 p-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 no-print"
+                                  title={`Xóa cột tự thêm "${col.label}"`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            col.label
+                          )}
+                          {!isCustomScheduleCols && colIdx < scheduleColumns.length - 1 && (
                             <ColumnResizeHandle
                               colIndex={colIdx}
                               widths={scheduleCols.widths}
@@ -3758,110 +5275,337 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                       ))}
                     </tr>
                   </thead>
-                <tbody>
-                  {filteredWeeklyScheduleRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/50">
-                      {/* Thứ */}
-                      <td className="border border-slate-600 p-1.5 text-center font-bold align-top">
-                        {isEditMode ? (
-                          <input
-                            type="text"
-                            value={row.dayOfWeek}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'dayOfWeek', e.target.value)}
-                            className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold"
-                          />
-                        ) : (
-                          row.dayOfWeek
-                        )}
-                      </td>
+                  <tbody>
+                    {filteredWeeklyScheduleRows.map((row, rIdx) => {
+                      const rowCells = scheduleMergeGrid[rIdx] || [];
+                      const selBounds = getNormalizedSelectionBounds();
+                      return (
+                        <tr key={row.id} className="hover:bg-slate-50/50">
+                          {rowCells.map((cell, cIdx) => {
+                            if (cell.hidden) return null;
+                            const colDef = scheduleColumns[cIdx];
+                            const builtInKey = colDef?.builtInKey;
+                            const isMerged = cell.rowSpan > 1 || cell.colSpan > 1;
+                            const isSelected = Boolean(
+                              selBounds &&
+                                (isScheduleMergeMode ||
+                                  selBounds.rowCount > 1 ||
+                                  selBounds.colCount > 1 ||
+                                  editorContextMenu?.kind === 'schedule_table') &&
+                                !(
+                                  rIdx + cell.rowSpan - 1 < selBounds.minR ||
+                                  rIdx > selBounds.maxR ||
+                                  cIdx + cell.colSpan - 1 < selBounds.minC ||
+                                  cIdx > selBounds.maxC
+                                )
+                            );
+                            const cellStyle =
+                              scheduleCellStyles[getScheduleCellStyleKey(row.id, cIdx)] || {};
+                            const mergedCustomText =
+                              cell.colSpan > 1 && cell.region && cell.region.mergedText !== undefined
+                                ? cell.region.mergedText
+                                : null;
+                            const alignCls =
+                              cellStyle.vAlign === 'top'
+                                ? 'align-top'
+                                : cellStyle.vAlign === 'bottom'
+                                ? 'align-bottom'
+                                : cellStyle.vAlign === 'middle' || isMerged
+                                ? 'align-middle'
+                                : 'align-top';
+                            const baseColCls =
+                              builtInKey === 'dayOfWeek'
+                                ? 'p-1.5 text-center font-bold'
+                                : builtInKey === 'period'
+                                ? 'p-1 text-center font-semibold'
+                                : builtInKey === 'className'
+                                ? 'p-1.5 text-center font-bold text-slate-800'
+                                : builtInKey === 'lessonTitle'
+                                ? 'p-2 font-medium leading-relaxed'
+                                : builtInKey === 'ppct'
+                                ? 'p-1 text-center font-bold text-blue-900'
+                                : builtInKey === 'integrationNotes'
+                                ? 'p-2 leading-relaxed text-slate-700 text-[11px]'
+                                : builtInKey === 'equipment'
+                                ? 'p-2 text-center text-slate-700 text-[11px]'
+                                : 'p-2 leading-relaxed text-slate-800 text-[11px]';
 
-                      {/* Tiết */}
-                      <td className="border border-slate-600 p-1 text-center font-semibold align-top">
-                        {isEditMode ? (
-                          <input
-                            type="number"
-                            value={Number.isFinite(row.period) ? row.period : ''}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'period', parseInt(e.target.value, 10) || 1)}
-                            className="w-full text-center text-xs p-1 border border-blue-300 rounded"
-                          />
-                        ) : (
-                          row.period
-                        )}
-                      </td>
+                            const customTextAlignCls =
+                              cellStyle.align === 'left'
+                                ? '!text-left'
+                                : cellStyle.align === 'center'
+                                ? '!text-center'
+                                : cellStyle.align === 'right'
+                                ? '!text-right'
+                                : '';
+                            const customFontCls = [
+                              cellStyle.bold === true ? '!font-bold' : cellStyle.bold === false ? '!font-normal' : '',
+                              cellStyle.italic ? 'italic' : '',
+                              cellStyle.underline ? 'underline' : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' ');
 
-                      {/* Lớp */}
-                      <td className="border border-slate-600 p-1.5 text-center font-bold text-slate-800 align-top">
-                        {isEditMode ? (
-                          <input
-                            type="text"
-                            value={row.className}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'className', e.target.value)}
-                            className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold"
-                          />
-                        ) : (
-                          row.className
-                        )}
-                      </td>
+                            const tdInlineStyle: React.CSSProperties = {
+                              ...(cellStyle.fontSize ? { fontSize: `${cellStyle.fontSize}pt` } : {}),
+                              ...(cellStyle.textColor ? { color: cellStyle.textColor } : {}),
+                              ...(cellStyle.bgColor && !isSelected ? { backgroundColor: cellStyle.bgColor } : {})
+                            };
 
-                      {/* Bài học */}
-                      <td className="border border-slate-600 p-2 align-top font-medium leading-relaxed">
-                        {isEditMode ? (
-                          <textarea
-                            value={row.lessonTitle}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'lessonTitle', e.target.value)}
-                            rows={2}
-                            className="w-full p-1 text-xs border border-blue-300 rounded"
-                          />
-                        ) : (
-                          row.lessonTitle
-                        )}
-                      </td>
+                            const inputInheritedStyle: React.CSSProperties = {
+                              ...(cellStyle.fontSize ? { fontSize: `${cellStyle.fontSize}pt` } : {}),
+                              ...(cellStyle.textColor ? { color: cellStyle.textColor } : {}),
+                              ...(cellStyle.align ? { textAlign: cellStyle.align } : {}),
+                              ...(cellStyle.bold === true ? { fontWeight: 700 } : cellStyle.bold === false ? { fontWeight: 400 } : {}),
+                              ...(cellStyle.italic ? { fontStyle: 'italic' } : {}),
+                              ...(cellStyle.underline ? { textDecoration: 'underline' } : {})
+                            };
 
-                      {/* PPCT */}
-                      <td className="border border-slate-600 p-1 text-center font-bold text-blue-900 align-top">
-                        {isEditMode ? (
-                          <input
-                            type="number"
-                            value={Number.isFinite(row.ppct) ? row.ppct : ''}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'ppct', parseInt(e.target.value, 10) || 1)}
-                            className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold"
-                          />
-                        ) : (
-                          row.ppct
-                        )}
-                      </td>
+                            const selectionCls = isSelected
+                              ? 'bg-indigo-100/90 ring-2 ring-inset ring-indigo-500'
+                              : isScheduleMergeMode && isMerged && !cellStyle.bgColor
+                              ? 'bg-emerald-50/60'
+                              : '';
 
-                      {/* ND Tích hợp / điều chỉnh */}
-                      <td className="border border-slate-600 p-2 align-top leading-relaxed text-slate-700 text-[11px]">
-                        {isEditMode ? (
-                          <textarea
-                            value={row.integrationNotes}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'integrationNotes', e.target.value)}
-                            rows={3}
-                            className="w-full p-1 text-xs border border-blue-300 rounded"
-                          />
-                        ) : (
-                          <div className="whitespace-pre-line">{row.integrationNotes}</div>
-                        )}
-                      </td>
+                            const interactiveCls = isScheduleMergeMode
+                              ? 'cursor-cell transition-colors hover:bg-indigo-50/70'
+                              : '';
 
-                      {/* ĐDDH */}
-                      <td className="border border-slate-600 p-2 align-top text-center text-slate-700 text-[11px]">
-                        {isEditMode ? (
-                          <input
-                            type="text"
-                            value={row.equipment}
-                            onChange={(e) => handleScheduleRowChange(row.id, 'equipment', e.target.value)}
-                            className="w-full text-center text-xs p-1 border border-blue-300 rounded"
-                          />
-                        ) : (
-                          row.equipment
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                            const renderCellContent = () => {
+                              // Multi-column horizontal / block merged cell
+                              if (cell.colSpan > 1) {
+                                const displayVal =
+                                  mergedCustomText !== null
+                                    ? mergedCustomText
+                                    : getRowCellRawText(row, cIdx, scheduleColumns);
+                                return isEditMode ? (
+                                  <textarea
+                                    value={displayVal}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                    }
+                                    rows={Math.max(2, Math.min(4, cell.rowSpan))}
+                                    className="w-full p-1 text-xs border border-indigo-400 rounded bg-white text-center font-medium"
+                                  />
+                                ) : (
+                                  <div className="whitespace-pre-line">{displayVal}</div>
+                                );
+                              }
+
+                              // Standard or vertically-merged built-in columns
+                              if (builtInKey === 'dayOfWeek') {
+                                return isEditMode ? (
+                                  <input
+                                    type="text"
+                                    value={row.dayOfWeek}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                    }
+                                    className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold bg-white"
+                                  />
+                                ) : (
+                                  row.dayOfWeek
+                                );
+                              }
+                              if (builtInKey === 'period') {
+                                return isEditMode ? (
+                                  <input
+                                    type="number"
+                                    value={Number.isFinite(row.period) ? row.period : ''}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(
+                                        cell,
+                                        row,
+                                        cIdx,
+                                        parseInt(e.target.value, 10) || 1
+                                      )
+                                    }
+                                    className="w-full text-center text-xs p-1 border border-blue-300 rounded bg-white"
+                                  />
+                                ) : (
+                                  row.period
+                                );
+                              }
+                              if (builtInKey === 'className') {
+                                return isEditMode ? (
+                                  <div className="space-y-1">
+                                    <input
+                                      type="text"
+                                      value={row.className}
+                                      style={inputInheritedStyle}
+                                      onChange={(e) =>
+                                        handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                      }
+                                      className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold bg-white"
+                                    />
+                                    {cell.rowSpan === 1 && (
+                                      <div className="flex items-center justify-center gap-0.5 no-print">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMoveScheduleRow(row.id, -1)}
+                                          disabled={rIdx === 0}
+                                          className="p-0.5 rounded bg-slate-100 hover:bg-blue-100 text-slate-700 disabled:opacity-30"
+                                          title="Đưa dòng này lên trên (tự vượt qua khối gộp liền trên)"
+                                        >
+                                          <ChevronUp className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMoveScheduleRow(row.id, 1)}
+                                          disabled={rIdx === filteredWeeklyScheduleRows.length - 1}
+                                          className="p-0.5 rounded bg-slate-100 hover:bg-blue-100 text-slate-700 disabled:opacity-30"
+                                          title="Đưa dòng này xuống dưới (tự vượt qua khối gộp liền dưới)"
+                                        >
+                                          <ChevronDown className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDuplicateScheduleRow(row.id)}
+                                          className="p-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+                                          title="Thêm 1 dòng lớp mới cùng bài học phía dưới"
+                                        >
+                                          <PlusCircle className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteScheduleRow(row.id)}
+                                          className="p-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600"
+                                          title="Xóa dòng này"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  row.className
+                                );
+                              }
+                              if (builtInKey === 'lessonTitle') {
+                                return isEditMode ? (
+                                  <textarea
+                                    value={row.lessonTitle}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                    }
+                                    rows={Math.max(2, Math.min(4, cell.rowSpan))}
+                                    className="w-full p-1 text-xs border border-blue-300 rounded bg-white"
+                                  />
+                                ) : (
+                                  row.lessonTitle
+                                );
+                              }
+                              if (builtInKey === 'ppct') {
+                                return isEditMode ? (
+                                  <input
+                                    type="number"
+                                    value={Number.isFinite(row.ppct) ? row.ppct : ''}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(
+                                        cell,
+                                        row,
+                                        cIdx,
+                                        parseInt(e.target.value, 10) || 1
+                                      )
+                                    }
+                                    className="w-full text-center text-xs p-1 border border-blue-300 rounded font-bold bg-white"
+                                  />
+                                ) : (
+                                  row.ppct
+                                );
+                              }
+                              if (builtInKey === 'integrationNotes') {
+                                return isEditMode ? (
+                                  <textarea
+                                    value={row.integrationNotes}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                    }
+                                    rows={Math.max(3, Math.min(5, cell.rowSpan + 1))}
+                                    className="w-full p-1 text-xs border border-blue-300 rounded bg-white"
+                                  />
+                                ) : (
+                                  <div className="whitespace-pre-line">{row.integrationNotes}</div>
+                                );
+                              }
+                              if (builtInKey === 'equipment') {
+                                return isEditMode ? (
+                                  <textarea
+                                    value={row.equipment}
+                                    style={inputInheritedStyle}
+                                    onChange={(e) =>
+                                      handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                    }
+                                    rows={Math.max(2, Math.min(4, cell.rowSpan))}
+                                    className="w-full text-center text-xs p-1 border border-blue-300 rounded bg-white"
+                                  />
+                                ) : (
+                                  row.equipment
+                                );
+                              }
+
+                              // Custom inserted column
+                              const customVal = colDef ? row.extraCells?.[colDef.id] || '' : '';
+                              return isEditMode ? (
+                                <textarea
+                                  value={customVal}
+                                  placeholder="Nhập nội dung..."
+                                  style={inputInheritedStyle}
+                                  onChange={(e) =>
+                                    handleMergedScheduleCellChange(cell, row, cIdx, e.target.value)
+                                  }
+                                  rows={Math.max(2, Math.min(4, cell.rowSpan))}
+                                  className="w-full p-1 text-xs border border-blue-300 rounded bg-white"
+                                />
+                              ) : (
+                                <div className="whitespace-pre-line">{customVal}</div>
+                              );
+                            };
+
+                            return (
+                              <td
+                                key={`c_${rIdx}_${colDef?.id || cIdx}`}
+                                rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
+                                colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}
+                                style={tdInlineStyle}
+                                onMouseDown={(e) => handleScheduleCellMouseDown(rIdx, cIdx, cell, e)}
+                                onMouseEnter={() => handleScheduleCellMouseEnter(rIdx, cIdx, cell)}
+                                onContextMenu={(e) => handleScheduleCellContextMenu(rIdx, cIdx, cell, row, e)}
+                                title="Nhấp chuột phải để gộp/tách ô, dời dòng, chèn hàng/cột, sao chép & Undo/Redo"
+                                className={`relative border border-slate-600 ${baseColCls} ${alignCls} ${customTextAlignCls} ${customFontCls} ${selectionCls} ${interactiveCls}`}
+                              >
+                                {renderCellContent()}
+                                {isScheduleMergeMode && isMerged && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      pushScheduleSnapshot();
+                                      updateScheduleMerges(
+                                        unmergeScheduleAtCell(scheduleMerges, row.id, cIdx)
+                                      );
+                                      setMergeSelection(null);
+                                    }}
+                                    className="absolute top-0.5 right-0.5 px-1 py-0.5 rounded bg-white/90 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[9.5px] font-bold leading-none shadow-2xs no-print"
+                                    title="Tách riêng ô gộp này"
+                                  >
+                                    Tách
+                                  </button>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -6476,6 +8220,155 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
           showToast={showToast}
         />
       )}
+
+      {/* Floating Bottom Quick Action Bar (Move Row Up/Down, Copy/Paste, Merge/Unmerge, Undo/Redo — never scroll up!) */}
+      {(() => {
+        const sel = getNormalizedSelectionBounds();
+        if (!sel) return null;
+        const isMultiCell = sel.rowCount > 1 || sel.colCount > 1;
+        if (!isMultiCell && !isScheduleMergeMode) return null;
+        const rowIdSet = new Set(
+          filteredWeeklyScheduleRows.slice(sel.minR, sel.maxR + 1).map((r) => r.id)
+        );
+        const hasMerged = scheduleMerges.some((reg) => {
+          if (!reg.rowIds.some((id) => rowIdSet.has(id))) return false;
+          const regEndC = reg.startCol + reg.colSpan - 1;
+          return !(regEndC < sel.minC || reg.startCol > sel.maxC);
+        });
+        const canUp = sel.minR > 0;
+        const canDown = sel.maxR < filteredWeeklyScheduleRows.length - 1;
+        return (
+          <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-[9000] max-w-[96vw] flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/95 text-white shadow-2xl border border-slate-700 text-xs">
+            <span className="font-semibold text-indigo-200 whitespace-nowrap pr-1">
+              {sel.rowCount}×{sel.colCount}
+            </span>
+            <button
+              type="button"
+              disabled={!canUp}
+              onClick={() => handleMoveSelectedScheduleRows(-1)}
+              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+              title="Đưa dòng đang chọn lên trên (tự vượt qua khối gộp liền trên)"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+              <span>Lên trên</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canDown}
+              onClick={() => handleMoveSelectedScheduleRows(1)}
+              className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-35 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+              title="Đưa dòng đang chọn xuống dưới (tự vượt qua khối gộp liền dưới)"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+              <span>Xuống</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyScheduleSelection}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+              title="Sao chép nội dung vùng đang chọn (Ctrl+C)"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Chép</span>
+            </button>
+            {copiedScheduleCells && (
+              <button
+                type="button"
+                onClick={() => {
+                  void handlePasteScheduleAtSelection();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+                title="Dán nội dung đã sao chép vào vị trí đang chọn (Ctrl+V)"
+              >
+                <Clipboard className="w-3.5 h-3.5" />
+                <span>Dán</span>
+              </button>
+            )}
+            {isMultiCell && (
+              <button
+                type="button"
+                onClick={handleMergeSelectedCells}
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Gộp</span>
+              </button>
+            )}
+            {hasMerged && (
+              <button
+                type="button"
+                onClick={handleUnmergeSelectedCells}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
+              >
+                <Scissors className="w-3.5 h-3.5" />
+                <span>Tách</span>
+              </button>
+            )}
+            {(scheduleUndoStack.length > 0 || scheduleRedoStack.length > 0) && (
+              <div className="flex items-center gap-1 pl-1 border-l border-slate-700">
+                <button
+                  type="button"
+                  disabled={scheduleUndoStack.length === 0}
+                  onClick={handleUndoSchedule}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200"
+                  title="Hoàn tác (Ctrl+Z)"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={scheduleRedoStack.length === 0}
+                  onClick={handleRedoSchedule}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200"
+                  title="Làm lại (Ctrl+Y)"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setMergeSelection(null)}
+              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold whitespace-nowrap"
+            >
+              Bỏ chọn
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Word-Style Right-Click Context Menu for Weekly Schedule Table & Lesson Plan Text Editing */}
+      <EditorContextMenu
+        menu={editorContextMenu}
+        onClose={() => setEditorContextMenu(null)}
+        onMergeSelection={handleMergeSelectedCells}
+        onQuickMergeDown={handleQuickMergeDown}
+        onQuickMergeRight={handleQuickMergeRight}
+        onUnmergeSelection={handleUnmergeSelectedCells}
+        onAutoMergeSameGrade={handleAutoMergeSameGradeLesson}
+        onGroupByGradeAndAutoMerge={handleGroupByGradeAndAutoMerge}
+        onUnmergeAll={handleUnmergeAllScheduleCells}
+        onApplyCellStyle={handleApplyCellStyleToSelection}
+        onClearCellStyle={handleClearCellStyleOnSelection}
+        onSelectEntireRow={handleSelectEntireScheduleRow}
+        onCopySelection={handleCopyScheduleSelection}
+        onPasteAtSelection={() => {
+          void handlePasteScheduleAtSelection();
+        }}
+        onUndoSchedule={handleUndoSchedule}
+        onRedoSchedule={handleRedoSchedule}
+        onInsertRowAbove={(rowId) => handleInsertScheduleRowAt(rowId, 'above')}
+        onInsertRowBelow={(rowId) => handleInsertScheduleRowAt(rowId, 'below')}
+        onMoveRowUp={(rowId) => handleMoveScheduleRow(rowId, -1)}
+        onMoveRowDown={(rowId) => handleMoveScheduleRow(rowId, 1)}
+        onDeleteRow={handleDeleteScheduleRow}
+        onInsertColLeft={(colIdx) => handleInsertScheduleColumn(colIdx)}
+        onInsertColRight={(colIdx) => handleInsertScheduleColumn(colIdx + 1)}
+        onDeleteCustomCol={handleDeleteScheduleColumn}
+        onToggleEditMode={() => setIsEditMode((v) => !v)}
+        onApplyScheduleTextCase={handleApplyScheduleTextCase}
+        onNotify={showToast}
+      />
     </div>
   );
 });

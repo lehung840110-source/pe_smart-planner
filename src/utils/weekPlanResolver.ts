@@ -25,6 +25,10 @@ import {
   getWeeklyIntegrationThemes,
   stripLocationFromApprovalDate
 } from './academicCalendar';
+import {
+  loadGlobalScheduleMergeTemplate,
+  normalizeScheduleRowsForWeek
+} from './weeklyScheduleMerge';
 import { getPpctPeriodItem, getStoredPpctData } from '../data/defaultPpctData';
 import {
   applyGradeDistinctFormationsToRows,
@@ -77,15 +81,19 @@ function getFallbackDatesForWeek(targetW: number): { dateRange: string; approval
 }
 
 function getFallbackScheduleForWeek(targetW: number): WeeklyMasterScheduleRow[] {
-  let resolvedSchedule: WeeklyMasterScheduleRow[] =
-    targetW === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(targetW);
+  const globalTpl = loadGlobalScheduleMergeTemplate();
+  let resolvedSchedule: WeeklyMasterScheduleRow[] = normalizeScheduleRowsForWeek(
+    targetW,
+    targetW === 9 ? defaultWeek9Schedule : getDefaultWeeklySchedule(targetW),
+    globalTpl
+  );
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const savedSchedule = localStorage.getItem(`gdtc_schedule_w${targetW}`);
       if (savedSchedule) {
         const parsed = JSON.parse(savedSchedule);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          resolvedSchedule = parsed;
+          resolvedSchedule = normalizeScheduleRowsForWeek(targetW, parsed, globalTpl);
         }
       }
     }

@@ -6,6 +6,17 @@ import { buildMasterPlanIntegrationsFromAddress } from '../data/integrationAddre
 import { splitColumn1ContentForMedia } from './column1MediaLayout';
 import { projectRowForBlueprint } from './customLayoutBlueprint';
 import { stripLocationFromApprovalDate } from './academicCalendar';
+import {
+  DEFAULT_SCHEDULE_COLUMNS,
+  ScheduleColumnDef,
+  ScheduleMergeRegion,
+  ScheduleCellStyleMap,
+  buildScheduleMergeGrid,
+  getRowCellRawText,
+  getScheduleCellStyleKey,
+  normalizeScheduleColumnWidths,
+  sumSpannedWidths
+} from './weeklyScheduleMerge';
 
 export interface ProcessedWordImageItem {
   title?: string;
@@ -34,6 +45,9 @@ export interface NativeDocxProcessedPlan extends MasterPlanItem {
 export interface BuildNativeDocxParams {
   processedPlans: NativeDocxProcessedPlan[];
   scheduleRows?: WeeklyMasterScheduleRow[];
+  scheduleColumns?: ScheduleColumnDef[];
+  scheduleMerges?: ScheduleMergeRegion[];
+  scheduleCellStyles?: ScheduleCellStyleMap;
   settings: SchoolSettings;
   week: number;
   includeSchedule: boolean;
@@ -205,9 +219,11 @@ function buildTableCellXml(
   widthTwips: number,
   options: {
     shaded?: boolean;
+    fillHex?: string;
     vAlign?: 'top' | 'center' | 'bottom';
     noBorder?: boolean;
     gridSpan?: number;
+    vMerge?: 'restart' | 'continue';
     padX?: number;
     padY?: number;
   } = {}
@@ -218,7 +234,17 @@ function buildTableCellXml(
   if (options.gridSpan && options.gridSpan > 1) {
     tcPrParts.push(`<w:gridSpan w:val="${options.gridSpan}"/>`);
   }
-  if (options.shaded) {
+  if (options.vMerge === 'restart') {
+    tcPrParts.push('<w:vMerge w:val="restart"/>');
+  } else if (options.vMerge === 'continue') {
+    tcPrParts.push('<w:vMerge/>');
+  }
+  if (options.fillHex) {
+    const cleanHex = options.fillHex.replace('#', '').toUpperCase();
+    if (/^[0-9A-F]{6}$/.test(cleanHex)) {
+      tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cleanHex}"/>`);
+    }
+  } else if (options.shaded) {
     tcPrParts.push('<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>');
   }
   if (options.noBorder) {
@@ -314,6 +340,9 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
   const {
     processedPlans,
     scheduleRows,
+    scheduleColumns,
+    scheduleMerges,
+    scheduleCellStyles,
     settings,
     week,
     includeSchedule,
@@ -355,57 +384,99 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
       )
     );
 
-    const schedTwips = computeColTwips(resolvedScheduleColWidths);
-    const schedHeaders = ['Thứ', 'Tiết', 'Lớp', 'Bài học', 'PPCT', 'ND Tích hợp / Điều chỉnh', 'ĐDDH'];
-    const schedHeaderRow = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${schedHeaders
-      .map((hdr, idx) =>
+    const activeSchedCols =
+      scheduleColumns && scheduleColumns.length > 0
+        ? normalizeScheduleColumnWidths(scheduleColumns)
+        : DEFAULT_SCHEDULE_COLUMNS;
+    const colCount = activeSchedCols.length;
+    const effectiveColWidths =
+      resolvedScheduleColWidths.length === colCount
+        ? resolvedScheduleColWidths
+        : activeSchedCols.map((c) => c.widthPct);
+    const schedTwips = computeColTwips(effectiveColWidths);
+
+    const schedHeaderRow = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${activeSchedCols
+      .map((col, idx) =>
         buildTableCellXml(
-          buildTextPara(hdr, { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
+          buildTextPara(col.label, { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
           schedTwips[idx],
           { shaded: true, vAlign: 'center', padX: 55, padY: 55 }
         )
       )
       .join('')}</w:tr>`;
 
-    const schedBodyRows = scheduleRows.map((sr) => {
-      const cells = [
-        buildTableCellXml(
-          buildTextPara(sr.dayOfWeek || '', { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
-          schedTwips[0],
-          { padX: 50 }
-        ),
-        buildTableCellXml(
-          buildTextPara(String(sr.period ?? ''), { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
-          schedTwips[1],
-          { padX: 40 }
-        ),
-        buildTableCellXml(
-          buildTextPara(sr.className || '', { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
-          schedTwips[2],
-          { padX: 40 }
-        ),
-        buildTableCellXml(
-          buildTextPara(sr.lessonTitle || '', { sizePt: 10.5 }, { align: 'left', spaceAfterPt: 0 }),
-          schedTwips[3],
-          { padX: 60 }
-        ),
-        buildTableCellXml(
-          buildTextPara(String(sr.ppct ?? ''), { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
-          schedTwips[4],
-          { padX: 40 }
-        ),
-        buildTableCellXml(
-          buildTextPara(sr.integrationNotes || '', { sizePt: 10.5 }, { align: 'left', spaceAfterPt: 0 }),
-          schedTwips[5],
-          { padX: 60 }
-        ),
-        buildTableCellXml(
-          buildTextPara(sr.equipment || '', { sizePt: 10.5 }, { align: 'center', spaceAfterPt: 0 }),
-          schedTwips[6],
-          { padX: 50 }
-        )
-      ];
-      return `<w:tr>${cells.join('')}</w:tr>`;
+    const schedMergeGrid = buildScheduleMergeGrid(scheduleRows, scheduleMerges || [], colCount);
+    const getColPad = (col: ScheduleColumnDef): number =>
+      col.builtInKey === 'period' || col.builtInKey === 'className' || col.builtInKey === 'ppct'
+        ? 40
+        : col.builtInKey === 'lessonTitle' || col.builtInKey === 'integrationNotes'
+        ? 60
+        : 50;
+
+    const schedBodyRows = scheduleRows.map((sr, rIdx) => {
+      const cellsXml: string[] = [];
+      for (let cIdx = 0; cIdx < colCount; cIdx++) {
+        const colDef = activeSchedCols[cIdx];
+        const cell = schedMergeGrid[rIdx][cIdx];
+        if (cell.isHorizontalContinuation) {
+          // Accounted for by gridSpan on the anchor cell in this row
+          continue;
+        }
+        if (cell.isVerticalContinuation) {
+          // OOXML vertical merge continuation cell: must emit empty <w:tc> with <w:vMerge/> and matching gridSpan
+          const contWidth = Math.round(sumSpannedWidths(schedTwips, cIdx, cell.continuationColSpan));
+          const contStyle = scheduleCellStyles?.[getScheduleCellStyleKey(sr.id, cIdx)];
+          cellsXml.push(
+            buildTableCellXml('<w:p/>', contWidth, {
+              vMerge: 'continue',
+              gridSpan: cell.continuationColSpan > 1 ? cell.continuationColSpan : undefined,
+              fillHex: contStyle?.bgColor,
+              padX: getColPad(colDef)
+            })
+          );
+          continue;
+        }
+        const spanWidth = Math.round(sumSpannedWidths(schedTwips, cIdx, cell.colSpan));
+        const text =
+          cell.colSpan > 1 && cell.region?.mergedText !== undefined
+            ? cell.region.mergedText
+            : getRowCellRawText(sr, cIdx, activeSchedCols);
+        const customStyle = scheduleCellStyles?.[getScheduleCellStyleKey(sr.id, cIdx)];
+        const align: 'left' | 'center' | 'right' =
+          customStyle?.align || (cell.colSpan > 1 ? 'center' : (colDef?.defaultAlign ?? 'left'));
+        const bold =
+          typeof customStyle?.bold === 'boolean'
+            ? customStyle.bold
+            : cell.colSpan > 1
+            ? true
+            : Boolean(colDef?.defaultBold);
+        const italic = Boolean(customStyle?.italic);
+        const underline = Boolean(customStyle?.underline);
+        const sizePt = customStyle?.fontSize ?? 10.5;
+        const color = customStyle?.textColor ? customStyle.textColor.replace('#', '') : undefined;
+        const vAlign: 'top' | 'center' | 'bottom' =
+          customStyle?.vAlign === 'top'
+            ? 'top'
+            : customStyle?.vAlign === 'bottom'
+            ? 'bottom'
+            : customStyle?.vAlign === 'middle' || cell.rowSpan > 1 || cell.colSpan > 1
+            ? 'center'
+            : 'top';
+        cellsXml.push(
+          buildTableCellXml(
+            buildTextPara(text, { sizePt, bold, italic, underline, color }, { align, spaceAfterPt: 0 }),
+            spanWidth,
+            {
+              vAlign,
+              fillHex: customStyle?.bgColor,
+              gridSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
+              vMerge: cell.rowSpan > 1 ? 'restart' : undefined,
+              padX: getColPad(colDef)
+            }
+          )
+        );
+      }
+      return `<w:tr>${cellsXml.join('')}</w:tr>`;
     });
 
     bodyBlocks.push(buildTableXml(schedTwips, [schedHeaderRow, ...schedBodyRows]));

@@ -28,6 +28,21 @@ import { FormationDiagram, GradeFormationStyleMap } from '../data/formationDiagr
 import { AssetBindingRegistry } from './assetBindingRegistry';
 import { SgkTreeLessonOverride } from '../data/sgkCurriculumTree';
 import { buildNativeOpenXmlDocxBlob } from './nativeDocxBuilder';
+import {
+  ScheduleColumnDef,
+  ScheduleMergeRegion,
+  ScheduleCellStyleMap,
+  buildScheduleMergeGrid,
+  getRowCellRawText,
+  getScheduleCellStyleKey,
+  hasCustomScheduleColumns,
+  loadSavedScheduleColumns,
+  loadSavedScheduleMerges,
+  loadSavedScheduleCellStyles,
+  normalizeScheduleColumnWidths,
+  resolveScheduleMergesForWeek,
+  sumSpannedWidths
+} from './weeklyScheduleMerge';
 
 export interface LibraryZipManifestImageEntry extends Omit<SgkImageItem, 'imgUrl' | 'selected'> {
   filePath?: string;
@@ -522,6 +537,7 @@ function formatBase64Chunks(base64Str: string): string {
 export interface ExportWordDataOptions {
   plans: MasterPlanItem[];
   scheduleRows?: WeeklyMasterScheduleRow[];
+  scheduleMerges?: ScheduleMergeRegion[];
   settings: SchoolSettings;
   week: number;
   includeSchedule?: boolean;
@@ -537,6 +553,8 @@ export interface ExportWordDataOptions {
   imageMaxHeightPt?: number;
   lessonPlanColWidths?: number[];
   scheduleColWidths?: number[];
+  scheduleColumns?: ScheduleColumnDef[];
+  scheduleCellStyles?: ScheduleCellStyleMap;
   /** Optional custom template blueprint. Leave undefined to auto-use active blueprint; pass null to force default 4-col layout. */
   layoutBlueprint?: CustomLayoutBlueprint | null;
 }
@@ -576,6 +594,8 @@ export async function buildWordExportPackage(
   const {
     plans,
     scheduleRows,
+    scheduleMerges,
+    scheduleCellStyles,
     settings,
     week,
     includeSchedule = true,
@@ -587,8 +607,22 @@ export async function buildWordExportPackage(
     imageMaxHeightPt = 105,
     lessonPlanColWidths,
     scheduleColWidths,
+    scheduleColumns,
     layoutBlueprint
   } = options;
+
+  const resolvedScheduleColumns: ScheduleColumnDef[] =
+    scheduleColumns && scheduleColumns.length > 0
+      ? normalizeScheduleColumnWidths(scheduleColumns)
+      : loadSavedScheduleColumns(week);
+  const resolvedScheduleMerges: ScheduleMergeRegion[] =
+    scheduleMerges !== undefined
+      ? scheduleMerges
+      : scheduleRows && scheduleRows.length > 0
+      ? resolveScheduleMergesForWeek(week, scheduleRows, resolvedScheduleColumns)
+      : loadSavedScheduleMerges(week);
+  const resolvedScheduleCellStyles: ScheduleCellStyleMap =
+    scheduleCellStyles !== undefined ? scheduleCellStyles : loadSavedScheduleCellStyles(week);
 
   const activeBlueprint: CustomLayoutBlueprint | null =
     layoutBlueprint === undefined ? getActiveLayoutBlueprint() : layoutBlueprint;
@@ -596,7 +630,9 @@ export async function buildWordExportPackage(
   const resolvedLessonColWidths = lessonPlanColWidths
     ? normalizeColumnWidths(lessonPlanColWidths, 'lessonPlan')
     : getSavedLessonPlanColWidths();
-  const resolvedScheduleColWidths = scheduleColWidths
+  const resolvedScheduleColWidths = hasCustomScheduleColumns(resolvedScheduleColumns)
+    ? resolvedScheduleColumns.map((c) => c.widthPct)
+    : scheduleColWidths && scheduleColWidths.length === resolvedScheduleColumns.length
     ? normalizeColumnWidths(scheduleColWidths, 'weeklySchedule')
     : getSavedWeeklyScheduleColWidths();
 
@@ -806,27 +842,77 @@ export async function buildWordExportPackage(
         </colgroup>
         <thead>
           <tr style="background-color: #f2f2f2; font-weight: bold; text-align: center; font-size: 11pt;">
-            <th width="${resolvedScheduleColWidths[0]}%" style="border: 1pt solid #000; padding: 5pt 4pt; width: ${resolvedScheduleColWidths[0]}%;">Thứ</th>
-            <th width="${resolvedScheduleColWidths[1]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[1]}%;">Tiết</th>
-            <th width="${resolvedScheduleColWidths[2]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[2]}%;">Lớp</th>
-            <th width="${resolvedScheduleColWidths[3]}%" style="border: 1pt solid #000; padding: 5pt 5pt; width: ${resolvedScheduleColWidths[3]}%;">Bài học</th>
-            <th width="${resolvedScheduleColWidths[4]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[4]}%;">PPCT</th>
-            <th width="${resolvedScheduleColWidths[5]}%" style="border: 1pt solid #000; padding: 5pt 5pt; width: ${resolvedScheduleColWidths[5]}%;">ND Tích hợp / Điều chỉnh</th>
-            <th width="${resolvedScheduleColWidths[6]}%" style="border: 1pt solid #000; padding: 5pt 4pt; width: ${resolvedScheduleColWidths[6]}%;">ĐDDH</th>
+            ${resolvedScheduleColumns
+              .map((col, idx) => {
+                const w = resolvedScheduleColWidths[idx] ?? col.widthPct;
+                const pad =
+                  col.builtInKey === 'period' || col.builtInKey === 'className' || col.builtInKey === 'ppct'
+                    ? '5pt 3pt'
+                    : col.builtInKey === 'lessonTitle' || col.builtInKey === 'integrationNotes'
+                    ? '5pt 5pt'
+                    : '5pt 4pt';
+                return `<th width="${w}%" style="border: 1pt solid #000; padding: ${pad}; width: ${w}%;">${escapeHtml(col.label)}</th>`;
+              })
+              .join('')}
           </tr>
         </thead>
         <tbody>
-          ${scheduleRows.map((sr) => `
-            <tr style="font-size: 11pt;">
-              <td width="${resolvedScheduleColWidths[0]}%" style="border: 1pt solid #000; padding: 5pt 4pt; width: ${resolvedScheduleColWidths[0]}%; font-weight: bold; text-align: center;">${escapeHtml(sr.dayOfWeek)}</td>
-              <td width="${resolvedScheduleColWidths[1]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[1]}%; text-align: center; font-weight: bold;">${sr.period}</td>
-              <td width="${resolvedScheduleColWidths[2]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[2]}%; text-align: center; font-weight: bold;">${escapeHtml(sr.className)}</td>
-              <td width="${resolvedScheduleColWidths[3]}%" style="border: 1pt solid #000; padding: 5pt 5pt; width: ${resolvedScheduleColWidths[3]}%; text-align: left;">${escapeHtml(sr.lessonTitle)}</td>
-              <td width="${resolvedScheduleColWidths[4]}%" style="border: 1pt solid #000; padding: 5pt 3pt; width: ${resolvedScheduleColWidths[4]}%; text-align: center; font-weight: bold;">${sr.ppct}</td>
-              <td width="${resolvedScheduleColWidths[5]}%" style="border: 1pt solid #000; padding: 5pt 5pt; width: ${resolvedScheduleColWidths[5]}%; text-align: left;">${escapeHtml(sr.integrationNotes).replace(/\n/g, '<br/>')}</td>
-              <td width="${resolvedScheduleColWidths[6]}%" style="border: 1pt solid #000; padding: 5pt 4pt; width: ${resolvedScheduleColWidths[6]}%; text-align: center;">${escapeHtml(sr.equipment)}</td>
-            </tr>
-          `).join('')}
+          ${(() => {
+            const colCount = resolvedScheduleColumns.length;
+            const mergeGrid = buildScheduleMergeGrid(scheduleRows, resolvedScheduleMerges, colCount);
+            return scheduleRows
+              .map((sr, rIdx) => {
+                const tds: string[] = [];
+                for (let cIdx = 0; cIdx < colCount; cIdx++) {
+                  const cell = mergeGrid[rIdx][cIdx];
+                  if (cell.hidden) continue;
+                  const colDef = resolvedScheduleColumns[cIdx];
+                  const widthPct = sumSpannedWidths(resolvedScheduleColWidths, cIdx, cell.colSpan);
+                  const rawText =
+                    cell.colSpan > 1 && cell.region?.mergedText !== undefined
+                      ? cell.region.mergedText
+                      : getRowCellRawText(sr, cIdx, resolvedScheduleColumns);
+                  const htmlText = escapeHtml(rawText).replace(/\n/g, '<br/>');
+                  const rowSpanAttr = cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : '';
+                  const colSpanAttr = cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : '';
+                  const cs = resolvedScheduleCellStyles[getScheduleCellStyleKey(sr.id, cIdx)];
+                  const vAlignStyle =
+                    cs?.vAlign === 'top'
+                      ? 'vertical-align: top;'
+                      : cs?.vAlign === 'bottom'
+                      ? 'vertical-align: bottom;'
+                      : cs?.vAlign === 'middle' || cell.rowSpan > 1 || cell.colSpan > 1
+                      ? 'vertical-align: middle;'
+                      : 'vertical-align: top;';
+                  const defaultPad =
+                    colDef?.builtInKey === 'period' || colDef?.builtInKey === 'className' || colDef?.builtInKey === 'ppct'
+                      ? '5pt 3pt'
+                      : colDef?.builtInKey === 'lessonTitle' || colDef?.builtInKey === 'integrationNotes'
+                      ? '5pt 5pt'
+                      : '5pt 4pt';
+                  const defaultAlign = colDef?.defaultAlign || 'left';
+                  const defaultBoldCss = colDef?.defaultBold ? ' font-weight: bold;' : '';
+                  const baseStyle =
+                    cell.colSpan > 1
+                      ? 'padding: 5pt 5pt; text-align: center; font-weight: bold;'
+                      : `padding: ${defaultPad}; text-align: ${defaultAlign};${defaultBoldCss}`;
+                  const customCssParts: string[] = [];
+                  if (cs?.bold === true) customCssParts.push('font-weight: bold;');
+                  if (cs?.bold === false) customCssParts.push('font-weight: normal;');
+                  if (cs?.italic) customCssParts.push('font-style: italic;');
+                  if (cs?.underline) customCssParts.push('text-decoration: underline;');
+                  if (cs?.align) customCssParts.push(`text-align: ${cs.align};`);
+                  if (cs?.fontSize) customCssParts.push(`font-size: ${cs.fontSize}pt;`);
+                  if (cs?.textColor) customCssParts.push(`color: ${cs.textColor};`);
+                  if (cs?.bgColor) customCssParts.push(`background-color: ${cs.bgColor};`);
+                  tds.push(
+                    `<td width="${widthPct}%"${rowSpanAttr}${colSpanAttr} style="border: 1pt solid #000; width: ${widthPct}%; ${baseStyle} ${vAlignStyle} ${customCssParts.join(' ')}">${htmlText}</td>`
+                  );
+                }
+                return `<tr style="font-size: 11pt;">${tds.join('')}</tr>`;
+              })
+              .join('');
+          })()}
         </tbody>
       </table>
 
@@ -1366,6 +1452,9 @@ export async function buildWordExportPackage(
   const docxBlob = await buildNativeOpenXmlDocxBlob({
     processedPlans,
     scheduleRows,
+    scheduleColumns: resolvedScheduleColumns,
+    scheduleMerges: resolvedScheduleMerges,
+    scheduleCellStyles: resolvedScheduleCellStyles,
     settings,
     week,
     includeSchedule,

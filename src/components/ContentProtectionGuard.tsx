@@ -124,7 +124,9 @@ function isEditableOrCopyAllowedTarget(target: EventTarget | null): boolean {
     return true;
   }
   return Boolean(
-    el.closest('input, textarea, select, [contenteditable="true"], [data-allow-copy="true"]')
+    el.closest(
+      'input, textarea, select, [contenteditable="true"], [data-allow-copy="true"], [data-schedule-table="true"]'
+    )
   );
 }
 
@@ -190,6 +192,15 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
     };
 
     const handleContextMenu = (e: MouseEvent) => {
+      const targetEl =
+        e.target instanceof HTMLElement
+          ? e.target
+          : e.target instanceof Node
+            ? e.target.parentElement
+            : null;
+      if (targetEl?.closest('[data-custom-context-menu="true"]')) {
+        return;
+      }
       if (isEditableOrCopyAllowedTarget(e.target)) return;
       e.preventDefault();
       notifyProtected();

@@ -352,17 +352,6 @@ export function getDefaultWeeklySchedule(week: number): WeeklyMasterScheduleRow[
       equipment: g5Eq1
     },
     {
-      id: `w${week}_7`,
-      dayOfWeek: 'Thứ 3 – Chiều',
-      period: 2,
-      className: '3A1',
-      grade: 3,
-      lessonTitle: g3Title1,
-      ppct: p1,
-      integrationNotes: g3Note1,
-      equipment: g3Eq1
-    },
-    {
       id: `w${week}_8`,
       dayOfWeek: 'Thứ 3 – Chiều',
       period: 3,
@@ -372,6 +361,17 @@ export function getDefaultWeeklySchedule(week: number): WeeklyMasterScheduleRow[
       ppct: p1,
       integrationNotes: g5Note1,
       equipment: g5Eq1
+    },
+    {
+      id: `w${week}_7`,
+      dayOfWeek: 'Thứ 3 – Chiều',
+      period: 2,
+      className: '3A1',
+      grade: 3,
+      lessonTitle: g3Title1,
+      ppct: p1,
+      integrationNotes: g3Note1,
+      equipment: g3Eq1
     },
     {
       id: `w${week}_9`,
@@ -429,6 +429,17 @@ export function getDefaultWeeklySchedule(week: number): WeeklyMasterScheduleRow[
       equipment: g1Eq2
     },
     {
+      id: `w${week}_16`,
+      dayOfWeek: 'Thứ 6 – Chiều',
+      period: 3,
+      className: '1A2',
+      grade: 1,
+      lessonTitle: g1Title2,
+      ppct: p2,
+      integrationNotes: g1Note2,
+      equipment: g1Eq2
+    },
+    {
       id: `w${week}_14`,
       dayOfWeek: 'Thứ 6 – Chiều',
       period: 1,
@@ -449,17 +460,6 @@ export function getDefaultWeeklySchedule(week: number): WeeklyMasterScheduleRow[
       ppct: p2,
       integrationNotes: g5Note2,
       equipment: g5Eq2
-    },
-    {
-      id: `w${week}_16`,
-      dayOfWeek: 'Thứ 6 – Chiều',
-      period: 3,
-      className: '1A2',
-      grade: 1,
-      lessonTitle: g1Title2,
-      ppct: p2,
-      integrationNotes: g1Note2,
-      equipment: g1Eq2
     },
     {
       id: `w${week}_17`,
