@@ -197,7 +197,7 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
 
   const uiContent = (
     <>
-      {/* 1. AUTO-TUCKED RIGHT-EDGE HANDLE (Recessed into right edge until hovered, 1-Click Open) */}
+      {/* 1. FULLY VISIBLE RIGHT-EDGE HANDLE (Desktop mid-edge tab; Mobile thumb-zone pill) */}
       {!isOpen && (
         <>
           <button
@@ -205,11 +205,11 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
             onClick={onToggleOpen}
             title={`Mở ${title} (kéo rê tự do, ẩn/hiện 1 chạm)`}
             aria-label={`Hiện ${title}`}
-            className="hidden md:flex fixed right-0 top-[148px] z-30 no-print bg-white/90 hover:bg-blue-600 text-slate-700 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
+            className="hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 no-print bg-white/95 hover:bg-blue-600 text-slate-700 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-2 py-2.5 flex-col items-center gap-1 opacity-95 hover:opacity-100 transition-colors duration-200 cursor-pointer group"
           >
             <ChevronLeft className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
             <IconComponent className="w-3.5 h-3.5 text-amber-600 group-hover:text-white shrink-0" />
-            <span className="text-[10px] font-extrabold leading-tight text-center whitespace-nowrap">
+            <span className="text-[10.5px] font-extrabold leading-tight text-center whitespace-nowrap">
               {badgeText || edgeLabel}
             </span>
           </button>
@@ -219,15 +219,12 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
             onClick={onToggleOpen}
             title={`Mở ${title}`}
             aria-label={`Hiện ${title}`}
-            className="md:hidden fixed right-0 top-[76px] z-30 no-print min-h-[36px] bg-white/80 active:bg-blue-600 text-slate-700 active:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-sm px-1.5 py-1.5 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
+            className="md:hidden fixed right-3 bottom-[72px] z-30 no-print min-h-[42px] px-3 py-2 rounded-full bg-white/95 active:bg-blue-600 text-slate-800 active:text-white border border-[var(--season-border-strong)] shadow-lg flex items-center gap-1.5 backdrop-blur-xs"
           >
-            <ChevronLeft className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <IconComponent className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            {badgeText && (
-              <span className="text-[10px] font-extrabold tabular-nums whitespace-nowrap">
-                {badgeText}
-              </span>
-            )}
+            <IconComponent className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="text-xs font-extrabold tabular-nums whitespace-nowrap">
+              {badgeText || edgeLabel}
+            </span>
           </button>
         </>
       )}
@@ -247,9 +244,9 @@ export const FloatingToolsDrawer: React.FC<FloatingToolsDrawerProps> = ({
                 }
               : {
                   right: '16px',
-                  top: '84px',
+                  top: '76px',
                   width: `${widthPx}px`,
-                  maxHeight: 'calc(100dvh - 100px)'
+                  maxHeight: 'calc(100dvh - 92px)'
                 }
           }
           className={`hidden md:flex fixed z-40 no-print bg-white/98 backdrop-blur-md border border-[var(--season-border-strong)] rounded-2xl shadow-2xl flex-col overflow-hidden ${

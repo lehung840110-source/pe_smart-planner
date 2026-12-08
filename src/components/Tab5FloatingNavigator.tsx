@@ -749,34 +749,34 @@ export const Tab5FloatingNavigator: React.FC<Tab5FloatingNavigatorProps> = ({
 
   const uiContent = (
     <>
-      {/* 1. AUTO-TUCKED RIGHT-EDGE HANDLE (Recessed into right edge until hovered, 1-Click Open) */}
+      {/* 1. FULLY VISIBLE RIGHT-EDGE HANDLE (Desktop mid-edge tab; Mobile thumb-zone pill) */}
       {!isOpen && (
         <>
-          {/* Desktop Right-Edge Auto-Tucked Arrow Button */}
+          {/* Desktop Right-Edge Handle */}
           <button
             type="button"
             onClick={onToggleOpen}
             title="Mở bảng Truy cập nhanh Hoạt động & Công cụ Sinh giáo án"
             aria-label="Hiện bảng truy cập nhanh và công cụ"
-            className="hidden md:flex fixed right-0 top-[148px] z-30 no-print bg-white/90 hover:bg-indigo-600 text-slate-700 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
+            className="hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 no-print bg-white/95 hover:bg-indigo-600 text-slate-700 hover:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-md px-2 py-2.5 flex-col items-center gap-1 opacity-95 hover:opacity-100 transition-colors duration-200 cursor-pointer group"
           >
             <ChevronLeft className="w-3.5 h-3.5 text-indigo-600 group-hover:text-white shrink-0" />
             <Wrench className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
-            <span className="text-[10px] font-extrabold leading-tight text-center tabular-nums">
+            <span className="text-[10.5px] font-extrabold leading-tight text-center tabular-nums">
               {Math.min(activeActivityIdx + 1, Math.max(1, lessonRows.length))}/{lessonRows.length}
             </span>
           </button>
 
-          {/* Mobile Right-Edge Arrow Button — Compact & Translucent */}
+          {/* Mobile Thumb-Zone Floating Pill */}
           <button
             type="button"
             onClick={onToggleOpen}
             title="Mở bảng Truy cập nhanh Hoạt động & Công cụ"
             aria-label="Mở truy cập nhanh và công cụ"
-            className="md:hidden fixed right-0 top-[76px] z-30 no-print min-h-[36px] bg-white/80 active:bg-indigo-600 text-slate-700 active:text-white border border-r-0 border-[var(--season-border-strong)] rounded-l-xl shadow-sm px-1.5 py-1.5 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
+            className="md:hidden fixed right-3 bottom-[72px] z-30 no-print min-h-[42px] px-3 py-2 rounded-full bg-white/95 active:bg-indigo-600 text-slate-800 active:text-white border border-[var(--season-border-strong)] shadow-lg flex items-center gap-1.5 backdrop-blur-xs"
           >
-            <ChevronLeft className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span className="text-[10px] font-extrabold tabular-nums whitespace-nowrap">
+            <Wrench className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="text-xs font-extrabold tabular-nums whitespace-nowrap">
               {Math.min(activeActivityIdx + 1, Math.max(1, lessonRows.length))}/{lessonRows.length}
             </span>
           </button>
@@ -798,9 +798,9 @@ export const Tab5FloatingNavigator: React.FC<Tab5FloatingNavigatorProps> = ({
                 }
               : {
                   right: '16px',
-                  top: '84px',
+                  top: '76px',
                   width: `${PANEL_WIDTH}px`,
-                  maxHeight: 'calc(100dvh - 100px)'
+                  maxHeight: 'calc(100dvh - 92px)'
                 }
           }
           className={`hidden md:flex fixed z-40 no-print bg-white/98 backdrop-blur-md border border-[var(--season-border-strong)] rounded-2xl shadow-2xl flex-col overflow-hidden ${

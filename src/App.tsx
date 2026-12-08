@@ -4289,10 +4289,10 @@ export default function App() {
           <div
             role="navigation"
             aria-label="Menu truy cập nhanh 3 cấp học GDTC"
-            className="mb-4 rounded-2xl bg-white border border-slate-200 px-3 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 no-print"
+            className="mb-4 rounded-2xl bg-white border border-slate-200 px-2.5 sm:px-3 py-2 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print"
           >
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-xs font-extrabold text-slate-600 px-1 hidden sm:inline whitespace-nowrap">
+            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="text-xs font-extrabold text-slate-600 px-1 hidden lg:inline whitespace-nowrap">
                 Truy cập nhanh cấp học:
               </span>
               <button
@@ -4302,14 +4302,14 @@ export default function App() {
                   showToast('Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)');
                 }}
                 aria-pressed={educationLevel === 'primary'}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   educationLevel === 'primary'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border border-slate-200'
                 }`}
               >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Tiểu học (1–5)</span>
+                <BookOpen className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
+                <span className="truncate">Tiểu học 1–5</span>
               </button>
               <button
                 type="button"
@@ -4318,14 +4318,16 @@ export default function App() {
                   showToast('Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!');
                 }}
                 aria-pressed={educationLevel === 'thcs'}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   educationLevel === 'thcs'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
                 }`}
               >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span>THCS (6–9 · CV 5512)</span>
+                <GraduationCap className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
+                <span className="truncate">
+                  THCS 6–9<span className="hidden md:inline"> · CV 5512</span>
+                </span>
               </button>
               <button
                 type="button"
@@ -4334,14 +4336,16 @@ export default function App() {
                   showToast('Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!');
                 }}
                 aria-pressed={educationLevel === 'thpt'}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
                   educationLevel === 'thpt'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
                 }`}
               >
-                <Award className="w-3.5 h-3.5 shrink-0" />
-                <span>THPT (10–12 · CV 5512)</span>
+                <Award className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
+                <span className="truncate">
+                  THPT 10–12<span className="hidden md:inline"> · CV 5512</span>
+                </span>
               </button>
             </div>
 
@@ -4367,7 +4371,7 @@ export default function App() {
                   showToast('Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.');
                 }
               }}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook"
             >
               <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />

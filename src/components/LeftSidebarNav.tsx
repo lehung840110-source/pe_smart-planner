@@ -365,7 +365,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
         <>
           {!isDesktopPinned && (
             <div
-              className="hidden md:block fixed inset-0 top-[72px] z-30 bg-slate-900/15 backdrop-blur-[1px] no-print"
+              className="hidden md:block fixed inset-0 top-[64px] z-30 bg-slate-900/15 backdrop-blur-[1px] no-print"
               onClick={onToggleDesktop}
               aria-hidden="true"
             />
@@ -374,8 +374,8 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
             aria-label="Menu dọc bên trái"
             className={
               isDesktopPinned
-                ? 'hidden md:flex flex-col w-[248px] shrink-0 sticky top-[72px] h-[calc(100dvh-72px)] bg-white/95 backdrop-blur-sm border-r border-[var(--season-border)] z-20 no-print'
-                : 'hidden md:flex flex-col fixed left-0 top-[72px] bottom-0 w-[260px] bg-white/98 backdrop-blur-md border-r border-[var(--season-border-strong)] shadow-2xl z-40 no-print'
+                ? 'hidden md:flex flex-col w-[248px] shrink-0 sticky top-[64px] h-[calc(100dvh-64px)] bg-white/95 backdrop-blur-sm border-r border-[var(--season-border)] z-20 no-print'
+                : 'hidden md:flex flex-col fixed left-0 top-[64px] bottom-0 w-[260px] bg-white/98 backdrop-blur-md border-r border-[var(--season-border-strong)] shadow-2xl z-40 no-print'
             }
           >
             <div className="px-3 py-3 border-b border-[var(--season-border)] flex items-center justify-between gap-1.5 shrink-0">
@@ -419,7 +419,7 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
           </aside>
         </>
       ) : (
-        /* Auto-Tucked Collapsed Edge Handle: sleekly recessed into left edge until hovered */
+        /* Fully Visible Left-Edge Tab (never sliced or clipped off-screen) */
         <button
           type="button"
           onClick={onToggleDesktop}
@@ -429,26 +429,12 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
               : `Mở menu dọc bên trái (đang ở ${activeMeta.shortLabel})`
           }
           aria-label="Mở menu dọc bên trái"
-          className="hidden md:flex fixed left-0 top-[112px] z-30 no-print bg-white/90 hover:bg-blue-600 text-slate-700 hover:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-1.5 py-2.5 flex-col items-center gap-1 -translate-x-[calc(100%-16px)] hover:translate-x-0 focus-visible:translate-x-0 opacity-65 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer group"
+          className="hidden md:flex fixed left-0 top-1/2 -translate-y-1/2 z-30 no-print bg-white/95 hover:bg-blue-600 text-slate-700 hover:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-md px-2 py-2.5 flex-col items-center gap-1 opacity-95 hover:opacity-100 transition-colors duration-200 cursor-pointer group"
         >
           <ChevronRight className="w-3.5 h-3.5 text-blue-600 group-hover:text-white shrink-0" />
-          <span className="text-[10px] font-extrabold tabular-nums leading-none">
+          <span className="text-[10.5px] font-extrabold tabular-nums leading-none">
             {activeMeta.step ? `${activeMeta.step}/8` : 'HD'}
           </span>
-        </button>
-      )}
-
-      {/* Mobile Left Edge Arrow Handle when drawer is closed (compact & translucent so it never obscures content) */}
-      {!isMobileOpen && (
-        <button
-          type="button"
-          onClick={onOpenMobile}
-          title="Mở menu dọc bên trái"
-          aria-label="Mở menu dọc bên trái"
-          className="md:hidden fixed left-0 top-[76px] z-30 no-print bg-white/80 active:bg-blue-600 text-slate-700 active:text-white border border-l-0 border-[var(--season-border-strong)] rounded-r-xl shadow-sm px-1 py-2 opacity-75 active:opacity-100 flex items-center gap-0.5 backdrop-blur-xs"
-        >
-          <ChevronRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-          <span className="text-[10px] font-extrabold tabular-nums">{activeMeta.step || 'HD'}</span>
         </button>
       )}
 

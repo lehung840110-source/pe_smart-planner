@@ -122,41 +122,35 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   isTurboMode = false,
   showToast,
 }) => {
-  const { season, seasonMeta, setSeason, cycleSeason, uiScale, toggleUiScale, activeSoundTrack } =
+  const { season, seasonMeta, setSeason, uiScale, toggleUiScale, activeSoundTrack } =
     useSeasonTheme();
   const { appConfig } = useAppConfig();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
-  const [isAppearanceStripOpen, setIsAppearanceStripOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('pe_smartplan_header_appearance_open') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [isAppearanceMenuOpen, setIsAppearanceMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const toggleAppearanceStrip = () => {
-    setIsAppearanceStripOpen((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('pe_smartplan_header_appearance_open', String(next));
-      } catch {
-        // Ignore
-      }
-      return next;
-    });
-  };
+  const appearanceMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!isToolsMenuOpen) return;
+    if (!isToolsMenuOpen && !isAppearanceMenuOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
-      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (isToolsMenuOpen && toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
         setIsToolsMenuOpen(false);
+      }
+      if (
+        isAppearanceMenuOpen &&
+        appearanceMenuRef.current &&
+        !appearanceMenuRef.current.contains(target)
+      ) {
+        setIsAppearanceMenuOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsToolsMenuOpen(false);
+      if (e.key === 'Escape') {
+        setIsToolsMenuOpen(false);
+        setIsAppearanceMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     document.addEventListener('keydown', handleKeyDown);
@@ -164,7 +158,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isToolsMenuOpen]);
+  }, [isToolsMenuOpen, isAppearanceMenuOpen]);
 
   const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount), [imageCount]);
 
@@ -183,13 +177,6 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     }
   };
 
-  const handleCycleSeasonMobile = () => {
-    const nextMeta = cycleSeason();
-    if (showToast) {
-      showToast(`Chủ đề giao diện: ${nextMeta.name}`);
-    }
-  };
-
   const handleToggleScale = () => {
     const next = toggleUiScale();
     if (showToast) {
@@ -205,6 +192,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   const runToolAndClose = (fn?: () => void) => {
     setIsMobileMenuOpen(false);
     setIsToolsMenuOpen(false);
+    setIsAppearanceMenuOpen(false);
     if (fn) fn();
   };
 
@@ -348,130 +336,54 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   return (
     <>
       <header className="season-header-glass border-b sticky top-0 z-30 shadow-xs no-print">
-        {/* ROW 1: BRAND + 4-SEASON THEME SWITCHER + PRIMARY ACTIONS */}
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
-          {/* Mobile Top Bar (< md) */}
-          <div className="flex md:hidden justify-between items-center h-[60px] gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6">
+          {/* Mobile Top Bar (< md): Clean, 0-overflow layout even on 320px–360px phones */}
+          <div className="flex md:hidden justify-between items-center h-[56px] gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
               {onOpenMobileSidebar && (
                 <button
                   type="button"
                   onClick={onOpenMobileSidebar}
-                  className="min-h-[40px] min-w-[36px] px-1.5 rounded-xl border border-[var(--season-border)] bg-white active:bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"
-                  title="Mở menu dọc bên trái (9 phân hệ)"
-                  aria-label="Mở menu dọc bên trái"
+                  className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--season-border)] bg-white active:bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"
+                  title="Mở menu danh mục phân hệ (9 tab)"
+                  aria-label="Mở menu danh mục phân hệ"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <Menu className="w-5 h-5" />
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setActiveTab('tab-generator')}
-                className="flex items-center gap-2 min-w-0 text-left"
+                className="flex items-center gap-2 min-w-0 flex-1 text-left"
               >
-                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-sm ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl overflow-hidden bg-white shadow-2xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
                   <img
                     src="/icon.svg"
                     alt="Logo PE SmartPlan 2.0"
                     className="w-full h-full object-contain"
                   />
                 </div>
-                <div className="min-w-0">
-                  <h1 className="font-extrabold text-[15px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
+                <div className="min-w-0 flex-1">
+                  <h1 className="font-extrabold text-[14px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
                     PE SmartPlan 2.0
                   </h1>
                   <p className="text-[11px] text-slate-600 font-medium whitespace-nowrap truncate">
-                    GDPT 2018 · Tuần {currentWeek}
+                    {educationLevel === 'thpt'
+                      ? 'THPT · CV 5512'
+                      : educationLevel === 'thcs'
+                        ? 'THCS · CV 5512'
+                        : `GDPT 2018 · Tuần ${currentWeek}`}
                   </p>
                 </div>
               </button>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Mobile 1-Tap Education Level Cycler (Tiểu học -> THCS -> THPT) */}
-              {onChangeEducationLevel && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeEducationLevel(
-                      educationLevel === 'primary'
-                        ? 'thcs'
-                        : educationLevel === 'thcs'
-                          ? 'thpt'
-                          : 'primary'
-                    )
-                  }
-                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs active:scale-95 ${
-                    educationLevel === 'thpt'
-                      ? 'bg-emerald-600 text-white'
-                      : educationLevel === 'thcs'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
-                  }`}
-                  title={
-                    educationLevel === 'thpt'
-                      ? 'Đang ở chế độ THPT (10–12) — Bấm để về Tiểu học (1–5)'
-                      : educationLevel === 'thcs'
-                        ? 'Đang ở chế độ THCS (6–9) — Bấm để sang THPT (10–12)'
-                        : 'Bấm để chuyển sang THCS (6–9) hoặc THPT (10–12)'
-                  }
-                >
-                  {educationLevel === 'thpt' ? (
-                    <Award className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>
-                    {educationLevel === 'thpt'
-                      ? 'THPT'
-                      : educationLevel === 'thcs'
-                        ? 'THCS'
-                        : 'THCS/THPT'}
-                  </span>
-                </button>
-              )}
-
-              {/* Mobile 1-Tap Season Theme Cycler */}
-              <button
-                type="button"
-                onClick={handleCycleSeasonMobile}
-                className="min-h-[42px] px-2.5 py-1.5 rounded-xl border border-[var(--season-border-strong)] bg-[var(--season-surface-soft)] text-[var(--season-primary-text)] font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95"
-                title={`Đang dùng chủ đề ${seasonMeta.name} — Bấm để đổi sang mùa tiếp theo`}
-                aria-label="Đổi chủ đề Xuân Hạ Thu Đông"
-              >
-                <ActiveSeasonIcon className="w-4 h-4 shrink-0" />
-                <span>{seasonMeta.shortLabel}</span>
-              </button>
-
-              {onOpenRainyTeacherDemo && (
-                <button
-                  type="button"
-                  onClick={onOpenRainyTeacherDemo}
-                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-sky-600 active:bg-sky-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
-                  title="Mở GV Ảo 5 khối lớp (Video bài thể dục Lớp 1–5 & thị phạm chiếu Tivi lớp)"
-                >
-                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
-                  <span>GV Ảo</span>
-                </button>
-              )}
-
-              {onOpenWeeklyLibrary && (
-                <button
-                  type="button"
-                  onClick={onOpenWeeklyLibrary}
-                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
-                  title="Mở Thư viện Giáo án Tuần (xem, sửa lại & tải trực tiếp)"
-                >
-                  <FolderArchive className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tabular-nums">TV{savedWeeksCount > 0 ? ` (${savedWeeksCount})` : ''}</span>
-                </button>
-              )}
-
               {onSelectCurrentWeek && (
                 <button
                   type="button"
                   onClick={onSelectCurrentWeek}
-                  className="min-h-[42px] px-3 py-1.5 rounded-xl bg-blue-600 active:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-blue-600 active:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
                   title={`Xem Kế hoạch bài dạy Tuần ${currentWeek}`}
                 >
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -483,7 +395,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onOpenPerformanceBooster}
-                  className={`min-h-[42px] min-w-[40px] px-2 py-1.5 rounded-xl border font-extrabold text-xs flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-95 ${
+                  className={`min-h-[40px] min-w-[40px] rounded-xl border font-extrabold text-xs flex items-center justify-center shrink-0 active:scale-95 ${
                     isTurboMode
                       ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
                       : 'bg-amber-50 border-amber-300 text-amber-800 active:bg-amber-100'
@@ -502,27 +414,27 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
-                className="min-h-[42px] min-w-[42px] p-2 rounded-xl border border-[var(--season-border)] bg-white active:bg-slate-100 text-slate-800 flex items-center justify-center shrink-0"
-                aria-label="Mở menu danh mục, giao diện và công cụ"
-                title="Mở tất cả tab, giao diện & công cụ"
+                className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--season-border)] bg-white active:bg-slate-100 text-slate-800 flex items-center justify-center shrink-0"
+                aria-label="Mở menu công cụ, giao diện và tài khoản"
+                title="Mở tất cả công cụ, giao diện 4 mùa & tài khoản"
               >
-                <Menu className="w-5 h-5" />
+                <LayoutGrid className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Desktop & Tablet Top Bar (>= md) */}
-          <div className="hidden md:flex justify-between h-[72px] items-center gap-4">
-            {/* Zone 1: Left Sidebar Arrow Toggle + Clean Institutional Brand Wordmark */}
-            <div className="flex items-center gap-2.5 shrink-0">
+          {/* Desktop & Tablet Top Bar (>= md): Balanced 3-zone bar guaranteed to fit 768px–1440px+ without clipping */}
+          <div className="hidden md:flex justify-between h-[64px] items-center gap-2 lg:gap-3 min-w-0">
+            {/* Zone 1: Left Sidebar Toggle + Crisp Brand Wordmark */}
+            <div className="flex items-center gap-2 min-w-0 shrink">
               {onToggleLeftSidebar && (
                 <button
                   type="button"
                   onClick={onToggleLeftSidebar}
-                  title={isLeftSidebarOpen ? 'Ẩn hoàn toàn menu dọc bên trái' : 'Hiện menu dọc bên trái (9 phân hệ)'}
+                  title={isLeftSidebarOpen ? 'Ẩn menu dọc bên trái' : 'Hiện menu dọc bên trái (9 phân hệ)'}
                   aria-label={isLeftSidebarOpen ? 'Ẩn menu dọc bên trái' : 'Hiện menu dọc bên trái'}
                   aria-expanded={isLeftSidebarOpen}
-                  className={`min-h-[40px] px-2.5 rounded-xl border flex items-center gap-1 text-xs font-bold transition cursor-pointer shrink-0 ${
+                  className={`min-h-[38px] px-2.5 rounded-xl border flex items-center gap-1 text-xs font-bold transition cursor-pointer shrink-0 ${
                     isLeftSidebarOpen
                       ? 'bg-[var(--season-surface-soft)] border-[var(--season-border-strong)] text-blue-800 hover:bg-blue-100/70'
                       : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700 shadow-xs'
@@ -540,237 +452,158 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setActiveTab('tab-generator')}
-                className="flex items-center gap-3 shrink-0 text-left group"
+                className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
               >
-                <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white shadow-sm ring-1 ring-blue-200/80 flex items-center justify-center shrink-0 group-hover:scale-[1.04] transition-transform">
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-2xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0 group-hover:scale-[1.04] transition-transform">
                   <img
                     src="/icon.svg"
                     alt="Logo PE SmartPlan 2.0"
                     className="w-full h-full object-contain"
                   />
                 </div>
-                <div>
-                  <h1 className="font-extrabold text-lg text-slate-900 tracking-tight leading-none whitespace-nowrap">
+                <div className="min-w-0">
+                  <h1 className="font-extrabold text-[15px] lg:text-base text-slate-900 tracking-tight leading-none whitespace-nowrap truncate">
                     {appConfig.appName}{' '}
                     {appConfig.appVersionBadge && (
                       <span className="text-blue-600">{appConfig.appVersionBadge}</span>
                     )}
                   </h1>
-                  <p className="text-xs text-slate-600 font-medium mt-1 whitespace-nowrap">
+                  <p className="hidden 2xl:block text-[11px] text-slate-600 font-medium mt-1 whitespace-nowrap truncate max-w-[210px]">
                     {educationLevel === 'thpt'
-                      ? 'THPT (Lớp 10–12) · Chuẩn CV 5512'
+                      ? 'THPT (10–12) · Chuẩn CV 5512'
                       : educationLevel === 'thcs'
-                        ? 'THCS (Lớp 6–9) · Chuẩn CV 5512'
+                        ? 'THCS (6–9) · Chuẩn CV 5512'
                         : appConfig.appSubtitle}
                   </p>
                 </div>
               </button>
-
-              {onChangeEducationLevel && (
-                <div
-                  role="group"
-                  aria-label="Chọn cấp học soạn giáo án"
-                  className="ml-1 flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 border border-slate-200/90"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onChangeEducationLevel('primary')}
-                    aria-pressed={educationLevel === 'primary'}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap transition cursor-pointer ${
-                      educationLevel === 'primary'
-                        ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                    title="Chế độ Giáo án GDTC Tiểu học (Khối 1–5 · CV 2345)"
-                  >
-                    Tiểu học 1–5
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeEducationLevel('thcs')}
-                    aria-pressed={educationLevel === 'thcs'}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap flex items-center gap-1 transition cursor-pointer ${
-                      educationLevel === 'thcs'
-                        ? 'bg-indigo-600 text-white shadow-2xs'
-                        : 'text-indigo-700 hover:bg-indigo-50'
-                    }`}
-                    title="Chế độ Giáo án GDTC THCS (Khối 6–9 · CV 5512 · 70 tiết KNTT)"
-                  >
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                    <span>THCS 6–9</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeEducationLevel('thpt')}
-                    aria-pressed={educationLevel === 'thpt'}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap flex items-center gap-1 transition cursor-pointer ${
-                      educationLevel === 'thpt'
-                        ? 'bg-emerald-600 text-white shadow-2xs'
-                        : 'text-emerald-700 hover:bg-emerald-50'
-                    }`}
-                    title="Chế độ Giáo án GDTC THPT (Khối 10–12 · CV 5512 · 5 môn tự chọn KNTT)"
-                  >
-                    <Award className="w-3.5 h-3.5 shrink-0" />
-                    <span>THPT 10–12</span>
-                  </button>
-                </div>
-              )}
             </div>
 
-            {/* Zone 2: Flexible Arrow-Toggled Theme Switcher (Xuân · Hạ · Thu · Đông), Font Size & Relax Lounge */}
+            {/* Zone 2 & 3: Compact Appearance Popover + Key Actions + Tools + Account + Settings */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {isAppearanceStripOpen ? (
-                <>
-                  <div
-                    role="group"
-                    aria-label="Chọn giao diện 4 mùa Xuân Hạ Thu Đông"
-                    className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--season-surface-soft)] border border-[var(--season-border)]"
+              {/* Compact 4-Season Theme, Font Size & Relax Lounge Popover (never expands horizontally into neighbors) */}
+              <div className="relative" ref={appearanceMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    setIsAppearanceMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={isAppearanceMenuOpen}
+                  title={`Giao diện ${seasonMeta.name}, Cỡ chữ & Thư giãn`}
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[var(--season-border)] bg-[var(--season-surface-soft)] hover:bg-white text-slate-800 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span
+                    className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0 text-white"
+                    style={{ backgroundColor: seasonMeta.swatchPrimary }}
                   >
-                    {SEASON_THEMES.map((item) => {
-                      const SeasonIcon = SEASON_ICON_MAP[item.id];
-                      const isActive = season === item.id;
-                      return (
+                    <ActiveSeasonIcon className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="hidden lg:inline">{seasonMeta.shortLabel}</span>
+                  {activeSoundTrack && (
+                    <Music2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${
+                      isAppearanceMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isAppearanceMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-2xl border border-[var(--season-border-strong)] shadow-xl p-3.5 z-50 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--season-border)]">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        Chủ Đề 4 Mùa &amp; Trải Nghiệm
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsAppearanceMenuOpen(false)}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        aria-label="Đóng menu giao diện"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div
+                      role="group"
+                      aria-label="Chọn giao diện 4 mùa Xuân Hạ Thu Đông"
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      {SEASON_THEMES.map((item) => {
+                        const SeasonIcon = SEASON_ICON_MAP[item.id];
+                        const isActive = season === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectSeason(item.id)}
+                            aria-pressed={isActive}
+                            style={
+                              isActive
+                                ? { backgroundColor: item.swatchPrimary, color: '#ffffff' }
+                                : undefined
+                            }
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer border ${
+                              isActive
+                                ? 'border-transparent shadow-sm'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white hover:text-slate-950'
+                            }`}
+                          >
+                            <SeasonIcon
+                              className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`}
+                            />
+                            <span className="truncate">{item.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-[var(--season-border)]">
+                      <button
+                        type="button"
+                        onClick={handleToggleScale}
+                        aria-pressed={uiScale === 'large'}
+                        className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          uiScale === 'large'
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)]'
+                        }`}
+                      >
+                        <Type className="w-3.5 h-3.5 shrink-0" />
+                        <span>{uiScale === 'large' ? 'Đang bật Chữ To' : 'Cỡ chữ Chuẩn'}</span>
+                      </button>
+
+                      {onOpenRelaxLounge && (
                         <button
-                          key={item.id}
                           type="button"
-                          onClick={() => handleSelectSeason(item.id)}
-                          aria-pressed={isActive}
-                          title={item.shortLabel}
-                          style={
-                            isActive
-                              ? { backgroundColor: item.swatchPrimary, color: '#ffffff' }
-                              : undefined
-                          }
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                            isActive
-                              ? 'shadow-sm'
-                              : 'text-slate-700 hover:bg-white/90 hover:text-slate-950'
+                          onClick={() => runToolAndClose(() => onOpenRelaxLounge('audio'))}
+                          className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                            activeSoundTrack
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-blue-800'
                           }`}
                         >
-                          <SeasonIcon
-                            className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`}
-                          />
-                          <span>{item.shortLabel}</span>
+                          <Music2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Thư giãn</span>
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleToggleScale}
-                    aria-pressed={uiScale === 'large'}
-                    title={
-                      uiScale === 'large'
-                        ? 'Đang bật Cỡ chữ To rõ — Bấm để về cỡ chữ Chuẩn'
-                        : 'Bật Cỡ chữ To rõ hơn trên toàn bộ ứng dụng'
-                    }
-                    className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                      uiScale === 'large'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-slate-950'
-                    }`}
-                  >
-                    <Type className="w-4 h-4 shrink-0" />
-                    <span className="hidden 2xl:inline">{uiScale === 'large' ? 'Chữ To' : 'Cỡ chữ'}</span>
-                  </button>
-
-                  {onOpenRelaxLounge && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenRelaxLounge('audio')}
-                      title="Mở Góc Thư Giãn Giáo Viên: Âm thanh 4 mùa, Video, Thở sâu & Giãn cơ 60 giây"
-                      className={`min-h-[42px] px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                        activeSoundTrack
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                          : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-blue-800'
-                      }`}
-                    >
-                      {activeSoundTrack ? (
-                        <span className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
-                          <span className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar" />
-                          <span
-                            className="w-0.5 h-2.5 bg-white rounded-full audio-eq-bar"
-                            style={{ animationDelay: '0.2s' }}
-                          />
-                          <span
-                            className="w-0.5 h-3.5 bg-white rounded-full audio-eq-bar"
-                            style={{ animationDelay: '0.4s' }}
-                          />
-                        </span>
-                      ) : (
-                        <Music2 className="w-4 h-4 text-blue-600 shrink-0" />
                       )}
-                      <span className="hidden xl:inline">Thư giãn</span>
-                    </button>
-                  )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
-                  <button
-                    type="button"
-                    onClick={toggleAppearanceStrip}
-                    aria-expanded={true}
-                    aria-label="Thu gọn các nút chủ đề và thư giãn"
-                    title="Ẩn bớt nút chủ đề, cỡ chữ & thư giãn"
-                    className="min-h-[40px] min-w-[34px] px-2 rounded-xl border border-[var(--season-border)] bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--season-surface-soft)] border border-[var(--season-border)]">
-                  <button
-                    type="button"
-                    onClick={handleCycleSeasonMobile}
-                    style={{ backgroundColor: seasonMeta.swatchPrimary, color: '#ffffff' }}
-                    title={`Chủ đề ${seasonMeta.shortLabel} — Bấm để đổi nhanh`}
-                    className="min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
-                  >
-                    <ActiveSeasonIcon className="w-3.5 h-3.5 text-white shrink-0" />
-                    <span>{seasonMeta.shortLabel}</span>
-                  </button>
-
-                  {onOpenRelaxLounge && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenRelaxLounge('audio')}
-                      title="Mở Góc Thư Giãn & Âm Thanh"
-                      className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                        activeSoundTrack
-                          ? 'bg-blue-600 text-white shadow-2xs'
-                          : 'bg-white text-slate-700 hover:text-blue-800 border border-[var(--season-border)]'
-                      }`}
-                    >
-                      <Music2 className={`w-3.5 h-3.5 shrink-0 ${activeSoundTrack ? 'text-white' : 'text-blue-600'}`} />
-                      <span className="hidden lg:inline">Thư giãn</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={toggleAppearanceStrip}
-                    aria-expanded={false}
-                    aria-label="Mở rộng nút chọn chủ đề, cỡ chữ và thư giãn"
-                    title="Bấm mũi tên để mở rộng Chủ đề 4 mùa & Cỡ chữ"
-                    className="min-h-[36px] min-w-[32px] px-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-[var(--season-border)] flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Zone 3: Crisp Action Cluster (Học liệu GDTC · GV Ảo · Weekly Library · Primary Week CTA · Tools Popover · Account · School Settings) */}
-            <div className="flex items-center gap-2 shrink-0">
               {onOpenHocLieuGdtc && (
                 <button
                   type="button"
                   onClick={onOpenHocLieuGdtc}
-                  className="min-h-[42px] px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
+                  className="hidden xl:inline-flex min-h-[38px] px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
                   title="Mở Học Liệu GDTC: bóc tách tranh động tác, tách nền trong suốt & chuẩn in 300 DPI"
                 >
-                  <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <span className="hidden xl:inline">Học liệu GDTC</span>
-                  <span className="xl:hidden">Học liệu</span>
+                  <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span className="hidden 2xl:inline">Học liệu GDTC</span>
+                  <span className="2xl:hidden">Học liệu</span>
                 </button>
               )}
 
@@ -778,12 +611,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onOpenRainyTeacherDemo}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm cursor-pointer"
-                  title="Mở bản thử nghiệm Giáo viên GDTC hình người thật hướng dẫn động tác Vươn thở chiếu TV lớp học khi trời mưa"
+                  className="hidden xl:inline-flex min-h-[38px] px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
+                  title="Mở GV Ảo 5 Khối (Video bài thể dục Lớp 1–5 chiếu TV lớp học)"
                 >
-                  <CloudRain className="w-4 h-4 shrink-0" />
-                  <span className="hidden xl:inline">GV Ảo 5 Khối</span>
-                  <span className="xl:hidden">GV Ảo</span>
+                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden 2xl:inline">GV Ảo 5 Khối</span>
+                  <span className="2xl:hidden">GV Ảo</span>
                 </button>
               )}
 
@@ -791,14 +624,14 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onOpenWeeklyLibrary}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                  title="Mở Thư viện Giáo án Tuần: xem lại, quản lý và tải trực tiếp không cần vào trình soạn thảo"
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                  title="Mở Thư viện Giáo án Tuần: xem lại, quản lý và tải trực tiếp"
                 >
-                  <FolderArchive className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="hidden xl:inline">Thư viện GA</span>
-                  <span className="xl:hidden">Thư viện</span>
+                  <FolderArchive className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="hidden 2xl:inline">Thư viện GA</span>
+                  <span className="hidden lg:inline 2xl:hidden">Thư viện</span>
                   {savedWeeksCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-extrabold leading-none">
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10.5px] font-extrabold leading-none">
                       {savedWeeksCount}
                     </span>
                   )}
@@ -809,11 +642,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onSelectCurrentWeek}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm flex items-center gap-2 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                  className="min-h-[38px] px-2.5 lg:px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
                   title={`Nhấn để mở Kế hoạch bài dạy Tuần ${currentWeek} hiện hành`}
                 >
-                  <Calendar className="w-4 h-4 shrink-0" />
-                  <span>Tuần {currentWeek}</span>
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span className="lg:hidden">T.{currentWeek}</span>
+                  <span className="hidden lg:inline">Tuần {currentWeek}</span>
                 </button>
               )}
 
@@ -821,9 +655,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onOpenPerformanceBooster}
-                  className={`min-h-[42px] px-3 py-2 rounded-xl border font-extrabold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                     isTurboMode
-                      ? 'bg-emerald-600 border-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                      ? 'bg-emerald-600 border-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
                       : 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-900 shadow-2xs'
                   }`}
                   title={
@@ -833,7 +667,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   }
                   aria-label="Dọn dẹp và tăng tốc ứng dụng"
                 >
-                  <Zap className={`w-4 h-4 shrink-0 ${isTurboMode ? 'text-amber-200' : 'text-amber-600'}`} />
+                  <Zap className={`w-3.5 h-3.5 shrink-0 ${isTurboMode ? 'text-amber-200' : 'text-amber-600'}`} />
                   <span className="hidden 2xl:inline">{isTurboMode ? 'Siêu mượt' : 'Tăng tốc'}</span>
                 </button>
               )}
@@ -842,26 +676,29 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <div className="relative" ref={toolsMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setIsToolsMenuOpen((v) => !v)}
+                  onClick={() => {
+                    setIsAppearanceMenuOpen(false);
+                    setIsToolsMenuOpen((v) => !v);
+                  }}
                   aria-expanded={isToolsMenuOpen}
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isToolsMenuOpen
-                      ? 'bg-blue-50 text-blue-800 border-blue-300 shadow-xs'
+                      ? 'bg-blue-50 text-blue-800 border-blue-300 shadow-2xs'
                       : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)]'
                   }`}
-                  title="Mở nhanh PPCT 5 Khối, Kho Sơ Đồ, Studio, Nạp File, Google Drive & Sao Lưu"
+                  title="Mở nhanh Học liệu, GV Ảo, PPCT 5 Khối, Kho Sơ Đồ, Studio, Nạp File, Google Drive & Sao Lưu"
                 >
-                  <Wrench className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Công cụ</span>
+                  <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="hidden lg:inline">Công cụ</span>
                   <ChevronDown
-                    className={`w-4 h-4 text-slate-500 transition-transform ${
+                    className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
                       isToolsMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
 
                 {isToolsMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-[540px] max-w-[92vw] bg-white rounded-2xl border border-[var(--season-border)] shadow-xl p-4 z-50">
+                  <div className="absolute right-0 mt-2 w-[min(540px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-2xl border border-[var(--season-border-strong)] shadow-xl p-4 z-50">
                     <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--season-border)]">
                       <div>
                         <p className="text-sm font-extrabold text-slate-900">
@@ -874,14 +711,14 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => setIsToolsMenuOpen(false)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
                         aria-label="Đóng bảng công cụ"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {utilityTools.map((tool) => {
                         const ToolIcon = tool.icon;
                         return (
@@ -889,21 +726,21 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                             key={tool.id}
                             type="button"
                             onClick={() => runToolAndClose(tool.onClick)}
-                            className="p-3 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] hover:border-[var(--season-border-strong)] text-left flex items-start gap-3 cursor-pointer"
+                            className="p-2.5 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] hover:border-[var(--season-border-strong)] text-left flex items-start gap-2.5 cursor-pointer"
                           >
-                            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
                               <ToolIcon className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <span className="text-sm font-bold text-slate-900 leading-snug truncate">
+                                <span className="text-xs font-bold text-slate-900 leading-snug truncate">
                                   {tool.label}
                                 </span>
                                 {tool.locked && (
                                   <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 )}
                               </div>
-                              <p className="text-xs text-slate-600 leading-snug mt-0.5 line-clamp-1">
+                              <p className="text-[11px] text-slate-600 leading-snug mt-0.5 line-clamp-1">
                                 {tool.desc}
                               </p>
                             </div>
@@ -941,7 +778,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     authUser
                       ? authUser.hasFullAccess === false
                         ? 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
@@ -959,18 +796,18 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   {authUser ? (
                     <>
                       <UserCheck
-                        className={`w-4 h-4 shrink-0 ${
+                        className={`w-3.5 h-3.5 shrink-0 ${
                           authUser.hasFullAccess === false ? 'text-amber-600' : 'text-blue-600'
                         }`}
                       />
-                      <span className="max-w-[100px] truncate hidden xl:inline">{authUser.fullName}</span>
-                      <span className="text-xs font-bold text-blue-700 tabular-nums">
+                      <span className="max-w-[84px] truncate hidden 2xl:inline">{authUser.fullName}</span>
+                      <span className="text-[11px] font-extrabold text-blue-700 tabular-nums">
                         {getCompactAccountBadge(authUser)}
                       </span>
                     </>
                   ) : (
                     <>
-                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                         <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
                         <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z" />
                         <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09z" />
@@ -985,11 +822,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="min-h-[42px] min-w-[42px] p-2.5 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] text-slate-700 hover:text-blue-700 flex items-center justify-center shrink-0 cursor-pointer"
+                className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] text-slate-700 hover:text-blue-700 flex items-center justify-center shrink-0 cursor-pointer"
                 title={`Cài đặt Trường & Giáo viên: ${schoolSettings.teacherName} · ${schoolSettings.schoolName}`}
                 aria-label="Cài đặt Trường và Giáo viên"
               >
-                <Settings className="w-5 h-5" />
+                <Settings className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1001,7 +838,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         aria-label="Điều hướng chính trên điện thoại"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 season-header-glass border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-safe no-print"
       >
-        <div className="grid grid-cols-5 items-center h-[66px] px-1">
+        <div className="grid grid-cols-5 items-center h-[60px] px-1">
           {mobileBottomTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -1294,7 +1131,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       <ChevronRight className="w-4 h-4 shrink-0" />
                     </button>
                   )}
-                  {utilityTools.map((tool) => {
+                  {utilityTools
+                    .filter((tool) => tool.id !== 'performance-booster')
+                    .map((tool) => {
                     const ToolIcon = tool.icon;
                     return (
                       <button

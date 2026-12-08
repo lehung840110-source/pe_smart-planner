@@ -342,7 +342,7 @@ export const EditorContextMenu: React.FC<EditorContextMenuProps> = ({
         }}
         onContextMenu={(e) => e.preventDefault()}
         style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-        className="no-print fixed z-[9999] w-[308px] max-h-[88vh] overflow-y-auto rounded-xl bg-white/98 backdrop-blur-md border border-slate-200/95 shadow-2xl text-slate-800 text-xs select-none"
+        className="no-print fixed z-[9999] w-[min(308px,calc(100vw-20px))] max-h-[min(88dvh,calc(100dvh-20px))] overflow-y-auto overscroll-contain rounded-xl bg-white/98 backdrop-blur-md border border-slate-200/95 shadow-2xl text-slate-800 text-xs select-none"
       >
         {/* Header Bar + Quick Undo / Redo */}
         <div className="px-2.5 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between gap-1.5">
@@ -863,7 +863,7 @@ export const EditorContextMenu: React.FC<EditorContextMenuProps> = ({
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-      className="no-print fixed z-[9999] w-[276px] max-h-[85vh] overflow-y-auto rounded-xl bg-white/98 backdrop-blur-md border border-slate-200 shadow-2xl text-slate-800 text-xs select-none"
+      className="no-print fixed z-[9999] w-[min(276px,calc(100vw-20px))] max-h-[min(85dvh,calc(100dvh-20px))] overflow-y-auto overscroll-contain rounded-xl bg-white/98 backdrop-blur-md border border-slate-200 shadow-2xl text-slate-800 text-xs select-none"
     >
       <div className="px-3 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between gap-2">
         <span className="font-bold flex items-center gap-1.5">
