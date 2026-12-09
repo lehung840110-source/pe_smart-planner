@@ -116,6 +116,22 @@ export interface AnalyzedPosterResult {
   poster: GeneratedPosterPack;
 }
 
+export interface AnalyzedVideoStoryboardResult {
+  analysisSummary: string;
+  musicMood: 'uplifting_sunlight' | 'warm_empathy' | 'modern_ai';
+  accentTheme: 'golden' | 'coral' | 'twilight' | 'indigo' | 'emerald';
+  footerLabel: string;
+  scenes: Array<{
+    id: string;
+    tag: string;
+    headline: string;
+    caption: string;
+    durationSec: number;
+    sceneMotif: 'sunny_playground' | 'play_together' | 'evening_desk' | 'ai_classroom' | 'rainy_classroom';
+    motion: 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right';
+  }>;
+}
+
 export interface AutoPlannedMarketingItem {
   pillarLabel: string;
   slotLabel: string;
@@ -156,6 +172,7 @@ export interface VerifiedFacebookPage {
 export interface FacebookPublishResult {
   fbPostId: string;
   hasPhoto?: boolean;
+  hasVideo?: boolean;
   mode: 'immediate' | 'fb_scheduled';
   scheduledAtMs: number;
   firstCommentPosted: boolean;
@@ -318,6 +335,31 @@ export async function analyzePostAndBuildPosterWithAI(
   return data.result as AnalyzedPosterResult;
 }
 
+export async function analyzePostAndBuildVideoStoryboardWithAI(
+  params: {
+    title: string;
+    topic: string;
+    fanpageContent: string;
+    goal: string;
+    educationLevel: MarketingEducationLevel;
+    week: number;
+  },
+  authToken?: string | null
+): Promise<AnalyzedVideoStoryboardResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/analyze-video', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result) {
+    throw new Error(data?.error || 'Không thể phân tích bài viết để dựng kịch bản video lúc này.');
+  }
+  return data.result as AnalyzedVideoStoryboardResult;
+}
+
 export async function generateAutoWeeklyPlanWithAI(
   params: {
     count: number;
@@ -444,6 +486,8 @@ export async function publishToFacebookFanpage(
     firstComment?: string;
     scheduledAtMs?: number;
     imageBase64?: string;
+    videoBase64?: string;
+    videoTitle?: string;
   },
   authToken?: string | null
 ): Promise<FacebookPublishResult> {
@@ -461,6 +505,7 @@ export async function publishToFacebookFanpage(
   return {
     fbPostId: String(data.fbPostId || ''),
     hasPhoto: Boolean(data.hasPhoto),
+    hasVideo: Boolean(data.hasVideo),
     mode: data.mode === 'fb_scheduled' ? 'fb_scheduled' : 'immediate',
     scheduledAtMs: Number(data.scheduledAtMs) || 0,
     firstCommentPosted: Boolean(data.firstCommentPosted),

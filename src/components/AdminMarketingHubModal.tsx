@@ -38,6 +38,10 @@ import {
   Bell,
   CheckCheck,
   Wand2,
+  Film,
+  Play,
+  Square,
+  Volume2,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -50,6 +54,7 @@ import {
   TeacherGroupCategory,
   VerifiedFacebookPage,
   analyzePostAndBuildPosterWithAI,
+  analyzePostAndBuildVideoStoryboardWithAI,
   deleteAdminMarketingPost,
   deleteAdminTeacherGroup,
   fetchFacebookServerStatus,
@@ -83,6 +88,38 @@ import {
   isSceneMotif,
   renderMarketingPosterDataUrl,
 } from '../utils/marketingPosterRenderer';
+import {
+  MarketingVideoConfig,
+  RenderedMarketingVideo,
+  VIDEO_MOTION_LABELS,
+  VIDEO_MUSIC_MOOD_LABELS,
+  VideoAccentTheme,
+  VideoAspectRatio,
+  VideoCameraMotion,
+  VideoMusicMood,
+  deriveVideoStoryboardFromContent,
+  renderMarketingVideoBlob,
+} from '../utils/marketingVideoRenderer';
+
+const VIDEO_ACCENT_SWATCHES: Array<{ id: VideoAccentTheme; label: string; color: string }> = [
+  { id: 'golden', label: 'Nắng vàng', color: '#F59E0B' },
+  { id: 'coral', label: 'Cam năng lượng', color: '#EA580C' },
+  { id: 'twilight', label: 'Chiều ấm', color: '#D97706' },
+  { id: 'indigo', label: 'Xanh AI', color: '#2563EB' },
+  { id: 'emerald', label: 'Xanh sân tập', color: '#059669' },
+];
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Không chuyển đổi được tệp video để tải lên.'));
+    };
+    reader.onerror = () => reject(new Error('Lỗi đọc dữ liệu video trên trình duyệt.'));
+    reader.readAsDataURL(blob);
+  });
+}
 
 interface AdminMarketingHubModalProps {
   isOpen: boolean;
@@ -252,6 +289,31 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [attachPosterToFb, setAttachPosterToFb] = useState<boolean>(true);
   const [showPosterTextEditor, setShowPosterTextEditor] = useState<boolean>(false);
 
+  // 0-VND Video Reels & Fanpage Studio State
+  const [mediaStudioMode, setMediaStudioMode] = useState<'poster' | 'video'>('poster');
+  const [videoConfig, setVideoConfig] = useState<MarketingVideoConfig>(() =>
+    deriveVideoStoryboardFromContent({
+      title: 'Nắng vàng sân tập, tiếng cười đầy năng lượng',
+      topic: '',
+      fanpageContent: '',
+      goal: 'ke_chuyen_nghe',
+    })
+  );
+  const [isAnalyzingVideo, setIsAnalyzingVideo] = useState<boolean>(false);
+  const [videoAnalysisNote, setVideoAnalysisNote] = useState<string>('');
+  const [isRenderingVideo, setIsRenderingVideo] = useState<boolean>(false);
+  const [videoRenderProgress, setVideoRenderProgress] = useState<number>(0);
+  const [videoRenderLabel, setVideoRenderLabel] = useState<string>('');
+  const [renderedVideo, setRenderedVideo] = useState<RenderedMarketingVideo | null>(null);
+  const [attachVideoToFb, setAttachVideoToFb] = useState<boolean>(false);
+  const videoAbortRef = useRef<AbortController | null>(null);
+  const renderedVideoUrlRef = useRef<string>('');
+
+  const totalVideoDurationSec = useMemo(
+    () => videoConfig.scenes.reduce((sum, s) => sum + (Number(s.durationSec) || 4), 0),
+    [videoConfig.scenes]
+  );
+
   // Calendar & Admin Approval Queue State
   const [calendarFilter, setCalendarFilter] = useState<'all' | 'pending_approval' | 'draft' | 'scheduled' | 'published'>('all');
   const [autoPlanCount, setAutoPlanCount] = useState<number>(5);
@@ -399,6 +461,26 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }
   }, [isOpen, initialTab]);
 
+  useEffect(() => {
+    if (!isOpen && videoAbortRef.current) {
+      videoAbortRef.current.abort();
+      videoAbortRef.current = null;
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (videoAbortRef.current) {
+        videoAbortRef.current.abort();
+        videoAbortRef.current = null;
+      }
+      if (renderedVideoUrlRef.current) {
+        URL.revokeObjectURL(renderedVideoUrlRef.current);
+        renderedVideoUrlRef.current = '';
+      }
+    };
+  }, []);
+
   const pendingApprovalPosts = useMemo(
     () =>
       posts
@@ -514,9 +596,10 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setActiveVariantIdx(0);
       setPosterNeedsAnalysis(true);
       setPosterAnalysisNote('');
+      setVideoAnalysisNote('');
       notify(
         'success',
-        `Đã tạo xong bài Fanpage, ${pack.keywords.length} từ khóa, bình luận #1 và ${pack.groupVariants.length} mẫu Hội nhóm! Nhấn "Phân tích bài viết để tạo ảnh phù hợp" bên dưới để AI dựng ảnh khớp nội dung.`
+        `Đã tạo xong bài Fanpage, ${pack.keywords.length} từ khóa, bình luận #1 và ${pack.groupVariants.length} mẫu Hội nhóm! Nhấn "Phân tích bài viết để tạo ảnh" hoặc "Tạo Video Reels (0đ)" bên dưới.`
       );
     } catch (err: any) {
       notify('error', String(err?.message || 'Không thể sinh nội dung AI.'));
@@ -633,7 +716,23 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           ? (targetPost ? targetPost.firstCommentCta : firstCommentCta).trim()
           : '';
       const linkVal = sanitizeAttachLink(targetPost ? targetPost.attachLink : attachLink);
-      const shouldAttachPhoto = !targetPost && attachPosterToFb && Boolean(posterPreviewUrl);
+      const shouldAttachVideo =
+        !targetPost && mediaStudioMode === 'video' && attachVideoToFb && Boolean(renderedVideo);
+      const shouldAttachPhoto =
+        !targetPost && !shouldAttachVideo && attachPosterToFb && Boolean(posterPreviewUrl);
+
+      let videoBase64: string | undefined;
+      if (shouldAttachVideo && renderedVideo) {
+        if (renderedVideo.sizeBytes > 15.5 * 1024 * 1024) {
+          notify(
+            'error',
+            'Video vượt quá giới hạn 15.5MB để đẩy trực tiếp. Hãy rút ngắn bớt thời lượng mỗi cảnh hoặc tải về máy để đăng thủ công.'
+          );
+          setIsPublishingFb(false);
+          return;
+        }
+        videoBase64 = await blobToDataUrl(renderedVideo.blob);
+      }
 
       const res = await publishToFacebookFanpage(
         {
@@ -645,6 +744,8 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           firstComment,
           scheduledAtMs,
           imageBase64: shouldAttachPhoto ? posterPreviewUrl : undefined,
+          videoBase64,
+          videoTitle: shouldAttachVideo ? (title || topic || 'Video GDTC').trim().slice(0, 140) : undefined,
         },
         authToken
       );
@@ -673,24 +774,28 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         });
       }
 
-      const photoLabel = res.hasPhoto ? ' (kèm ảnh Poster chuyên nghiệp)' : '';
+      const mediaLabel = res.hasVideo
+        ? ' (kèm Video Reels HD)'
+        : res.hasPhoto
+          ? ' (kèm ảnh Poster chuyên nghiệp)'
+          : '';
       if (res.mode === 'fb_scheduled') {
         notify(
           'success',
-          `Đã hẹn giờ đăng tự động${photoLabel} trực tiếp trên Fanpage Facebook (${formatViDateTime(res.scheduledAtMs)})! Facebook sẽ tự đăng đúng giờ ngay cả khi tắt máy.`
+          `Đã hẹn giờ đăng tự động${mediaLabel} trực tiếp trên Fanpage Facebook (${formatViDateTime(res.scheduledAtMs)})! Facebook sẽ tự đăng đúng giờ ngay cả khi tắt máy.`
         );
       } else if (res.firstCommentPosted) {
         notify(
           'success',
-          `Đã đăng thẳng lên Fanpage Facebook${photoLabel} và tự động thêm Bình luận #1 gắn link thành công!`
+          `Đã đăng thẳng lên Fanpage Facebook${mediaLabel} và tự động thêm Bình luận #1 gắn link thành công!`
         );
       } else if (res.firstCommentError) {
         notify(
           'info',
-          `Đã đăng bài lên Fanpage${photoLabel} thành công (ID: ${res.fbPostId}), nhưng chưa tự thêm được bình luận #1: ${res.firstCommentError}`
+          `Đã đăng bài lên Fanpage${mediaLabel} thành công (ID: ${res.fbPostId}), nhưng chưa tự thêm được bình luận #1: ${res.firstCommentError}`
         );
       } else {
-        notify('success', `Đã đăng thẳng lên Fanpage Facebook${photoLabel} thành công (ID: ${res.fbPostId})!`);
+        notify('success', `Đã đăng thẳng lên Fanpage Facebook${mediaLabel} thành công (ID: ${res.fbPostId})!`);
       }
     } catch (err: any) {
       notify('error', String(err?.message || 'Đăng bài lên Fanpage thất bại.'));
@@ -987,6 +1092,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setPosterAnalysisNote(analyzed.analysisSummary);
       setPosterNeedsAnalysis(false);
       setAttachPosterToFb(true);
+      setMediaStudioMode('poster');
       notify(
         'success',
         `AI đã phân tích bài viết và tạo ảnh theo phong cách "${POSTER_LAYOUT_STYLE_META[resolvedStyle].label}"!`
@@ -1042,6 +1148,158 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleRenderMarketingVideo = async (overrideConfig?: MarketingVideoConfig) => {
+    const cfg = overrideConfig || videoConfig;
+    if (videoAbortRef.current) {
+      videoAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+    setIsRenderingVideo(true);
+    setVideoRenderProgress(3);
+    setVideoRenderLabel('Đang chuẩn bị khung hình HD & nhạc nền 0đ...');
+    try {
+      const result = await renderMarketingVideoBlob(
+        cfg,
+        (pct, label) => {
+          setVideoRenderProgress(pct);
+          setVideoRenderLabel(label);
+        },
+        controller.signal
+      );
+      if (renderedVideoUrlRef.current) {
+        URL.revokeObjectURL(renderedVideoUrlRef.current);
+      }
+      renderedVideoUrlRef.current = result.objectUrl;
+      setRenderedVideo(result);
+      setAttachVideoToFb(true);
+      const sizeMb = (result.sizeBytes / (1024 * 1024)).toFixed(1);
+      notify(
+        'success',
+        `Đã xuất xong Video HD (${result.durationSec.toFixed(1)}s · ${sizeMb}MB · .${result.fileExt})! Bạn có thể xem trước, tải về hoặc đăng thẳng lên Fanpage.`
+      );
+    } catch (err: any) {
+      if (!controller.signal.aborted) {
+        notify('error', String(err?.message || 'Không thể xuất Video lúc này.'));
+      }
+    } finally {
+      if (videoAbortRef.current === controller) {
+        videoAbortRef.current = null;
+      }
+      setIsRenderingVideo(false);
+    }
+  };
+
+  const handleCancelVideoRender = () => {
+    if (videoAbortRef.current) {
+      videoAbortRef.current.abort();
+      videoAbortRef.current = null;
+      setIsRenderingVideo(false);
+      setVideoRenderProgress(0);
+      setVideoRenderLabel('');
+      notify('info', 'Đã hủy quá trình xuất video.');
+    }
+  };
+
+  const handleAnalyzePostForVideo = async (autoRender = false, scrollToStudio = true) => {
+    const contentToAnalyze = fanpageContent.trim() || topic.trim() || title.trim();
+    if (!contentToAnalyze) {
+      notify('error', 'Hãy tạo hoặc nhập nội dung bài viết trước khi đạo diễn kịch bản Video.');
+      return;
+    }
+    setMediaStudioMode('video');
+    if (scrollToStudio && posterStudioRef.current) {
+      posterStudioRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    setIsAnalyzingVideo(true);
+    setStatusMessage(null);
+    try {
+      const analyzed = await analyzePostAndBuildVideoStoryboardWithAI(
+        {
+          title: title.trim(),
+          topic: topic.trim(),
+          fanpageContent: contentToAnalyze,
+          goal,
+          educationLevel,
+          week,
+        },
+        authToken
+      );
+      const nextConfig: MarketingVideoConfig = {
+        aspectRatio: videoConfig.aspectRatio,
+        musicMood: analyzed.musicMood,
+        accentTheme: analyzed.accentTheme,
+        footerLabel: analyzed.footerLabel,
+        scenes: analyzed.scenes,
+      };
+      setVideoConfig(nextConfig);
+      setVideoAnalysisNote(analyzed.analysisSummary);
+      if (renderedVideoUrlRef.current) {
+        URL.revokeObjectURL(renderedVideoUrlRef.current);
+        renderedVideoUrlRef.current = '';
+      }
+      setRenderedVideo(null);
+      setAttachVideoToFb(false);
+      if (autoRender) {
+        setIsAnalyzingVideo(false);
+        await handleRenderMarketingVideo(nextConfig);
+        return;
+      }
+      notify(
+        'success',
+        'AI đã đạo diễn xong kịch bản Video 4 cảnh khớp nội dung bài viết! Bạn có thể chỉnh lại chữ/ảnh từng cảnh hoặc bấm "Xuất Video HD (0đ)" ngay.'
+      );
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể đạo diễn kịch bản Video lúc này.'));
+    } finally {
+      setIsAnalyzingVideo(false);
+    }
+  };
+
+  const handleDownloadRenderedVideo = () => {
+    if (!renderedVideo) return;
+    const link = document.createElement('a');
+    link.href = renderedVideo.objectUrl;
+    const slug = (title || topic || 'pe-smartplan-reels')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 42);
+    link.download = `video-${slug || 'smartplan'}.${renderedVideo.fileExt}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (showToast) showToast(`Đã tải tệp Video (.${renderedVideo.fileExt}) về máy!`);
+  };
+
+  const handleUploadCustomScenePhoto = (sceneIdx: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) {
+      notify('error', 'Chỉ hỗ trợ ảnh định dạng PNG, JPG hoặc WEBP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      notify('error', 'Ảnh tải lên tối đa 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result) {
+        setVideoConfig((prev) => ({
+          ...prev,
+          scenes: prev.scenes.map((sc, i) => (i === sceneIdx ? { ...sc, customImageDataUrl: result } : sc)),
+        }));
+        notify('success', `Đã gắn ảnh thực tế của trường vào Phân cảnh ${sceneIdx + 1}!`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleLoadPostIntoComposer = (post: AdminMarketingPost) => {
     setEditingPostId(post.id);
     setTitle(post.title);
@@ -1063,6 +1321,15 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       educationLevel: post.educationLevel,
     });
     setPosterConfig((prev) => ({ ...prev, ...derived }));
+    setVideoConfig((prev) => ({
+      ...deriveVideoStoryboardFromContent({
+        title: post.title,
+        topic: post.topic,
+        fanpageContent: post.fanpageContent,
+      }),
+      aspectRatio: prev.aspectRatio,
+    }));
+    setVideoAnalysisNote('');
     if (post.scheduledAtMs > Date.now() + 15 * 60 * 1000) {
       setScheduleDatetime(toDatetimeLocalValue(post.scheduledAtMs));
     }
@@ -1606,9 +1873,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
 
-                    {/* Step 2 CTA right after post creation/editing: Analyze post to build matching Poster */}
+                    {/* Step 2 CTA right after post creation/editing: Analyze post to build matching Poster or Video Reels */}
                     <div
-                      className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 transition ${
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition ${
                         posterNeedsAnalysis && fanpageContent.trim()
                           ? 'border-indigo-300 bg-indigo-50/90'
                           : 'border-slate-200 bg-slate-50/80'
@@ -1617,30 +1884,45 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-extrabold text-slate-900">
                           {posterNeedsAnalysis && fanpageContent.trim()
-                            ? 'Bước tiếp theo: Phân tích bài viết để tạo ảnh minh họa phù hợp'
-                            : 'Tạo lại ảnh minh họa khớp với nội dung bài viết trên'}
+                            ? 'Bước tiếp theo: Phân tích bài viết để tạo Ảnh Poster hoặc Video Reels'
+                            : 'Tạo Ảnh Poster hoặc Video Reels khớp nội dung bài viết'}
                         </p>
                         <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                          AI sẽ đọc toàn bộ nội dung bài viết để tự chọn ảnh sân tập nắng vàng, tâm sự nghề, AI dạy học hay giao diện ứng dụng đúng ngữ cảnh.
+                          AI đọc toàn bộ câu chuyện để tự chọn cảnh sân tập nắng vàng, tâm sự nghề, AI dạy học hay ứng dụng đúng ngữ cảnh (0đ).
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleAnalyzePostAndBuildPoster(true)}
-                        disabled={isAnalyzingPoster || !fanpageContent.trim()}
-                        className="min-h-[38px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-45 shrink-0 transition"
-                      >
-                        {isAnalyzingPoster ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Wand2 className="w-4 h-4" />
-                        )}
-                        <span>
-                          {isAnalyzingPoster
-                            ? 'Đang phân tích bài & tạo ảnh...'
-                            : 'Phân tích bài viết để tạo ảnh phù hợp'}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleAnalyzePostAndBuildPoster(true)}
+                          disabled={isAnalyzingPoster || !fanpageContent.trim()}
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-45 transition"
+                        >
+                          {isAnalyzingPoster ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Wand2 className="w-4 h-4" />
+                          )}
+                          <span>
+                            {isAnalyzingPoster ? 'Đang tạo ảnh...' : 'Phân tích tạo Ảnh Poster'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAnalyzePostForVideo(false, true)}
+                          disabled={isAnalyzingVideo || isRenderingVideo || !fanpageContent.trim()}
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-45 transition"
+                        >
+                          {isAnalyzingVideo ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Film className="w-4 h-4" />
+                          )}
+                          <span>
+                            {isAnalyzingVideo ? 'AI đang đạo diễn...' : 'Phân tích & Tạo Video Reels (0đ)'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* First Comment CTA */}
@@ -1813,55 +2095,103 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 </div>
               </div>
 
-              {/* Pro Poster Studio (0-VND High-Res Vietnamese Poster built after AI Post Analysis) */}
+              {/* Media Studio: 0-VND Poster Studio & HD Video Reels Studio */}
               <div
                 ref={posterStudioRef}
                 className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-slate-50 via-white to-indigo-50/40 p-4 space-y-3.5"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Segmented Mode Switcher: Poster vs Video Reels */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-indigo-100">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                      <ImageIcon className="w-4 h-4" />
+                    <div
+                      className={`w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0 ${
+                        mediaStudioMode === 'video' ? 'bg-rose-600' : 'bg-indigo-600'
+                      }`}
+                    >
+                      {mediaStudioMode === 'video' ? (
+                        <Film className="w-4 h-4" />
+                      ) : (
+                        <ImageIcon className="w-4 h-4" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-sm font-extrabold text-slate-900">
-                        Ảnh Minh Họa &amp; Poster Bài Viết (Phân tích AI · 0đ)
+                        {mediaStudioMode === 'video'
+                          ? 'Studio Dựng Video Reels & Fanpage HD (0đ · Không bản quyền)'
+                          : 'Ảnh Minh Họa & Poster Bài Viết (Phân tích AI · 0đ)'}
                       </h3>
                       <p className="text-[11px] text-slate-600">
-                        Đọc nội dung bài viết để chọn đúng phong cách ảnh · Đính kèm đăng thẳng &amp; hẹn giờ lên Fanpage hoặc tải về đăng Hội nhóm.
+                        {mediaStudioMode === 'video'
+                          ? 'AI chia 4 phân cảnh · Chuyển động điện ảnh Ken Burns 30fps · Chữ động tiếng Việt · Nhạc nền 0đ · Tải về hoặc đăng thẳng Fanpage.'
+                          : 'Đọc nội dung bài viết để chọn đúng phong cách ảnh · Đính kèm đăng thẳng & hẹn giờ lên Fanpage hoặc tải về đăng Hội nhóm.'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-xl bg-slate-200/80 p-1 gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleAnalyzePostAndBuildPoster(false)}
-                      disabled={isAnalyzingPoster || (!fanpageContent.trim() && !title.trim())}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
-                      title="AI đọc kỹ nội dung bài viết hiện tại để chọn phong cách Poster và hình ảnh khớp hoàn toàn"
+                      onClick={() => setMediaStudioMode('poster')}
+                      className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                        mediaStudioMode === 'poster'
+                          ? 'bg-white text-indigo-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      {isAnalyzingPoster ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Wand2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {isAnalyzingPoster
-                          ? 'Đang phân tích...'
-                          : 'Phân tích bài viết để tạo ảnh phù hợp'}
-                      </span>
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Ảnh Poster (0đ)</span>
                     </button>
                     <button
                       type="button"
-                      onClick={handleDownloadPosterPng}
-                      disabled={!posterPreviewUrl}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      onClick={() => setMediaStudioMode('video')}
+                      className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                        mediaStudioMode === 'video'
+                          ? 'bg-white text-rose-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Tải ảnh Poster</span>
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Video Reels (0đ)</span>
+                      {renderedVideo && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-emerald-500"
+                          title="Đã xuất xong Video HD"
+                        />
+                      )}
                     </button>
                   </div>
+                </div>
+
+                {mediaStudioMode === 'poster' ? (
+                  <>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyzePostAndBuildPoster(false)}
+                    disabled={isAnalyzingPoster || (!fanpageContent.trim() && !title.trim())}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
+                    title="AI đọc kỹ nội dung bài viết hiện tại để chọn phong cách Poster và hình ảnh khớp hoàn toàn"
+                  >
+                    {isAnalyzingPoster ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isAnalyzingPoster
+                        ? 'Đang phân tích...'
+                        : 'Phân tích bài viết để tạo ảnh phù hợp'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPosterPng}
+                    disabled={!posterPreviewUrl}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Tải ảnh Poster</span>
+                  </button>
                 </div>
 
                 {/* AI Visual Analysis Explanation or Prompt Banner */}
@@ -2239,6 +2569,485 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     )}
                   </div>
                 </div>
+                  </>
+                ) : (
+                  /* ===================== 0-VND VIDEO REELS & FANPAGE STUDIO ===================== */
+                  <div className="space-y-3.5">
+                    {/* Top Action Toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAnalyzePostForVideo(false, false)}
+                          disabled={isAnalyzingVideo || isRenderingVideo || (!fanpageContent.trim() && !title.trim())}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
+                        >
+                          {isAnalyzingVideo ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Wand2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isAnalyzingVideo ? 'AI đang chia 4 cảnh...' : 'AI Đạo Diễn 4 Cảnh Từ Bài Viết'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRenderMarketingVideo()}
+                          disabled={isRenderingVideo || isAnalyzingVideo}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
+                        >
+                          {isRenderingVideo ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                          <span>
+                            {isRenderingVideo
+                              ? `Đang xuất Video (${videoRenderProgress}%)...`
+                              : `Xuất Video HD (${totalVideoDurationSec.toFixed(1)}s · 30fps)`}
+                          </span>
+                        </button>
+
+                        {isRenderingVideo && (
+                          <button
+                            type="button"
+                            onClick={handleCancelVideoRender}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Square className="w-3 h-3 fill-current" />
+                            <span>Hủy</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {renderedVideo && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadRenderedVideo}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Tải Video (.{renderedVideo.fileExt.toUpperCase()})</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {videoAnalysisNote && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/85 px-3.5 py-2.5 text-xs text-emerald-950 flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="leading-relaxed">
+                          <span className="font-extrabold">Ý đồ đạo diễn AI: </span>
+                          <span>{videoAnalysisNote}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                      {/* Left Column: Live Video Player / Scene 1 Preview + Attach Checkbox */}
+                      <div className="lg:col-span-5 flex flex-col items-center gap-2.5">
+                        <div
+                          className={`w-full rounded-2xl border border-slate-200 bg-slate-950 p-2 shadow-md relative overflow-hidden ${
+                            videoConfig.aspectRatio === '9:16'
+                              ? 'max-w-[260px]'
+                              : videoConfig.aspectRatio === '1:1'
+                                ? 'max-w-[330px]'
+                                : 'max-w-[420px]'
+                          }`}
+                        >
+                          {renderedVideo && !isRenderingVideo ? (
+                            <video
+                              key={renderedVideo.objectUrl}
+                              src={renderedVideo.objectUrl}
+                              controls
+                              playsInline
+                              className="w-full h-auto rounded-xl block bg-black"
+                            />
+                          ) : (
+                            (() => {
+                              const firstScene = videoConfig.scenes[0];
+                              const previewSrc =
+                                firstScene?.customImageDataUrl ||
+                                POSTER_SCENE_ASSETS[firstScene?.sceneMotif || 'sunny_playground']?.src ||
+                                POSTER_SCENE_ASSETS.sunny_playground.src;
+                              const aspectClass =
+                                videoConfig.aspectRatio === '9:16'
+                                  ? 'aspect-[9/16]'
+                                  : videoConfig.aspectRatio === '1:1'
+                                    ? 'aspect-square'
+                                    : 'aspect-video';
+                              return (
+                                <div className={`${aspectClass} w-full rounded-xl relative overflow-hidden bg-slate-900`}>
+                                  <img
+                                    src={previewSrc}
+                                    alt="Khung mở đầu Video Reels"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-top opacity-85"
+                                  />
+                                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/35 to-slate-950/30 p-3.5 flex flex-col justify-between">
+                                    <div className="flex items-center justify-between gap-1.5">
+                                      <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wide">
+                                        {firstScene?.tag || 'CẢNH 1'}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">
+                                        {totalVideoDurationSec.toFixed(1)}s · {videoConfig.scenes.length} cảnh
+                                      </span>
+                                    </div>
+                                    <div className="my-auto flex justify-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRenderMarketingVideo()}
+                                        disabled={isRenderingVideo || isAnalyzingVideo}
+                                        className="w-14 h-14 rounded-full bg-rose-600/95 hover:bg-rose-500 text-white shadow-xl flex items-center justify-center cursor-pointer transition hover:scale-105 disabled:opacity-50"
+                                        title="Bấm để xuất Video HD 30fps ngay"
+                                      >
+                                        <Play className="w-6 h-6 fill-current ml-0.5" />
+                                      </button>
+                                    </div>
+                                    <div className="space-y-1">
+                                      <p className="text-sm font-black text-white leading-snug line-clamp-2 drop-shadow">
+                                        {firstScene?.headline || 'Bấm Xuất Video HD để xem thành phẩm'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-200 leading-snug line-clamp-2">
+                                        {firstScene?.caption || ''}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()
+                          )}
+
+                          {(isRenderingVideo || isAnalyzingVideo) && (
+                            <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2.5 p-4 text-center text-white rounded-2xl">
+                              <Loader2 className="w-7 h-7 animate-spin text-rose-400" />
+                              <div className="text-xs font-extrabold">
+                                {isAnalyzingVideo
+                                  ? 'AI đang đọc bài viết & chia kịch bản 4 phân cảnh...'
+                                  : videoRenderLabel || 'Đang dựng Video HD 30fps...'}
+                              </div>
+                              {isRenderingVideo && (
+                                <>
+                                  <div className="w-full max-w-[200px] h-2 rounded-full bg-white/20 overflow-hidden">
+                                    <div
+                                      className="h-full bg-rose-500 transition-all duration-200"
+                                      style={{ width: `${Math.max(4, videoRenderProgress)}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] font-bold text-slate-200">
+                                    {videoRenderProgress}% · Giữ nguyên tab này trong vài giây
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {renderedVideo && (
+                          <div className="text-[11px] font-bold text-slate-600">
+                            Video HD 30fps · {renderedVideo.durationSec.toFixed(1)}s ·{' '}
+                            {(renderedVideo.sizeBytes / (1024 * 1024)).toFixed(1)} MB ·{' '}
+                            {renderedVideo.fileExt.toUpperCase()}
+                          </div>
+                        )}
+
+                        <label
+                          className={`inline-flex items-center gap-2 text-xs font-extrabold px-3 py-1.5 rounded-xl border ${
+                            renderedVideo
+                              ? 'text-rose-900 bg-rose-50 border-rose-200 cursor-pointer'
+                              : 'text-slate-400 bg-slate-100 border-slate-200 cursor-not-allowed'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={attachVideoToFb && Boolean(renderedVideo)}
+                            disabled={!renderedVideo}
+                            onChange={(e) => setAttachVideoToFb(e.target.checked)}
+                            className="rounded border-rose-300 text-rose-600"
+                          />
+                          <span>Đính kèm Video này khi Đăng / Hẹn giờ Fanpage</span>
+                        </label>
+                      </div>
+
+                      {/* Right Column: Aspect Ratio, Music, Accent & 4 Editable Scenes */}
+                      <div className="lg:col-span-7 space-y-3">
+                        {/* Aspect Ratio & Accent Theme */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
+                              Tỷ lệ Video (Reels / Fanpage)
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {(
+                                [
+                                  { id: '9:16', label: '9:16 Reels' },
+                                  { id: '1:1', label: '1:1 Vuông' },
+                                  { id: '16:9', label: '16:9 Ngang' },
+                                ] as { id: VideoAspectRatio; label: string }[]
+                              ).map((ar) => (
+                                <button
+                                  key={ar.id}
+                                  type="button"
+                                  onClick={() => setVideoConfig((prev) => ({ ...prev, aspectRatio: ar.id }))}
+                                  className={`min-h-[34px] rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                                    videoConfig.aspectRatio === ar.id
+                                      ? 'bg-slate-900 text-white border-slate-900'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {ar.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
+                              Tông màu nhãn &amp; chữ nổi bật
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {VIDEO_ACCENT_SWATCHES.map((sw) => {
+                                const active = videoConfig.accentTheme === sw.id;
+                                return (
+                                  <button
+                                    key={sw.id}
+                                    type="button"
+                                    onClick={() => setVideoConfig((prev) => ({ ...prev, accentTheme: sw.id }))}
+                                    className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                                      active
+                                        ? 'border-rose-600 bg-rose-50 text-rose-950 ring-2 ring-rose-200'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <span
+                                      className="w-3 h-3 rounded-full shrink-0 border border-black/15"
+                                      style={{ background: sw.color }}
+                                    />
+                                    <span>{sw.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Background Music Mood (0-VND Copyright-Free) */}
+                        <div>
+                          <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 mb-1.5">
+                            <Volume2 className="w-3.5 h-3.5 text-rose-600" />
+                            Nhạc nền hòa âm 0đ (không lo bản quyền Facebook)
+                          </span>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            {(Object.keys(VIDEO_MUSIC_MOOD_LABELS) as VideoMusicMood[]).map((mid) => {
+                              const item = VIDEO_MUSIC_MOOD_LABELS[mid];
+                              const active = videoConfig.musicMood === mid;
+                              return (
+                                <button
+                                  key={mid}
+                                  type="button"
+                                  onClick={() => setVideoConfig((prev) => ({ ...prev, musicMood: mid }))}
+                                  className={`p-2 rounded-xl border text-left cursor-pointer transition ${
+                                    active
+                                      ? 'border-rose-600 bg-rose-50 text-rose-950 ring-2 ring-rose-200'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                  }`}
+                                >
+                                  <div className="text-[11px] font-extrabold leading-tight truncate">{item.label}</div>
+                                  <div className="text-[9.5px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                                    {item.desc}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Footer Brand Line */}
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                            Dòng chữ chân khung Video
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={64}
+                            value={videoConfig.footerLabel}
+                            onChange={(e) => setVideoConfig((prev) => ({ ...prev, footerLabel: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                          />
+                        </div>
+
+                        {/* 4 Editable Storyboard Scenes */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-extrabold text-slate-800">
+                              Kịch bản 4 phân cảnh (tùy chỉnh ảnh, chuyển động &amp; phụ đề từng cảnh)
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-500">
+                              Tổng: {totalVideoDurationSec.toFixed(1)} giây
+                            </span>
+                          </div>
+
+                          <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                            {videoConfig.scenes.map((scene, idx) => (
+                              <div
+                                key={scene.id || idx}
+                                className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 flex-1 min-w-[160px]">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-extrabold shrink-0">
+                                      Cảnh {idx + 1}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      maxLength={32}
+                                      value={scene.tag}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setVideoConfig((prev) => ({
+                                          ...prev,
+                                          scenes: prev.scenes.map((sc, i) => (i === idx ? { ...sc, tag: val } : sc)),
+                                        }));
+                                      }}
+                                      placeholder="Nhãn phân cảnh..."
+                                      className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-extrabold text-slate-800"
+                                    />
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      value={scene.motion}
+                                      onChange={(e) => {
+                                        const val = e.target.value as VideoCameraMotion;
+                                        setVideoConfig((prev) => ({
+                                          ...prev,
+                                          scenes: prev.scenes.map((sc, i) => (i === idx ? { ...sc, motion: val } : sc)),
+                                        }));
+                                      }}
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700"
+                                      aria-label={`Chuyển động cảnh ${idx + 1}`}
+                                    >
+                                      {(Object.keys(VIDEO_MOTION_LABELS) as VideoCameraMotion[]).map((m) => (
+                                        <option key={m} value={m}>
+                                          {VIDEO_MOTION_LABELS[m]}
+                                        </option>
+                                      ))}
+                                    </select>
+
+                                    <select
+                                      value={String(scene.durationSec)}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value) || 4;
+                                        setVideoConfig((prev) => ({
+                                          ...prev,
+                                          scenes: prev.scenes.map((sc, i) =>
+                                            i === idx ? { ...sc, durationSec: val } : sc
+                                          ),
+                                        }));
+                                      }}
+                                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700"
+                                      aria-label={`Thời lượng cảnh ${idx + 1}`}
+                                    >
+                                      {[3, 3.5, 4, 4.5, 5].map((sec) => (
+                                        <option key={sec} value={String(sec)}>
+                                          {sec}s
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                  <input
+                                    type="text"
+                                    maxLength={58}
+                                    value={scene.headline}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setVideoConfig((prev) => ({
+                                        ...prev,
+                                        scenes: prev.scenes.map((sc, i) =>
+                                          i === idx ? { ...sc, headline: val } : sc
+                                        ),
+                                      }));
+                                    }}
+                                    placeholder="Tiêu đề chính hiển thị lớn..."
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-extrabold text-slate-900"
+                                  />
+                                  <input
+                                    type="text"
+                                    maxLength={105}
+                                    value={scene.caption}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setVideoConfig((prev) => ({
+                                        ...prev,
+                                        scenes: prev.scenes.map((sc, i) =>
+                                          i === idx ? { ...sc, caption: val } : sc
+                                        ),
+                                      }));
+                                    }}
+                                    placeholder="Phụ đề ngắn dưới tiêu đề..."
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800"
+                                  />
+                                </div>
+
+                                {/* Per-scene Photo Strip + Custom Upload */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {(Object.keys(POSTER_SCENE_ASSETS) as PosterSceneMotifId[]).map((sceneId) => {
+                                    const asset = POSTER_SCENE_ASSETS[sceneId];
+                                    const active = !scene.customImageDataUrl && scene.sceneMotif === sceneId;
+                                    return (
+                                      <button
+                                        key={sceneId}
+                                        type="button"
+                                        onClick={() =>
+                                          setVideoConfig((prev) => ({
+                                            ...prev,
+                                            scenes: prev.scenes.map((sc, i) =>
+                                              i === idx
+                                                ? { ...sc, sceneMotif: sceneId, customImageDataUrl: '' }
+                                                : sc
+                                            ),
+                                          }))
+                                        }
+                                        className={`w-11 h-8 rounded-lg overflow-hidden border cursor-pointer transition ${
+                                          active
+                                            ? 'border-rose-500 ring-2 ring-rose-200'
+                                            : 'border-slate-200 opacity-75 hover:opacity-100'
+                                        }`}
+                                        title={asset.label}
+                                      >
+                                        <img
+                                          src={asset.src}
+                                          alt={asset.shortLabel}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover object-top"
+                                        />
+                                      </button>
+                                    );
+                                  })}
+
+                                  <label className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-200 text-slate-700 hover:text-blue-800 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                                    <Upload className="w-3 h-3" />
+                                    <span>{scene.customImageDataUrl ? 'Đổi ảnh riêng' : 'Ảnh trường'}</span>
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      onChange={(e) => handleUploadCustomScenePhoto(idx, e)}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Publish & Schedule Action Bar with Teacher Golden Time Slots */}
@@ -2303,7 +3112,13 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       title="Gửi lịch đăng thẳng lên Facebook Fanpage (miễn phí, Facebook tự đăng đúng giờ kể cả khi tắt máy)"
                     >
                       {isPublishingFb ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarClock className="w-3.5 h-3.5" />}
-                      <span>{attachPosterToFb && posterPreviewUrl ? 'Hẹn giờ kèm Poster' : 'Hẹn giờ Fanpage'}</span>
+                      <span>
+                        {mediaStudioMode === 'video' && attachVideoToFb && renderedVideo
+                          ? 'Hẹn giờ kèm Video'
+                          : attachPosterToFb && posterPreviewUrl
+                            ? 'Hẹn giờ kèm Poster'
+                            : 'Hẹn giờ Fanpage'}
+                      </span>
                     </button>
                   </div>
 
@@ -2314,7 +3129,13 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isPublishingFb ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                    <span>{attachPosterToFb && posterPreviewUrl ? 'Đăng kèm Poster lên Fanpage ngay' : 'Đăng thẳng Fanpage ngay'}</span>
+                    <span>
+                      {mediaStudioMode === 'video' && attachVideoToFb && renderedVideo
+                        ? 'Đăng kèm Video lên Fanpage ngay'
+                        : attachPosterToFb && posterPreviewUrl
+                          ? 'Đăng kèm Poster lên Fanpage ngay'
+                          : 'Đăng thẳng Fanpage ngay'}
+                    </span>
                   </button>
                 </div>
               </div>

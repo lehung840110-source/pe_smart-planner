@@ -6982,6 +6982,161 @@ app.post('/api/admin/marketing/analyze-poster', async (req: Request, res: Respon
   }
 });
 
+// Admin-only: Analyze post content with Gemini to direct a 4-scene Facebook Reels / Video Storyboard (0 VND)
+app.post('/api/admin/marketing/analyze-video', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền tạo kịch bản video AI.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra mục Settings > Secrets.',
+    });
+  }
+
+  const fanpageContent = String(req.body?.fanpageContent || '').trim().slice(0, 8000);
+  const title = String(req.body?.title || '').trim().slice(0, 200);
+  const topic = String(req.body?.topic || '').trim().slice(0, 300);
+  const goal = String(req.body?.goal || '').trim().slice(0, 80);
+  const educationLevel = String(req.body?.educationLevel || 'primary').trim().slice(0, 30);
+  const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
+
+  if (!fanpageContent && !title && !topic) {
+    return res.status(400).json({
+      success: false,
+      error: 'Chưa có nội dung bài viết để dựng kịch bản video. Vui lòng tạo hoặc nhập bài viết trước.',
+    });
+  }
+
+  const systemInstruction = [
+    'Bạn là Đạo diễn Video ngắn (Facebook Reels / TikTok) chuyên về nội dung giáo dục Việt Nam dành cho cộng đồng Giáo viên Giáo dục thể chất (GDTC).',
+    'Nhiệm vụ: Đọc kỹ toàn bộ bài viết Facebook dưới đây rồi chuyển thể thành một KỊCH BẢN VIDEO NGẮN ĐÚNG 4 PHÂN CẢNH (tổng 15–18 giây), giàu cảm xúc, nhịp điệu thu hút người xem ngay 3 giây đầu.',
+    'Quy tắc bắt buộc:',
+    '- Cảnh 1 (3.5–4s): Câu HOOK mở đầu cực hút mắt trên màn hình điện thoại.',
+    '- Cảnh 2 (4–4.5s): Câu chuyện thực tế / bối cảnh sân tập / nỗi đồng cảm sâu sắc.',
+    '- Cảnh 3 (4–4.5s): Điểm sáng cảm xúc, niềm vui học trò hoặc giải pháp dạy học thực tế.',
+    '- Cảnh 4 (3.5–4s): Lời nhắn ấm áp & câu kêu gọi tương tác bình luận (CHỈ nhắc ứng dụng PE SmartPlan 2.0 nếu bài viết gốc trực tiếp nói về ứng dụng!).',
+    '- Mỗi cảnh có: tag (ngắn viết HOA 2–4 từ), headline (tiêu đề động tối đa 46 ký tự, ngắn mạnh dễ đọc), caption (phụ đề cảm xúc 1–2 dòng tối đa 95 ký tự), durationSec (3.5 đến 4.5), sceneMotif (chọn từ 5 bối cảnh thật: sunny_playground, play_together, evening_desk, ai_classroom, rainy_classroom), motion (zoom_in, zoom_out, pan_left, pan_right — nên xen kẽ đa dạng giữa các cảnh).',
+  ].join('\n');
+
+  const prompt = [
+    `Tiêu đề bài viết: ${title || '(chưa đặt)'}`,
+    `Chủ đề: ${topic || '(chưa đặt)'}`,
+    `Mục tiêu: ${goal || '(tự nhận diện)'}`,
+    `Cấp học: ${educationLevel}${weekNum > 0 ? ` · Tuần ${weekNum}` : ''}`,
+    '--- BÀI VIẾT CẦN CHUYỂN THỂ THÀNH VIDEO 4 CẢNH ---',
+    fanpageContent || title || topic,
+    '--- HẾT BÀI VIẾT ---',
+    'Hãy trả về JSON kịch bản video 4 phân cảnh khớp hoàn toàn nội dung trên.',
+  ].join('\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            analysisSummary: {
+              type: Type.STRING,
+              description: '1-2 câu ngắn gọn giải thích nhịp điệu video, nhạc nền và bối cảnh 4 phân cảnh đã chọn.',
+            },
+            musicMood: {
+              type: Type.STRING,
+              description: 'Chọn 1 trong 3 nhạc nền: uplifting_sunlight, warm_empathy, modern_ai.',
+            },
+            accentTheme: {
+              type: Type.STRING,
+              description: 'Chọn 1 trong 5 màu nhấn: golden, coral, twilight, indigo, emerald.',
+            },
+            footerLabel: {
+              type: Type.STRING,
+              description:
+                'Chữ ký nhỏ cuối khung hình (tối đa 48 ký tự, VD: "Cộng đồng Giáo viên GDTC · Năng lượng sân tập", chỉ ghi PE SmartPlan 2.0 nếu bài nói về app).',
+            },
+            scenes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  tag: { type: Type.STRING },
+                  headline: { type: Type.STRING },
+                  caption: { type: Type.STRING },
+                  durationSec: { type: Type.NUMBER },
+                  sceneMotif: { type: Type.STRING },
+                  motion: { type: Type.STRING },
+                },
+                required: ['tag', 'headline', 'caption', 'durationSec', 'sceneMotif', 'motion'],
+              },
+              description: 'Đúng 4 phân cảnh video nối tiếp nhau.',
+            },
+          },
+          required: ['analysisSummary', 'musicMood', 'accentTheme', 'footerLabel', 'scenes'],
+        },
+      },
+    });
+
+    const rawText = (response.text || '').trim();
+    if (!rawText) {
+      return res.status(502).json({ success: false, error: 'AI không trả về kịch bản video. Vui lòng thử lại.' });
+    }
+    const parsed = JSON.parse(rawText);
+    const validMoods = ['uplifting_sunlight', 'warm_empathy', 'modern_ai'];
+    const validAccents = ['golden', 'coral', 'twilight', 'indigo', 'emerald'];
+    const validScenes = ['sunny_playground', 'play_together', 'evening_desk', 'ai_classroom', 'rainy_classroom'];
+    const validMotions = ['zoom_in', 'zoom_out', 'pan_left', 'pan_right'];
+
+    const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes.slice(0, 5) : [];
+    const scenes = rawScenes.map((s: any, idx: number) => ({
+      id: `s${idx + 1}`,
+      tag: String(s?.tag || `PHÂN CẢNH ${idx + 1}`).trim().slice(0, 32),
+      headline: String(s?.headline || title || topic || 'Giờ học đầy năng lượng').trim().slice(0, 58),
+      caption: String(s?.caption || '').trim().slice(0, 115),
+      durationSec: Math.max(3, Math.min(5.5, Number(s?.durationSec) || 4)),
+      sceneMotif: validScenes.includes(String(s?.sceneMotif || ''))
+        ? String(s.sceneMotif)
+        : validScenes[idx % validScenes.length],
+      motion: validMotions.includes(String(s?.motion || ''))
+        ? String(s.motion)
+        : validMotions[idx % validMotions.length],
+    }));
+
+    return res.json({
+      success: true,
+      result: {
+        analysisSummary: String(
+          parsed.analysisSummary || 'Đã dựng kịch bản video 4 phân cảnh kèm nhịp chuyển động và nhạc nền phù hợp bài viết.'
+        )
+          .trim()
+          .slice(0, 320),
+        musicMood: validMoods.includes(String(parsed.musicMood || ''))
+          ? String(parsed.musicMood)
+          : 'uplifting_sunlight',
+        accentTheme: validAccents.includes(String(parsed.accentTheme || ''))
+          ? String(parsed.accentTheme)
+          : 'golden',
+        footerLabel: String(parsed.footerLabel || 'Cộng đồng Giáo viên GDTC · Năng lượng sân tập')
+          .trim()
+          .slice(0, 56),
+        scenes,
+      },
+    });
+  } catch (err: any) {
+    const errMsg = String(err?.message || 'Lỗi không xác định khi dựng kịch bản video AI.');
+    const status = isQuotaExhaustedError(err) ? 429 : 500;
+    return res.status(status).json({
+      success: false,
+      error: isQuotaExhaustedError(err)
+        ? 'Hạn mức AI tạm hết lượt trong phút này. Vui lòng thử lại sau ít phút.'
+        : `Không thể dựng kịch bản video AI: ${errMsg.slice(0, 240)}`,
+    });
+  }
+});
+
 // Helper: Compute upcoming Vietnam (UTC+7) Teacher Golden Time Slots for auto-scheduled drafts pending Admin approval
 function computeUpcomingTeacherGoldenSlots(count: number): Array<{
   scheduledAtMs: number;
@@ -7329,7 +7484,37 @@ app.post('/api/admin/marketing/facebook/publish', async (req: Request, res: Resp
   }
 
   const firstComment = String(req.body?.firstComment || '').trim().slice(0, 2000);
-  const rawImageDataUrl = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+  const videoTitle = String(req.body?.videoTitle || '').trim().slice(0, 160);
+  const rawVideoDataUrl = typeof req.body?.videoBase64 === 'string' ? req.body.videoBase64.trim() : '';
+  let videoBuffer: Buffer | null = null;
+  let videoMimeType: 'video/mp4' | 'video/webm' = 'video/webm';
+
+  if (rawVideoDataUrl) {
+    const vidMatch = rawVideoDataUrl.match(/^data:(video\/(?:mp4|webm))(?:;[^,]+)?;base64,([A-Za-z0-9+/=\s]+)$/);
+    if (!vidMatch) {
+      return res.status(400).json({
+        success: false,
+        error: 'Video đính kèm không đúng định dạng (chỉ hỗ trợ MP4 hoặc WebM).',
+      });
+    }
+    videoMimeType = vidMatch[1] === 'video/mp4' ? 'video/mp4' : 'video/webm';
+    const b64Clean = vidMatch[2].replace(/\s+/g, '');
+    if (b64Clean.length > 22_500_000) {
+      return res.status(400).json({
+        success: false,
+        error: 'Dung lượng Video vượt quá giới hạn tải lên trực tiếp (tối đa 16MB). Vui lòng tải file Video về máy để đăng thủ công.',
+      });
+    }
+    videoBuffer = Buffer.from(b64Clean, 'base64');
+    if (videoBuffer.byteLength < 1000 || videoBuffer.byteLength > 16 * 1024 * 1024) {
+      return res.status(400).json({
+        success: false,
+        error: 'File Video không hợp lệ hoặc vượt quá 16MB.',
+      });
+    }
+  }
+
+  const rawImageDataUrl = !videoBuffer && typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
   let photoBuffer: Buffer | null = null;
   let photoMimeType: 'image/png' | 'image/jpeg' = 'image/png';
 
@@ -7385,7 +7570,34 @@ app.post('/api/admin/marketing/facebook/publish', async (req: Request, res: Resp
     }
 
     let fbRes: globalThis.Response;
-    if (photoBuffer) {
+    if (videoBuffer) {
+      const formData = new FormData();
+      const blob = new Blob([new Uint8Array(videoBuffer)], { type: videoMimeType });
+      formData.append(
+        'source',
+        blob,
+        videoMimeType === 'video/mp4' ? 'pe-smartplan-reels.mp4' : 'pe-smartplan-reels.webm'
+      );
+      formData.append('description', safeLink ? `${message}\n\n${safeLink}` : message);
+      if (videoTitle) {
+        formData.append('title', videoTitle);
+      }
+      if (isScheduled) {
+        formData.append('published', 'false');
+        formData.append('scheduled_publish_time', String(scheduledPublishTimeSec));
+        formData.append('unpublished_content_type', 'SCHEDULED');
+      } else {
+        formData.append('published', 'true');
+      }
+
+      fbRes = await fetch(`https://graph-video.facebook.com/v22.0/${resolved.effectivePageId}/videos`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+        },
+        body: formData,
+      });
+    } else if (photoBuffer) {
       const formData = new FormData();
       const blob = new Blob([new Uint8Array(photoBuffer)], { type: photoMimeType });
       formData.append('source', blob, photoMimeType === 'image/png' ? 'pe-smartplan-poster.png' : 'pe-smartplan-poster.jpg');
@@ -7471,6 +7683,7 @@ app.post('/api/admin/marketing/facebook/publish', async (req: Request, res: Resp
       success: true,
       fbPostId,
       hasPhoto: Boolean(photoBuffer),
+      hasVideo: Boolean(videoBuffer),
       mode: isScheduled ? 'fb_scheduled' : 'immediate',
       scheduledAtMs: isScheduled ? scheduledPublishTimeSec * 1000 : 0,
       firstCommentPosted,
