@@ -14,7 +14,8 @@ import {
   GraduationCap,
   Award,
   BookOpen,
-  Sparkles
+  Sparkles,
+  Megaphone
 } from 'lucide-react';
 import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -41,6 +42,8 @@ interface LeftSidebarNavProps {
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
   onOpenHocLieuGdtc?: () => void;
+  onOpenAdminMarketing?: () => void;
+  pendingMarketingApprovalCount?: number;
   isHocLieuGdtcOpen?: boolean;
   savedWeeksCount?: number;
   educationLevel?: 'primary' | 'thcs' | 'thpt';
@@ -65,6 +68,8 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
   onOpenHocLieuGdtc,
+  onOpenAdminMarketing,
+  pendingMarketingApprovalCount = 0,
   isHocLieuGdtcOpen = false,
   savedWeeksCount = 0,
   educationLevel = 'primary',
@@ -342,6 +347,34 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
               <span className="truncate">Tìm nơi up giáo án mở</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Admin-only Facebook Marketing Hub Trigger */}
+      {isAdminAccount && onOpenAdminMarketing && (
+        <div className="pt-2.5 mt-2 border-t border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobile) onCloseMobile();
+              onOpenAdminMarketing();
+            }}
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-extrabold flex items-center justify-between gap-2 shadow-xs transition cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Megaphone className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">Truyền thông FB</span>
+            </span>
+            {pendingMarketingApprovalCount > 0 ? (
+              <span className="px-1.5 py-0.5 rounded bg-amber-300 text-amber-950 text-[10px] font-extrabold shrink-0">
+                {pendingMarketingApprovalCount} chờ duyệt
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9.5px] font-extrabold uppercase shrink-0">
+                Admin
+              </span>
+            )}
+          </button>
         </div>
       )}
 

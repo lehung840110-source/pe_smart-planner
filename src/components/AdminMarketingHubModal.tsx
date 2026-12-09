@@ -1,0 +1,3152 @@
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  X,
+  Megaphone,
+  Sparkles,
+  CalendarClock,
+  Users,
+  Link2,
+  Copy,
+  Check,
+  Send,
+  Clock,
+  Trash2,
+  Plus,
+  ExternalLink,
+  ShieldCheck,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Cloud,
+  ChevronDown,
+  ChevronUp,
+  Hash,
+  FileText,
+  MessageSquare,
+  Edit3,
+  Loader2,
+  BookOpen,
+  Image as ImageIcon,
+  Download,
+  Upload,
+  Palette,
+  Sliders,
+  Bell,
+  CheckCheck,
+  Wand2,
+} from 'lucide-react';
+import type { AuthUser } from '../contexts/AuthContext';
+import { isAdminUser } from '../services/usageStatsService';
+import { auth, isFirebaseAdminUser, signInFirebaseAdminPopup } from '../firebase';
+import {
+  AdminMarketingPost,
+  AdminTeacherGroup,
+  FacebookServerStatus,
+  MarketingEducationLevel,
+  TeacherGroupCategory,
+  VerifiedFacebookPage,
+  analyzePostAndBuildPosterWithAI,
+  deleteAdminMarketingPost,
+  deleteAdminTeacherGroup,
+  fetchFacebookServerStatus,
+  generateAutoWeeklyPlanWithAI,
+  generateMarketingPackWithAI,
+  getQuickTeacherGoldenSlots,
+  isValidFacebookGroupUrl,
+  loadAdminMarketingPosts,
+  loadAdminTeacherGroups,
+  makeSafeDocId,
+  normalizeFacebookGroupUrl,
+  publishToFacebookFanpage,
+  sanitizeAttachLink,
+  saveAdminMarketingPost,
+  saveAdminTeacherGroup,
+  verifyFacebookFanpageConnection,
+} from '../services/adminMarketingService';
+import {
+  MarketingPosterConfig,
+  POSTER_APP_MOTIF_LABELS,
+  POSTER_LAYOUT_STYLE_META,
+  POSTER_SCENE_ASSETS,
+  POSTER_THEME_META,
+  PosterAppMotifId,
+  PosterAspectRatio,
+  PosterLayoutStyleId,
+  PosterMotifId,
+  PosterSceneMotifId,
+  PosterThemeId,
+  derivePosterDraftFromContent,
+  isSceneMotif,
+  renderMarketingPosterDataUrl,
+} from '../utils/marketingPosterRenderer';
+
+interface AdminMarketingHubModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  authUser: AuthUser | null;
+  authToken?: string | null;
+  currentWeek: number;
+  showToast?: (msg: string) => void;
+  initialTab?: MarketingTabId;
+  onPendingCountChange?: (count: number) => void;
+}
+
+export type MarketingTabId = 'composer' | 'calendar' | 'groups' | 'connect';
+
+const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
+  primary: 'Tiểu học (1–5)',
+  thcs: 'THCS (6–9)',
+  thpt: 'THPT (10–12)',
+  all: 'Cả 3 cấp học',
+};
+
+const GROUP_CATEGORY_LABELS: Record<TeacherGroupCategory, string> = {
+  gdtc: 'GV Giáo dục thể chất',
+  tieu_hoc: 'GV Tiểu học',
+  thcs: 'GV THCS',
+  thpt: 'GV THPT',
+  chung: 'Cộng đồng Giáo viên',
+};
+
+const GOAL_OPTIONS = [
+  { id: 'ke_chuyen_nghe', label: 'Kể chuyện nghề giáo GDTC (chân thực, chạm cảm xúc)' },
+  { id: 'kho_khan_met_moi', label: 'Đồng cảm khó khăn & nỗi mệt mỏi trong dạy học' },
+  { id: 'giai_phap_ai', label: 'Giải pháp ứng dụng AI thực tế trong dạy học GDTC' },
+  { id: 'tich_cuc_truyen_cam_hung', label: 'Năng lượng tích cực & truyền lửa yêu nghề' },
+  { id: 'chia_se_gia_tri', label: 'Chia sẻ kinh nghiệm & mẹo soạn giảng cuối tuần' },
+  { id: 'tang_giao_an_tuan', label: 'Tặng / mời trải nghiệm giáo án tuần miễn phí' },
+  { id: 'gioi_thieu_tinh_nang', label: 'Giới thiệu tính năng nổi bật PE SmartPlan 2.0' },
+  { id: 'hoi_tham_tuong_tac', label: 'Đặt câu hỏi thảo luận nghề nghiệp kéo bình luận' },
+];
+
+const TONE_OPTIONS = [
+  { id: 'ke_chuyen_tam_su', label: 'Kể chuyện tâm sự, giàu cảm xúc nghề giáo' },
+  { id: 'dong_cam_chan_thanh', label: 'Đồng cảm nỗi vất vả, nhẹ nhàng chia sẻ giải pháp' },
+  { id: 'nang_luong_tich_cuc', label: 'Tích cực, tươi mới, truyền lửa yêu nghề' },
+  { id: 'chuyen_gia_ai_giao_duc', label: 'Chuyên gia AI giáo dục dễ hiểu, thực tế' },
+  { id: 'gan_gui_dong_nghiep', label: 'Gần gũi, chân thành như đồng nghiệp cùng trường' },
+  { id: 'chuyen_nghiep_giao_duc', label: 'Chuyên nghiệp, chuẩn mực sư phạm' },
+  { id: 'hai_huoc_nhe_nhang', label: 'Hài hước nhẹ nhàng, duyên dáng chuyện sân tập' },
+];
+
+function formatViDateTime(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return 'Chưa có';
+  try {
+    const d = new Date(ms);
+    const weekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const wd = weekdays[d.getDay()];
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = d.getFullYear();
+    return `${wd} · ${hh}:${mi} (${dd}/${mo}/${yy})`;
+  } catch {
+    return 'Chưa có';
+  }
+}
+
+function toDatetimeLocalValue(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getGroupCooldownInfo(group: AdminTeacherGroup): {
+  ready: boolean;
+  daysLeft: number;
+  label: string;
+} {
+  if (!group.lastPostedAtMs) {
+    return { ready: true, daysLeft: 0, label: 'Chưa đăng lần nào · Sẵn sàng' };
+  }
+  const waitMs = Math.max(1, group.cooldownDays) * 24 * 60 * 60 * 1000;
+  const elapsed = Date.now() - group.lastPostedAtMs;
+  if (elapsed >= waitMs) {
+    const daysAgo = Math.floor(elapsed / (24 * 60 * 60 * 1000));
+    return { ready: true, daysLeft: 0, label: `Sẵn sàng (lần cuối cách đây ${daysAgo} ngày)` };
+  }
+  const daysLeft = Math.max(1, Math.ceil((waitMs - elapsed) / (24 * 60 * 60 * 1000)));
+  return { ready: false, daysLeft, label: `Chờ thêm ${daysLeft} ngày để tránh spam` };
+}
+
+export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
+  isOpen,
+  onClose,
+  authUser,
+  authToken,
+  currentWeek,
+  showToast,
+  initialTab,
+  onPendingCountChange,
+}) => {
+  const isAdmin = isAdminUser(authUser);
+  const [activeTab, setActiveTab] = useState<MarketingTabId>('composer');
+  const [cloudConnected, setCloudConnected] = useState<boolean>(() => isFirebaseAdminUser(auth.currentUser));
+  const [isConnectingCloud, setIsConnectingCloud] = useState(false);
+
+  // Saved Cloud/Local State
+  const [posts, setPosts] = useState<AdminMarketingPost[]>([]);
+  const [groups, setGroups] = useState<AdminTeacherGroup[]>([]);
+  const [dataSource, setDataSource] = useState<'cloud' | 'local'>('local');
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(
+    null
+  );
+
+  // Composer State
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [topic, setTopic] = useState<string>(
+    `Chia sẻ mẫu kế hoạch bài dạy GDTC Tuần ${currentWeek} chuẩn CV 2345 tự động gộp bảng và có sơ đồ đội hình`
+  );
+  const [educationLevel, setEducationLevel] = useState<MarketingEducationLevel>('primary');
+  const [week, setWeek] = useState<number>(currentWeek);
+  const [goal, setGoal] = useState<string>('chia_se_gia_tri');
+  const [tone, setTone] = useState<string>('gan_gui_dong_nghiep');
+  const [attachLink, setAttachLink] = useState<string>('https://giaoan2018.vercel.app');
+  const [includeLinkInPost, setIncludeLinkInPost] = useState<boolean>(false);
+  const [autoFirstComment, setAutoFirstComment] = useState<boolean>(true);
+  const [title, setTitle] = useState<string>('');
+  const [keywords, setKeywords] = useState<string[]>([]);
+  const [hashtags, setHashtags] = useState<string[]>([]);
+  const [fanpageContent, setFanpageContent] = useState<string>('');
+  const [firstCommentCta, setFirstCommentCta] = useState<string>('');
+  const [groupVariants, setGroupVariants] = useState<string[]>([]);
+  const [activeVariantIdx, setActiveVariantIdx] = useState<number>(0);
+  const [scheduleDatetime, setScheduleDatetime] = useState<string>(() =>
+    toDatetimeLocalValue(Date.now() + 2 * 60 * 60 * 1000)
+  );
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
+  const [isPublishingFb, setIsPublishingFb] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Pro Poster Studio State (0-VND High-Res Multi-Style Editorial & App Poster)
+  const [posterConfig, setPosterConfig] = useState<MarketingPosterConfig>(() => ({
+    layoutStyle: 'story_editorial',
+    badge: `CHUYỆN NGHỀ GIÁO VIÊN GDTC · TUẦN ${currentWeek}`,
+    headline: 'NẮNG VÀNG SÂN TẬP, TIẾNG CƯỜI ĐẦY NĂNG LƯỢNG',
+    subheadline: 'Mỗi giờ học cùng vận động, cùng vui chơi với học trò là nguồn năng lượng đẹp nhất của nghề giáo.',
+    highlights: [
+      'Khởi động hào hứng giúp cả lớp bật năng lượng ngay 5 phút đầu',
+      'Thầy cô cùng chơi, học trò thêm gắn kết và yêu vận động',
+    ],
+    cta: 'Chia sẻ kỷ niệm sân tập đáng nhớ của thầy cô ở bình luận nhé!',
+    theme: 'golden_sunlight',
+    visualMotif: 'sunny_playground',
+    aspectRatio: '4:5',
+    brandName: 'PE SMARTPLAN 2.0',
+    websiteLabel: 'giaoan2018.vercel.app',
+    customImageDataUrl: '',
+  }));
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>('');
+  const [isRenderingPoster, setIsRenderingPoster] = useState<boolean>(false);
+  const [isAnalyzingPoster, setIsAnalyzingPoster] = useState<boolean>(false);
+  const [posterNeedsAnalysis, setPosterNeedsAnalysis] = useState<boolean>(false);
+  const [posterAnalysisNote, setPosterAnalysisNote] = useState<string>('');
+  const posterStudioRef = useRef<HTMLDivElement | null>(null);
+  const [attachPosterToFb, setAttachPosterToFb] = useState<boolean>(true);
+  const [showPosterTextEditor, setShowPosterTextEditor] = useState<boolean>(false);
+
+  // Calendar & Admin Approval Queue State
+  const [calendarFilter, setCalendarFilter] = useState<'all' | 'pending_approval' | 'draft' | 'scheduled' | 'published'>('all');
+  const [autoPlanCount, setAutoPlanCount] = useState<number>(5);
+  const [isAutoPlanning, setIsAutoPlanning] = useState<boolean>(false);
+  const [approvingPostId, setApprovingPostId] = useState<string | null>(null);
+  const [batchApprovalProgress, setBatchApprovalProgress] = useState<string>('');
+  const [browserNotifyGranted, setBrowserNotifyGranted] = useState<boolean>(() => {
+    try {
+      return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    } catch {
+      return false;
+    }
+  });
+
+  // Groups State
+  const [selectedCampaignIdForGroups, setSelectedCampaignIdForGroups] = useState<string>('');
+  const [showAddGroupForm, setShowAddGroupForm] = useState<boolean>(false);
+  const [newGroupName, setNewGroupName] = useState<string>('');
+  const [newGroupUrl, setNewGroupUrl] = useState<string>('');
+  const [newGroupCategory, setNewGroupCategory] = useState<TeacherGroupCategory>('gdtc');
+  const [newGroupMembers, setNewGroupMembers] = useState<string>('');
+  const [newGroupCooldown, setNewGroupCooldown] = useState<number>(5);
+  const [newGroupNotes, setNewGroupNotes] = useState<string>('');
+  const [isSavingGroup, setIsSavingGroup] = useState<boolean>(false);
+
+  // Fanpage Connection State (STRICTLY in-memory only — NEVER persisted to localStorage or Firestore)
+  const [serverStatus, setServerStatus] = useState<FacebookServerStatus | null>(null);
+  const [sessionPageId, setSessionPageId] = useState<string>('');
+  const [sessionPageToken, setSessionPageToken] = useState<string>('');
+  const [showTokenText, setShowTokenText] = useState<boolean>(false);
+  const [verifiedPage, setVerifiedPage] = useState<VerifiedFacebookPage | null>(null);
+  const [discoveredPages, setDiscoveredPages] = useState<VerifiedFacebookPage[]>([]);
+  const [verifiedSource, setVerifiedSource] = useState<'server_env' | 'session_input' | null>(null);
+  const [isVerifyingPage, setIsVerifyingPage] = useState<boolean>(false);
+  const [showSetupGuide, setShowSetupGuide] = useState<boolean>(true);
+
+  const notify = useCallback(
+    (type: 'success' | 'error' | 'info', text: string) => {
+      setStatusMessage({ type, text });
+      if (showToast && type !== 'error') {
+        showToast(text);
+      }
+    },
+    [showToast]
+  );
+
+  const copyTextWithFeedback = useCallback(
+    async (text: string, key: string, successLabel: string) => {
+      if (!text.trim()) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+        if (showToast) showToast(successLabel);
+      } catch {
+        notify('error', 'Trình duyệt chặn copy tự động. Vui lòng bôi đen văn bản và nhấn Ctrl+C.');
+      }
+    },
+    [showToast, notify]
+  );
+
+  const loadAllData = useCallback(async () => {
+    setIsLoadingData(true);
+    try {
+      const [postsRes, groupsRes] = await Promise.all([
+        loadAdminMarketingPosts(),
+        loadAdminTeacherGroups(),
+      ]);
+      setPosts(postsRes.posts);
+      setGroups(groupsRes.groups);
+      setDataSource(postsRes.source === 'cloud' || groupsRes.source === 'cloud' ? 'cloud' : 'local');
+      if (postsRes.posts.length > 0) {
+        setSelectedCampaignIdForGroups((prev) => prev || postsRes.posts[0].id);
+      }
+    } catch (err: any) {
+      notify('error', `Không tải được dữ liệu truyền thông: ${String(err?.message || '').slice(0, 160)}`);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [notify]);
+
+  const loadServerStatus = useCallback(async () => {
+    try {
+      const st = await fetchFacebookServerStatus(authToken);
+      setServerStatus(st);
+    } catch {
+      // Silent fallback if running static preview without backend
+    }
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!isOpen || !isAdmin) return;
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      const connected = isFirebaseAdminUser(fbUser);
+      setCloudConnected(connected);
+      if (connected) {
+        loadAllData();
+      }
+    });
+    loadAllData();
+    loadServerStatus();
+    return unsub;
+  }, [isOpen, isAdmin, loadAllData, loadServerStatus]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  // Live render high-res Poster PNG whenever posterConfig changes while modal is open
+  useEffect(() => {
+    if (!isOpen || !isAdmin) return;
+    let cancelled = false;
+    setIsRenderingPoster(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const dataUrl = await renderMarketingPosterDataUrl({
+          ...posterConfig,
+          websiteLabel: sanitizeAttachLink(attachLink) || 'giaoan2018.vercel.app',
+        });
+        if (!cancelled && dataUrl) {
+          setPosterPreviewUrl(dataUrl);
+        }
+      } catch {
+        // Ignore transient canvas errors
+      } finally {
+        if (!cancelled) setIsRenderingPoster(false);
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, isAdmin, posterConfig, attachLink]);
+
+  useEffect(() => {
+    if (!isOpen || !initialTab) return;
+    setActiveTab(initialTab);
+    if (initialTab === 'calendar') {
+      setCalendarFilter('pending_approval');
+    }
+  }, [isOpen, initialTab]);
+
+  const pendingApprovalPosts = useMemo(
+    () =>
+      posts
+        .filter((p) => p.status === 'pending_approval')
+        .sort((a, b) => (a.scheduledAtMs || 0) - (b.scheduledAtMs || 0)),
+    [posts]
+  );
+
+  useEffect(() => {
+    if (onPendingCountChange) {
+      onPendingCountChange(pendingApprovalPosts.length);
+    }
+  }, [pendingApprovalPosts.length, onPendingCountChange]);
+
+  const goldenSlotOptions = useMemo(() => getQuickTeacherGoldenSlots(), [isOpen]);
+
+  const quickTopics = useMemo(
+    () => [
+      {
+        tag: 'Kể chuyện nghề',
+        goal: 'ke_chuyen_nghe',
+        tone: 'ke_chuyen_tam_su',
+        text: 'Tâm sự cuối ngày của thầy cô GDTC: Nắng gió ngoài sân không mệt bằng việc tối về vẫn thức khuya chỉnh bảng giáo án',
+      },
+      {
+        tag: 'Khó khăn & Mệt mỏi',
+        goal: 'kho_khan_met_moi',
+        tone: 'dong_cam_chan_thanh',
+        text: 'Nỗi mệt mỏi ít ai hiểu của giáo viên thể dục dạy cả 5 khối: khản tiếng trên sân, cuối tuần lại ngập hồ sơ sổ sách',
+      },
+      {
+        tag: 'Giải pháp AI',
+        goal: 'giai_phap_ai',
+        tone: 'chuyen_gia_ai_giao_duc',
+        text: `Ứng dụng AI vào soạn Kế hoạch bài dạy GDTC Tuần ${currentWeek}: tự động gộp bảng CV 2345/5512 & vẽ sơ đồ đội hình trong 1 phút`,
+      },
+      {
+        tag: 'Tích cực dạy học',
+        goal: 'tich_cuc_truyen_cam_hung',
+        tone: 'nang_luong_tich_cuc',
+        text: 'Năng lượng tích cực mỗi sáng lên sân: 3 trò chơi khởi động 5 phút khiến cả lớp hào hứng và giúp thầy cô giữ lửa yêu nghề',
+      },
+      {
+        tag: 'Giải pháp ngày mưa',
+        goal: 'giai_phap_ai',
+        tone: 'dong_cam_chan_thanh',
+        text: 'Trời mưa bất chợt không có nhà đa năng? Giải pháp Giáo viên Ảo chiếu thẳng lên TV lớp học giúp tiết GDTC vẫn cực kỳ sôi nổi',
+      },
+      {
+        tag: 'Tặng mẫu tuần mới',
+        goal: 'tang_giao_an_tuan',
+        tone: 'gan_gui_dong_nghiep',
+        text: `Chia sẻ miễn phí mẫu giáo án GDTC Tuần ${currentWeek} chuẩn GDPT 2018 đã gộp bảng sẵn kèm kho sơ đồ đội hình cho đồng nghiệp`,
+      },
+    ],
+    [currentWeek]
+  );
+
+  const filteredPosts = useMemo(() => {
+    if (calendarFilter === 'all') return posts;
+    return posts.filter((p) => p.status === calendarFilter);
+  }, [posts, calendarFilter]);
+
+  const selectedCampaignForGroups = useMemo(() => {
+    return posts.find((p) => p.id === selectedCampaignIdForGroups) || posts[0] || null;
+  }, [posts, selectedCampaignIdForGroups]);
+
+  const handleConnectCloudAdmin = async () => {
+    setIsConnectingCloud(true);
+    setStatusMessage(null);
+    try {
+      const fbUser = await signInFirebaseAdminPopup();
+      if (isFirebaseAdminUser(fbUser)) {
+        setCloudConnected(true);
+        await loadAllData();
+        notify('success', 'Đã kết nối Cloud Admin! Toàn bộ bài viết & danh sách hội nhóm sẽ đồng bộ giữa PC và Điện thoại.');
+      } else {
+        notify('error', 'Vui lòng chọn đúng tài khoản Google Quản trị viên để bật đồng bộ Cloud.');
+      }
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Chưa kết nối được Google Cloud Admin.'));
+    } finally {
+      setIsConnectingCloud(false);
+    }
+  };
+
+  const handleGenerateAI = async () => {
+    if (!topic.trim()) {
+      notify('error', 'Vui lòng nhập chủ đề hoặc chọn nhanh 1 ý tưởng bên dưới.');
+      return;
+    }
+    setIsGenerating(true);
+    setStatusMessage(null);
+    try {
+      const pack = await generateMarketingPackWithAI(
+        {
+          topic: topic.trim(),
+          educationLevel,
+          week,
+          goal,
+          tone,
+          attachLink: sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app',
+        },
+        authToken
+      );
+      setEditingPostId(null);
+      setTitle(pack.title);
+      setKeywords(pack.keywords);
+      setHashtags(pack.hashtags);
+      setFanpageContent(pack.fanpageContent);
+      setFirstCommentCta(pack.firstCommentCta);
+      setGroupVariants(pack.groupVariants);
+      setActiveVariantIdx(0);
+      setPosterNeedsAnalysis(true);
+      setPosterAnalysisNote('');
+      notify(
+        'success',
+        `Đã tạo xong bài Fanpage, ${pack.keywords.length} từ khóa, bình luận #1 và ${pack.groupVariants.length} mẫu Hội nhóm! Nhấn "Phân tích bài viết để tạo ảnh phù hợp" bên dưới để AI dựng ảnh khớp nội dung.`
+      );
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể sinh nội dung AI.'));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const buildComposedFanpageMessage = () => {
+    const body = fanpageContent.trim();
+    const tags = hashtags.length > 0 ? `\n\n${hashtags.join(' ')}` : '';
+    if (!body) return '';
+    // Avoid duplicating hashtags if user already pasted them into body
+    const alreadyHasTag = hashtags.length > 0 && body.includes(hashtags[0]);
+    return (alreadyHasTag ? body : `${body}${tags}`).slice(0, 7800);
+  };
+
+  const handleSavePostToLibrary = async (override?: Partial<AdminMarketingPost>): Promise<AdminMarketingPost | null> => {
+    if (!fanpageContent.trim() && groupVariants.length === 0) {
+      notify('error', 'Hãy bấm "Sinh Bộ Nội Dung AI" hoặc nhập nội dung trước khi lưu.');
+      return null;
+    }
+    setIsSavingPost(true);
+    try {
+      const existing = editingPostId ? posts.find((p) => p.id === editingPostId) : undefined;
+      const docId = existing ? existing.id : makeSafeDocId('mkt');
+      const payload = {
+        id: docId,
+        title: (override?.title ?? title) || topic.trim().slice(0, 140),
+        topic: topic.trim() || title || 'Chiến dịch GDTC',
+        educationLevel,
+        week,
+        targetChannel: (override?.targetChannel ?? 'both') as AdminMarketingPost['targetChannel'],
+        keywords,
+        hashtags,
+        fanpageContent,
+        firstCommentCta,
+        groupVariants,
+        attachLink: sanitizeAttachLink(attachLink),
+        scheduledAtMs: override?.scheduledAtMs ?? existing?.scheduledAtMs ?? 0,
+        status: override?.status ?? existing?.status ?? 'draft',
+        fbPostId: override?.fbPostId ?? existing?.fbPostId ?? '',
+        fbPublishMode: override?.fbPublishMode ?? existing?.fbPublishMode ?? 'none',
+        publishedAtMs: override?.publishedAtMs ?? existing?.publishedAtMs ?? 0,
+        lastError: override?.lastError ?? '',
+        postedGroupIds: override?.postedGroupIds ?? existing?.postedGroupIds ?? [],
+      };
+      const { post: saved, syncedCloud } = await saveAdminMarketingPost(payload, Boolean(existing));
+      setEditingPostId(saved.id);
+      setPosts((prev) => {
+        const exists = prev.some((p) => p.id === saved.id);
+        return exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
+      });
+      setSelectedCampaignIdForGroups((prev) => prev || saved.id);
+      if (!override) {
+        notify(
+          'success',
+          syncedCloud
+            ? 'Đã lưu bài viết lên Cloud Admin (đồng bộ PC & Điện thoại).'
+            : 'Đã lưu bản nháp trên thiết bị (kết nối Cloud Admin để đồng bộ sang máy khác).'
+        );
+      }
+      return saved;
+    } catch (err: any) {
+      notify('error', `Không thể lưu bài viết: ${String(err?.message || '').slice(0, 180)}`);
+      return null;
+    } finally {
+      setIsSavingPost(false);
+    }
+  };
+
+  const hasAnyFbCredsReady = Boolean(
+    serverStatus?.hasServerCredentials || sessionPageToken.trim()
+  );
+
+  const handlePublishToFanpage = async (mode: 'immediate' | 'fb_scheduled', targetPost?: AdminMarketingPost) => {
+    const message = targetPost
+      ? (() => {
+          const base = targetPost.fanpageContent.trim();
+          const tags = targetPost.hashtags.length > 0 ? `\n\n${targetPost.hashtags.join(' ')}` : '';
+          return (targetPost.hashtags.length > 0 && base.includes(targetPost.hashtags[0]) ? base : `${base}${tags}`).slice(
+            0,
+            7800
+          );
+        })()
+      : buildComposedFanpageMessage();
+
+    if (!message) {
+      notify('error', 'Chưa có nội dung bài viết để đăng lên Fanpage.');
+      return;
+    }
+
+    if (!hasAnyFbCredsReady) {
+      notify('error', 'Chưa kết nối Fanpage Facebook. Vui lòng mở tab "Kết nối Fanpage (0đ)" để nhập Page ID & Token.');
+      setActiveTab('connect');
+      return;
+    }
+
+    let scheduledAtMs = 0;
+    if (mode === 'fb_scheduled') {
+      const parsedMs = new Date(scheduleDatetime).getTime();
+      if (!Number.isFinite(parsedMs) || parsedMs <= Date.now() + 11 * 60 * 1000) {
+        notify('error', 'Giờ hẹn đăng tự động trên Facebook phải sau thời điểm hiện tại ít nhất 11 phút.');
+        return;
+      }
+      scheduledAtMs = parsedMs;
+    }
+
+    setIsPublishingFb(true);
+    setStatusMessage(null);
+    try {
+      const firstComment =
+        mode === 'immediate' && autoFirstComment
+          ? (targetPost ? targetPost.firstCommentCta : firstCommentCta).trim()
+          : '';
+      const linkVal = sanitizeAttachLink(targetPost ? targetPost.attachLink : attachLink);
+      const shouldAttachPhoto = !targetPost && attachPosterToFb && Boolean(posterPreviewUrl);
+
+      const res = await publishToFacebookFanpage(
+        {
+          pageId: sessionPageId.trim() || undefined,
+          pageAccessToken: sessionPageToken.trim() || undefined,
+          message,
+          link: includeLinkInPost ? linkVal : undefined,
+          includeLinkInPost,
+          firstComment,
+          scheduledAtMs,
+          imageBase64: shouldAttachPhoto ? posterPreviewUrl : undefined,
+        },
+        authToken
+      );
+
+      // Update saved record cleanly
+      if (targetPost) {
+        const updated = {
+          ...targetPost,
+          status: res.mode === 'fb_scheduled' ? ('scheduled' as const) : ('published' as const),
+          fbPostId: res.fbPostId,
+          fbPublishMode: res.mode,
+          scheduledAtMs: res.mode === 'fb_scheduled' ? res.scheduledAtMs : targetPost.scheduledAtMs,
+          publishedAtMs: res.mode === 'immediate' ? Date.now() : targetPost.publishedAtMs,
+          lastError: res.firstCommentError || '',
+        };
+        const { post: saved } = await saveAdminMarketingPost(updated, true);
+        setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      } else {
+        await handleSavePostToLibrary({
+          status: res.mode === 'fb_scheduled' ? 'scheduled' : 'published',
+          fbPostId: res.fbPostId,
+          fbPublishMode: res.mode,
+          scheduledAtMs: res.mode === 'fb_scheduled' ? res.scheduledAtMs : 0,
+          publishedAtMs: res.mode === 'immediate' ? Date.now() : 0,
+          lastError: res.firstCommentError || '',
+        });
+      }
+
+      const photoLabel = res.hasPhoto ? ' (kèm ảnh Poster chuyên nghiệp)' : '';
+      if (res.mode === 'fb_scheduled') {
+        notify(
+          'success',
+          `Đã hẹn giờ đăng tự động${photoLabel} trực tiếp trên Fanpage Facebook (${formatViDateTime(res.scheduledAtMs)})! Facebook sẽ tự đăng đúng giờ ngay cả khi tắt máy.`
+        );
+      } else if (res.firstCommentPosted) {
+        notify(
+          'success',
+          `Đã đăng thẳng lên Fanpage Facebook${photoLabel} và tự động thêm Bình luận #1 gắn link thành công!`
+        );
+      } else if (res.firstCommentError) {
+        notify(
+          'info',
+          `Đã đăng bài lên Fanpage${photoLabel} thành công (ID: ${res.fbPostId}), nhưng chưa tự thêm được bình luận #1: ${res.firstCommentError}`
+        );
+      } else {
+        notify('success', `Đã đăng thẳng lên Fanpage Facebook${photoLabel} thành công (ID: ${res.fbPostId})!`);
+      }
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Đăng bài lên Fanpage thất bại.'));
+    } finally {
+      setIsPublishingFb(false);
+    }
+  };
+
+  const handleRequestBrowserNotify = async () => {
+    try {
+      if (typeof Notification === 'undefined') {
+        notify('info', 'Trình duyệt hiện tại chưa bật thông báo ngoài màn hình — bạn vẫn sẽ thấy thẻ báo đỏ ngay trên giao diện PE SmartPlan.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      const ok = perm === 'granted';
+      setBrowserNotifyGranted(ok);
+      if (ok) {
+        new Notification('PE SmartPlan · Đã bật nhắc Admin duyệt bài', {
+          body: 'Hệ thống sẽ nhắc bạn mỗi khi có bài truyền thông mới chờ duyệt trước khung giờ vàng giáo viên.',
+        });
+        notify('success', 'Đã bật thông báo nhắc Admin duyệt bài trên trình duyệt!');
+      } else {
+        notify('info', 'Bạn chưa cấp quyền thông báo trình duyệt — hệ thống vẫn hiển thị chuông nhắc ngay trên thanh công cụ Admin.');
+      }
+    } catch {
+      notify('info', 'Khung xem trước không hỗ trợ thông báo hệ điều hành — bạn vẫn thấy chuông nhắc ngay trên giao diện Admin.');
+    }
+  };
+
+  const handleSendCurrentPostToApprovalQueue = async () => {
+    if (!fanpageContent.trim()) {
+      notify('error', 'Hãy tạo hoặc nhập nội dung bài viết trước khi đưa vào Hàng chờ Admin duyệt.');
+      return;
+    }
+    const parsedMs = new Date(scheduleDatetime).getTime();
+    const safeScheduledMs =
+      Number.isFinite(parsedMs) && parsedMs > Date.now() + 15 * 60 * 1000
+        ? parsedMs
+        : goldenSlotOptions[0]?.timestampMs || Date.now() + 2 * 60 * 60 * 1000;
+
+    const saved = await handleSavePostToLibrary({
+      status: 'pending_approval',
+      scheduledAtMs: safeScheduledMs,
+    });
+    if (saved) {
+      setCalendarFilter('pending_approval');
+      setActiveTab('calendar');
+      notify(
+        'success',
+        `Đã đưa bài "${saved.title}" vào Hàng chờ duyệt cho khung giờ ${formatViDateTime(safeScheduledMs)}. Hãy kiểm tra và bấm Duyệt để lên lịch tự động trên Facebook!`
+      );
+    }
+  };
+
+  const handleAutoGenerateWeeklyPlan = async () => {
+    setIsAutoPlanning(true);
+    setStatusMessage(null);
+    try {
+      const items = await generateAutoWeeklyPlanWithAI(
+        {
+          count: autoPlanCount,
+          educationLevel,
+          week,
+          attachLink: sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app',
+        },
+        authToken
+      );
+
+      const savedList: AdminMarketingPost[] = [];
+      for (const item of items) {
+        const docId = makeSafeDocId('mkt');
+        const { post: saved } = await saveAdminMarketingPost(
+          {
+            id: docId,
+            title: item.title,
+            topic: item.topic,
+            educationLevel: item.educationLevel,
+            week: item.week,
+            targetChannel: 'both',
+            keywords: item.keywords,
+            hashtags: item.hashtags,
+            fanpageContent: item.fanpageContent,
+            firstCommentCta: item.firstCommentCta,
+            groupVariants: item.groupVariants,
+            attachLink: item.attachLink,
+            scheduledAtMs: item.scheduledAtMs,
+            status: 'pending_approval',
+            fbPostId: '',
+            fbPublishMode: 'none',
+            publishedAtMs: 0,
+            lastError: '',
+            postedGroupIds: [],
+          },
+          false
+        );
+        savedList.push(saved);
+      }
+
+      setPosts((prev) => [...savedList, ...prev]);
+      setCalendarFilter('pending_approval');
+      setActiveTab('calendar');
+
+      if (browserNotifyGranted && typeof Notification !== 'undefined') {
+        try {
+          new Notification(`PE SmartPlan: Có ${savedList.length} bài mới chờ Admin duyệt!`, {
+            body: `Đã tự động xếp lịch đa chủ đề vào khung giờ vàng giáo viên. Mở ứng dụng để duyệt trước khi đăng tự động.`,
+          });
+        } catch {}
+      }
+
+      notify(
+        'success',
+        `AI đã tự động soạn & xếp lịch ${savedList.length} bài đa chủ đề (kể chuyện nghề, đồng cảm mệt mỏi, giải pháp AI, năng lượng tích cực) vào khung giờ vàng giáo viên — tất cả đang CHỜ ADMIN DUYỆT trước khi gửi sang Facebook!`
+      );
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể tự động lập lịch chiến dịch.'));
+    } finally {
+      setIsAutoPlanning(false);
+    }
+  };
+
+  const handleUpdatePendingPostSchedule = async (post: AdminMarketingPost, newScheduledMs: number) => {
+    if (!Number.isFinite(newScheduledMs) || newScheduledMs < Date.now() + 11 * 60 * 1000) {
+      notify('error', 'Giờ hẹn đăng phải cách thời điểm hiện tại ít nhất 11 phút.');
+      return;
+    }
+    try {
+      const { post: saved } = await saveAdminMarketingPost(
+        {
+          ...post,
+          scheduledAtMs: newScheduledMs,
+        },
+        true
+      );
+      setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      if (showToast) showToast(`Đã đổi khung giờ bài "${saved.title}" sang ${formatViDateTime(newScheduledMs)}`);
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể cập nhật giờ hẹn đăng.'));
+    }
+  };
+
+  const handleApproveAndSchedulePost = async (post: AdminMarketingPost, silent = false): Promise<boolean> => {
+    if (!hasAnyFbCredsReady) {
+      notify('error', 'Chưa kết nối Fanpage Facebook. Vui lòng mở tab "Kết nối Fanpage (0đ)" trước khi duyệt hẹn giờ.');
+      setActiveTab('connect');
+      return false;
+    }
+
+    // Ensure scheduledAtMs is valid for Meta Graph API (>= 12 min and <= 29 days ahead)
+    let targetMs = post.scheduledAtMs;
+    const minValid = Date.now() + 12 * 60 * 1000;
+    const maxValid = Date.now() + 29 * 24 * 60 * 60 * 1000;
+    if (!targetMs || targetMs < minValid || targetMs > maxValid) {
+      targetMs = getQuickTeacherGoldenSlots()[0].timestampMs;
+    }
+
+    setApprovingPostId(post.id);
+    try {
+      const base = post.fanpageContent.trim();
+      const tags = post.hashtags.length > 0 ? `\n\n${post.hashtags.join(' ')}` : '';
+      const message = (post.hashtags.length > 0 && base.includes(post.hashtags[0]) ? base : `${base}${tags}`).slice(
+        0,
+        7800
+      );
+
+      // Automatically render crisp matching Poster PNG for this approved post
+      let autoPosterDataUrl = '';
+      try {
+        const draftPoster = derivePosterDraftFromContent({
+          title: post.title,
+          topic: post.topic,
+          fanpageContent: post.fanpageContent,
+          week: post.week,
+          educationLevel: post.educationLevel,
+        });
+        autoPosterDataUrl = await renderMarketingPosterDataUrl({
+          ...draftPoster,
+          aspectRatio: '4:5',
+          brandName: 'PE SMARTPLAN 2.0',
+          websiteLabel: post.attachLink || 'giaoan2018.vercel.app',
+        });
+      } catch {}
+
+      const res = await publishToFacebookFanpage(
+        {
+          pageId: sessionPageId.trim() || undefined,
+          pageAccessToken: sessionPageToken.trim() || undefined,
+          message,
+          scheduledAtMs: targetMs,
+          imageBase64: autoPosterDataUrl || undefined,
+        },
+        authToken
+      );
+
+      const { post: saved } = await saveAdminMarketingPost(
+        {
+          ...post,
+          status: 'scheduled',
+          scheduledAtMs: res.scheduledAtMs || targetMs,
+          fbPostId: res.fbPostId,
+          fbPublishMode: 'fb_scheduled',
+          lastError: '',
+        },
+        true
+      );
+      setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      if (!silent) {
+        notify(
+          'success',
+          `Admin đã duyệt & hẹn giờ tự động${res.hasPhoto ? ' (kèm Poster)' : ''} cho bài "${saved.title}" vào lúc ${formatViDateTime(saved.scheduledAtMs)}!`
+        );
+      }
+      return true;
+    } catch (err: any) {
+      if (!silent) {
+        notify('error', `Không thể duyệt hẹn giờ bài "${post.title}": ${String(err?.message || '')}`);
+      }
+      return false;
+    } finally {
+      setApprovingPostId(null);
+    }
+  };
+
+  const handleApproveAllPendingPosts = async () => {
+    if (pendingApprovalPosts.length === 0) return;
+    if (!hasAnyFbCredsReady) {
+      notify('error', 'Vui lòng kết nối Fanpage ở tab "Kết nối Fanpage (0đ)" trước khi duyệt hàng loạt.');
+      setActiveTab('connect');
+      return;
+    }
+    let okCount = 0;
+    const list = [...pendingApprovalPosts];
+    for (let i = 0; i < list.length; i++) {
+      setBatchApprovalProgress(`Đang dựng Poster & hẹn giờ tự động bài ${i + 1}/${list.length}...`);
+      const ok = await handleApproveAndSchedulePost(list[i], true);
+      if (ok) okCount += 1;
+    }
+    setBatchApprovalProgress('');
+    if (okCount === list.length) {
+      notify(
+        'success',
+        `Đã duyệt & hẹn giờ tự động thành công cả ${okCount} bài (kèm Poster chuyên nghiệp) lên Fanpage Facebook! Facebook sẽ tự đăng đúng khung giờ vàng kể cả khi bạn tắt máy.`
+      );
+    } else {
+      notify(
+        'info',
+        `Đã duyệt & hẹn giờ thành công ${okCount}/${list.length} bài. Vui lòng kiểm tra lại kết nối Fanpage hoặc giờ hẹn của các bài còn lại.`
+      );
+    }
+  };
+
+  const handleAnalyzePostAndBuildPoster = async (scrollToPoster = false) => {
+    const contentToAnalyze = fanpageContent.trim();
+    if (!contentToAnalyze && !title.trim() && !topic.trim()) {
+      notify('error', 'Vui lòng tạo hoặc nhập nội dung bài viết trước khi phân tích tạo ảnh.');
+      return;
+    }
+    setIsAnalyzingPoster(true);
+    setStatusMessage(null);
+    try {
+      const analyzed = await analyzePostAndBuildPosterWithAI(
+        {
+          title: title.trim(),
+          topic: topic.trim(),
+          fanpageContent: contentToAnalyze,
+          goal,
+          educationLevel,
+          week,
+        },
+        authToken
+      );
+      const fallback = derivePosterDraftFromContent({
+        title: title.trim(),
+        topic: topic.trim(),
+        fanpageContent: contentToAnalyze,
+        week,
+        educationLevel,
+        goal,
+      });
+      const resolvedStyle = analyzed.poster.layoutStyle || fallback.layoutStyle;
+      setPosterConfig((prev) => ({
+        ...prev,
+        layoutStyle: resolvedStyle,
+        badge: analyzed.poster.badge || fallback.badge,
+        headline: analyzed.poster.headline || fallback.headline,
+        subheadline: analyzed.poster.subheadline || fallback.subheadline,
+        highlights: analyzed.poster.highlights.length > 0 ? analyzed.poster.highlights : fallback.highlights,
+        cta: analyzed.poster.cta || fallback.cta,
+        theme: analyzed.poster.theme || fallback.theme,
+        visualMotif: analyzed.poster.visualMotif || fallback.visualMotif,
+        customImageDataUrl: '',
+      }));
+      setPosterAnalysisNote(analyzed.analysisSummary);
+      setPosterNeedsAnalysis(false);
+      setAttachPosterToFb(true);
+      notify(
+        'success',
+        `AI đã phân tích bài viết và tạo ảnh theo phong cách "${POSTER_LAYOUT_STYLE_META[resolvedStyle].label}"!`
+      );
+      if (scrollToPoster && posterStudioRef.current) {
+        posterStudioRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể phân tích bài viết để tạo ảnh lúc này.'));
+    } finally {
+      setIsAnalyzingPoster(false);
+    }
+  };
+
+  const handleDownloadPosterPng = () => {
+    if (!posterPreviewUrl) return;
+    const link = document.createElement('a');
+    link.href = posterPreviewUrl;
+    const slug = (title || topic || 'pe-smartplan-poster')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 42);
+    link.download = `poster-${slug || 'smartplan'}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (showToast) showToast('Đã tải ảnh Poster chất lượng cao về máy!');
+  };
+
+  const handleUploadCustomPosterImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) {
+      notify('error', 'Chỉ hỗ trợ ảnh định dạng PNG, JPG hoặc WEBP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      notify('error', 'Ảnh tải lên tối đa 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result) {
+        setPosterConfig((prev) => ({ ...prev, customImageDataUrl: result }));
+        notify('success', 'Đã lồng ảnh thực tế vào khung Poster!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLoadPostIntoComposer = (post: AdminMarketingPost) => {
+    setEditingPostId(post.id);
+    setTitle(post.title);
+    setTopic(post.topic);
+    setEducationLevel(post.educationLevel);
+    setWeek(post.week);
+    setKeywords(post.keywords);
+    setHashtags(post.hashtags);
+    setFanpageContent(post.fanpageContent);
+    setFirstCommentCta(post.firstCommentCta);
+    setGroupVariants(post.groupVariants);
+    setAttachLink(post.attachLink || 'https://giaoan2018.vercel.app');
+    setActiveVariantIdx(0);
+    const derived = derivePosterDraftFromContent({
+      title: post.title,
+      topic: post.topic,
+      fanpageContent: post.fanpageContent,
+      week: post.week,
+      educationLevel: post.educationLevel,
+    });
+    setPosterConfig((prev) => ({ ...prev, ...derived }));
+    if (post.scheduledAtMs > Date.now() + 15 * 60 * 1000) {
+      setScheduleDatetime(toDatetimeLocalValue(post.scheduledAtMs));
+    }
+    setActiveTab('composer');
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      await deleteAdminMarketingPost(postId);
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      if (editingPostId === postId) setEditingPostId(null);
+      notify('info', 'Đã xóa bài viết khỏi kho.');
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể xóa bài viết.'));
+    }
+  };
+
+  const handleAddTeacherGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedName = newGroupName.trim();
+    const normalizedUrl = normalizeFacebookGroupUrl(newGroupUrl);
+    if (!cleanedName) {
+      notify('error', 'Vui lòng nhập tên Hội nhóm Giáo viên.');
+      return;
+    }
+    if (!isValidFacebookGroupUrl(normalizedUrl)) {
+      notify('error', 'Link nhóm phải đúng định dạng https://www.facebook.com/groups/...');
+      return;
+    }
+    setIsSavingGroup(true);
+    try {
+      const docId = makeSafeDocId('grp');
+      const { group: saved } = await saveAdminTeacherGroup(
+        {
+          id: docId,
+          name: cleanedName,
+          url: normalizedUrl,
+          category: newGroupCategory,
+          memberCountLabel: newGroupMembers.trim(),
+          cooldownDays: Math.max(1, Math.min(60, Number(newGroupCooldown) || 5)),
+          lastPostedAtMs: 0,
+          postCount: 0,
+          lastVariantIndex: 0,
+          notes: newGroupNotes.trim(),
+        },
+        false
+      );
+      setGroups((prev) => [saved, ...prev]);
+      setNewGroupName('');
+      setNewGroupUrl('');
+      setNewGroupMembers('');
+      setNewGroupNotes('');
+      setShowAddGroupForm(false);
+      notify('success', `Đã thêm hội nhóm "${saved.name}" vào danh sách đăng 1 chạm.`);
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể lưu hội nhóm.'));
+    } finally {
+      setIsSavingGroup(false);
+    }
+  };
+
+  const handleDeleteGroup = async (groupId: string) => {
+    try {
+      await deleteAdminTeacherGroup(groupId);
+      setGroups((prev) => prev.filter((g) => g.id !== groupId));
+      notify('info', 'Đã xóa hội nhóm khỏi danh sách.');
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể xóa hội nhóm.'));
+    }
+  };
+
+  const getNextVariantForGroup = (group: AdminTeacherGroup, campaign: AdminMarketingPost | null) => {
+    const variants = campaign?.groupVariants || [];
+    if (variants.length === 0) {
+      return { idx: 0, text: campaign?.fanpageContent || '' };
+    }
+    const nextIdx = group.postCount === 0 ? 0 : (group.lastVariantIndex + 1) % variants.length;
+    return { idx: nextIdx, text: variants[nextIdx] || variants[0] };
+  };
+
+  const handleCopyAndMarkGroupShared = async (group: AdminTeacherGroup) => {
+    const campaign = selectedCampaignForGroups;
+    if (!campaign) {
+      notify('error', 'Hãy tạo và lưu ít nhất 1 bộ nội dung ở tab "Tạo Bài AI" trước.');
+      return;
+    }
+    const { idx, text } = getNextVariantForGroup(group, campaign);
+    if (!text.trim()) {
+      notify('error', 'Chiến dịch đang chọn chưa có nội dung cho hội nhóm.');
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      notify('info', 'Đã đánh dấu nhóm — hãy copy thủ công mẫu bài nếu trình duyệt chặn Clipboard.');
+    }
+
+    setCopiedKey(`grp_${group.id}`);
+    setTimeout(() => setCopiedKey((prev) => (prev === `grp_${group.id}` ? null : prev)), 2500);
+
+    try {
+      const updatedGroup = {
+        ...group,
+        lastPostedAtMs: Date.now(),
+        postCount: group.postCount + 1,
+        lastVariantIndex: idx,
+      };
+      const { group: savedGroup } = await saveAdminTeacherGroup(updatedGroup, true);
+      setGroups((prev) => prev.map((g) => (g.id === savedGroup.id ? savedGroup : g)));
+
+      if (!campaign.postedGroupIds.includes(group.id)) {
+        const updatedPost = {
+          ...campaign,
+          postedGroupIds: [...campaign.postedGroupIds, group.id].slice(0, 60),
+        };
+        const { post: savedPost } = await saveAdminMarketingPost(updatedPost, true);
+        setPosts((prev) => prev.map((p) => (p.id === savedPost.id ? savedPost : p)));
+      }
+
+      if (showToast) {
+        showToast(`Đã copy Mẫu #${idx + 1} cho "${group.name}"! Bạn chỉ cần dán (Ctrl+V) vào khung đăng bài của nhóm.`);
+      }
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Đã copy bài nhưng chưa cập nhật được nhật ký nhóm.'));
+    }
+  };
+
+  const handleVerifyFanpage = async (overridePageId?: string) => {
+    setIsVerifyingPage(true);
+    setStatusMessage(null);
+    const chosenId = typeof overridePageId === 'string' ? overridePageId.trim() : sessionPageId.trim();
+    try {
+      const res = await verifyFacebookFanpageConnection(
+        {
+          pageId: chosenId || undefined,
+          pageAccessToken: sessionPageToken.trim() || undefined,
+        },
+        authToken
+      );
+      setVerifiedPage(res.page);
+      setDiscoveredPages(res.discoveredPages);
+      setVerifiedSource(res.source);
+      if (res.page.id) {
+        setSessionPageId(res.page.id);
+      }
+      notify(
+        'success',
+        res.notice
+          ? `Kết nối thành công tới Fanpage "${res.page.name}"! ${res.notice}`
+          : `Kết nối thành công tới Fanpage "${res.page.name}"! Bạn đã sẵn sàng đăng bài và hẹn giờ miễn phí.`
+      );
+    } catch (err: any) {
+      setVerifiedPage(null);
+      notify('error', String(err?.message || 'Không kết nối được tới Fanpage.'));
+    } finally {
+      setIsVerifyingPage(false);
+    }
+  };
+
+  if (!isOpen || !isAdmin || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 no-print"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Phòng Truyền Thông Fanpage & Hội Nhóm Giáo Viên dành riêng cho Quản trị viên"
+        className="w-full max-w-5xl max-h-[92dvh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header */}
+        <div className="px-4 py-3.5 border-b border-slate-200 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Megaphone className="w-5 h-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-extrabold truncate">
+                  Phòng Truyền Thông Facebook (0 Đồng)
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                  Chỉ Quản trị viên
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-blue-100 truncate">
+                Tạo từ khóa AI · Viết bài Fanpage &amp; 4 biến thể Hội nhóm chống spam · Đăng thẳng &amp; Hẹn giờ Fanpage
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!cloudConnected ? (
+              <button
+                type="button"
+                onClick={handleConnectCloudAdmin}
+                disabled={isConnectingCloud}
+                className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                title="Kết nối Cloud Admin để đồng bộ bài viết & hội nhóm giữa PC và Điện thoại"
+              >
+                {isConnectingCloud ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">Đồng bộ Cloud</span>
+              </button>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-[11px] font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Cloud Admin
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng Phòng Truyền Thông"
+              className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="px-3 sm:px-4 pt-2.5 pb-2 border-b border-slate-200 bg-slate-50/90 flex items-center gap-1.5 overflow-x-auto shrink-0">
+          {[
+            { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
+            {
+              id: 'calendar' as const,
+              label: pendingApprovalPosts.length > 0 ? `Chờ Duyệt & Lịch (${posts.length})` : `Lịch & Kho Bài (${posts.length})`,
+              icon: CalendarClock,
+              badge: pendingApprovalPosts.length,
+            },
+            { id: 'groups' as const, label: `Hội Nhóm GV (${groups.length})`, icon: Users, badge: 0 },
+            {
+              id: 'connect' as const,
+              label: verifiedPage || serverStatus?.hasServerCredentials ? 'Fanpage · Đã kết nối' : 'Kết Nối Fanpage (0đ)',
+              icon: Link2,
+              badge: 0,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-blue-50 hover:text-blue-700'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+                {tab.badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
+                    {tab.badge} duyệt
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Pending Admin Approval Alert Banner (always visible inside modal when > 0) */}
+        {pendingApprovalPosts.length > 0 && activeTab !== 'calendar' && (
+          <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-950 text-xs font-bold flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Có <strong>{pendingApprovalPosts.length} bài viết khung giờ vàng giáo viên</strong> đang chờ Admin duyệt trước khi đẩy lên lịch đăng tự động!
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCalendarFilter('pending_approval');
+                setActiveTab('calendar');
+              }}
+              className="min-h-[30px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-[11px] cursor-pointer shrink-0"
+            >
+              Mở duyệt ngay →
+            </button>
+          </div>
+        )}
+
+        {/* Inline Status Banner */}
+        {statusMessage && (
+          <div
+            className={`px-4 py-2.5 border-b text-xs font-semibold flex items-center justify-between gap-2 shrink-0 ${
+              statusMessage.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : statusMessage.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : 'bg-blue-50 border-blue-200 text-blue-900'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              {statusMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : statusMessage.type === 'error' ? (
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              )}
+              <span className="leading-snug">{statusMessage.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="p-1 rounded-lg hover:bg-black/5 shrink-0 cursor-pointer"
+              aria-label="Đóng thông báo"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4">
+          {/* ===================== TAB 1: AI COMPOSER ===================== */}
+          {activeTab === 'composer' && (
+            <div className="space-y-4">
+              {/* Prompt Builder Card */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-blue-600" />
+                    1. Chọn chủ đề, kể chuyện nghề / AI / tích cực &amp; sinh bộ bài + Poster
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('calendar')}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>Tự động lập lịch cả tuần (chờ duyệt)</span>
+                    </button>
+                    {editingPostId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPostId(null);
+                          setTitle('');
+                          setFanpageContent('');
+                          setFirstCommentCta('');
+                          setKeywords([]);
+                          setHashtags([]);
+                          setGroupVariants([]);
+                        }}
+                        className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        + Tạo chiến dịch mới
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Diverse Categorized Quick Idea Chips */}
+                <div className="flex flex-wrap gap-1.5">
+                  {quickTopics.map((idea, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setTopic(idea.text);
+                        setGoal(idea.goal);
+                        setTone(idea.tone);
+                      }}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-slate-700 hover:text-blue-900 text-left cursor-pointer transition inline-flex items-center gap-1.5"
+                    >
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-extrabold shrink-0">
+                        {idea.tag}
+                      </span>
+                      <span>{idea.text.length > 56 ? `${idea.text.slice(0, 56)}…` : idea.text}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  <div className="md:col-span-12">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Ý tưởng / Chủ đề bài viết
+                    </label>
+                    <input
+                      type="text"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      maxLength={240}
+                      placeholder="VD: Chia sẻ bộ giáo án GDTC Tuần 16 chuẩn CV 2345 tự động gộp bảng..."
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Cấp học</label>
+                    <select
+                      value={educationLevel}
+                      onChange={(e) => setEducationLevel(e.target.value as MarketingEducationLevel)}
+                      className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                    >
+                      <option value="primary">Tiểu học (1–5 · CV 2345)</option>
+                      <option value="thcs">THCS (6–9 · CV 5512)</option>
+                      <option value="thpt">THPT (10–12 · CV 5512)</option>
+                      <option value="all">Cả 3 cấp học GDTC</option>
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Tuần học</label>
+                    <select
+                      value={week}
+                      onChange={(e) => setWeek(Number(e.target.value))}
+                      className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                    >
+                      <option value={0}>Tổng quát</option>
+                      {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
+                        <option key={w} value={w}>
+                          Tuần {w}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Mục tiêu bài đăng</label>
+                    <select
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value)}
+                      className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                    >
+                      {GOAL_OPTIONS.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Văn phong</label>
+                    <select
+                      value={tone}
+                      onChange={(e) => setTone(e.target.value)}
+                      className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                    >
+                      {TONE_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-8">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Đường dẫn ứng dụng (đưa vào Bình luận #1 để tránh Facebook bóp tương tác)
+                    </label>
+                    <input
+                      type="url"
+                      value={attachLink}
+                      onChange={(e) => setAttachLink(e.target.value)}
+                      maxLength={400}
+                      placeholder="https://giaoan2018.vercel.app"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                    />
+                  </div>
+
+                  <div className="md:col-span-4 flex items-end">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAI}
+                      disabled={isGenerating}
+                      className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      {isGenerating ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Đang viết bài &amp; tạo từ khóa...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          <span>Sinh Bộ Nội Dung AI</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Generated / Editable Output */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Left Column: Keywords, Fanpage Content & First Comment */}
+                <div className="lg:col-span-7 space-y-3.5">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-blue-600" />
+                        Bài đăng Fanpage Facebook
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyTextWithFeedback(
+                            buildComposedFanpageMessage(),
+                            'copy_fp',
+                            'Đã sao chép bài đăng Fanpage kèm Hashtag!'
+                          )
+                        }
+                        disabled={!fanpageContent.trim()}
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        {copiedKey === 'copy_fp' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>Copy bài</span>
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      maxLength={180}
+                      placeholder="Tiêu đề ngắn quản lý trong kho..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
+                    />
+
+                    <textarea
+                      value={fanpageContent}
+                      onChange={(e) => {
+                        setFanpageContent(e.target.value);
+                        if (e.target.value.trim()) setPosterNeedsAnalysis(true);
+                      }}
+                      rows={9}
+                      maxLength={8000}
+                      placeholder="Bấm 'Sinh Bộ Nội Dung AI' ở trên hoặc tự soạn bài đăng Fanpage tại đây..."
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+
+                    {/* Step 2 CTA right after post creation/editing: Analyze post to build matching Poster */}
+                    <div
+                      className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 transition ${
+                        posterNeedsAnalysis && fanpageContent.trim()
+                          ? 'border-indigo-300 bg-indigo-50/90'
+                          : 'border-slate-200 bg-slate-50/80'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-extrabold text-slate-900">
+                          {posterNeedsAnalysis && fanpageContent.trim()
+                            ? 'Bước tiếp theo: Phân tích bài viết để tạo ảnh minh họa phù hợp'
+                            : 'Tạo lại ảnh minh họa khớp với nội dung bài viết trên'}
+                        </p>
+                        <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                          AI sẽ đọc toàn bộ nội dung bài viết để tự chọn ảnh sân tập nắng vàng, tâm sự nghề, AI dạy học hay giao diện ứng dụng đúng ngữ cảnh.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAnalyzePostAndBuildPoster(true)}
+                        disabled={isAnalyzingPoster || !fanpageContent.trim()}
+                        className="min-h-[38px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-45 shrink-0 transition"
+                      >
+                        {isAnalyzingPoster ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-4 h-4" />
+                        )}
+                        <span>
+                          {isAnalyzingPoster
+                            ? 'Đang phân tích bài & tạo ảnh...'
+                            : 'Phân tích bài viết để tạo ảnh phù hợp'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* First Comment CTA */}
+                    <div className="pt-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          Bình luận #1 gắn link (giữ tương tác tự nhiên cao)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyTextWithFeedback(firstCommentCta, 'copy_cmt', 'Đã sao chép mẫu Bình luận #1!')
+                          }
+                          disabled={!firstCommentCta.trim()}
+                          className="text-[11px] font-bold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          {copiedKey === 'copy_cmt' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          Copy bình luận
+                        </button>
+                      </div>
+                      <textarea
+                        value={firstCommentCta}
+                        onChange={(e) => setFirstCommentCta(e.target.value)}
+                        rows={2}
+                        maxLength={2000}
+                        placeholder="VD: Thầy cô có thể trải nghiệm miễn phí ngay tại: https://giaoan2018.vercel.app ..."
+                        className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs text-slate-800 leading-relaxed"
+                      />
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoFirstComment}
+                            onChange={(e) => setAutoFirstComment(e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600"
+                          />
+                          <span>Tự đăng Bình luận #1 ngay sau khi đăng Fanpage</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={includeLinkInPost}
+                            onChange={(e) => setIncludeLinkInPost(e.target.checked)}
+                            className="rounded border-slate-300 text-blue-600"
+                          />
+                          <span>Gắn link trực tiếp vào thân bài</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Keywords, Hashtags & 4 Group Variants */}
+                <div className="lg:col-span-5 space-y-3.5">
+                  {/* Keywords & Hashtags */}
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <Hash className="w-4 h-4 text-indigo-600" />
+                        Từ khóa SEO &amp; Hashtag
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyTextWithFeedback(
+                            [keywords.join(', '), hashtags.join(' ')].filter(Boolean).join('\n'),
+                            'copy_tags',
+                            'Đã sao chép Từ khóa & Hashtag!'
+                          )
+                        }
+                        disabled={keywords.length === 0 && hashtags.length === 0}
+                        className="text-[11px] font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        {copiedKey === 'copy_tags' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        Copy tất cả
+                      </button>
+                    </div>
+                    {keywords.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {keywords.map((kw, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-semibold border border-slate-200"
+                            >
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                          {hashtags.map((tag, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-bold border border-blue-200"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        Từ khóa SEO và hashtag sẽ tự động tạo khi bạn bấm <strong>Sinh Bộ Nội Dung AI</strong>.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 4 Anti-Spam Teacher Group Variants */}
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-emerald-600" />
+                        4 Phiên Bản Hội Nhóm (Chống Spam)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyTextWithFeedback(
+                            groupVariants[activeVariantIdx] || '',
+                            'copy_var',
+                            `Đã sao chép Mẫu Hội nhóm #${activeVariantIdx + 1}!`
+                          )
+                        }
+                        disabled={!groupVariants[activeVariantIdx]}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        {copiedKey === 'copy_var' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        Copy mẫu này
+                      </button>
+                    </div>
+
+                    {groupVariants.length > 0 ? (
+                      <>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {groupVariants.map((_, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setActiveVariantIdx(idx)}
+                              className={`min-h-[32px] rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                                activeVariantIdx === idx
+                                  ? 'bg-emerald-600 text-white shadow-2xs'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-emerald-50'
+                              }`}
+                            >
+                              Mẫu #{idx + 1}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          value={groupVariants[activeVariantIdx] || ''}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setGroupVariants((prev) =>
+                              prev.map((item, i) => (i === activeVariantIdx ? nextVal : item))
+                            );
+                          }}
+                          rows={7}
+                          maxLength={6000}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 leading-relaxed"
+                        />
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        AI sẽ tự động tạo 4 cách viết hoàn toàn khác nhau để khi chia sẻ vào nhiều Hội nhóm Giáo viên không bị Facebook đánh dấu trùng lặp.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Pro Poster Studio (0-VND High-Res Vietnamese Poster built after AI Post Analysis) */}
+              <div
+                ref={posterStudioRef}
+                className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-slate-50 via-white to-indigo-50/40 p-4 space-y-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                      <ImageIcon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Ảnh Minh Họa &amp; Poster Bài Viết (Phân tích AI · 0đ)
+                      </h3>
+                      <p className="text-[11px] text-slate-600">
+                        Đọc nội dung bài viết để chọn đúng phong cách ảnh · Đính kèm đăng thẳng &amp; hẹn giờ lên Fanpage hoặc tải về đăng Hội nhóm.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyzePostAndBuildPoster(false)}
+                      disabled={isAnalyzingPoster || (!fanpageContent.trim() && !title.trim())}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
+                      title="AI đọc kỹ nội dung bài viết hiện tại để chọn phong cách Poster và hình ảnh khớp hoàn toàn"
+                    >
+                      {isAnalyzingPoster ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isAnalyzingPoster
+                          ? 'Đang phân tích...'
+                          : 'Phân tích bài viết để tạo ảnh phù hợp'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadPosterPng}
+                      disabled={!posterPreviewUrl}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Tải ảnh Poster</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI Visual Analysis Explanation or Prompt Banner */}
+                {posterNeedsAnalysis && fanpageContent.trim() && !isAnalyzingPoster && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-amber-950">
+                      Bài viết mới chưa được phân tích ảnh — hãy nhấn nút <strong>Phân tích bài viết để tạo ảnh phù hợp</strong> để AI đọc câu chuyện và dựng ảnh đúng nội dung.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyzePostAndBuildPoster(false)}
+                      className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] cursor-pointer shrink-0"
+                    >
+                      Phân tích &amp; Tạo ảnh ngay
+                    </button>
+                  </div>
+                )}
+
+                {posterAnalysisNote && !posterNeedsAnalysis && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-950 flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="leading-relaxed">
+                      <span className="font-extrabold">Kết quả phân tích AI: </span>
+                      <span>{posterAnalysisNote}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Live Poster Preview */}
+                  <div className="lg:col-span-5 flex flex-col items-center gap-2">
+                    <div className="w-full max-w-[340px] rounded-2xl border border-slate-200 bg-slate-900/5 p-2 shadow-sm relative overflow-hidden">
+                      {posterPreviewUrl ? (
+                        <img
+                          src={posterPreviewUrl}
+                          alt="Xem trước Poster bài viết Facebook"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-auto rounded-xl block shadow-md"
+                        />
+                      ) : (
+                        <div className="aspect-[4/5] w-full rounded-xl bg-slate-100 flex items-center justify-center text-xs font-semibold text-slate-500">
+                          Đang dựng Poster...
+                        </div>
+                      )}
+                      {(isRenderingPoster || isAnalyzingPoster) && (
+                        <div className="absolute inset-0 bg-slate-900/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 rounded-2xl text-white">
+                          <Loader2 className="w-6 h-6 animate-spin" />
+                          <span className="text-xs font-bold">
+                            {isAnalyzingPoster ? 'AI đang đọc bài viết & chọn ảnh...' : 'Đang dựng ảnh Poster...'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-extrabold text-indigo-900 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={attachPosterToFb}
+                        onChange={(e) => setAttachPosterToFb(e.target.checked)}
+                        className="rounded border-indigo-300 text-indigo-600"
+                      />
+                      <span>Đính kèm Poster này khi Đăng / Hẹn giờ Fanpage</span>
+                    </label>
+                  </div>
+
+                  {/* Poster Controls */}
+                  <div className="lg:col-span-7 space-y-3">
+                    {/* 5 Distinct Editorial & App Poster Layout Styles */}
+                    <div>
+                      <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 mb-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                        Phong cách thiết kế Poster (tự đổi theo câu chuyện / ứng dụng)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-1.5">
+                        {(Object.keys(POSTER_LAYOUT_STYLE_META) as PosterLayoutStyleId[]).map((sid) => {
+                          const meta = POSTER_LAYOUT_STYLE_META[sid];
+                          const active = posterConfig.layoutStyle === sid;
+                          return (
+                            <button
+                              key={sid}
+                              type="button"
+                              onClick={() =>
+                                setPosterConfig((prev) => {
+                                  const keepMotif =
+                                    meta.isAppStyle
+                                      ? !isSceneMotif(prev.visualMotif)
+                                      : isSceneMotif(prev.visualMotif);
+                                  return {
+                                    ...prev,
+                                    layoutStyle: sid,
+                                    theme: meta.defaultTheme,
+                                    visualMotif: keepMotif ? prev.visualMotif : meta.defaultMotif,
+                                    cta:
+                                      sid === 'app_showcase' && !/dùng thử|bình luận #1/i.test(prev.cta)
+                                        ? 'DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1'
+                                        : sid === 'story_editorial' && /dùng thử|bình luận #1/i.test(prev.cta)
+                                          ? 'Chia sẻ kỷ niệm sân tập của thầy cô ở bình luận nhé!'
+                                          : sid === 'positive_energy' && /dùng thử|bình luận #1/i.test(prev.cta)
+                                            ? 'Mỗi tiết học khỏe mạnh · Một ngày vui đến trường'
+                                            : sid === 'warm_quote_card' && /dùng thử|bình luận #1/i.test(prev.cta)
+                                              ? 'Gửi thầy cô một cái ôm thật ấm · Bạn không đơn độc'
+                                              : sid === 'ai_edu_modern' && /dùng thử|bình luận #1/i.test(prev.cta)
+                                                ? 'Lưu lại để áp dụng ngay cho tuần dạy học nhẹ nhàng hơn'
+                                                : prev.cta,
+                                  };
+                                })
+                              }
+                              className={`p-2 rounded-xl border text-left cursor-pointer transition ${
+                                active
+                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-200'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="text-[11.5px] font-extrabold leading-tight truncate">
+                                {meta.label}
+                              </div>
+                              <div className="text-[10px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                                {meta.shortDesc}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Quick Real-Life PE Scene Photo Strip */}
+                    <div>
+                      <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
+                        Ảnh thực tế sân tập &amp; nghề giáo (bấm 1 chạm để đổi ảnh trong Poster)
+                      </span>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {(Object.keys(POSTER_SCENE_ASSETS) as PosterSceneMotifId[]).map((sceneId) => {
+                          const scene = POSTER_SCENE_ASSETS[sceneId];
+                          const active = !posterConfig.customImageDataUrl && posterConfig.visualMotif === sceneId;
+                          return (
+                            <button
+                              key={sceneId}
+                              type="button"
+                              onClick={() =>
+                                setPosterConfig((prev) => ({
+                                  ...prev,
+                                  visualMotif: sceneId,
+                                  customImageDataUrl: '',
+                                  layoutStyle:
+                                    prev.layoutStyle === 'app_showcase' ? 'story_editorial' : prev.layoutStyle,
+                                }))
+                              }
+                              className={`group rounded-xl overflow-hidden border text-left cursor-pointer transition ${
+                                active
+                                  ? 'border-amber-500 ring-2 ring-amber-200 bg-amber-50'
+                                  : 'border-slate-200 bg-white hover:border-slate-300'
+                              }`}
+                              title={scene.label}
+                            >
+                              <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                                <img
+                                  src={scene.src}
+                                  alt={scene.shortLabel}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform"
+                                />
+                              </div>
+                              <div className="px-1 py-1 text-[9.5px] font-bold text-slate-700 truncate text-center">
+                                {scene.shortLabel}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Theme swatches */}
+                    <div>
+                      <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 mb-1.5">
+                        <Palette className="w-3.5 h-3.5 text-indigo-600" />
+                        Tông màu Poster
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {(Object.keys(POSTER_THEME_META) as PosterThemeId[]).map((tid) => {
+                          const meta = POSTER_THEME_META[tid];
+                          const active = posterConfig.theme === tid;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              onClick={() => setPosterConfig((prev) => ({ ...prev, theme: tid }))}
+                              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition ${
+                                active
+                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-200'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              <span
+                                className="w-4 h-4 rounded-full shrink-0 border border-black/15"
+                                style={{ background: meta.swatch }}
+                              />
+                              <span className="truncate">{meta.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Aspect Ratio & Visual Motif Selector */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
+                          Tỷ lệ khung chuẩn Facebook
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: '4:5', label: '4:5 Dọc' },
+                              { id: '1:1', label: '1:1 Vuông' },
+                              { id: '16:9', label: '16:9 Ngang' },
+                            ] as { id: PosterAspectRatio; label: string }[]
+                          ).map((ar) => (
+                            <button
+                              key={ar.id}
+                              type="button"
+                              onClick={() => setPosterConfig((prev) => ({ ...prev, aspectRatio: ar.id }))}
+                              className={`min-h-[34px] rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                                posterConfig.aspectRatio === ar.id
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {ar.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
+                          Chọn ảnh cảnh hoặc giao diện ứng dụng
+                        </label>
+                        <select
+                          value={posterConfig.visualMotif}
+                          onChange={(e) => {
+                            const nextMotif = e.target.value as PosterMotifId;
+                            setPosterConfig((prev) => ({
+                              ...prev,
+                              visualMotif: nextMotif,
+                              customImageDataUrl: '',
+                              layoutStyle: isSceneMotif(nextMotif)
+                                ? prev.layoutStyle === 'app_showcase'
+                                  ? 'story_editorial'
+                                  : prev.layoutStyle
+                                : 'app_showcase',
+                            }));
+                          }}
+                          className="w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                        >
+                          <optgroup label="Ảnh thực tế sân tập & nghề giáo (kể chuyện / tích cực / AI)">
+                            {(Object.keys(POSTER_SCENE_ASSETS) as PosterSceneMotifId[]).map((mid) => (
+                              <option key={mid} value={mid}>
+                                {POSTER_SCENE_ASSETS[mid].label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Đồ họa giao diện ứng dụng (khi bài nói về PE SmartPlan)">
+                            {(Object.keys(POSTER_APP_MOTIF_LABELS) as PosterAppMotifId[]).map((mid) => (
+                              <option key={mid} value={mid}>
+                                {POSTER_APP_MOTIF_LABELS[mid]}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Upload Custom Photo + Toggle Text Editor */}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {posterConfig.customImageDataUrl ? 'Đổi ảnh riêng lồng vào Poster' : 'Tải ảnh thật của trường / giao diện app'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleUploadCustomPosterImage}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {posterConfig.customImageDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }))}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
+                        >
+                          Dùng lại ảnh có sẵn
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowPosterTextEditor((v) => !v)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>{showPosterTextEditor ? 'Thu gọn chữ Poster' : 'Sửa chữ trên Poster'}</span>
+                      </button>
+                    </div>
+
+                    {/* Quick Poster Copy Editor */}
+                    {showPosterTextEditor && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Nhãn đầu Poster</label>
+                            <input
+                              type="text"
+                              maxLength={44}
+                              value={posterConfig.badge}
+                              onChange={(e) => setPosterConfig((prev) => ({ ...prev, badge: e.target.value }))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Nút kêu gọi cuối Poster (CTA)</label>
+                            <input
+                              type="text"
+                              maxLength={48}
+                              value={posterConfig.cta}
+                              onChange={(e) => setPosterConfig((prev) => ({ ...prev, cta: e.target.value }))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">Tiêu đề chính lớn trên Poster</label>
+                          <input
+                            type="text"
+                            maxLength={68}
+                            value={posterConfig.headline}
+                            onChange={(e) => setPosterConfig((prev) => ({ ...prev, headline: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-extrabold text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">Câu phụ đề dưới tiêu đề</label>
+                          <input
+                            type="text"
+                            maxLength={110}
+                            value={posterConfig.subheadline}
+                            onChange={(e) => setPosterConfig((prev) => ({ ...prev, subheadline: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-bold text-slate-700">3 điểm nổi bật trên Poster</label>
+                          {[0, 1, 2].map((idx) => (
+                            <input
+                              key={idx}
+                              type="text"
+                              maxLength={64}
+                              value={posterConfig.highlights[idx] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPosterConfig((prev) => {
+                                  const next = [...prev.highlights];
+                                  while (next.length < 3) next.push('');
+                                  next[idx] = val;
+                                  return { ...prev, highlights: next };
+                                });
+                              }}
+                              placeholder={`Điểm nổi bật #${idx + 1}...`}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Publish & Schedule Action Bar with Teacher Golden Time Slots */}
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
+                {/* Quick Teacher Golden Hours */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-extrabold text-indigo-900 mr-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                    Khung giờ vàng giáo viên:
+                  </span>
+                  {goldenSlotOptions.map((slot) => (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      onClick={() => setScheduleDatetime(toDatetimeLocalValue(slot.timestampMs))}
+                      className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[11px] font-bold cursor-pointer transition"
+                      title={slot.fullLabel}
+                    >
+                      {slot.shortLabel}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSavePostToLibrary()}
+                      disabled={isSavingPost}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {isSavingPost ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{editingPostId ? 'Cập nhật bài' : 'Lưu nháp'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSendCurrentPostToApprovalQueue}
+                      disabled={isSavingPost || !fanpageContent.trim()}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title="Lưu vào Hàng chờ Admin duyệt cho khung giờ đã chọn trước khi đẩy sang lịch đăng tự động Facebook"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Đưa vào Hàng chờ duyệt</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-xl px-2.5 py-1">
+                      <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <input
+                        type="datetime-local"
+                        value={scheduleDatetime}
+                        onChange={(e) => setScheduleDatetime(e.target.value)}
+                        className="text-xs font-semibold text-slate-800 bg-transparent focus:outline-none min-h-[30px]"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handlePublishToFanpage('fb_scheduled')}
+                      disabled={isPublishingFb || !fanpageContent.trim()}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title="Gửi lịch đăng thẳng lên Facebook Fanpage (miễn phí, Facebook tự đăng đúng giờ kể cả khi tắt máy)"
+                    >
+                      {isPublishingFb ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarClock className="w-3.5 h-3.5" />}
+                      <span>{attachPosterToFb && posterPreviewUrl ? 'Hẹn giờ kèm Poster' : 'Hẹn giờ Fanpage'}</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handlePublishToFanpage('immediate')}
+                    disabled={isPublishingFb || !fanpageContent.trim()}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {isPublishingFb ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>{attachPosterToFb && posterPreviewUrl ? 'Đăng kèm Poster lên Fanpage ngay' : 'Đăng thẳng Fanpage ngay'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================== TAB 2: ADMIN APPROVAL QUEUE & AUTO-SCHEDULE ===================== */}
+          {activeTab === 'calendar' && (
+            <div className="space-y-4">
+              {/* AI Automatic Weekly Campaign Planner (Generates diverse stories & golden-hour schedule for Admin approval) */}
+              <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50/70 to-amber-50/50 p-4 space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
+                      <Wand2 className="w-4 h-4 text-indigo-600" />
+                      AI Tự Động Lập Lịch Đa Chủ Đề Theo Khung Giờ Vàng Giáo Viên (Chờ Admin Duyệt)
+                    </h3>
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      Tự động tạo chuỗi bài xen kẽ: <strong>Kể chuyện nghề</strong> · <strong>Đồng cảm mệt mỏi</strong> · <strong>Giải pháp AI dạy học</strong> · <strong>Tích cực yêu nghề</strong> · <strong>Tặng mẫu tuần</strong>, tự chọn khung giờ <strong>06:45 / 11:50 / 20:00</strong> và gửi <strong>Thông báo Admin duyệt</strong> trước khi đẩy lên lịch tự động Facebook.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      value={autoPlanCount}
+                      onChange={(e) => setAutoPlanCount(Number(e.target.value) || 5)}
+                      className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-white text-xs font-extrabold text-indigo-950"
+                      aria-label="Số lượng bài tự động lập lịch"
+                    >
+                      <option value={3}>3 bài (3 ngày)</option>
+                      <option value={5}>5 bài (5 ngày)</option>
+                      <option value={7}>7 bài (cả tuần)</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateWeeklyPlan}
+                      disabled={isAutoPlanning}
+                      className="min-h-[38px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {isAutoPlanning ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>AI đang soạn {autoPlanCount} bài...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          <span>Tạo lịch {autoPlanCount} bài chờ duyệt</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Admin Approval Notification Banner & Batch Approve */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-indigo-200/70">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Bell className={`w-4 h-4 ${pendingApprovalPosts.length > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+                    {pendingApprovalPosts.length > 0 ? (
+                      <span>
+                        Đang có <strong className="text-amber-700">{pendingApprovalPosts.length} bài chờ Admin duyệt</strong> trước khi lên lịch tự động trên Facebook.
+                      </span>
+                    ) : (
+                      <span>Chưa có bài nào đang chờ duyệt. Bấm tạo lịch ở trên để AI chuẩn bị sẵn cho cả tuần.</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRequestBrowserNotify}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Bell className="w-3.5 h-3.5 text-amber-600" />
+                      <span>{browserNotifyGranted ? 'Đã bật nhắc duyệt' : 'Bật nhắc duyệt'}</span>
+                    </button>
+
+                    {pendingApprovalPosts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleApproveAllPendingPosts}
+                        disabled={Boolean(batchApprovalProgress) || Boolean(approvingPostId)}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {batchApprovalProgress ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{batchApprovalProgress}</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCheck className="w-3.5 h-3.5" />
+                            <span>Duyệt &amp; Hẹn giờ tất cả ({pendingApprovalPosts.length} bài kèm Poster)</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    {
+                      id: 'pending_approval' as const,
+                      label: `Chờ Admin duyệt (${pendingApprovalPosts.length})`,
+                      highlight: pendingApprovalPosts.length > 0,
+                    },
+                    { id: 'all' as const, label: `Tất cả (${posts.length})`, highlight: false },
+                    {
+                      id: 'scheduled' as const,
+                      label: `Đã hẹn giờ FB (${posts.filter((p) => p.status === 'scheduled').length})`,
+                      highlight: false,
+                    },
+                    {
+                      id: 'published' as const,
+                      label: `Đã đăng (${posts.filter((p) => p.status === 'published').length})`,
+                      highlight: false,
+                    },
+                    {
+                      id: 'draft' as const,
+                      label: `Nháp (${posts.filter((p) => p.status === 'draft').length})`,
+                      highlight: false,
+                    },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setCalendarFilter(f.id)}
+                      className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition ${
+                        calendarFilter === f.id
+                          ? f.id === 'pending_approval'
+                            ? 'bg-amber-500 text-slate-950 font-extrabold'
+                            : 'bg-slate-900 text-white'
+                          : f.highlight
+                            ? 'bg-amber-100 text-amber-950 border border-amber-300 hover:bg-amber-200'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Nguồn: {dataSource === 'cloud' ? 'Cloud Firestore' : 'Bộ nhớ máy'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={loadAllData}
+                    disabled={isLoadingData}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+                    Làm mới
+                  </button>
+                </div>
+              </div>
+
+              {filteredPosts.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center space-y-2">
+                  <CalendarClock className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="text-sm font-extrabold text-slate-800">Chưa có bài viết nào trong mục này</p>
+                  <p className="text-xs text-slate-600">
+                    Bấm <strong>Tạo lịch 5 bài chờ duyệt</strong> ở phía trên hoặc mở tab <strong>Tạo Bài &amp; Poster AI</strong> để soạn bài lẻ.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('composer')}
+                    className="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    + Tạo bài viết AI ngay
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredPosts.map((post) => {
+                    const isPending = post.status === 'pending_approval';
+                    const isApprovingThis = approvingPostId === post.id;
+                    const statusBadge =
+                      post.status === 'published'
+                        ? { cls: 'bg-emerald-100 text-emerald-800 border-emerald-200', label: 'Đã đăng Fanpage' }
+                        : post.status === 'pending_approval'
+                          ? { cls: 'bg-amber-100 text-amber-950 border-amber-300', label: 'Chờ Admin duyệt' }
+                          : post.status === 'scheduled'
+                            ? { cls: 'bg-indigo-100 text-indigo-800 border-indigo-200', label: 'Đã hẹn giờ Facebook' }
+                            : post.status === 'failed'
+                              ? { cls: 'bg-rose-100 text-rose-800 border-rose-200', label: 'Lỗi đăng' }
+                              : { cls: 'bg-slate-100 text-slate-700 border-slate-200', label: 'Bản nháp' };
+
+                    return (
+                      <div
+                        key={post.id}
+                        className={`rounded-2xl border p-3.5 sm:p-4 space-y-2.5 shadow-2xs ${
+                          isPending ? 'border-amber-300 bg-amber-50/30' : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-extrabold ${statusBadge.cls}`}
+                              >
+                                {statusBadge.label}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-bold">
+                                {LEVEL_LABELS[post.educationLevel]}
+                              </span>
+                              {post.week > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-900 text-[11px] font-bold">
+                                  Tuần {post.week}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-slate-500 font-semibold">
+                                Đã chia sẻ {post.postedGroupIds.length} nhóm
+                              </span>
+                            </div>
+                            <h4 className="text-sm font-extrabold text-slate-900 leading-snug">{post.title}</h4>
+                            <p className={`text-xs text-slate-700 mt-1 whitespace-pre-line ${isPending ? 'line-clamp-4' : 'line-clamp-2'}`}>
+                              {post.fanpageContent}
+                            </p>
+                          </div>
+
+                          <div className="text-right text-[11px] text-slate-500 shrink-0 space-y-0.5">
+                            {(post.status === 'scheduled' || isPending) && post.scheduledAtMs > 0 && (
+                              <p className={`font-extrabold ${isPending ? 'text-amber-800' : 'text-indigo-700'}`}>
+                                {isPending ? 'Dự kiến: ' : 'Lịch tự động: '}
+                                {formatViDateTime(post.scheduledAtMs)}
+                              </p>
+                            )}
+                            {post.status === 'published' && post.publishedAtMs > 0 && (
+                              <p className="font-bold text-emerald-700">Đăng lúc: {formatViDateTime(post.publishedAtMs)}</p>
+                            )}
+                            <p>Cập nhật: {formatViDateTime(post.updatedAtMs)}</p>
+                          </div>
+                        </div>
+
+                        {/* Quick Golden Time Slot Adjuster for Pending Posts */}
+                        {isPending && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-amber-200/70">
+                            <span className="text-[11px] font-extrabold text-amber-950">Đổi khung giờ vàng:</span>
+                            {goldenSlotOptions.slice(0, 3).map((slot) => (
+                              <button
+                                key={slot.id}
+                                type="button"
+                                onClick={() => handleUpdatePendingPostSchedule(post, slot.timestampMs)}
+                                className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-bold cursor-pointer"
+                              >
+                                {slot.shortLabel}
+                              </button>
+                            ))}
+                            <input
+                              type="datetime-local"
+                              value={toDatetimeLocalValue(post.scheduledAtMs || Date.now() + 2 * 60 * 60 * 1000)}
+                              onChange={(e) => {
+                                const ms = new Date(e.target.value).getTime();
+                                if (Number.isFinite(ms)) handleUpdatePendingPostSchedule(post, ms);
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-white border border-amber-300 text-[11px] font-bold text-slate-800"
+                              aria-label="Chọn giờ đăng dự kiến"
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isPending && (
+                              <button
+                                type="button"
+                                onClick={() => handleApproveAndSchedulePost(post)}
+                                disabled={isApprovingThis || Boolean(batchApprovalProgress)}
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                {isApprovingThis ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCheck className="w-3.5 h-3.5" />
+                                )}
+                                <span>Duyệt &amp; Hẹn giờ tự động (kèm Poster)</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleLoadPostIntoComposer(post)}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Sửa bài &amp; Poster</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCampaignIdForGroups(post.id);
+                                setActiveTab('groups');
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              Hội nhóm ({post.groupVariants.length} mẫu)
+                            </button>
+                            {post.status !== 'published' && (
+                              <button
+                                type="button"
+                                onClick={() => handlePublishToFanpage('immediate', post)}
+                                disabled={isPublishingFb || isApprovingThis}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                Đăng ngay
+                              </button>
+                            )}
+                            {post.fbPostId && /^[0-9_]+$/.test(post.fbPostId) && (
+                              <a
+                                href={`https://www.facebook.com/${post.fbPostId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold flex items-center gap-1"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Xem trên Facebook
+                              </a>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePost(post.id)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{isPending ? 'Từ chối / Xóa' : 'Xóa'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ===================== TAB 3: TEACHER GROUPS 1-TAP ROTATION ===================== */}
+          {activeTab === 'groups' && (
+            <div className="space-y-4">
+              {/* Anti-spam Safety Guidance */}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-xs text-emerald-950 leading-relaxed space-y-1">
+                  <p className="font-extrabold">
+                    Cơ chế Đăng Hội Nhóm Giáo Viên 1 Chạm (0 Đồng · An toàn tuyệt đối cho tài khoản Facebook)
+                  </p>
+                  <p>
+                    Mỗi lần bấm <strong>Copy mẫu mới &amp; Mở nhóm</strong>, hệ thống tự xoay sang 1 phiên bản bài viết khác (Mẫu #1 → #4), ghi nhớ ngày đăng và nhắc chờ đủ chu kỳ (mặc định 5 ngày) để tránh bị Facebook đánh dấu spam hay chặn duyệt bài.
+                  </p>
+                </div>
+              </div>
+
+              {/* Campaign Picker + Add Group Trigger */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex-1 min-w-0">
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Chọn chiến dịch bài viết đang dùng để chia sẻ sang các Hội nhóm:
+                  </label>
+                  {posts.length > 0 ? (
+                    <select
+                      value={selectedCampaignForGroups?.id || ''}
+                      onChange={(e) => setSelectedCampaignIdForGroups(e.target.value)}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                    >
+                      {posts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({p.groupVariants.length} mẫu chống spam)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-xs text-amber-800 font-semibold">
+                      Chưa có bài viết đã lưu — hãy tạo và lưu 1 bài ở tab <strong>Tạo Bài AI</strong> trước.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {selectedCampaignForGroups?.firstCommentCta && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyTextWithFeedback(
+                          selectedCampaignForGroups.firstCommentCta,
+                          'grp_cmt_cta',
+                          'Đã sao chép Bình luận #1 gắn link app!'
+                        )
+                      }
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedKey === 'grp_cmt_cta' ? <Check className="w-3.5 h-3.5" /> : <MessageSquare className="w-3.5 h-3.5" />}
+                      Copy bình luận link
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAddGroupForm((v) => !v)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Thêm Hội Nhóm</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Add Group Form */}
+              {showAddGroupForm && (
+                <form
+                  onSubmit={handleAddTeacherGroup}
+                  className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 space-y-3"
+                >
+                  <h4 className="text-xs font-extrabold text-slate-900">Thêm Hội Nhóm Giáo Viên Facebook</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Tên Hội nhóm *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={160}
+                        value={newGroupName}
+                        onChange={(e) => setNewGroupName(e.target.value)}
+                        placeholder="VD: Cộng đồng Giáo viên GDTC Việt Nam"
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-7">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Link Hội nhóm Facebook (https://www.facebook.com/groups/...) *
+                      </label>
+                      <input
+                        type="url"
+                        required
+                        maxLength={320}
+                        value={newGroupUrl}
+                        onChange={(e) => setNewGroupUrl(e.target.value)}
+                        placeholder="https://www.facebook.com/groups/giaoviengdtc"
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Phân loại</label>
+                      <select
+                        value={newGroupCategory}
+                        onChange={(e) => setNewGroupCategory(e.target.value as TeacherGroupCategory)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                      >
+                        {Object.entries(GROUP_CATEGORY_LABELS).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Quy mô (tùy chọn)</label>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={newGroupMembers}
+                        onChange={(e) => setNewGroupMembers(e.target.value)}
+                        placeholder="VD: 28K thành viên"
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Chờ (ngày)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={newGroupCooldown}
+                        onChange={(e) => setNewGroupCooldown(Number(e.target.value) || 5)}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Ghi chú nhóm</label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={newGroupNotes}
+                        onChange={(e) => setNewGroupNotes(e.target.value)}
+                        placeholder="VD: Không gắn link trên bài"
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddGroupForm(false)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingGroup}
+                      className="min-h-[36px] px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                    >
+                      {isSavingGroup ? 'Đang lưu...' : 'Lưu Hội nhóm'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Groups List */}
+              {groups.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center space-y-2">
+                  <Users className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="text-sm font-extrabold text-slate-800">Chưa có Hội nhóm Giáo viên nào được lưu</p>
+                  <p className="text-xs text-slate-600 max-w-md mx-auto">
+                    Bấm <strong>+ Thêm Hội Nhóm</strong> để lưu sẵn đường dẫn các nhóm Giáo viên GDTC, Tiểu học, THCS, THPT bạn đang tham gia — sau đó mỗi tuần chỉ mất vài giây để copy biến thể mới &amp; chia sẻ an toàn.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {groups.map((group) => {
+                    const cooldown = getGroupCooldownInfo(group);
+                    const nextVar = getNextVariantForGroup(group, selectedCampaignForGroups);
+                    const alreadySharedThis = Boolean(
+                      selectedCampaignForGroups?.postedGroupIds.includes(group.id)
+                    );
+                    const safeHref = isValidFacebookGroupUrl(group.url) ? group.url : '#';
+
+                    return (
+                      <div
+                        key={group.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs flex flex-col justify-between"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-extrabold text-slate-900 truncate">{group.name}</h4>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[10.5px] font-bold">
+                                  {GROUP_CATEGORY_LABELS[group.category]}
+                                </span>
+                                {group.memberCountLabel && (
+                                  <span className="text-[11px] font-semibold text-slate-500">
+                                    {group.memberCountLabel}
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-slate-500">· Đã đăng {group.postCount} lần</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteGroup(group.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                              title="Xóa hội nhóm"
+                              aria-label={`Xóa hội nhóm ${group.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between gap-2 ${
+                              cooldown.ready
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-900 border border-amber-200'
+                            }`}
+                          >
+                            <span>{cooldown.label}</span>
+                            {alreadySharedThis && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">
+                                Đã đăng bài này
+                              </span>
+                            )}
+                          </div>
+
+                          {group.notes && <p className="text-[11px] text-slate-600 italic">Ghi chú: {group.notes}</p>}
+
+                          {selectedCampaignForGroups && (
+                            <p className="text-[11px] text-slate-600">
+                              Gợi ý xoay vòng tiếp theo: <strong>Mẫu #{nextVar.idx + 1}</strong>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              handleCopyAndMarkGroupShared(group);
+                            }}
+                            className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 transition ${
+                              selectedCampaignForGroups
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                : 'bg-slate-200 text-slate-500 pointer-events-none'
+                            }`}
+                          >
+                            {copiedKey === `grp_${group.id}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Đã copy Mẫu #{nextVar.idx + 1}!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy Mẫu #{nextVar.idx + 1} &amp; Mở nhóm</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </>
+                            )}
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ===================== TAB 4: FREE FANPAGE CONNECTION & 3-MIN GUIDE ===================== */}
+          {activeTab === 'connect' && (
+            <div className="space-y-4">
+              {/* Current Connection Status */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <Link2 className="w-4 h-4 text-blue-600" />
+                      Kết Nối Fanpage Facebook Miễn Phí (Meta Graph API)
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Đăng thẳng &amp; hẹn giờ tự động lên chính Fanpage bạn quản trị với chi phí 0 đồng.
+                    </p>
+                  </div>
+                  {serverStatus?.hasServerCredentials && (
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
+                      Đã cấu hình bí mật trên máy chủ ({serverStatus.maskedPageId})
+                    </span>
+                  )}
+                </div>
+
+                {verifiedPage && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-emerald-950 truncate">{verifiedPage.name}</p>
+                        <p className="text-xs text-emerald-800">
+                          Page ID: <span className="font-mono font-bold">{verifiedPage.id}</span>
+                          {verifiedPage.followersCount !== null &&
+                            ` · ${verifiedPage.followersCount.toLocaleString('vi-VN')} người theo dõi`}
+                          {verifiedSource === 'server_env' ? ' · Nguồn: Settings > Secrets' : ' · Phiên thử nghiệm hiện tại'}
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href={verifiedPage.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      Mở Fanpage
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+
+                {discoveredPages.length > 1 && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
+                    <p className="text-xs font-extrabold text-blue-950">
+                      Tìm thấy {discoveredPages.length} Fanpage bạn quản trị — bấm chọn Fanpage muốn đăng bài:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {discoveredPages.map((p) => {
+                        const isSelected = verifiedPage?.id === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleVerifyFanpage(p.id)}
+                            disabled={isVerifyingPage}
+                            className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white text-slate-800 border-blue-200 hover:border-blue-400'
+                            }`}
+                          >
+                            {p.name} ({p.id})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Session-only test form (never persisted in browser storage or Firestore) */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Facebook Page ID (tự động nhận từ Token)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={sessionPageId}
+                      onChange={(e) => setSessionPageId(e.target.value.replace(/[^0-9]/g, '').slice(0, 32))}
+                      placeholder="Có thể để trống — hệ thống tự nhận"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono text-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-8">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Page Access Token (chỉ giữ tạm trong phiên làm việc này, không lưu vào trình duyệt)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showTokenText ? 'text' : 'password'}
+                        value={sessionPageToken}
+                        onChange={(e) => setSessionPageToken(e.target.value.trim())}
+                        autoComplete="off"
+                        placeholder={
+                          serverStatus?.hasServerCredentials
+                            ? 'Đang dùng Token cố định trong Settings > Secrets'
+                            : 'Dán Page Access Token lấy từ Meta Graph API Explorer...'
+                        }
+                        className="w-full min-h-[40px] pl-3 pr-10 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowTokenText((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+                        aria-label={showTokenText ? 'Ẩn token' : 'Hiện token'}
+                      >
+                        {showTokenText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-[11px] text-slate-600 max-w-xl">
+                    <strong>Mẹo bảo mật &amp; tiện lợi:</strong> Bạn không cần dùng web ngoài tìm ID — chỉ cần dán đúng Token rồi bấm kiểm tra để hệ thống tự lấy đúng Page ID thật từ Facebook. Khi đã ổn định, lưu vào <code className="px-1 py-0.5 bg-slate-100 rounded font-mono">FACEBOOK_PAGE_ID</code> và <code className="px-1 py-0.5 bg-slate-100 rounded font-mono">FACEBOOK_PAGE_ACCESS_TOKEN</code> trong <strong>Settings &gt; Secrets</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleVerifyFanpage()}
+                    disabled={isVerifyingPage || !hasAnyFbCredsReady}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isVerifyingPage ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                    <span>Kiểm tra kết nối Fanpage</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3-Minute Free Setup Guide */}
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowSetupGuide((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-indigo-50/80"
+                >
+                  <span className="text-xs sm:text-sm font-extrabold text-indigo-950">
+                    Hướng dẫn 4 bước lấy Page ID &amp; Page Access Token miễn phí trong 3 phút
+                  </span>
+                  {showSetupGuide ? (
+                    <ChevronUp className="w-4 h-4 text-indigo-700 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-indigo-700 shrink-0" />
+                  )}
+                </button>
+
+                {showSetupGuide && (
+                  <div className="px-4 pb-4 space-y-2.5 text-xs text-slate-800 leading-relaxed border-t border-indigo-100 pt-3">
+                    <ol className="list-decimal pl-5 space-y-2">
+                      <li>
+                        Mở{' '}
+                        <a
+                          href="https://developers.facebook.com/apps/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-700 font-bold underline inline-flex items-center gap-0.5"
+                        >
+                          developers.facebook.com/apps
+                          <ExternalLink className="w-3 h-3" />
+                        </a>{' '}
+                        → bấm <strong>Create App (Tạo ứng dụng)</strong> → chọn loại <strong>Other / Business (Doanh nghiệp)</strong> → đặt tên bất kỳ (VD: <em>PE SmartPlan Fanpage</em>). Hoàn toàn miễn phí và <strong>không cần gửi duyệt công khai</strong> khi chỉ đăng lên Fanpage của chính bạn.
+                      </li>
+                      <li>
+                        Mở công cụ{' '}
+                        <a
+                          href="https://developers.facebook.com/tools/explorer/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-700 font-bold underline inline-flex items-center gap-0.5"
+                        >
+                          Graph API Explorer
+                          <ExternalLink className="w-3 h-3" />
+                        </a>{' '}
+                        → ở cột phải chọn <strong>Meta App</strong> vừa tạo → mục <strong>User or Page</strong> chọn <strong>Get Page Access Token</strong> → cấp 2 quyền: <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_manage_posts</code> và <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_read_engagement</code>.
+                      </li>
+                      <li>
+                        Chọn đúng <strong>Fanpage PE SmartPlan</strong> của bạn trong danh sách thả xuống <strong>User or Page</strong> → sao chép chuỗi <strong>Access Token</strong>. (Muốn Token dùng lâu dài 60 ngày/không hết hạn, mở{' '}
+                        <a
+                          href="https://developers.facebook.com/tools/debug/accesstoken/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-700 font-bold underline"
+                        >
+                          Access Token Debugger
+                        </a>{' '}
+                        và bấm <strong>Extend Access Token</strong>).
+                      </li>
+                      <li>
+                        Lấy <strong>Page ID</strong> (dãy số của Fanpage trong phần <em>Giới thiệu → Tính minh bạch của Trang</em> trên Facebook) rồi dán vào ô phía trên và bấm <strong>Kiểm tra kết nối Fanpage</strong> để dùng thử ngay!
+                      </li>
+                    </ol>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+};

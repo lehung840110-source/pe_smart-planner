@@ -36,7 +36,8 @@ import {
   CloudRain,
   GraduationCap,
   Award,
-  Zap
+  Zap,
+  Megaphone
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -77,6 +78,8 @@ interface HeaderProps {
   educationLevel?: 'primary' | 'thcs' | 'thpt';
   onChangeEducationLevel?: (level: 'primary' | 'thcs' | 'thpt') => void;
   onOpenPerformanceBooster?: () => void;
+  onOpenAdminMarketing?: () => void;
+  pendingMarketingApprovalCount?: number;
   isTurboMode?: boolean;
   showToast?: (msg: string) => void;
 }
@@ -119,6 +122,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   educationLevel = 'primary',
   onChangeEducationLevel,
   onOpenPerformanceBooster,
+  onOpenAdminMarketing,
+  pendingMarketingApprovalCount = 0,
   isTurboMode = false,
   showToast,
 }) => {
@@ -213,7 +218,23 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
   const ActiveSeasonIcon = SEASON_ICON_MAP[season];
 
+  const isAdminAccount = authUser?.planTier === 'admin_lifetime' || authUser?.role === 'admin';
+
   const utilityTools = [
+    isAdminAccount && onOpenAdminMarketing
+      ? {
+          id: 'admin-marketing-hub',
+          label: 'Truyền thông Facebook (Admin)',
+          desc:
+            pendingMarketingApprovalCount > 0
+              ? `Có ${pendingMarketingApprovalCount} bài đang chờ Admin duyệt & hẹn giờ tự động`
+              : 'Tạo từ khóa AI, kể chuyện nghề, hẹn giờ tự động & đăng Hội nhóm GV',
+          icon: Megaphone,
+          onClick: onOpenAdminMarketing,
+          locked: false,
+          badge: pendingMarketingApprovalCount > 0 ? `${pendingMarketingApprovalCount} chờ duyệt` : undefined,
+        }
+      : null,
     onOpenPerformanceBooster
       ? {
           id: 'performance-booster',
@@ -331,6 +352,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     icon: React.ComponentType<{ className?: string }>;
     onClick: () => void;
     locked: boolean;
+    badge?: string;
   }>;
 
   return (
@@ -690,6 +712,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 >
                   <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                   <span className="hidden lg:inline">Công cụ</span>
+                  {isAdminAccount && pendingMarketingApprovalCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold leading-none">
+                      {pendingMarketingApprovalCount}
+                    </span>
+                  )}
                   <ChevronDown
                     className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
                       isToolsMenuOpen ? 'rotate-180' : ''
@@ -736,6 +763,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                                 <span className="text-xs font-bold text-slate-900 leading-snug truncate">
                                   {tool.label}
                                 </span>
+                                {tool.badge && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold shrink-0">
+                                    {tool.badge}
+                                  </span>
+                                )}
                                 {tool.locked && (
                                   <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 )}
@@ -1144,6 +1176,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       >
                         <ToolIcon className="w-4 h-4 text-blue-600 shrink-0" />
                         <span className="leading-tight flex-1">{tool.label}</span>
+                        {tool.badge && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-300 text-amber-950 text-[10px] font-extrabold shrink-0">
+                            {tool.badge}
+                          </span>
+                        )}
                         {tool.locked && <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
                       </button>
                     );

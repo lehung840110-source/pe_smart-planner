@@ -259,6 +259,173 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidAdminMarketingPost(data) {
+      return data.keys().hasAll([
+        'title',
+        'topic',
+        'educationLevel',
+        'week',
+        'targetChannel',
+        'keywords',
+        'hashtags',
+        'fanpageContent',
+        'firstCommentCta',
+        'groupVariants',
+        'attachLink',
+        'scheduledAtMs',
+        'status',
+        'fbPostId',
+        'fbPublishMode',
+        'publishedAtMs',
+        'lastError',
+        'postedGroupIds',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title',
+        'topic',
+        'educationLevel',
+        'week',
+        'targetChannel',
+        'keywords',
+        'hashtags',
+        'fanpageContent',
+        'firstCommentCta',
+        'groupVariants',
+        'attachLink',
+        'scheduledAtMs',
+        'status',
+        'fbPostId',
+        'fbPublishMode',
+        'publishedAtMs',
+        'lastError',
+        'postedGroupIds',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.title is string &&
+      data.title.size() >= 1 &&
+      data.title.size() <= 180 &&
+      data.topic is string &&
+      data.topic.size() >= 1 &&
+      data.topic.size() <= 240 &&
+      data.educationLevel is string &&
+      data.educationLevel.size() <= 16 &&
+      data.educationLevel in ['primary', 'thcs', 'thpt', 'all'] &&
+      data.week is int &&
+      data.week >= 0 &&
+      data.week <= 35 &&
+      data.targetChannel is string &&
+      data.targetChannel.size() <= 16 &&
+      data.targetChannel in ['fanpage', 'groups', 'both'] &&
+      data.keywords is list &&
+      data.keywords.size() <= 20 &&
+      (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 80)) &&
+      data.hashtags is list &&
+      data.hashtags.size() <= 20 &&
+      (data.hashtags.size() == 0 || (data.hashtags[0] is string && data.hashtags[0].size() <= 60)) &&
+      data.fanpageContent is string &&
+      data.fanpageContent.size() <= 8000 &&
+      data.firstCommentCta is string &&
+      data.firstCommentCta.size() <= 2000 &&
+      data.groupVariants is list &&
+      data.groupVariants.size() <= 5 &&
+      (data.groupVariants.size() == 0 || (data.groupVariants[0] is string && data.groupVariants[0].size() <= 6000)) &&
+      data.attachLink is string &&
+      data.attachLink.size() <= 400 &&
+      (data.attachLink == '' || data.attachLink.matches('^https://.+')) &&
+      data.scheduledAtMs is int &&
+      data.scheduledAtMs >= 0 &&
+      data.status is string &&
+      data.status.size() <= 20 &&
+      data.status in ['draft', 'pending_approval', 'scheduled', 'published', 'failed'] &&
+      data.fbPostId is string &&
+      data.fbPostId.size() <= 128 &&
+      data.fbPublishMode is string &&
+      data.fbPublishMode.size() <= 20 &&
+      data.fbPublishMode in ['none', 'immediate', 'fb_scheduled'] &&
+      data.publishedAtMs is int &&
+      data.publishedAtMs >= 0 &&
+      data.lastError is string &&
+      data.lastError.size() <= 400 &&
+      data.postedGroupIds is list &&
+      data.postedGroupIds.size() <= 60 &&
+      (data.postedGroupIds.size() == 0 || (data.postedGroupIds[0] is string && data.postedGroupIds[0].size() <= 128)) &&
+      data.updatedByUid is string &&
+      data.updatedByUid.size() >= 1 &&
+      data.updatedByUid.size() <= 128 &&
+      data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminTeacherGroup(data) {
+      return data.keys().hasAll([
+        'name',
+        'url',
+        'category',
+        'memberCountLabel',
+        'cooldownDays',
+        'lastPostedAtMs',
+        'postCount',
+        'lastVariantIndex',
+        'notes',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name',
+        'url',
+        'category',
+        'memberCountLabel',
+        'cooldownDays',
+        'lastPostedAtMs',
+        'postCount',
+        'lastVariantIndex',
+        'notes',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.name is string &&
+      data.name.size() >= 1 &&
+      data.name.size() <= 160 &&
+      data.url is string &&
+      data.url.size() >= 12 &&
+      data.url.size() <= 320 &&
+      data.url.matches('^https://(www\\.|m\\.|web\\.)?facebook\\.com/groups/[a-zA-Z0-9._\\-/?=&%]+$') &&
+      data.category is string &&
+      data.category.size() <= 16 &&
+      data.category in ['gdtc', 'tieu_hoc', 'thcs', 'thpt', 'chung'] &&
+      data.memberCountLabel is string &&
+      data.memberCountLabel.size() <= 40 &&
+      data.cooldownDays is int &&
+      data.cooldownDays >= 1 &&
+      data.cooldownDays <= 60 &&
+      data.lastPostedAtMs is int &&
+      data.lastPostedAtMs >= 0 &&
+      data.postCount is int &&
+      data.postCount >= 0 &&
+      data.postCount <= 10000 &&
+      data.lastVariantIndex is int &&
+      data.lastVariantIndex >= 0 &&
+      data.lastVariantIndex <= 10 &&
+      data.notes is string &&
+      data.notes.size() <= 300 &&
+      data.updatedByUid is string &&
+      data.updatedByUid.size() >= 1 &&
+      data.updatedByUid.size() <= 128 &&
+      data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 4. Admins Registry (Zero client writes, self-only read)
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && request.auth.uid == adminUid;
@@ -592,6 +759,89 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() &&
         isValidId(grantId) &&
+        isAdmin();
+    }
+
+    // 10. Strictly Admin-Only Marketing Campaigns & Fanpage Schedule
+    match /admin_marketing_posts/{postId} {
+      allow get: if isValidId(postId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidAdminMarketingPost(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidAdminMarketingPost(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'topic',
+          'educationLevel',
+          'week',
+          'targetChannel',
+          'keywords',
+          'hashtags',
+          'fanpageContent',
+          'firstCommentCta',
+          'groupVariants',
+          'attachLink',
+          'scheduledAtMs',
+          'status',
+          'fbPostId',
+          'fbPublishMode',
+          'publishedAtMs',
+          'lastError',
+          'postedGroupIds',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isAdmin();
+    }
+
+    // 11. Strictly Admin-Only Curated Facebook Teacher Groups Directory
+    match /admin_teacher_groups/{groupId} {
+      allow get: if isValidId(groupId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(groupId) &&
+        isValidAdminTeacherGroup(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(groupId) &&
+        isValidAdminTeacherGroup(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'url',
+          'category',
+          'memberCountLabel',
+          'cooldownDays',
+          'lastPostedAtMs',
+          'postCount',
+          'lastVariantIndex',
+          'notes',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(groupId) &&
         isAdmin();
     }
   }

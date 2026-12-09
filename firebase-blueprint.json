@@ -494,6 +494,223 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminMarketingPost": {
+      "title": "AdminMarketingPost",
+      "description": "Strictly Admin-only AI-generated marketing post, SEO keywords, multi-variant Teacher Group copies, and Fanpage schedule synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Campaign or post short title."
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Topic prompt used to generate this campaign."
+        },
+        "educationLevel": {
+          "type": "string",
+          "enum": ["primary", "thcs", "thpt", "all"],
+          "maxLength": 16,
+          "description": "Target GDTC education level."
+        },
+        "week": {
+          "type": "number",
+          "description": "Associated lesson week number (0 for general, 1..35 for specific week)."
+        },
+        "targetChannel": {
+          "type": "string",
+          "enum": ["fanpage", "groups", "both"],
+          "maxLength": 16,
+          "description": "Primary publishing destination."
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Bounded list of up to 20 SEO keywords."
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Bounded list of up to 20 hashtags."
+        },
+        "fanpageContent": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Main post copy crafted for the Facebook Fanpage."
+        },
+        "firstCommentCta": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "First comment template containing the app link to protect organic reach."
+        },
+        "groupVariants": {
+          "type": "array",
+          "description": "Bounded list of up to 5 distinct anti-spam post variants for Teacher Groups."
+        },
+        "attachLink": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional HTTPS link attached to the Fanpage post or first comment."
+        },
+        "scheduledAtMs": {
+          "type": "number",
+          "description": "Scheduled publish Unix timestamp in milliseconds (0 if unscheduled)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending_approval", "scheduled", "published", "failed"],
+          "maxLength": 20,
+          "description": "Workflow state of this marketing post (including pending_approval before Admin schedules to Facebook)."
+        },
+        "fbPostId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Returned Facebook Graph API Post ID after publishing or scheduling."
+        },
+        "fbPublishMode": {
+          "type": "string",
+          "enum": ["none", "immediate", "fb_scheduled"],
+          "maxLength": 20,
+          "description": "Whether this post was published immediately or scheduled natively on Facebook."
+        },
+        "publishedAtMs": {
+          "type": "number",
+          "description": "Timestamp in milliseconds when the post was published to Fanpage."
+        },
+        "lastError": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Last publishing error message if failed."
+        },
+        "postedGroupIds": {
+          "type": "array",
+          "description": "Bounded list of up to 60 Teacher Group document IDs where this campaign was shared."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who created or updated this post."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the post record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the post record was last updated."
+        }
+      },
+      "required": [
+        "title",
+        "topic",
+        "educationLevel",
+        "week",
+        "targetChannel",
+        "keywords",
+        "hashtags",
+        "fanpageContent",
+        "firstCommentCta",
+        "groupVariants",
+        "attachLink",
+        "scheduledAtMs",
+        "status",
+        "fbPostId",
+        "fbPublishMode",
+        "publishedAtMs",
+        "lastError",
+        "postedGroupIds",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminTeacherGroup": {
+      "title": "AdminTeacherGroup",
+      "description": "Strictly Admin-only curated Facebook Teacher Group entry with anti-spam posting cooldown tracking.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display name of the Facebook Teacher Group."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 320,
+          "pattern": "^https://(www\\.|m\\.|web\\.)?facebook\\.com/groups/[a-zA-Z0-9._\\-/?=&%]+$",
+          "description": "Validated HTTPS Facebook Group URL."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["gdtc", "tieu_hoc", "thcs", "thpt", "chung"],
+          "maxLength": 16,
+          "description": "Teacher community category."
+        },
+        "memberCountLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional group size label (e.g., 25K thành viên)."
+        },
+        "cooldownDays": {
+          "type": "number",
+          "description": "Recommended wait days between posts in this group (1..60)."
+        },
+        "lastPostedAtMs": {
+          "type": "number",
+          "description": "Unix timestamp in milliseconds of the last share to this group."
+        },
+        "postCount": {
+          "type": "number",
+          "description": "Total number of times Admin shared to this group."
+        },
+        "lastVariantIndex": {
+          "type": "number",
+          "description": "Index of the last variant used for rotation."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Admin notes about group rules or posting guidelines."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the Admin who saved this group."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this group entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this group entry was last updated."
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "category",
+        "memberCountLabel",
+        "cooldownDays",
+        "lastPostedAtMs",
+        "postCount",
+        "lastVariantIndex",
+        "notes",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -520,6 +737,14 @@
     "/user_feature_grants/{grantId}": {
       "schema": { "$ref": "#/entities/UserFeatureGrant" },
       "description": "Non-PII per-account feature unlocks keyed by opaque SHA-256 hash ID. Single-document get by known hash ID; strictly Admin-only write."
+    },
+    "/admin_marketing_posts/{postId}": {
+      "schema": { "$ref": "#/entities/AdminMarketingPost" },
+      "description": "Strictly Admin-only AI marketing campaigns, keywords, Fanpage schedule, and multi-variant Teacher Group copies."
+    },
+    "/admin_teacher_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/AdminTeacherGroup" },
+      "description": "Strictly Admin-only curated list of Facebook Teacher Groups with anti-spam cooldown tracking."
     }
   }
 }

@@ -6015,6 +6015,1476 @@ app.post('/api/admin/payment-requests/:id/mark-emailed', (req: Request, res: Res
   return res.json({ success: true, request: requests[idx] });
 });
 
+// ============================================================================
+// ADMIN-ONLY MARKETING HUB: AI Content/Keywords + Facebook Fanpage Graph API
+// ============================================================================
+let cachedFirebaseWebApiKey: string | null = null;
+function getFirebaseWebApiKey(): string {
+  if (cachedFirebaseWebApiKey !== null) return cachedFirebaseWebApiKey;
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      const key = typeof parsed?.apiKey === 'string' ? parsed.apiKey.trim() : '';
+      cachedFirebaseWebApiKey = key;
+      return key;
+    }
+  } catch {}
+  cachedFirebaseWebApiKey = '';
+  return '';
+}
+
+async function verifyAdminMarketingRequest(req: Request): Promise<{ ok: boolean; email?: string }> {
+  const sessionUser = authenticateRequest(req);
+  if (sessionUser && sessionUser.email.toLowerCase() === ADMIN_NOTIFICATION_EMAIL.toLowerCase()) {
+    return { ok: true, email: sessionUser.email };
+  }
+
+  const fbIdToken = String(req.headers['x-firebase-id-token'] || '').trim();
+  const webApiKey = getFirebaseWebApiKey();
+  if (!fbIdToken || !webApiKey || fbIdToken.length > 4096) {
+    return { ok: false };
+  }
+
+  try {
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: fbIdToken }),
+      }
+    );
+    if (!lookupRes.ok) return { ok: false };
+    const data: any = await lookupRes.json();
+    const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
+    const email = String(fbUser?.email || '').trim().toLowerCase();
+    const emailVerified = Boolean(fbUser?.emailVerified);
+    if (emailVerified && email === ADMIN_NOTIFICATION_EMAIL.toLowerCase()) {
+      return { ok: true, email };
+    }
+  } catch {
+    return { ok: false };
+  }
+  return { ok: false };
+}
+
+function parseValidFacebookPageId(raw: unknown): string | null {
+  const cleaned = String(raw || '').trim();
+  if (!/^[0-9]{5,32}$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+function parseSafePublicHttpsUrl(raw: unknown): string | null {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '';
+  if (cleaned.length > 400) return null;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+      /^\[?(fc|fd|fe80)/i.test(host)
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveFacebookCredentials(body: any): {
+  pageId: string | null;
+  pageAccessToken: string;
+  source: 'server_env' | 'session_input' | 'none';
+} {
+  const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
+  const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
+  const bodyPageId = parseValidFacebookPageId(body?.pageId);
+  const bodyToken = String(body?.pageAccessToken || '').trim();
+
+  if (bodyToken) {
+    return { pageId: bodyPageId || envPageId, pageAccessToken: bodyToken, source: 'session_input' };
+  }
+  if (envToken) {
+    return { pageId: bodyPageId || envPageId, pageAccessToken: envToken, source: 'server_env' };
+  }
+  return { pageId: bodyPageId || envPageId, pageAccessToken: '', source: 'none' };
+}
+
+interface ResolvedFacebookPageInfo {
+  id: string;
+  name: string;
+  fanCount: number | null;
+  followersCount: number | null;
+  link: string;
+}
+
+type ResolvedFacebookPageContext =
+  | {
+      ok: true;
+      tokenType: 'page' | 'user';
+      page: ResolvedFacebookPageInfo;
+      effectivePageId: string;
+      effectivePageToken: string;
+      discoveredPages: ResolvedFacebookPageInfo[];
+      notice?: string;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+async function resolveLiveFacebookPageContext(
+  rawToken: string,
+  preferredPageId: string | null
+): Promise<ResolvedFacebookPageContext> {
+  const meRes = await fetch('https://graph.facebook.com/v22.0/me?fields=id,name&metadata=1', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${rawToken}` },
+  });
+  const meData: any = await meRes.json().catch(() => ({}));
+  if (!meRes.ok || meData?.error || !meData?.id) {
+    const code = Number(meData?.error?.code || 0);
+    const fbMsg = String(meData?.error?.message || `Facebook trả về mã lỗi ${meRes.status}`);
+    if (code === 190) {
+      return {
+        ok: false,
+        error:
+          'Mã Access Token đã hết hạn hoặc không hợp lệ. Vui lòng mở lại Graph API Explorer để tạo mã mới rồi dán lại.',
+      };
+    }
+    return {
+      ok: false,
+      error: `Không xác thực được Access Token với Facebook: ${fbMsg.slice(0, 240)}`,
+    };
+  }
+
+  const nodeType = String(meData?.metadata?.type || '').toLowerCase();
+  const meId = parseValidFacebookPageId(meData.id);
+  const meName = String(meData.name || 'Fanpage Facebook');
+
+  // Case 1: The token is already a Page Access Token -> /me IS the Fanpage!
+  if (nodeType === 'page' && meId) {
+    let fanCount: number | null = null;
+    let followersCount: number | null = null;
+    let link = `https://www.facebook.com/${meId}`;
+    let pageName = meName;
+    try {
+      const detailRes = await fetch(
+        `https://graph.facebook.com/v22.0/${meId}?fields=id,name,fan_count,followers_count,link`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${rawToken}` },
+        }
+      );
+      const detailData: any = await detailRes.json().catch(() => ({}));
+      if (detailRes.ok && !detailData?.error) {
+        if (typeof detailData.name === 'string' && detailData.name.trim()) pageName = detailData.name.trim();
+        if (typeof detailData.fan_count === 'number') fanCount = detailData.fan_count;
+        if (typeof detailData.followers_count === 'number') followersCount = detailData.followers_count;
+        if (typeof detailData.link === 'string' && detailData.link.trim()) link = detailData.link.trim();
+      }
+    } catch {}
+
+    const page: ResolvedFacebookPageInfo = {
+      id: meId,
+      name: pageName,
+      fanCount,
+      followersCount,
+      link,
+    };
+
+    const notice =
+      preferredPageId && preferredPageId !== meId
+        ? `Đã tự động nhận đúng Page ID thật của Fanpage (${meId}) thay cho ID cũ (${preferredPageId}). Nếu bạn lưu cố định trong Settings > Secrets, hãy cập nhật FACEBOOK_PAGE_ID thành ${meId}.`
+        : undefined;
+
+    return {
+      ok: true,
+      tokenType: 'page',
+      page,
+      effectivePageId: meId,
+      effectivePageToken: rawToken,
+      discoveredPages: [page],
+      notice,
+    };
+  }
+
+  // Case 2: The token is a User Access Token -> look up managed Fanpages via /me/accounts server-side
+  try {
+    const accRes = await fetch(
+      'https://graph.facebook.com/v22.0/me/accounts?fields=id,name,fan_count,followers_count,link,access_token&limit=25',
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${rawToken}` },
+      }
+    );
+    const accData: any = await accRes.json().catch(() => ({}));
+    const rawPages: any[] = Array.isArray(accData?.data) ? accData.data : [];
+    const validPages = rawPages.filter(
+      (p) => parseValidFacebookPageId(p?.id) && typeof p?.access_token === 'string' && p.access_token.trim().length > 10
+    );
+
+    if (validPages.length > 0) {
+      const discoveredPages: ResolvedFacebookPageInfo[] = validPages.map((p) => {
+        const pid = parseValidFacebookPageId(p.id) || String(p.id);
+        return {
+          id: pid,
+          name: String(p.name || 'Fanpage Facebook'),
+          fanCount: typeof p.fan_count === 'number' ? p.fan_count : null,
+          followersCount: typeof p.followers_count === 'number' ? p.followers_count : null,
+          link: typeof p.link === 'string' && p.link.trim() ? p.link.trim() : `https://www.facebook.com/${pid}`,
+        };
+      });
+
+      const matchedIdx = preferredPageId
+        ? validPages.findIndex((p) => parseValidFacebookPageId(p.id) === preferredPageId)
+        : -1;
+      const chosenRaw = matchedIdx >= 0 ? validPages[matchedIdx] : validPages[0];
+      const chosenSafe = matchedIdx >= 0 ? discoveredPages[matchedIdx] : discoveredPages[0];
+
+      const notice =
+        preferredPageId && matchedIdx < 0
+          ? `Mã của bạn đang ở dạng User Token và Page ID cũ (${preferredPageId}) không khớp Fanpage nào — hệ thống đã tự động chọn Fanpage "${chosenSafe.name}" (ID thật: ${chosenSafe.id}).`
+          : `Đã tự động tìm thấy Fanpage "${chosenSafe.name}" (ID thật: ${chosenSafe.id}) từ tài khoản Facebook của bạn.`;
+
+      return {
+        ok: true,
+        tokenType: 'user',
+        page: chosenSafe,
+        effectivePageId: chosenSafe.id,
+        effectivePageToken: String(chosenRaw.access_token).trim(),
+        discoveredPages,
+        notice,
+      };
+    }
+  } catch {}
+
+  // Case 2b: Try querying preferredPageId directly in case it's a valid Page accessible without pages_show_list
+  if (preferredPageId) {
+    try {
+      const directRes = await fetch(
+        `https://graph.facebook.com/v22.0/${preferredPageId}?fields=id,name,fan_count,followers_count,link,access_token`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${rawToken}` },
+        }
+      );
+      const directData: any = await directRes.json().catch(() => ({}));
+      const directId = parseValidFacebookPageId(directData?.id);
+      if (directRes.ok && !directData?.error && directId && typeof directData?.access_token === 'string') {
+        const page: ResolvedFacebookPageInfo = {
+          id: directId,
+          name: String(directData.name || 'Fanpage Facebook'),
+          fanCount: typeof directData.fan_count === 'number' ? directData.fan_count : null,
+          followersCount: typeof directData.followers_count === 'number' ? directData.followers_count : null,
+          link:
+            typeof directData.link === 'string' && directData.link.trim()
+              ? directData.link.trim()
+              : `https://www.facebook.com/${directId}`,
+        };
+        return {
+          ok: true,
+          tokenType: 'user',
+          page,
+          effectivePageId: directId,
+          effectivePageToken: directData.access_token.trim(),
+          discoveredPages: [page],
+        };
+      }
+    } catch {}
+  }
+
+  // Case 3: User token with no accessible pages — inspect permissions to give an exact, actionable Vietnamese hint
+  let grantedPerms: string[] = [];
+  try {
+    const permRes = await fetch('https://graph.facebook.com/v22.0/me/permissions', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${rawToken}` },
+    });
+    const permData: any = await permRes.json().catch(() => ({}));
+    if (Array.isArray(permData?.data)) {
+      grantedPerms = permData.data
+        .filter((p: any) => p?.status === 'granted' && typeof p?.permission === 'string')
+        .map((p: any) => String(p.permission));
+    }
+  } catch {}
+
+  const requiredPerms = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'];
+  const missingPerms = requiredPerms.filter((p) => !grantedPerms.includes(p));
+
+  if (missingPerms.length > 0) {
+    return {
+      ok: false,
+      error: `Mã bạn dán đang là Mã cá nhân (${meName}) và còn thiếu quyền: ${missingPerms.join(', ')}. Hãy vào lại Trình khám phá API Đồ thị → mục "Thêm quyền" chọn đủ 3 quyền (pages_show_list, pages_manage_posts, pages_read_engagement) → bấm "Generate Access Token" và TÍCH CHỌN Fanpage của bạn → sau đó ở ô "Người dùng hoặc Trang" chọn đúng tên Fanpage rồi copy lại mã.`,
+    };
+  }
+
+  return {
+    ok: false,
+    error: `Mã bạn dán đang là Mã cá nhân (${meName}) nhưng chưa thấy Fanpage nào được cấp quyền (ID ${preferredPageId || 'đang nhập'} không phải Page ID hợp lệ của tài khoản này). Hãy vào lại Trình khám phá API Đồ thị → ô "Người dùng hoặc Trang" → chọn "Lấy mã truy cập Trang" → tích chọn Fanpage bạn đang làm Quản trị viên → rồi chọn lại đúng tên Fanpage ở ô đó trước khi copy mã.`,
+  };
+}
+
+function maskPageId(pageId: string): string {
+  if (pageId.length <= 6) return pageId;
+  return `${pageId.slice(0, 4)}••••${pageId.slice(-3)}`;
+}
+
+app.get('/api/admin/marketing/facebook/status', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền truy cập Phòng Truyền thông.' });
+  }
+  const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
+  const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
+  const hasServerCredentials = Boolean(envToken);
+  return res.json({
+    success: true,
+    hasServerCredentials,
+    maskedPageId: envPageId ? maskPageId(envPageId) : '',
+    hasAiClient: Boolean(aiClient),
+  });
+});
+
+app.post('/api/admin/marketing/generate', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền tạo nội dung truyền thông.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra mục Settings > Secrets.',
+    });
+  }
+
+  const topic = String(req.body?.topic || '').trim().slice(0, 240);
+  const educationLevelRaw = String(req.body?.educationLevel || 'primary').trim();
+  const educationLevel = ['primary', 'thcs', 'thpt', 'all'].includes(educationLevelRaw)
+    ? educationLevelRaw
+    : 'primary';
+  const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
+  const goal = String(req.body?.goal || 'chia_se_gia_tri').trim().slice(0, 80);
+  const tone = String(req.body?.tone || 'gan_gui_dong_nghiep').trim().slice(0, 80);
+  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://giaoan2018.vercel.app');
+
+  if (!topic) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập chủ đề hoặc ý tưởng bài viết.' });
+  }
+  if (safeLink === null) {
+    return res.status(400).json({ success: false, error: 'Đường dẫn đính kèm không hợp lệ (chỉ chấp nhận https:// công khai).' });
+  }
+
+  const levelLabelMap: Record<string, string> = {
+    primary: 'Giáo dục thể chất Tiểu học (Lớp 1–5, chuẩn Công văn 2345, sách Kết nối tri thức)',
+    thcs: 'Giáo dục thể chất THCS (Lớp 6–9, chuẩn Công văn 5512)',
+    thpt: 'Giáo dục thể chất THPT (Lớp 10–12, chuẩn Công văn 5512)',
+    all: 'Giáo dục thể chất cả 3 cấp học (Tiểu học 1–5 · THCS 6–9 · THPT 10–12)',
+  };
+
+  const goalLabelMap: Record<string, string> = {
+    ke_chuyen_nghe:
+      'Kể chuyện nghề giáo GDTC chân thực, xúc động (chuyện sân nắng gió, khoảnh khắc đáng yêu với học trò, niềm tự hào thầm lặng của thầy cô thể dục)',
+    kho_khan_met_moi:
+      'Đồng cảm sâu sắc những khó khăn & mệt mỏi trong dạy học (dạy nhiều khối, khản tiếng ngoài sân, tối cuối tuần ngập sổ sách/sơ đồ, trời mưa bất chợt) rồi mở ra lối thoát nhẹ nhàng',
+    giai_phap_ai:
+      'Chia sẻ giải pháp ứng dụng AI thực tế trong dạy học GDTC (soạn nhanh chuẩn CV 2345 & 5512, tự động gộp bảng, vẽ sơ đồ đội hình, Giáo viên Ảo chiếu TV ngày mưa) giúp thầy cô bớt áp lực',
+    tich_cuc_truyen_cam_hung:
+      'Lan tỏa năng lượng tích cực, niềm vui và cảm hứng nghề giáo (mẹo khởi động vui nhộn, giữ sức khỏe & giữ lửa yêu nghề, giúp học sinh hứng thú từng tiết thể dục)',
+    chia_se_gia_tri:
+      'Chia sẻ kinh nghiệm soạn giáo án thực tế, giải nỗi đau soạn bài cuối tuần của thầy cô GDTC',
+    tang_giao_an_tuan:
+      'Tặng/mời dùng thử giáo án tuần miễn phí & bộ sơ đồ đội hình tự động',
+    gioi_thieu_tinh_nang:
+      'Giới thiệu tính năng nổi bật của PE SmartPlan 2.0 (soạn 5 khối trong 1 phút, xuất Word chuẩn, GV ảo ngày mưa, kho sơ đồ đội hình)',
+    hoi_tham_tuong_tac:
+      'Đặt câu hỏi thảo luận nghề nghiệp gần gũi để kéo bình luận tự nhiên từ đồng nghiệp giáo viên',
+  };
+
+  const toneLabelMap: Record<string, string> = {
+    ke_chuyen_tam_su:
+      'Kể chuyện tâm sự giàu cảm xúc như một bài nhật ký nghề giáo thật sự, chạm đến trái tim thầy cô đồng nghiệp (không bán hàng lộ liễu)',
+    dong_cam_chan_thanh:
+      'Đồng cảm chân thành nỗi vất vả mệt mỏi của thầy cô, chia sẻ kinh nghiệm thực tế nhẹ nhàng như người cùng tổ chuyên môn',
+    nang_luong_tich_cuc:
+      'Tích cực, tươi mới, giàu cảm hứng yêu nghề, tạo nụ cười và động lực cho thầy cô trước hoặc sau giờ lên lớp',
+    chuyen_gia_ai_giao_duc:
+      'Chuyên gia ứng dụng AI trong giáo dục dễ hiểu, thực tế, không dùng thuật ngữ hàn lâm khó hiểu, tập trung vào lợi ích tiết kiệm thời gian ngay lập tức',
+    gan_gui_dong_nghiep:
+      'Gần gũi, chân thành như đồng nghiệp cùng trường trao đổi kinh nghiệm',
+    chuyen_nghiep_giao_duc:
+      'Chuyên nghiệp, chuẩn mực giáo dục, mạch lạc, uy tín',
+    hai_huoc_nhe_nhang:
+      'Hài hước nhẹ nhàng, duyên dáng về những tình huống dở khóc dở cười khi dạy GDTC',
+  };
+
+  const systemInstruction = [
+    'Bạn là chuyên gia truyền thông giáo dục Việt Nam, am hiểu sâu sắc nghề giáo viên Giáo dục thể chất (GDTC) theo chương trình GDPT 2018, Công văn 2345 (Tiểu học) và Công văn 5512 (THCS/THPT).',
+    'Nhiệm vụ: Tạo trọn bộ nội dung tiếp cận giáo viên tự nhiên, chân thật, giàu cảm xúc nghề nghiệp và hữu ích trên Fanpage Facebook & các Hội nhóm Giáo viên.',
+    'Quy tắc bắt buộc:',
+    '- Văn phong tiếng Việt tự nhiên như một thầy/cô giáo tâm huyết chia sẻ tâm sự hoặc giải pháp thực tế với đồng nghiệp, KHÔNG dùng giọng quảng cáo sáo rỗng, KHÔNG phóng đại lố bịch.',
+    '- Khi viết kiểu kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực: ưu tiên câu chuyện đời thật của thầy cô trước (80% giá trị & cảm xúc), KHÔNG ép quảng cáo ứng dụng lên Poster; phần Poster phải dùng phong cách ảnh kể chuyện sân tập nắng vàng / năng lượng tích cực / thẻ tâm sự ấm áp và lời nhắn nhân văn.',
+    '- CHỈ khi chủ đề hoặc mục tiêu trực tiếp nói về ứng dụng PE SmartPlan 2.0, giao diện, mẹo truy cập hoặc tặng mẫu giáo án tuần mới chọn layoutStyle="app_showcase" và visualMotif thuộc nhóm giao diện app (lesson_table, formation_diagram, rainy_day_tv, multi_grade_rocket).',
+    '- Bài đăng Fanpage có câu mở đầu thu hút (hook), bố cục thoáng dễ đọc trên điện thoại, gạch đầu dòng rõ ràng, và câu hỏi cuối bài kêu gọi đồng nghiệp bình luận. KHÔNG nhồi link URL trực tiếp vào thân bài Fanpage (để tránh Facebook giảm tương tác) — nếu có nhắc công cụ thì dẫn nhẹ "Link em/mình để ở bình luận đầu tiên ạ".',
+    '- Bình luận đầu tiên (firstCommentCta) ghi ngắn gọn, thân thiện và có chứa đường dẫn đích.',
+    '- Tạo đúng 4 phiên bản (groupVariants) HOÀN TOÀN KHÁC NHAU về câu mở đầu, cách kể chuyện và cấu trúc để đăng lên các Hội nhóm Giáo viên mà không bị Facebook đánh dấu trùng lặp/spam. Mỗi phiên bản dài 90–180 từ, chân thành, không chứa link thô gây chặn duyệt bài.',
+  ].join('\n');
+
+  const prompt = [
+    `Chủ đề chiến dịch: ${topic}`,
+    `Đối tượng cấp học: ${levelLabelMap[educationLevel]}`,
+    weekNum > 0 ? `Gắn với tuần học hiện tại: Tuần ${weekNum} (35 tuần năm học)` : 'Nội dung tổng quát dùng được nhiều tuần',
+    `Mục tiêu & mạch nội dung: ${goalLabelMap[goal] || goal}`,
+    `Phong cách viết: ${toneLabelMap[tone] || tone}`,
+    `Link ứng dụng PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta): ${safeLink || 'https://giaoan2018.vercel.app'}`,
+    'Hãy trả về đúng định dạng JSON theo schema yêu cầu.',
+  ].join('\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: {
+              type: Type.STRING,
+              description: 'Tiêu đề ngắn gọn tóm tắt chiến dịch (tối đa 120 ký tự).',
+            },
+            keywords: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Danh sách 8 đến 12 từ khóa tìm kiếm SEO sát nhu cầu giáo viên GDTC.',
+            },
+            hashtags: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Danh sách 6 đến 10 hashtag bắt đầu bằng dấu # (không dấu hoặc có dấu rõ ràng).',
+            },
+            fanpageContent: {
+              type: Type.STRING,
+              description: 'Nội dung bài viết đầy đủ cho Fanpage Facebook (không chèn link trực tiếp trong thân bài).',
+            },
+            firstCommentCta: {
+              type: Type.STRING,
+              description: 'Mẫu bình luận đầu tiên gắn link dùng thử ứng dụng để giữ tương tác cao.',
+            },
+            groupVariants: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Đúng 4 phiên bản bài viết khác nhau hoàn toàn về cách mở đầu và văn phong dành cho các Hội nhóm Giáo viên.',
+            },
+            poster: {
+              type: Type.OBJECT,
+              description:
+                'Thiết kế Poster minh họa khớp hoàn toàn với câu chuyện bài đăng Facebook. Lưu ý: bài kể chuyện nghề / năng lượng / đồng cảm KHÔNG dùng ảnh giao diện app.',
+              properties: {
+                layoutStyle: {
+                  type: Type.STRING,
+                  description:
+                    'Chọn 1 trong 5 phong cách bố cục: story_editorial (kể chuyện nghề sân tập nắng vàng), positive_energy (năng lượng tích cực cùng học cùng chơi), warm_quote_card (tâm sự khó khăn & đồng cảm mệt mỏi), ai_edu_modern (giải pháp ứng dụng AI dạy học), app_showcase (CHỈ dùng khi bài viết trực tiếp giới thiệu ứng dụng, giao diện hoặc mẹo truy cập PE SmartPlan).',
+                },
+                badge: {
+                  type: Type.STRING,
+                  description:
+                    'Nhãn ngắn đầu poster viết HOA gọn (tối đa 38 ký tự). VD chuyện nghề: CHUYỆN NGHỀ GIÁO VIÊN GDTC; năng lượng: NĂNG LƯỢNG SÂN TẬP · CÙNG HỌC CÙNG CHƠI; chỉ ghi PE SMARTPLAN khi là bài về ứng dụng.',
+                },
+                headline: {
+                  type: Type.STRING,
+                  description: 'Tiêu đề chính cực kỳ thu hút, giàu cảm xúc hoặc nêu bật giải pháp trên Poster (tối đa 56 ký tự).',
+                },
+                subheadline: {
+                  type: Type.STRING,
+                  description: 'Câu phụ đề truyền cảm hứng, trích dẫn nghề giáo hoặc giải thích giải pháp (tối đa 100 ký tự).',
+                },
+                highlights: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 đến 3 ý ngắn gọn, tinh gọn trên Poster (mỗi ý tối đa 52 ký tự).',
+                },
+                cta: {
+                  type: Type.STRING,
+                  description:
+                    'Dòng kết cuối Poster (tối đa 48 ký tự). Với chuyện nghề/tích cực/đồng cảm hãy viết câu kết ấm áp kêu gọi bình luận; CHỈ viết "DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1" khi layoutStyle là app_showcase.',
+                },
+                theme: {
+                  type: Type.STRING,
+                  description:
+                    'Chọn 1 trong 6 tông màu: golden_sunlight, energy_orange, warm_twilight, campus_emerald, tech_indigo, athletic_navy.',
+                },
+                visualMotif: {
+                  type: Type.STRING,
+                  description:
+                    'Chọn ảnh/đồ họa khớp nội dung: nhóm ảnh thực tế (sunny_playground, play_together, evening_desk, ai_classroom, rainy_classroom) cho bài kể chuyện/tích cực/đồng cảm/AI; nhóm giao diện app (lesson_table, formation_diagram, rainy_day_tv, multi_grade_rocket) CHỈ cho app_showcase.',
+                },
+              },
+              required: ['layoutStyle', 'badge', 'headline', 'subheadline', 'highlights', 'cta', 'theme', 'visualMotif'],
+            },
+          },
+          required: ['title', 'keywords', 'hashtags', 'fanpageContent', 'firstCommentCta', 'groupVariants', 'poster'],
+        },
+      },
+    });
+
+    const rawText = (response.text || '').trim();
+    if (!rawText) {
+      return res.status(502).json({ success: false, error: 'AI không trả về nội dung. Vui lòng thử lại.' });
+    }
+    const parsed = JSON.parse(rawText);
+    const keywords = Array.isArray(parsed.keywords)
+      ? parsed.keywords.map((k: unknown) => String(k || '').trim().slice(0, 80)).filter(Boolean).slice(0, 20)
+      : [];
+    const hashtags = Array.isArray(parsed.hashtags)
+      ? parsed.hashtags
+          .map((h: unknown) => {
+            const s = String(h || '').trim().replace(/\s+/g, '');
+            if (!s) return '';
+            return (s.startsWith('#') ? s : `#${s}`).slice(0, 60);
+          })
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+    const groupVariants = Array.isArray(parsed.groupVariants)
+      ? parsed.groupVariants.map((v: unknown) => String(v || '').trim().slice(0, 6000)).filter(Boolean).slice(0, 5)
+      : [];
+
+    const rawPoster = parsed.poster && typeof parsed.poster === 'object' ? parsed.poster : {};
+    const validLayouts = [
+      'story_editorial',
+      'positive_energy',
+      'warm_quote_card',
+      'ai_edu_modern',
+      'app_showcase',
+    ];
+    const validThemes = [
+      'golden_sunlight',
+      'energy_orange',
+      'warm_twilight',
+      'campus_emerald',
+      'tech_indigo',
+      'athletic_navy',
+    ];
+    const sceneMotifs = [
+      'sunny_playground',
+      'play_together',
+      'evening_desk',
+      'ai_classroom',
+      'rainy_classroom',
+    ];
+    const appMotifs = [
+      'lesson_table',
+      'formation_diagram',
+      'rainy_day_tv',
+      'multi_grade_rocket',
+    ];
+    const validMotifs = [...sceneMotifs, ...appMotifs];
+
+    // Enforce editorial authenticity: storytelling / empathy / positivity posts never get app_showcase mockups unless topic explicitly focuses on the app
+    const topicLower = `${topic} ${String(parsed.title || '')}`.toLowerCase();
+    const isExplicitAppTopic =
+      goal === 'gioi_thieu_tinh_nang' ||
+      goal === 'tang_giao_an_tuan' ||
+      /pe smartplan|smartplan|giao diện ứng dụng|mẹo truy cập|dùng thử ứng dụng|giaoan2018/.test(topicLower);
+
+    let resolvedLayout = validLayouts.includes(String(rawPoster.layoutStyle || ''))
+      ? String(rawPoster.layoutStyle)
+      : 'story_editorial';
+
+    if (!isExplicitAppTopic && resolvedLayout === 'app_showcase') {
+      if (goal === 'kho_khan_met_moi') resolvedLayout = 'warm_quote_card';
+      else if (goal === 'tich_cuc_truyen_cam_hung') resolvedLayout = 'positive_energy';
+      else if (goal === 'giai_phap_ai') resolvedLayout = 'ai_edu_modern';
+      else resolvedLayout = 'story_editorial';
+    }
+
+    let resolvedMotif = validMotifs.includes(String(rawPoster.visualMotif || ''))
+      ? String(rawPoster.visualMotif)
+      : 'sunny_playground';
+
+    if (resolvedLayout !== 'app_showcase' && !sceneMotifs.includes(resolvedMotif)) {
+      if (/mưa|trong lớp/.test(topicLower)) resolvedMotif = 'rainy_classroom';
+      else if (resolvedLayout === 'warm_quote_card') resolvedMotif = 'evening_desk';
+      else if (resolvedLayout === 'positive_energy') resolvedMotif = 'play_together';
+      else if (resolvedLayout === 'ai_edu_modern') resolvedMotif = 'ai_classroom';
+      else resolvedMotif = 'sunny_playground';
+    } else if (resolvedLayout === 'app_showcase' && !appMotifs.includes(resolvedMotif)) {
+      resolvedMotif = /mưa|giáo viên ảo/.test(topicLower)
+        ? 'rainy_day_tv'
+        : /sơ đồ|đội hình/.test(topicLower)
+          ? 'formation_diagram'
+          : 'lesson_table';
+    }
+
+    const defaultThemeByLayout: Record<string, string> = {
+      story_editorial: 'golden_sunlight',
+      positive_energy: 'energy_orange',
+      warm_quote_card: 'warm_twilight',
+      ai_edu_modern: 'tech_indigo',
+      app_showcase: 'athletic_navy',
+    };
+    const resolvedTheme = validThemes.includes(String(rawPoster.theme || ''))
+      ? String(rawPoster.theme)
+      : defaultThemeByLayout[resolvedLayout] || 'golden_sunlight';
+
+    const posterHighlights = Array.isArray(rawPoster.highlights)
+      ? rawPoster.highlights.map((h: unknown) => String(h || '').trim().slice(0, 64)).filter(Boolean).slice(0, 3)
+      : [];
+
+    const rawCta = String(rawPoster.cta || '').trim();
+    const defaultCtaByLayout: Record<string, string> = {
+      story_editorial: 'Chia sẻ kỷ niệm sân tập của thầy cô ở bình luận nhé!',
+      positive_energy: 'Mỗi tiết học khỏe mạnh · Một ngày vui đến trường',
+      warm_quote_card: 'Gửi thầy cô một cái ôm thật ấm · Bạn không đơn độc',
+      ai_edu_modern: 'Lưu lại để áp dụng ngay cho tuần dạy học nhẹ nhàng hơn',
+      app_showcase: 'DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1',
+    };
+    const cleanCta =
+      resolvedLayout !== 'app_showcase' && /dùng thử|bình luận #1|link/i.test(rawCta)
+        ? defaultCtaByLayout[resolvedLayout]
+        : rawCta || defaultCtaByLayout[resolvedLayout];
+
+    const defaultBadgeByLayout: Record<string, string> = {
+      story_editorial: 'CHUYỆN NGHỀ GIÁO VIÊN GDTC',
+      positive_energy: 'NĂNG LƯỢNG SÂN TẬP · CÙNG HỌC CÙNG CHƠI',
+      warm_quote_card: 'TÂM SỰ NGHỀ GIÁO · ĐỒNG CẢM & SẺ CHIA',
+      ai_edu_modern: 'GIẢI PHÁP ỨNG DỤNG AI DẠY HỌC',
+      app_showcase: weekNum > 0 ? `MẸO DÙNG APP · TUẦN ${weekNum}` : 'PE SMARTPLAN 2.0 · GDPT 2018',
+    };
+
+    const poster = {
+      layoutStyle: resolvedLayout,
+      badge: String(rawPoster.badge || defaultBadgeByLayout[resolvedLayout]).trim().slice(0, 44),
+      headline: String(rawPoster.headline || parsed.title || topic).trim().slice(0, 68),
+      subheadline: String(
+        rawPoster.subheadline || 'Mỗi giờ học đầy năng lượng là niềm vui lớn nhất của thầy cô trên sân tập.'
+      )
+        .trim()
+        .slice(0, 110),
+      highlights:
+        posterHighlights.length > 0
+          ? posterHighlights
+          : resolvedLayout === 'app_showcase'
+            ? [
+                'Chuẩn Công văn 2345 & 5512, xuất Word sạch đẹp',
+                'Tự động gộp bảng và kho sơ đồ đội hình trực quan',
+                'Tiết kiệm hàng giờ soạn giáo án mỗi cuối tuần',
+              ]
+            : [
+                'Nắng vàng sân tập, tiếng cười giòn tan cùng học trò',
+                'Thầy cô cùng học, cùng chơi và giữ trọn lửa yêu nghề',
+              ],
+      cta: cleanCta.slice(0, 56),
+      theme: resolvedTheme,
+      visualMotif: resolvedMotif,
+    };
+
+    return res.json({
+      success: true,
+      result: {
+        title: String(parsed.title || topic).trim().slice(0, 180),
+        keywords,
+        hashtags,
+        fanpageContent: String(parsed.fanpageContent || '').trim().slice(0, 8000),
+        firstCommentCta: String(parsed.firstCommentCta || '').trim().slice(0, 2000),
+        groupVariants,
+        poster,
+      },
+    });
+  } catch (err: any) {
+    const errMsg = String(err?.message || 'Lỗi không xác định khi tạo nội dung AI.');
+    const status = isQuotaExhaustedError(err) ? 429 : 500;
+    return res.status(status).json({
+      success: false,
+      error: isQuotaExhaustedError(err)
+        ? 'Hạn mức AI tạm hết lượt trong phút này. Vui lòng thử lại sau ít phút hoặc kiểm tra API key trong Settings > Secrets.'
+        : `Không thể tạo nội dung AI: ${errMsg.slice(0, 240)}`,
+    });
+  }
+});
+
+// Admin-only: Deeply analyze an existing/edited post to design the most fitting Poster style & visual scene
+app.post('/api/admin/marketing/analyze-poster', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền phân tích bài viết tạo ảnh.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra mục Settings > Secrets.',
+    });
+  }
+
+  const fanpageContent = String(req.body?.fanpageContent || '').trim().slice(0, 8000);
+  const title = String(req.body?.title || '').trim().slice(0, 200);
+  const topic = String(req.body?.topic || '').trim().slice(0, 300);
+  const goal = String(req.body?.goal || '').trim().slice(0, 80);
+  const educationLevel = String(req.body?.educationLevel || 'primary').trim().slice(0, 30);
+  const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
+
+  if (!fanpageContent && !title && !topic) {
+    return res.status(400).json({
+      success: false,
+      error: 'Chưa có nội dung bài viết để phân tích. Vui lòng tạo hoặc nhập bài viết trước.',
+    });
+  }
+
+  const systemInstruction = [
+    'Bạn là Giám đốc Mỹ thuật (Art Director) chuyên thiết kế hình ảnh truyền thông giáo dục Việt Nam cho cộng đồng giáo viên Giáo dục thể chất (GDTC).',
+    'Nhiệm vụ: ĐỌC KỸ toàn bộ nội dung bài viết Facebook dưới đây, phân tích mạch cảm xúc, bối cảnh, đối tượng và xem bài viết có thực sự đang giới thiệu ứng dụng phần mềm hay không để đề xuất thiết kế Poster minh họa CHÍNH XÁC và TỰ NHIÊN NHẤT.',
+    'Quy tắc lựa chọn phong cách BẮT BUỘC:',
+    '1. Nếu bài viết là KỂ CHUYỆN NGHỀ, kỷ niệm sân tập, tình cảm thầy trò, nắng vàng ngoài sân → layoutStyle="story_editorial", visualMotif="sunny_playground" (hoặc "play_together" nếu nhấn mạnh vui chơi, "rainy_classroom" nếu kể chuyện ngày mưa), theme="golden_sunlight", mentionsApp=false. KHÔNG ghi quảng cáo ứng dụng hay "Link dùng thử" lên Poster.',
+    '2. Nếu bài viết lan tỏa NĂNG LƯỢNG TÍCH CỰC, trò chơi khởi động, thầy cô vui vẻ cùng học cùng chơi → layoutStyle="positive_energy", visualMotif="play_together" (hoặc "sunny_playground", "rainy_classroom"), theme="energy_orange" hoặc "campus_emerald", mentionsApp=false.',
+    '3. Nếu bài viết TÂM SỰ KHÓ KHĂN, MỆT MỎI, áp lực sổ sách, khản tiếng, đồng cảm nỗi vất vả của thầy cô → layoutStyle="warm_quote_card", visualMotif="evening_desk", theme="warm_twilight", mentionsApp=false.',
+    '4. Nếu bài viết chia sẻ GIẢI PHÁP ỨNG DỤNG AI, đổi mới phương pháp dạy học (không thuần quảng cáo giao diện app) → layoutStyle="ai_edu_modern", visualMotif="ai_classroom" (hoặc "rainy_classroom" nếu nói về dạy ngày mưa), theme="tech_indigo", mentionsApp=false.',
+    '5. CHỈ đặt mentionsApp=true và layoutStyle="app_showcase" KHI bài viết trực tiếp giới thiệu ứng dụng PE SmartPlan 2.0, hướng dẫn mẹo truy cập ứng dụng, tặng mẫu giáo án xuất Word hoặc kho sơ đồ trong ứng dụng → chọn 1 trong 4 visualMotif giao diện: lesson_table, formation_diagram, rainy_day_tv, multi_grade_rocket.',
+    '6. Rút trích tiêu đề lớn (headline), câu phụ đề cảm xúc/cốt lõi (subheadline), 2-3 ý ngắn gọn (highlights) và câu kết (cta) trực tiếp từ BÀI VIẾT NÀY, ngắn gọn, tự nhiên, giàu cảm xúc bằng tiếng Việt.',
+  ].join('\n');
+
+  const prompt = [
+    `Tiêu đề bài viết: ${title || '(chưa đặt)'}`,
+    `Chủ đề ban đầu: ${topic || '(chưa đặt)'}`,
+    `Mục tiêu đã chọn: ${goal || '(tự nhận diện từ bài viết)'}`,
+    `Cấp học: ${educationLevel}${weekNum > 0 ? ` · Tuần ${weekNum}` : ''}`,
+    '--- NỘI DUNG BÀI VIẾT FACEBOOK CẦN PHÂN TÍCH ---',
+    fanpageContent || title || topic,
+    '--- HẾT BÀI VIẾT ---',
+    'Hãy phân tích kỹ bài viết trên và trả về JSON thiết kế Poster phù hợp nhất.',
+  ].join('\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            analysisSummary: {
+              type: Type.STRING,
+              description:
+                '1-2 câu ngắn gọn bằng tiếng Việt giải thích nội dung bài viết thuộc mạch nào và vì sao chọn phong cách Poster + hình ảnh này (VD: Bài viết kể chuyện nắng vàng sân tập cùng học trò, không quảng cáo app → Chọn bố cục Ảnh Kể Chuyện Sân Tập kèm ảnh giờ học ngoài trời).',
+            },
+            mentionsApp: {
+              type: Type.BOOLEAN,
+              description:
+                'true CHỈ khi thân bài viết trực tiếp giới thiệu ứng dụng PE SmartPlan, giao diện phần mềm, mẹo truy cập hoặc tặng mẫu từ app; ngược lại là false.',
+            },
+            poster: {
+              type: Type.OBJECT,
+              properties: {
+                layoutStyle: {
+                  type: Type.STRING,
+                  description:
+                    '1 trong 5 giá trị: story_editorial, positive_energy, warm_quote_card, ai_edu_modern, app_showcase.',
+                },
+                badge: {
+                  type: Type.STRING,
+                  description: 'Nhãn ngắn đầu poster viết HOA gọn (tối đa 40 ký tự).',
+                },
+                headline: {
+                  type: Type.STRING,
+                  description: 'Tiêu đề chính cực kỳ ăn khớp với bài viết (tối đa 58 ký tự).',
+                },
+                subheadline: {
+                  type: Type.STRING,
+                  description: 'Câu phụ đề / trích dẫn cảm xúc rút từ bài viết (tối đa 105 ký tự).',
+                },
+                highlights: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 đến 3 ý đắt giá ngắn gọn rút từ bài viết (mỗi ý tối đa 56 ký tự).',
+                },
+                cta: {
+                  type: Type.STRING,
+                  description:
+                    'Câu kết cuối Poster (tối đa 54 ký tự). Với bài kể chuyện/tích cực/đồng cảm là lời nhắn ấm áp hoặc câu hỏi gợi bình luận; chỉ ghi link dùng thử khi mentionsApp=true.',
+                },
+                theme: {
+                  type: Type.STRING,
+                  description:
+                    '1 trong 6 tông màu: golden_sunlight, energy_orange, warm_twilight, campus_emerald, tech_indigo, athletic_navy.',
+                },
+                visualMotif: {
+                  type: Type.STRING,
+                  description:
+                    'Ảnh thực tế (sunny_playground, play_together, evening_desk, ai_classroom, rainy_classroom) hoặc giao diện app khi mentionsApp=true (lesson_table, formation_diagram, rainy_day_tv, multi_grade_rocket).',
+                },
+              },
+              required: ['layoutStyle', 'badge', 'headline', 'subheadline', 'highlights', 'cta', 'theme', 'visualMotif'],
+            },
+          },
+          required: ['analysisSummary', 'mentionsApp', 'poster'],
+        },
+      },
+    });
+
+    const rawText = (response.text || '').trim();
+    if (!rawText) {
+      return res.status(502).json({ success: false, error: 'AI không trả về kết quả phân tích. Vui lòng thử lại.' });
+    }
+    const parsed = JSON.parse(rawText);
+    const mentionsApp = Boolean(parsed.mentionsApp);
+    const rawPoster = parsed.poster && typeof parsed.poster === 'object' ? parsed.poster : {};
+
+    const validLayouts = [
+      'story_editorial',
+      'positive_energy',
+      'warm_quote_card',
+      'ai_edu_modern',
+      'app_showcase',
+    ];
+    const validThemes = [
+      'golden_sunlight',
+      'energy_orange',
+      'warm_twilight',
+      'campus_emerald',
+      'tech_indigo',
+      'athletic_navy',
+    ];
+    const sceneMotifs = [
+      'sunny_playground',
+      'play_together',
+      'evening_desk',
+      'ai_classroom',
+      'rainy_classroom',
+    ];
+    const appMotifs = [
+      'lesson_table',
+      'formation_diagram',
+      'rainy_day_tv',
+      'multi_grade_rocket',
+    ];
+    const validMotifs = [...sceneMotifs, ...appMotifs];
+
+    const bodyLower = `${title} ${topic} ${fanpageContent}`.toLowerCase();
+    let resolvedLayout = validLayouts.includes(String(rawPoster.layoutStyle || ''))
+      ? String(rawPoster.layoutStyle)
+      : mentionsApp
+        ? 'app_showcase'
+        : 'story_editorial';
+
+    if (!mentionsApp && resolvedLayout === 'app_showcase') {
+      if (/mệt mỏi|vất vả|thức khuya|khản tiếng|khó khăn|đồng cảm/.test(bodyLower)) {
+        resolvedLayout = 'warm_quote_card';
+      } else if (/năng lượng|cùng học cùng chơi|trò chơi|hào hứng|vui vẻ/.test(bodyLower)) {
+        resolvedLayout = 'positive_energy';
+      } else if (/ứng dụng ai|trí tuệ nhân tạo|công nghệ/.test(bodyLower)) {
+        resolvedLayout = 'ai_edu_modern';
+      } else {
+        resolvedLayout = 'story_editorial';
+      }
+    }
+
+    let resolvedMotif = validMotifs.includes(String(rawPoster.visualMotif || ''))
+      ? String(rawPoster.visualMotif)
+      : 'sunny_playground';
+
+    if (resolvedLayout !== 'app_showcase' && !sceneMotifs.includes(resolvedMotif)) {
+      if (/trời mưa|ngày mưa|trong lớp/.test(bodyLower)) resolvedMotif = 'rainy_classroom';
+      else if (resolvedLayout === 'warm_quote_card') resolvedMotif = 'evening_desk';
+      else if (resolvedLayout === 'positive_energy') resolvedMotif = 'play_together';
+      else if (resolvedLayout === 'ai_edu_modern') resolvedMotif = 'ai_classroom';
+      else resolvedMotif = 'sunny_playground';
+    } else if (resolvedLayout === 'app_showcase' && !appMotifs.includes(resolvedMotif)) {
+      resolvedMotif = /mưa|giáo viên ảo|tv/.test(bodyLower)
+        ? 'rainy_day_tv'
+        : /sơ đồ|đội hình/.test(bodyLower)
+          ? 'formation_diagram'
+          : /5 khối|35 tuần|1 phút/.test(bodyLower)
+            ? 'multi_grade_rocket'
+            : 'lesson_table';
+    }
+
+    const defaultThemeByLayout: Record<string, string> = {
+      story_editorial: 'golden_sunlight',
+      positive_energy: 'energy_orange',
+      warm_quote_card: 'warm_twilight',
+      ai_edu_modern: 'tech_indigo',
+      app_showcase: 'athletic_navy',
+    };
+    const resolvedTheme = validThemes.includes(String(rawPoster.theme || ''))
+      ? String(rawPoster.theme)
+      : defaultThemeByLayout[resolvedLayout] || 'golden_sunlight';
+
+    const defaultCtaByLayout: Record<string, string> = {
+      story_editorial: 'Chia sẻ kỷ niệm sân tập của thầy cô ở bình luận nhé!',
+      positive_energy: 'Mỗi tiết học khỏe mạnh · Một ngày vui đến trường',
+      warm_quote_card: 'Gửi thầy cô một cái ôm thật ấm · Bạn không đơn độc',
+      ai_edu_modern: 'Lưu lại để áp dụng ngay cho tuần dạy học nhẹ nhàng hơn',
+      app_showcase: 'DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1',
+    };
+    const rawCta = String(rawPoster.cta || '').trim();
+    const cleanCta =
+      resolvedLayout !== 'app_showcase' && /dùng thử|bình luận #1|link/i.test(rawCta)
+        ? defaultCtaByLayout[resolvedLayout]
+        : rawCta || defaultCtaByLayout[resolvedLayout];
+
+    const posterHighlights = Array.isArray(rawPoster.highlights)
+      ? rawPoster.highlights.map((h: unknown) => String(h || '').trim().slice(0, 64)).filter(Boolean).slice(0, 3)
+      : [];
+
+    return res.json({
+      success: true,
+      result: {
+        analysisSummary: String(
+          parsed.analysisSummary ||
+            'Đã phân tích nội dung bài viết và chọn bố cục Poster cùng hình ảnh minh họa phù hợp nhất.'
+        )
+          .trim()
+          .slice(0, 320),
+        mentionsApp,
+        poster: {
+          layoutStyle: resolvedLayout,
+          badge: String(rawPoster.badge || 'CHUYỆN NGHỀ GIÁO VIÊN GDTC').trim().slice(0, 44),
+          headline: String(rawPoster.headline || title || topic || 'GIỜ HỌC ĐẦY NĂNG LƯỢNG TRÊN SÂN TẬP')
+            .trim()
+            .slice(0, 68),
+          subheadline: String(
+            rawPoster.subheadline || 'Mỗi giờ học vui vẻ, khỏe mạnh cùng học trò là niềm hạnh phúc lớn nhất của người thầy.'
+          )
+            .trim()
+            .slice(0, 110),
+          highlights: posterHighlights,
+          cta: cleanCta.slice(0, 56),
+          theme: resolvedTheme,
+          visualMotif: resolvedMotif,
+        },
+      },
+    });
+  } catch (err: any) {
+    const errMsg = String(err?.message || 'Lỗi không xác định khi phân tích bài viết tạo ảnh.');
+    const status = isQuotaExhaustedError(err) ? 429 : 500;
+    return res.status(status).json({
+      success: false,
+      error: isQuotaExhaustedError(err)
+        ? 'Hạn mức AI tạm hết lượt trong phút này. Vui lòng thử lại sau ít phút.'
+        : `Không thể phân tích bài viết tạo ảnh: ${errMsg.slice(0, 240)}`,
+    });
+  }
+});
+
+// Helper: Compute upcoming Vietnam (UTC+7) Teacher Golden Time Slots for auto-scheduled drafts pending Admin approval
+function computeUpcomingTeacherGoldenSlots(count: number): Array<{
+  scheduledAtMs: number;
+  slotLabel: string;
+  pillarKey: string;
+  pillarLabel: string;
+  pillarBrief: string;
+}> {
+  const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const minValidMs = nowMs + 25 * 60 * 1000; // Always safely > 11 min for Facebook scheduling
+
+  const pillars = [
+    {
+      pillarKey: 'ke_chuyen_nghe',
+      pillarLabel: 'Kể chuyện nghề giáo',
+      slotHour: 20,
+      slotMin: 0,
+      slotLabel: 'Tối vàng soạn bài (20:00)',
+      pillarBrief:
+        'Kể một câu chuyện ngắn chân thực, xúc động về nghề giáo viên GDTC (nắng gió sân tập, ánh mắt học trò, niềm vui thầm lặng) rồi khơi gợi đồng nghiệp bình luận kỷ niệm của mình.',
+    },
+    {
+      pillarKey: 'kho_khan_met_moi',
+      pillarLabel: 'Đồng cảm khó khăn & mệt mỏi',
+      slotHour: 11,
+      slotMin: 50,
+      slotLabel: 'Giờ nghỉ trưa tại trường (11:50)',
+      pillarBrief:
+        'Tâm sự chân thành về sự mệt mỏi rất thật của giáo viên: dạy nhiều tiết ngoài sân, cuối tuần vẫn còng lưng chỉnh bảng giáo án, vẽ sơ đồ đội hình — động viên nhau giữ sức khỏe và gợi ý cách giảm tải.',
+    },
+    {
+      pillarKey: 'giai_phap_ai',
+      pillarLabel: 'Giải pháp ứng dụng AI dạy học',
+      slotHour: 20,
+      slotMin: 15,
+      slotLabel: 'Tối vàng giáo viên tìm tài liệu (20:15)',
+      pillarBrief:
+        'Chia sẻ giải pháp ứng dụng AI thực tế trong dạy học GDTC: soạn đồng loạt 5 khối chuẩn CV 2345/5512, tự động gộp bảng Word, có kho sơ đồ đội hình và Giáo viên Ảo dạy ngày mưa.',
+    },
+    {
+      pillarKey: 'tich_cuc_truyen_cam_hung',
+      pillarLabel: 'Tích cực & Truyền cảm hứng',
+      slotHour: 6,
+      slotMin: 45,
+      slotLabel: 'Sáng sớm trước giờ lên lớp (06:45)',
+      pillarBrief:
+        'Bài viết giàu năng lượng tích cực đầu ngày: chia sẻ 1 mẹo khởi động / trò chơi vận động giúp học sinh hào hứng ngay 5 phút đầu tiết học và tiếp thêm lửa yêu nghề cho thầy cô.',
+    },
+    {
+      pillarKey: 'tang_giao_an_tuan',
+      pillarLabel: 'Tặng mẫu & Sơ đồ tuần mới',
+      slotHour: 20,
+      slotMin: 0,
+      slotLabel: 'Tối cao điểm chuẩn bị tuần mới (20:00)',
+      pillarBrief:
+        'Tặng/mời thầy cô tham khảo mẫu Kế hoạch bài dạy tuần mới chuẩn GDPT 2018 đã gộp bảng sẵn và đính kèm sơ đồ đội hình sắc nét để tiết kiệm thời gian cuối tuần.',
+    },
+    {
+      pillarKey: 'giai_phap_ngay_mua',
+      pillarLabel: 'Xử lý tình huống trời mưa',
+      slotHour: 12,
+      slotMin: 0,
+      slotLabel: 'Giờ nghỉ trưa tại trường (12:00)',
+      pillarBrief:
+        'Gỡ rối tình huống trời mưa đột ngột không có nhà đa năng: cách tổ chức tiết GDTC trong lớp học vui vẻ, an toàn bằng Giáo viên Ảo chiếu lên TV lớp học.',
+    },
+    {
+      pillarKey: 'hoi_tham_tuong_tac',
+      pillarLabel: 'Hỏi thăm & Kết nối đồng nghiệp',
+      slotHour: 20,
+      slotMin: 30,
+      slotLabel: 'Tối thư giãn cuối tuần (20:30)',
+      pillarBrief:
+        'Đặt một câu hỏi gần gũi, dễ trả lời về công việc dạy học GDTC (mẹo giữ giọng, môn thể thao học sinh thích nhất, hoặc khâu mất thời gian nhất khi làm hồ sơ) để tạo cộng đồng tương tác ấm áp.',
+    },
+  ];
+
+  // Calculate Vietnam calendar date parts for today
+  const vnNow = new Date(nowMs + VN_OFFSET_MS);
+  const baseYear = vnNow.getUTCFullYear();
+  const baseMonth = vnNow.getUTCMonth();
+  const baseDay = vnNow.getUTCDate();
+
+  const slots: Array<{
+    scheduledAtMs: number;
+    slotLabel: string;
+    pillarKey: string;
+    pillarLabel: string;
+    pillarBrief: string;
+  }> = [];
+
+  let dayOffset = 0;
+  for (let i = 0; i < count; i++) {
+    const p = pillars[i % pillars.length];
+    // Compute UTC timestamp corresponding to Vietnam (baseYear, baseMonth, baseDay + dayOffset, slotHour, slotMin)
+    let candidateUtcMs =
+      Date.UTC(baseYear, baseMonth, baseDay + dayOffset, p.slotHour, p.slotMin, 0, 0) - VN_OFFSET_MS;
+
+    // Ensure strictly chronological and safely > minValidMs
+    const prevMs = slots.length > 0 ? slots[slots.length - 1].scheduledAtMs + 10 * 60 * 60 * 1000 : minValidMs;
+    while (candidateUtcMs < prevMs) {
+      dayOffset += 1;
+      candidateUtcMs =
+        Date.UTC(baseYear, baseMonth, baseDay + dayOffset, p.slotHour, p.slotMin, 0, 0) - VN_OFFSET_MS;
+    }
+
+    slots.push({
+      scheduledAtMs: candidateUtcMs,
+      slotLabel: p.slotLabel,
+      pillarKey: p.pillarKey,
+      pillarLabel: p.pillarLabel,
+      pillarBrief: p.pillarBrief,
+    });
+    // Space posts comfortably (~1 day apart)
+    dayOffset += 1;
+  }
+
+  return slots;
+}
+
+app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền lập lịch chiến dịch tự động.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra mục Settings > Secrets.',
+    });
+  }
+
+  const rawCount = Math.floor(Number(req.body?.count) || 5);
+  const count = Math.max(2, Math.min(7, rawCount));
+  const educationLevelRaw = String(req.body?.educationLevel || 'all').trim();
+  const educationLevel = ['primary', 'thcs', 'thpt', 'all'].includes(educationLevelRaw)
+    ? educationLevelRaw
+    : 'all';
+  const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
+  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://giaoan2018.vercel.app');
+  if (safeLink === null) {
+    return res.status(400).json({ success: false, error: 'Đường dẫn đính kèm không hợp lệ (chỉ chấp nhận https:// công khai).' });
+  }
+
+  const slots = computeUpcomingTeacherGoldenSlots(count);
+  const levelLabelMap: Record<string, string> = {
+    primary: 'Giáo dục thể chất Tiểu học (Lớp 1–5, chuẩn CV 2345)',
+    thcs: 'Giáo dục thể chất THCS (Lớp 6–9, chuẩn CV 5512)',
+    thpt: 'Giáo dục thể chất THPT (Lớp 10–12, chuẩn CV 5512)',
+    all: 'Giáo dục thể chất cả 3 cấp học (Tiểu học · THCS · THPT)',
+  };
+
+  const slotPlanText = slots
+    .map(
+      (s, idx) =>
+        `Bài ${idx + 1} [${s.pillarLabel} · Khung giờ: ${s.slotLabel}]: ${s.pillarBrief}`
+    )
+    .join('\n');
+
+  const systemInstruction = [
+    'Bạn là Giám đốc nội dung truyền thông giáo dục Việt Nam cho cộng đồng giáo viên Giáo dục thể chất (GDTC) và ứng dụng PE SmartPlan 2.0.',
+    'Nhiệm vụ: Tạo chuỗi bài viết ĐA DẠNG chủ đề (kể chuyện nghề chân thực, đồng cảm nỗi mệt mỏi & khó khăn, giải pháp ứng dụng AI trong dạy học, năng lượng tích cực yêu nghề, tặng mẫu giáo án) để Admin duyệt trước khi lên lịch tự động trên Fanpage Facebook.',
+    'Quy tắc bắt buộc:',
+    '- Mỗi bài phải có văn phong, câu mở đầu (hook) và góc tiếp cận HOÀN TOÀN KHÁC NHAU — tuyệt đối không lặp cấu trúc giữa các bài.',
+    '- Với bài kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực: viết giàu cảm xúc thật như lời tâm sự đồng nghiệp, KHÔNG quảng cáo thô, chỉ lồng ghép rất tinh tế hoặc để link nhẹ ở bình luận đầu tiên.',
+    '- Không chèn URL thô vào thân bài Fanpage (đưa link vào firstCommentCta để bảo vệ tương tác tự nhiên).',
+    '- Mỗi bài kèm 3 phiên bản ngắn khác nhau (groupVariants) để chia sẻ an toàn vào các Hội nhóm Giáo viên.',
+  ].join('\n');
+
+  const prompt = [
+    `Hãy tạo đúng ${count} bài viết đa dạng theo lịch khung giờ vàng của giáo viên Việt Nam dưới đây:`,
+    slotPlanText,
+    `Cấp học mục tiêu: ${levelLabelMap[educationLevel]}`,
+    weekNum > 0 ? `Tuần học hiện tại: Tuần ${weekNum}` : 'Dùng linh hoạt cho năm học GDPT 2018',
+    `Đường dẫn PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta): ${safeLink || 'https://giaoan2018.vercel.app'}`,
+    'Trả về đúng định dạng JSON mảng items theo schema.',
+  ].join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            items: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING, description: 'Tiêu đề ngắn gọn (tối đa 120 ký tự).' },
+                  keywords: { type: Type.ARRAY, items: { type: Type.STRING }, description: '6 đến 10 từ khóa SEO.' },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: '5 đến 8 hashtag có dấu #.' },
+                  fanpageContent: { type: Type.STRING, description: 'Nội dung bài Fanpage đầy đủ, giàu cảm xúc, không chèn URL.' },
+                  firstCommentCta: { type: Type.STRING, description: 'Bình luận #1 nhẹ nhàng gắn link.' },
+                  groupVariants: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                    description: 'Đúng 3 phiên bản khác nhau cho Hội nhóm Giáo viên.',
+                  },
+                },
+                required: ['title', 'keywords', 'hashtags', 'fanpageContent', 'firstCommentCta', 'groupVariants'],
+              },
+            },
+          },
+          required: ['items'],
+        },
+      },
+    });
+
+    const rawText = (response.text || '').trim();
+    if (!rawText) {
+      return res.status(502).json({ success: false, error: 'AI chưa trả về lịch chiến dịch. Vui lòng thử lại.' });
+    }
+    const parsed = JSON.parse(rawText);
+    const rawItems: any[] = Array.isArray(parsed?.items) ? parsed.items : [];
+    if (rawItems.length === 0) {
+      return res.status(502).json({ success: false, error: 'AI không tạo được danh sách bài viết.' });
+    }
+
+    const plannedItems = rawItems.slice(0, count).map((item, idx) => {
+      const slot = slots[idx] || slots[slots.length - 1];
+      const keywords = Array.isArray(item.keywords)
+        ? item.keywords.map((k: unknown) => String(k || '').trim().slice(0, 80)).filter(Boolean).slice(0, 15)
+        : [];
+      const hashtags = Array.isArray(item.hashtags)
+        ? item.hashtags
+            .map((h: unknown) => {
+              const s = String(h || '').trim().replace(/\s+/g, '');
+              if (!s) return '';
+              return (s.startsWith('#') ? s : `#${s}`).slice(0, 60);
+            })
+            .filter(Boolean)
+            .slice(0, 12)
+        : [];
+      const groupVariants = Array.isArray(item.groupVariants)
+        ? item.groupVariants.map((v: unknown) => String(v || '').trim().slice(0, 6000)).filter(Boolean).slice(0, 4)
+        : [];
+
+      return {
+        pillarLabel: slot.pillarLabel,
+        slotLabel: slot.slotLabel,
+        scheduledAtMs: slot.scheduledAtMs,
+        title: String(item.title || `${slot.pillarLabel} - Tuần ${weekNum || ''}`).trim().slice(0, 180),
+        topic: `[${slot.pillarLabel} · ${slot.slotLabel}] ${String(item.title || '').trim()}`.slice(0, 240),
+        educationLevel,
+        week: weekNum,
+        keywords,
+        hashtags,
+        fanpageContent: String(item.fanpageContent || '').trim().slice(0, 8000),
+        firstCommentCta: String(item.firstCommentCta || '').trim().slice(0, 2000),
+        groupVariants,
+        attachLink: safeLink || 'https://giaoan2018.vercel.app',
+      };
+    });
+
+    return res.json({
+      success: true,
+      items: plannedItems,
+    });
+  } catch (err: any) {
+    const errMsg = String(err?.message || 'Lỗi khi tạo lịch chiến dịch tự động.');
+    const status = isQuotaExhaustedError(err) ? 429 : 500;
+    return res.status(status).json({
+      success: false,
+      error: isQuotaExhaustedError(err)
+        ? 'Hạn mức AI tạm hết lượt trong phút này. Vui lòng thử lại sau ít phút.'
+        : `Không thể lập lịch tự động: ${errMsg.slice(0, 240)}`,
+    });
+  }
+});
+
+app.post('/api/admin/marketing/facebook/verify', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền kiểm tra Fanpage.' });
+  }
+
+  const creds = resolveFacebookCredentials(req.body);
+  if (!creds.pageAccessToken) {
+    return res.status(400).json({
+      success: false,
+      error: 'Thiếu Page Access Token. Bạn chỉ cần dán mã Token (Page ID sẽ được tự động nhận diện từ Facebook).',
+    });
+  }
+
+  try {
+    const resolved = await resolveLiveFacebookPageContext(creds.pageAccessToken, creds.pageId);
+    if (!resolved.ok) {
+      return res.status(400).json({
+        success: false,
+        error: resolved.error,
+      });
+    }
+
+    return res.json({
+      success: true,
+      source: creds.source,
+      tokenType: resolved.tokenType,
+      page: resolved.page,
+      discoveredPages: resolved.discoveredPages,
+      notice: resolved.notice || '',
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Không kết nối được tới máy chủ Facebook: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
+    });
+  }
+});
+
+app.post('/api/admin/marketing/facebook/publish', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền đăng bài lên Fanpage.' });
+  }
+
+  const creds = resolveFacebookCredentials(req.body);
+  if (!creds.pageAccessToken) {
+    return res.status(400).json({
+      success: false,
+      error: 'Chưa có Page Access Token của Fanpage. Vui lòng thiết lập ở tab Kết nối Fanpage trước.',
+    });
+  }
+
+  const message = String(req.body?.message || '').trim();
+  if (!message || message.length > 7800) {
+    return res.status(400).json({
+      success: false,
+      error: 'Nội dung bài đăng không hợp lệ (cần từ 1 đến 7.800 ký tự).',
+    });
+  }
+
+  const includeLinkInPost = Boolean(req.body?.includeLinkInPost);
+  const safeLink = includeLinkInPost ? parseSafePublicHttpsUrl(req.body?.link) : '';
+  if (includeLinkInPost && safeLink === null) {
+    return res.status(400).json({
+      success: false,
+      error: 'Đường dẫn đính kèm không hợp lệ (chỉ chấp nhận URL https:// công khai).',
+    });
+  }
+
+  const firstComment = String(req.body?.firstComment || '').trim().slice(0, 2000);
+  const rawImageDataUrl = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+  let photoBuffer: Buffer | null = null;
+  let photoMimeType: 'image/png' | 'image/jpeg' = 'image/png';
+
+  if (rawImageDataUrl) {
+    const imgMatch = rawImageDataUrl.match(/^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/);
+    if (!imgMatch) {
+      return res.status(400).json({
+        success: false,
+        error: 'Ảnh Poster đính kèm không đúng định dạng (chỉ hỗ trợ PNG hoặc JPG).',
+      });
+    }
+    photoMimeType = imgMatch[1] === 'image/png' ? 'image/png' : 'image/jpeg';
+    const b64Clean = imgMatch[2].replace(/\s+/g, '');
+    if (b64Clean.length > 8_500_000) {
+      return res.status(400).json({
+        success: false,
+        error: 'Dung lượng ảnh Poster quá lớn (tối đa 6MB).',
+      });
+    }
+    photoBuffer = Buffer.from(b64Clean, 'base64');
+    if (photoBuffer.byteLength < 100 || photoBuffer.byteLength > 6 * 1024 * 1024) {
+      return res.status(400).json({
+        success: false,
+        error: 'Ảnh Poster không hợp lệ hoặc vượt quá giới hạn 6MB.',
+      });
+    }
+  }
+
+  const scheduledMsRaw = Number(req.body?.scheduledAtMs || 0);
+  const isScheduled = Number.isFinite(scheduledMsRaw) && scheduledMsRaw > 0;
+  let scheduledPublishTimeSec = 0;
+
+  if (isScheduled) {
+    scheduledPublishTimeSec = Math.floor(scheduledMsRaw / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const minSec = nowSec + 11 * 60; // Facebook requires at least 10 minutes ahead
+    const maxSec = nowSec + 29 * 24 * 60 * 60; // Safe within 30 days native limit
+    if (scheduledPublishTimeSec < minSec || scheduledPublishTimeSec > maxSec) {
+      return res.status(400).json({
+        success: false,
+        error: 'Facebook yêu cầu giờ hẹn đăng tự động phải cách hiện tại tối thiểu 11 phút và tối đa 29 ngày.',
+      });
+    }
+  }
+
+  try {
+    const resolved = await resolveLiveFacebookPageContext(creds.pageAccessToken, creds.pageId);
+    if (!resolved.ok) {
+      return res.status(400).json({
+        success: false,
+        error: resolved.error,
+      });
+    }
+
+    let fbRes: globalThis.Response;
+    if (photoBuffer) {
+      const formData = new FormData();
+      const blob = new Blob([new Uint8Array(photoBuffer)], { type: photoMimeType });
+      formData.append('source', blob, photoMimeType === 'image/png' ? 'pe-smartplan-poster.png' : 'pe-smartplan-poster.jpg');
+      formData.append('caption', safeLink ? `${message}\n\n${safeLink}` : message);
+      if (isScheduled) {
+        formData.append('published', 'false');
+        formData.append('scheduled_publish_time', String(scheduledPublishTimeSec));
+        formData.append('unpublished_content_type', 'SCHEDULED');
+      } else {
+        formData.append('published', 'true');
+      }
+
+      fbRes = await fetch(`https://graph.facebook.com/v22.0/${resolved.effectivePageId}/photos`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+        },
+        body: formData,
+      });
+    } else {
+      const form = new URLSearchParams();
+      form.set('message', message);
+      if (safeLink) {
+        form.set('link', safeLink);
+      }
+      if (isScheduled) {
+        form.set('published', 'false');
+        form.set('scheduled_publish_time', String(scheduledPublishTimeSec));
+        form.set('unpublished_content_type', 'SCHEDULED');
+      }
+
+      fbRes = await fetch(`https://graph.facebook.com/v22.0/${resolved.effectivePageId}/feed`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: form.toString(),
+      });
+    }
+
+    const fbData: any = await fbRes.json().catch(() => ({}));
+    const rawPostId = String(fbData?.post_id || fbData?.id || '').trim();
+    if (!fbRes.ok || fbData?.error || !rawPostId) {
+      const fbErr = fbData?.error?.message || `Facebook trả về mã lỗi ${fbRes.status}`;
+      return res.status(400).json({
+        success: false,
+        error: `Facebook từ chối đăng bài: ${String(fbErr).slice(0, 280)}`,
+      });
+    }
+
+    const fbPostId = rawPostId;
+    let firstCommentPosted = false;
+    let firstCommentId = '';
+    let firstCommentError = '';
+
+    // Automatically add First Comment (containing app link) right after immediate publish to preserve reach
+    if (!isScheduled && firstComment && /^[0-9_]+$/.test(fbPostId)) {
+      try {
+        const cForm = new URLSearchParams();
+        cForm.set('message', firstComment);
+        const cRes = await fetch(`https://graph.facebook.com/v22.0/${fbPostId}/comments`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resolved.effectivePageToken}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: cForm.toString(),
+        });
+        const cData: any = await cRes.json().catch(() => ({}));
+        if (cRes.ok && cData?.id) {
+          firstCommentPosted = true;
+          firstCommentId = String(cData.id);
+        } else {
+          firstCommentError = String(cData?.error?.message || 'Chưa tự động thêm được bình luận đầu tiên.').slice(0, 200);
+        }
+      } catch (cErr: any) {
+        firstCommentError = String(cErr?.message || 'Lỗi mạng khi gửi bình luận đầu tiên.').slice(0, 200);
+      }
+    }
+
+    return res.json({
+      success: true,
+      fbPostId,
+      hasPhoto: Boolean(photoBuffer),
+      mode: isScheduled ? 'fb_scheduled' : 'immediate',
+      scheduledAtMs: isScheduled ? scheduledPublishTimeSec * 1000 : 0,
+      firstCommentPosted,
+      firstCommentId,
+      firstCommentError,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Không thể gửi bài tới Facebook Graph API: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
+    });
+  }
+});
+
 app.get('/api/workspace', (req: Request, res: Response) => {
   const user = authenticateRequest(req);
   if (!user) {

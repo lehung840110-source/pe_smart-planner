@@ -64,6 +64,14 @@ const RealTeacherRainyDemoModal = lazy(() =>
 const PerformanceBoosterModal = lazy(() =>
   import('./components/PerformanceBoosterModal').then((m) => ({ default: m.PerformanceBoosterModal }))
 );
+const AdminMarketingHubModal = lazy(() =>
+  import('./components/AdminMarketingHubModal').then((m) => ({ default: m.AdminMarketingHubModal }))
+);
+import type { MarketingTabId } from './components/AdminMarketingHubModal';
+import {
+  getCachedPendingMarketingApprovalCount,
+  loadAdminMarketingPosts,
+} from './services/adminMarketingService';
 import {
   getPerformanceMode,
   PERFORMANCE_MODE_CHANGED_EVENT,
@@ -304,7 +312,34 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
   const [isPerformanceBoosterOpen, setIsPerformanceBoosterOpen] = useState<boolean>(false);
+  const [isAdminMarketingOpen, setIsAdminMarketingOpen] = useState<boolean>(false);
+  const [adminMarketingInitialTab, setAdminMarketingInitialTab] =
+    useState<MarketingTabId>('composer');
+  const [pendingMarketingApprovalCount, setPendingMarketingApprovalCount] = useState<number>(0);
+  const [dismissedMarketingApprovalBar, setDismissedMarketingApprovalBar] =
+    useState<boolean>(false);
   const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
+
+  useEffect(() => {
+    if (!isAdminOwner) {
+      setPendingMarketingApprovalCount(0);
+      return;
+    }
+    setPendingMarketingApprovalCount(getCachedPendingMarketingApprovalCount());
+    let cancelled = false;
+    loadAdminMarketingPosts()
+      .then((res) => {
+        if (cancelled) return;
+        const count = res.posts.filter((p) => p.status === 'pending_approval').length;
+        setPendingMarketingApprovalCount(count);
+      })
+      .catch(() => {
+        // Ignore background refresh errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminOwner, authUser]);
 
   useEffect(() => {
     const onPerfChanged = () => setIsTurboMode(getPerformanceMode() === 'turbo');
@@ -315,6 +350,15 @@ export default function App() {
   const handleOpenPerformanceBooster = useCallback(() => {
     setIsPerformanceBoosterOpen(true);
   }, []);
+  const handleOpenAdminMarketing = useCallback(
+    (tab?: MarketingTabId) => {
+      setAdminMarketingInitialTab(
+        tab || (pendingMarketingApprovalCount > 0 ? 'calendar' : 'composer')
+      );
+      setIsAdminMarketingOpen(true);
+    },
+    [pendingMarketingApprovalCount]
+  );
   const [educationLevel, setEducationLevel] = useState<'primary' | 'thcs' | 'thpt'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -4013,6 +4057,8 @@ export default function App() {
           );
         }}
         onOpenPerformanceBooster={handleOpenPerformanceBooster}
+        onOpenAdminMarketing={isAdminOwner ? () => handleOpenAdminMarketing() : undefined}
+        pendingMarketingApprovalCount={isAdminOwner ? pendingMarketingApprovalCount : 0}
         isTurboMode={isTurboMode}
         showToast={showToast}
       />
@@ -4057,6 +4103,34 @@ export default function App() {
             >
               Mở Quản trị để Tắt Bảo trì
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-only Notification Bar: Marketing Posts Waiting for Approval before Auto-Scheduling */}
+      {isAdminOwner && pendingMarketingApprovalCount > 0 && !dismissedMarketingApprovalBar && (
+        <div className="bg-amber-50 text-amber-950 border-b border-amber-300 no-print">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span>
+              Thông báo Admin: Có {pendingMarketingApprovalCount} bài truyền thông Facebook (kể chuyện nghề · AI · giờ vàng giáo viên) đang chờ bạn duyệt trước khi hẹn giờ đăng tự động.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenAdminMarketing('calendar')}
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] cursor-pointer transition"
+              >
+                Mở duyệt &amp; hẹn giờ ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedMarketingApprovalBar(true)}
+                className="px-2 py-1 rounded-lg border border-amber-300 bg-white/80 hover:bg-white text-amber-900 font-bold text-[11px] cursor-pointer"
+                aria-label="Ẩn thông báo duyệt bài"
+              >
+                Ẩn
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -4261,6 +4335,8 @@ export default function App() {
             onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
             onOpenOerPlatformSearch={handleOpenOerSearchCallback}
             onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
+            onOpenAdminMarketing={isAdminOwner ? () => handleOpenAdminMarketing() : undefined}
+            pendingMarketingApprovalCount={isAdminOwner ? pendingMarketingApprovalCount : 0}
             isHocLieuGdtcOpen={isHocLieuGdtcOpen}
             savedWeeksCount={savedLibraryWeeksCount}
             educationLevel={educationLevel}
@@ -5480,6 +5556,20 @@ export default function App() {
             planVersionStore={planVersionStore}
             onPruneOldVersions={handlePruneVersionsForBooster}
             showToast={showToast}
+          />
+        )}
+
+        {/* Strictly Admin-Only Facebook Fanpage & Teacher Groups Marketing Hub */}
+        {isAdminOwner && isAdminMarketingOpen && (
+          <AdminMarketingHubModal
+            isOpen={isAdminMarketingOpen}
+            onClose={() => setIsAdminMarketingOpen(false)}
+            authUser={authUser}
+            authToken={authToken}
+            currentWeek={week}
+            showToast={showToast}
+            initialTab={adminMarketingInitialTab}
+            onPendingCountChange={setPendingMarketingApprovalCount}
           />
         )}
       </Suspense>
