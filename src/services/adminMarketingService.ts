@@ -133,6 +133,7 @@ export interface AnalyzedVideoStoryboardResult {
 }
 
 export interface AutoPlannedMarketingItem {
+  pillarKey?: string;
   pillarLabel: string;
   slotLabel: string;
   scheduledAtMs: number;
@@ -366,6 +367,7 @@ export async function generateAutoWeeklyPlanWithAI(
     educationLevel: MarketingEducationLevel;
     week: number;
     attachLink: string;
+    occupiedTimestampsMs?: number[];
   },
   authToken?: string | null
 ): Promise<AutoPlannedMarketingItem[]> {
@@ -383,38 +385,160 @@ export async function generateAutoWeeklyPlanWithAI(
   return data.items as AutoPlannedMarketingItem[];
 }
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * Checks whether a timestamp falls inside a Vietnam (UTC+7) teacher golden window:
+ * - Sáng sớm trước giờ lên lớp: 06:15 – 07:15
+ * - Giờ nghỉ trưa tại trường: 11:30 – 12:30
+ * - Tối vàng soạn bài / lướt Facebook: 19:30 – 21:00
+ */
+export function isTeacherGoldenHourVn(ms: number): boolean {
+  if (!Number.isFinite(ms) || ms <= 0) return false;
+  const vn = new Date(ms + VN_OFFSET_MS);
+  const totalMin = vn.getUTCHours() * 60 + vn.getUTCMinutes();
+  const isMorning = totalMin >= 6 * 60 + 15 && totalMin <= 7 * 60 + 15;
+  const isNoon = totalMin >= 11 * 60 + 30 && totalMin <= 12 * 60 + 30;
+  const isEvening = totalMin >= 19 * 60 + 30 && totalMin <= 21 * 60;
+  return isMorning || isNoon || isEvening;
+}
+
+/**
+ * Picks a valid upcoming Vietnam (UTC+7) teacher golden slot that:
+ * 1) Is safely >= 20 minutes and <= 28 days ahead for Meta Graph API.
+ * 2) Falls inside a real teacher golden window (06:45, 11:50, 20:00) when enforceGoldenWindow=true.
+ * 3) Is spaced at least `minGapHours` (default 18h — max 1 post/day) away from EVERY occupied scheduled timestamp.
+ */
+export function pickNextAvailableTeacherGoldenSlot(
+  occupiedMsList: number[],
+  desiredMs?: number,
+  options?: { minGapHours?: number; enforceGoldenWindow?: boolean }
+): { timestampMs: number; label: string; adjusted: boolean; reason: string } {
+  const minGapMs = Math.max(4, options?.minGapHours ?? 18) * 60 * 60 * 1000;
+  const enforceGolden = options?.enforceGoldenWindow ?? true;
+  const nowMs = Date.now();
+  const minValidMs = nowMs + 20 * 60 * 1000;
+  const maxValidMs = nowMs + 28 * 24 * 60 * 60 * 1000;
+
+  const occupied = occupiedMsList
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > nowMs - 24 * 60 * 60 * 1000);
+
+  const hasCollision = (candidateMs: number) =>
+    occupied.some((occ) => Math.abs(candidateMs - occ) < minGapMs);
+
+  // If desiredMs is valid, in golden hours (if enforced), and doesn't collide, keep it as-is
+  if (
+    desiredMs &&
+    Number.isFinite(desiredMs) &&
+    desiredMs >= minValidMs &&
+    desiredMs <= maxValidMs &&
+    (!enforceGolden || isTeacherGoldenHourVn(desiredMs)) &&
+    !hasCollision(desiredMs)
+  ) {
+    return { timestampMs: desiredMs, label: 'Đúng khung giờ vàng', adjusted: false, reason: '' };
+  }
+
+  let reason = 'Tự động xếp vào khung giờ vàng giáo viên gần nhất';
+  if (desiredMs && Number.isFinite(desiredMs) && desiredMs >= minValidMs) {
+    if (enforceGolden && !isTeacherGoldenHourVn(desiredMs)) {
+      reason = 'Giờ cũ nằm ngoài khung giờ vàng giáo viên (06:45 / 11:50 / 20:00) → tự động dời về khung giờ vàng';
+    } else if (hasCollision(desiredMs)) {
+      reason = `Trùng/quá sát bài đã hẹn khác (< ${Math.round(minGapMs / 3600000)} giờ) → tự động giãn sang ngày/khung giờ vàng trống kế tiếp`;
+    }
+  }
+
+  // Chronologically scan upcoming Vietnam golden slots across the next 28 days (rotating 20:00 -> 11:50 -> 06:45)
+  const vnNow = new Date(nowMs + VN_OFFSET_MS);
+  const y = vnNow.getUTCFullYear();
+  const m = vnNow.getUTCMonth();
+  const d = vnNow.getUTCDate();
+
+  const dailySlots = [
+    { hour: 6, min: 45, label: 'Sáng sớm trước giờ lên lớp (06:45)' },
+    { hour: 11, min: 50, label: 'Giờ nghỉ trưa tại trường (11:50)' },
+    { hour: 20, min: 0, label: 'Tối vàng giáo viên soạn bài (20:00)' },
+  ];
+
+  // Rotate preferred time-of-day slightly by occupied count so consecutive posts feel natural (20:00, 11:50, 06:45...)
+  const preferredOrderIdx = occupied.length % 3;
+
+  for (let dayOffset = 0; dayOffset <= 27; dayOffset++) {
+    // Check preferred slot for this day first, then fallback to other golden slots on this day
+    const orderedToday = [
+      dailySlots[(2 - preferredOrderIdx + 3) % 3],
+      ...dailySlots.filter((_, idx) => idx !== (2 - preferredOrderIdx + 3) % 3),
+    ];
+    for (const s of orderedToday) {
+      const candidateUtc = Date.UTC(y, m, d + dayOffset, s.hour, s.min, 0, 0) - VN_OFFSET_MS;
+      if (candidateUtc < minValidMs || candidateUtc > maxValidMs) continue;
+      if (!hasCollision(candidateUtc)) {
+        return {
+          timestampMs: candidateUtc,
+          label: s.label,
+          adjusted: true,
+          reason,
+        };
+      }
+    }
+  }
+
+  // Fallback if 28 days are completely saturated (rare): relax gap to 8h
+  for (let dayOffset = 0; dayOffset <= 27; dayOffset++) {
+    for (const s of dailySlots) {
+      const candidateUtc = Date.UTC(y, m, d + dayOffset, s.hour, s.min, 0, 0) - VN_OFFSET_MS;
+      if (candidateUtc < minValidMs || candidateUtc > maxValidMs) continue;
+      if (!occupied.some((occ) => Math.abs(candidateUtc - occ) < 8 * 60 * 60 * 1000)) {
+        return { timestampMs: candidateUtc, label: s.label, adjusted: true, reason };
+      }
+    }
+  }
+
+  return {
+    timestampMs: Date.UTC(y, m, d + 1, 20, 0, 0, 0) - VN_OFFSET_MS,
+    label: 'Tối vàng giáo viên (20:00)',
+    adjusted: true,
+    reason,
+  };
+}
+
 /**
  * Returns upcoming optimal Vietnam (UTC+7) Teacher Golden Time Slots
- * (always guaranteed at least 20 minutes ahead for native Facebook scheduling).
+ * (always guaranteed at least 20 minutes ahead for native Facebook scheduling, sorted soonest first).
  */
-export function getQuickTeacherGoldenSlots(): TeacherGoldenSlotOption[] {
-  const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+export function getQuickTeacherGoldenSlots(occupiedMsList: number[] = []): TeacherGoldenSlotOption[] {
   const nowMs = Date.now();
   const minValidMs = nowMs + 20 * 60 * 1000;
   const vnNow = new Date(nowMs + VN_OFFSET_MS);
   const y = vnNow.getUTCFullYear();
   const m = vnNow.getUTCMonth();
   const d = vnNow.getUTCDate();
+  const minGapMs = 12 * 60 * 60 * 1000;
+
+  const validOccupied = occupiedMsList
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > nowMs - 12 * 60 * 60 * 1000);
 
   const buildNextVnTime = (hour: number, minute: number, preferDayOfWeek?: number): number => {
-    for (let offset = 0; offset <= 10; offset++) {
+    for (let offset = 0; offset <= 21; offset++) {
       const candidateUtc = Date.UTC(y, m, d + offset, hour, minute, 0, 0) - VN_OFFSET_MS;
       if (candidateUtc < minValidMs) continue;
       if (typeof preferDayOfWeek === 'number') {
         const vnDate = new Date(candidateUtc + VN_OFFSET_MS);
         if (vnDate.getUTCDay() !== preferDayOfWeek) continue;
       }
+      if (validOccupied.some((occ) => Math.abs(candidateUtc - occ) < minGapMs)) continue;
       return candidateUtc;
     }
-    return minValidMs + 60 * 60 * 1000;
+    return Date.UTC(y, m, d + 1, hour, minute, 0, 0) - VN_OFFSET_MS;
   };
 
-  return [
+  const options: TeacherGoldenSlotOption[] = [
     {
-      id: 'evening_20',
-      shortLabel: 'Tối vàng 20:00',
-      fullLabel: 'Tối vàng giáo viên soạn bài (20:00)',
-      timestampMs: buildNextVnTime(20, 0),
+      id: 'morning_0645',
+      shortLabel: 'Sáng sớm 06:45',
+      fullLabel: 'Sáng sớm trước giờ lên lớp (06:45)',
+      timestampMs: buildNextVnTime(6, 45),
     },
     {
       id: 'noon_1150',
@@ -423,10 +547,10 @@ export function getQuickTeacherGoldenSlots(): TeacherGoldenSlotOption[] {
       timestampMs: buildNextVnTime(11, 50),
     },
     {
-      id: 'morning_0645',
-      shortLabel: 'Sáng sớm 06:45',
-      fullLabel: 'Sáng sớm trước giờ lên lớp (06:45)',
-      timestampMs: buildNextVnTime(6, 45),
+      id: 'evening_20',
+      shortLabel: 'Tối vàng 20:00',
+      fullLabel: 'Tối vàng giáo viên soạn bài (20:00)',
+      timestampMs: buildNextVnTime(20, 0),
     },
     {
       id: 'sunday_2015',
@@ -435,6 +559,10 @@ export function getQuickTeacherGoldenSlots(): TeacherGoldenSlotOption[] {
       timestampMs: buildNextVnTime(20, 15, 0),
     },
   ];
+
+  // Sort the first 3 daily golden slots chronologically so [0] is ALWAYS the nearest non-colliding golden hour
+  const dailySorted = options.slice(0, 3).sort((a, b) => a.timestampMs - b.timestampMs);
+  return [...dailySorted, options[3]];
 }
 
 export function getCachedPendingMarketingApprovalCount(): number {

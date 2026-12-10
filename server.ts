@@ -1,20 +1,37 @@
-import express, { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.js';
+import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.ts';
 import {
   getChapterScriptVersion,
   getIntroAudioChapter,
   INTRO_AUDIO_SCRIPT_VERSION,
-  IntroVoiceMode
-} from './src/data/introAudioScripts.js';
+  type IntroVoiceMode
+} from './src/data/introAudioScripts.ts';
 
 import fs from 'fs';
+import os from 'os';
 import http from 'http';
 import crypto from 'crypto';
+import { execFile } from 'child_process';
 import compression from 'compression';
+import {
+  buildStrictPeVideoPrompt,
+  concatRawVideoBuffers,
+  detectPeContentCategory,
+  extractLastFrameFromVideoBuffer,
+  masterHocLieuVideoWithFfmpeg,
+  probeBufferDurationSec,
+  synthesizePeTeacherVoiceWav,
+  type PeBgmMood,
+  type PeContentCategory,
+  type PeSceneBible,
+  type TeacherVoiceGender,
+  type VideoResolutionOption,
+  type VideoSceneRole
+} from './src/utils/hocLieuVideoStudioServer.ts';
 
 dotenv.config();
 
@@ -213,39 +230,51 @@ function getIntroTtsDiskPath(cacheKey: string, dir = INTRO_TTS_CACHE_DIR): strin
   return path.join(dir, `${getSafeIntroTtsKey(cacheKey)}.wav`);
 }
 
-function isValidWavFile(filePath: string): boolean {
+function isValidAudioFile(filePath: string): { ok: boolean; mimeType: 'audio/mpeg' | 'audio/wav' } {
   try {
-    if (!fs.existsSync(filePath)) return false;
+    if (!fs.existsSync(filePath)) return { ok: false, mimeType: 'audio/wav' };
     const stat = fs.statSync(filePath);
-    if (!stat.isFile() || stat.size <= 44) return false;
+    if (!stat.isFile() || stat.size <= 64) return { ok: false, mimeType: 'audio/wav' };
     const fd = fs.openSync(filePath, 'r');
     const head = Buffer.alloc(4);
     fs.readSync(fd, head, 0, 4, 0);
     fs.closeSync(fd);
-    return head.toString('ascii') === 'RIFF';
+    if (head.toString('ascii') === 'RIFF') {
+      return { ok: true, mimeType: 'audio/wav' };
+    }
+    const lower = filePath.toLowerCase();
+    const isId3 = head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33;
+    const isMp3Sync = head[0] === 0xff && (head[1] & 0xe0) === 0xe0;
+    if (lower.endsWith('.mp3') && (isId3 || isMp3Sync)) {
+      return { ok: true, mimeType: 'audio/mpeg' };
+    }
+    return { ok: false, mimeType: 'audio/wav' };
   } catch {
-    return false;
+    return { ok: false, mimeType: 'audio/wav' };
   }
 }
 
-function listAllSavedIntroTtsFiles(): Array<{ key: string; sizeBytes: number; url: string }> {
-  const seen = new Map<string, { key: string; sizeBytes: number; url: string }>();
+function listAllSavedIntroTtsFiles(): Array<{ key: string; sizeBytes: number; url: string; ext: '.mp3' | '.wav' }> {
+  const seen = new Map<string, { key: string; sizeBytes: number; url: string; ext: '.mp3' | '.wav' }>();
   const dirs = [PERMANENT_INTRO_TTS_DIR, DIST_INTRO_TTS_DIR, INTRO_TTS_CACHE_DIR];
 
   for (const dir of dirs) {
     try {
       if (!fs.existsSync(dir)) continue;
       for (const name of fs.readdirSync(dir)) {
-        if (!name.toLowerCase().endsWith('.wav')) continue;
+        const lower = name.toLowerCase();
+        if (!lower.endsWith('.mp3') && !lower.endsWith('.wav')) continue;
+        const ext: '.mp3' | '.wav' = lower.endsWith('.mp3') ? '.mp3' : '.wav';
         const key = name.slice(0, -4);
         if (seen.has(key)) continue;
         const fullPath = path.join(dir, name);
-        if (!isValidWavFile(fullPath)) continue;
+        if (!isValidAudioFile(fullPath).ok) continue;
         const stat = fs.statSync(fullPath);
         seen.set(key, {
           key,
           sizeBytes: stat.size,
-          url: `/audio/intro-tts/${encodeURIComponent(key)}.wav`
+          ext,
+          url: `/audio/intro-tts/${encodeURIComponent(key)}${ext}`
         });
       }
     } catch {
@@ -273,42 +302,36 @@ function syncPermanentIntroTtsManifest(): void {
   }
 }
 
-function readCachedIntroWav(cacheKey: string): Buffer | null {
+function readCachedIntroAudio(cacheKey: string): { buf: Buffer; mimeType: 'audio/mpeg' | 'audio/wav' } | null {
   const safeKey = getSafeIntroTtsKey(cacheKey);
   const mem = introTtsWavCache.get(safeKey);
-  if (mem) return mem.wav;
+  if (mem) {
+    return { buf: mem.wav, mimeType: mem.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/wav' };
+  }
 
   const candidateDirs = [PERMANENT_INTRO_TTS_DIR, DIST_INTRO_TTS_DIR, INTRO_TTS_CACHE_DIR];
   for (const dir of candidateDirs) {
-    try {
-      const filePath = getIntroTtsDiskPath(safeKey, dir);
-      if (fs.existsSync(filePath)) {
-        const wav = fs.readFileSync(filePath);
-        if (wav.length > 44 && wav.subarray(0, 4).toString('ascii') === 'RIFF') {
-          introTtsWavCache.set(safeKey, { wav, mimeType: 'audio/wav', createdAt: Date.now() });
-          // Auto-mirror legacy .cache files into permanent public/audio/intro-tts so they survive restarts/builds
-          if (dir === INTRO_TTS_CACHE_DIR) {
-            try {
-              if (!fs.existsSync(PERMANENT_INTRO_TTS_DIR)) {
-                fs.mkdirSync(PERMANENT_INTRO_TTS_DIR, { recursive: true });
-              }
-              const permPath = getIntroTtsDiskPath(safeKey, PERMANENT_INTRO_TTS_DIR);
-              if (!fs.existsSync(permPath)) {
-                fs.writeFileSync(permPath, wav);
-                syncPermanentIntroTtsManifest();
-              }
-            } catch {
-              // ignore mirror errors
-            }
-          }
-          return wav;
+    for (const ext of ['.mp3', '.wav'] as const) {
+      try {
+        const filePath = path.join(dir, `${safeKey}${ext}`);
+        const check = isValidAudioFile(filePath);
+        if (check.ok) {
+          const buf = fs.readFileSync(filePath);
+          introTtsWavCache.set(safeKey, { wav: buf, mimeType: check.mimeType, createdAt: Date.now() });
+          return { buf, mimeType: check.mimeType };
         }
+      } catch {
+        // ignore disk cache read errors
       }
-    } catch {
-      // ignore disk cache read errors
     }
   }
   return null;
+}
+
+function readCachedIntroWav(cacheKey: string): Buffer | null {
+  const found = readCachedIntroAudio(cacheKey);
+  if (!found || found.mimeType !== 'audio/wav') return null;
+  return found.buf;
 }
 
 function saveCachedIntroWav(cacheKey: string, wav: Buffer): void {
@@ -674,15 +697,39 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
 
     if (cacheOnly) {
       const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
-      const cachedWav = readCachedIntroWav(cacheKey);
-      if (!cachedWav) {
+      const cachedAudio = readCachedIntroAudio(cacheKey);
+      if (!cachedAudio) {
         return res.status(204).end();
       }
-      res.setHeader('Content-Type', 'audio/wav');
-      res.setHeader('Content-Length', String(cachedWav.length));
+      res.setHeader('Content-Type', cachedAudio.mimeType);
+      res.setHeader('Content-Length', String(cachedAudio.buf.length));
       res.setHeader('X-Audio-Cached', '1');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      return res.status(200).send(cachedWav);
+      return res.status(200).send(cachedAudio.buf);
+    }
+
+    const existingCached = readCachedIntroAudio(
+      `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`
+    );
+    if (existingCached && existingCached.mimeType === 'audio/mpeg') {
+      const wantsBinary =
+        req.headers.accept?.includes('audio/') ||
+        String(req.query?.format || req.body?.format || '').toLowerCase() === 'wav';
+      if (wantsBinary) {
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', String(existingCached.buf.length));
+        res.setHeader('X-Audio-Cached', '1');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.status(200).send(existingCached.buf);
+      }
+      return res.json({
+        success: true,
+        chapterId: chapter.id,
+        voiceMode,
+        mimeType: 'audio/mpeg',
+        audioBase64: existingCached.buf.toString('base64'),
+        cached: true
+      });
     }
 
     const { wav, cached } = await getOrGenerateIntroWav(chapter, voiceMode);
@@ -6433,14 +6480,17 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
 
   const systemInstruction = [
     'Bạn là chuyên gia truyền thông giáo dục Việt Nam, am hiểu sâu sắc nghề giáo viên Giáo dục thể chất (GDTC) theo chương trình GDPT 2018, Công văn 2345 (Tiểu học) và Công văn 5512 (THCS/THPT).',
-    'Nhiệm vụ: Tạo trọn bộ nội dung tiếp cận giáo viên tự nhiên, chân thật, giàu cảm xúc nghề nghiệp và hữu ích trên Fanpage Facebook & các Hội nhóm Giáo viên.',
+    'Nhiệm vụ: Tạo bài đăng Facebook NGẮN GỌN, SÚC TÍCH, CHÂN THẬT, giàu cảm xúc nghề nghiệp để giáo viên đọc lướt trên điện thoại là thấy chạm ngay.',
     'Quy tắc bắt buộc:',
-    '- Văn phong tiếng Việt tự nhiên như một thầy/cô giáo tâm huyết chia sẻ tâm sự hoặc giải pháp thực tế với đồng nghiệp, KHÔNG dùng giọng quảng cáo sáo rỗng, KHÔNG phóng đại lố bịch.',
-    '- Khi viết kiểu kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực: ưu tiên câu chuyện đời thật của thầy cô trước (80% giá trị & cảm xúc), KHÔNG ép quảng cáo ứng dụng lên Poster; phần Poster phải dùng phong cách ảnh kể chuyện sân tập nắng vàng / năng lượng tích cực / thẻ tâm sự ấm áp và lời nhắn nhân văn.',
-    '- CHỈ khi chủ đề hoặc mục tiêu trực tiếp nói về ứng dụng PE SmartPlan 2.0, giao diện, mẹo truy cập hoặc tặng mẫu giáo án tuần mới chọn layoutStyle="app_showcase" và visualMotif thuộc nhóm giao diện app (lesson_table, formation_diagram, rainy_day_tv, multi_grade_rocket).',
-    '- Bài đăng Fanpage có câu mở đầu thu hút (hook), bố cục thoáng dễ đọc trên điện thoại, gạch đầu dòng rõ ràng, và câu hỏi cuối bài kêu gọi đồng nghiệp bình luận. KHÔNG nhồi link URL trực tiếp vào thân bài Fanpage (để tránh Facebook giảm tương tác) — nếu có nhắc công cụ thì dẫn nhẹ "Link em/mình để ở bình luận đầu tiên ạ".',
-    '- Bình luận đầu tiên (firstCommentCta) ghi ngắn gọn, thân thiện và có chứa đường dẫn đích.',
-    '- Tạo đúng 4 phiên bản (groupVariants) HOÀN TOÀN KHÁC NHAU về câu mở đầu, cách kể chuyện và cấu trúc để đăng lên các Hội nhóm Giáo viên mà không bị Facebook đánh dấu trùng lặp/spam. Mỗi phiên bản dài 90–180 từ, chân thành, không chứa link thô gây chặn duyệt bài.',
+    '- ĐỘ DÀI BÀI FANPAGE (CỰC KỲ QUAN TRỌNG): NGẮN GỌN CHỈ TỪ 90 ĐẾN 150 TỪ (tối đa khoảng 650–850 ký tự), chia thành 3 đến 4 đoạn cực ngắn (mỗi đoạn chỉ 1–2 câu, xuống dòng thoáng mắt). TUYỆT ĐỐI KHÔNG viết dài lê thê kiểu bài luận, KHÔNG liệt kê quá 3 gạch đầu dòng.',
+    '- Văn phong tiếng Việt tự nhiên như đồng nghiệp chia sẻ thật lòng, KHÔNG giọng quảng cáo sáo rỗng.',
+    '- QUY TẮC TÁCH BẠCH CÂU CHUYỆN VS. ỨNG DỤNG:',
+    '  + Nếu mục tiêu là kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực / hỏi thăm tương tác: viết 100% câu chuyện nghề đời thật & cảm xúc thầy trò. TUYỆT ĐỐI KHÔNG nhắc tên "PE SmartPlan", "bộ mẫu giáo án", "tự động gộp bảng" hay "sơ đồ đội hình" vào tiêu đề hoặc thân bài. Phần Poster PHẢI dùng ảnh sân tập nắng vàng / năng lượng tích cực / thẻ tâm sự ấm áp (TUYỆT ĐỐI KHÔNG dùng layoutStyle="app_showcase").',
+    '  + CHỈ khi mục tiêu trực tiếp giới thiệu ứng dụng, giải pháp AI hoặc tặng mẫu giáo án tuần mới đề cập công cụ và mới được chọn layoutStyle="app_showcase" (khi nói rõ giao diện/mẹo dùng app) hoặc "ai_edu_modern".',
+    '- Kết bài bằng đúng 1 câu hỏi ngắn (1 dòng) để đồng nghiệp dễ bình luận. KHÔNG chèn link URL trong thân bài Fanpage.',
+    '- Chỉ dùng 3 đến 5 hashtag ngắn gọn, sát chủ đề.',
+    '- Bình luận đầu tiên (firstCommentCta): ngắn gọn 1–2 câu. Nếu là bài kể chuyện/tâm sự thuần túy thì viết lời hỏi thăm ấm áp; chỉ gắn link công cụ khi bài có liên quan giải pháp/giáo án.',
+    '- Tạo đúng 4 phiên bản (groupVariants) KHÁC NHAU hoàn toàn về câu mở đầu, mỗi phiên bản ngắn gọn 65–110 từ, chân thành, không chứa link thô.',
   ].join('\n');
 
   const prompt = [
@@ -6449,8 +6499,8 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
     weekNum > 0 ? `Gắn với tuần học hiện tại: Tuần ${weekNum} (35 tuần năm học)` : 'Nội dung tổng quát dùng được nhiều tuần',
     `Mục tiêu & mạch nội dung: ${goalLabelMap[goal] || goal}`,
     `Phong cách viết: ${toneLabelMap[tone] || tone}`,
-    `Link ứng dụng PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta): ${safeLink || 'https://giaoan2018.vercel.app'}`,
-    'Hãy trả về đúng định dạng JSON theo schema yêu cầu.',
+    `Link ứng dụng PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta khi bài có nhắc giải pháp/giáo án): ${safeLink || 'https://giaoan2018.vercel.app'}`,
+    'Nhắc lại: Bài Fanpage PHẢI NGẮN GỌN 90–150 từ, 3–4 đoạn ngắn dễ đọc trên điện thoại, chỉ 3–5 hashtag. Hãy trả về đúng JSON theo schema.',
   ].join('\n');
 
   try {
@@ -6465,30 +6515,30 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
           properties: {
             title: {
               type: Type.STRING,
-              description: 'Tiêu đề ngắn gọn tóm tắt chiến dịch (tối đa 120 ký tự).',
+              description: 'Tiêu đề ngắn gọn tóm tắt bài viết (tối đa 75 ký tự, sát đúng câu chuyện, không ghép quảng cáo vào bài kể chuyện).',
             },
             keywords: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Danh sách 8 đến 12 từ khóa tìm kiếm SEO sát nhu cầu giáo viên GDTC.',
+              description: 'Danh sách 6 đến 8 từ khóa tìm kiếm sát nhu cầu giáo viên GDTC.',
             },
             hashtags: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Danh sách 6 đến 10 hashtag bắt đầu bằng dấu # (không dấu hoặc có dấu rõ ràng).',
+              description: 'Chỉ 3 đến 5 hashtag ngắn gọn bắt đầu bằng dấu #.',
             },
             fanpageContent: {
               type: Type.STRING,
-              description: 'Nội dung bài viết đầy đủ cho Fanpage Facebook (không chèn link trực tiếp trong thân bài).',
+              description: 'Bài viết Fanpage Facebook NGẮN GỌN từ 90 đến 150 từ (3-4 đoạn ngắn 1-2 câu, thoáng mắt trên điện thoại, không chèn link URL).',
             },
             firstCommentCta: {
               type: Type.STRING,
-              description: 'Mẫu bình luận đầu tiên gắn link dùng thử ứng dụng để giữ tương tác cao.',
+              description: 'Bình luận #1 ngắn gọn 1-2 câu tự nhiên.',
             },
             groupVariants: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Đúng 4 phiên bản bài viết khác nhau hoàn toàn về cách mở đầu và văn phong dành cho các Hội nhóm Giáo viên.',
+              description: 'Đúng 4 phiên bản ngắn gọn (65-110 từ) khác nhau hoàn toàn dành cho Hội nhóm Giáo viên.',
             },
             poster: {
               type: Type.OBJECT,
@@ -7138,16 +7188,26 @@ app.post('/api/admin/marketing/analyze-video', async (req: Request, res: Respons
 });
 
 // Helper: Compute upcoming Vietnam (UTC+7) Teacher Golden Time Slots for auto-scheduled drafts pending Admin approval
-function computeUpcomingTeacherGoldenSlots(count: number): Array<{
+// Guarantees >= 18 hours spacing (max 1 post/day) and avoids colliding with any already-occupied scheduled timestamps.
+function computeUpcomingTeacherGoldenSlots(
+  count: number,
+  occupiedTimestampsMs: number[] = []
+): Array<{
   scheduledAtMs: number;
   slotLabel: string;
   pillarKey: string;
   pillarLabel: string;
   pillarBrief: string;
+  isStoryOnly: boolean;
 }> {
   const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+  const MIN_GAP_MS = 18 * 60 * 60 * 1000; // At least 18 hours apart (1 post/day)
   const nowMs = Date.now();
-  const minValidMs = nowMs + 25 * 60 * 1000; // Always safely > 11 min for Facebook scheduling
+  const minValidMs = nowMs + 30 * 60 * 1000; // Always safely ahead for Facebook scheduling
+
+  const validOccupied = occupiedTimestampsMs
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > nowMs - 24 * 60 * 60 * 1000);
 
   const pillars = [
     {
@@ -7155,9 +7215,10 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
       pillarLabel: 'Kể chuyện nghề giáo',
       slotHour: 20,
       slotMin: 0,
-      slotLabel: 'Tối vàng soạn bài (20:00)',
+      slotLabel: 'Tối vàng giáo viên (20:00)',
+      isStoryOnly: true,
       pillarBrief:
-        'Kể một câu chuyện ngắn chân thực, xúc động về nghề giáo viên GDTC (nắng gió sân tập, ánh mắt học trò, niềm vui thầm lặng) rồi khơi gợi đồng nghiệp bình luận kỷ niệm của mình.',
+        'BÀI KỂ CHUYỆN THUẦN TÚY (KHÔNG nhắc ứng dụng/phần mềm/mẫu giáo án): Kể một khoảnh khắc nhỏ đời thật, ấm áp dưới nắng vàng sân tập với học trò (tiếng còi, nụ cười, câu nói ngây ngô) rồi hỏi đồng nghiệp kỷ niệm vui nhất của họ.',
     },
     {
       pillarKey: 'kho_khan_met_moi',
@@ -7165,17 +7226,19 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
       slotHour: 11,
       slotMin: 50,
       slotLabel: 'Giờ nghỉ trưa tại trường (11:50)',
+      isStoryOnly: true,
       pillarBrief:
-        'Tâm sự chân thành về sự mệt mỏi rất thật của giáo viên: dạy nhiều tiết ngoài sân, cuối tuần vẫn còng lưng chỉnh bảng giáo án, vẽ sơ đồ đội hình — động viên nhau giữ sức khỏe và gợi ý cách giảm tải.',
+        'BÀI TÂM SỰ ĐỒNG CẢM THUẦN TÚY (KHÔNG bán hàng/KHÔNG nhắc ứng dụng): Chia sẻ ngắn gọn nỗi vất vả rất thật của thầy cô thể dục (nắng gắt ngoài sân, khản tiếng sau 5 tiết, áp lực hồ sơ cuối tuần) và gửi lời động viên nhau giữ sức khỏe.',
     },
     {
       pillarKey: 'giai_phap_ai',
       pillarLabel: 'Giải pháp ứng dụng AI dạy học',
       slotHour: 20,
       slotMin: 15,
-      slotLabel: 'Tối vàng giáo viên tìm tài liệu (20:15)',
+      slotLabel: 'Tối vàng soạn bài (20:15)',
+      isStoryOnly: false,
       pillarBrief:
-        'Chia sẻ giải pháp ứng dụng AI thực tế trong dạy học GDTC: soạn đồng loạt 5 khối chuẩn CV 2345/5512, tự động gộp bảng Word, có kho sơ đồ đội hình và Giáo viên Ảo dạy ngày mưa.',
+        'BÀI CHIA SẺ GIẢI PHÁP AI: Chia sẻ gọn 2–3 mẹo ứng dụng AI thực tế giúp thầy cô GDTC soạn bài nhanh chuẩn CV 2345/5512, tự động gộp bảng Word, giảm áp lực cuối tuần (link để ở bình luận #1).',
     },
     {
       pillarKey: 'tich_cuc_truyen_cam_hung',
@@ -7183,8 +7246,9 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
       slotHour: 6,
       slotMin: 45,
       slotLabel: 'Sáng sớm trước giờ lên lớp (06:45)',
+      isStoryOnly: true,
       pillarBrief:
-        'Bài viết giàu năng lượng tích cực đầu ngày: chia sẻ 1 mẹo khởi động / trò chơi vận động giúp học sinh hào hứng ngay 5 phút đầu tiết học và tiếp thêm lửa yêu nghề cho thầy cô.',
+        'BÀI NĂNG LƯỢNG TÍCH CỰC THUẦN TÚY (KHÔNG nhắc ứng dụng/phần mềm): Chia sẻ 1 mẹo khởi động vui nhộn 3 phút đầu giờ giúp cả sân tập rộn ràng tiếng cười và chúc thầy cô một ngày đứng lớp tràn đầy năng lượng.',
     },
     {
       pillarKey: 'tang_giao_an_tuan',
@@ -7192,26 +7256,29 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
       slotHour: 20,
       slotMin: 0,
       slotLabel: 'Tối cao điểm chuẩn bị tuần mới (20:00)',
+      isStoryOnly: false,
       pillarBrief:
-        'Tặng/mời thầy cô tham khảo mẫu Kế hoạch bài dạy tuần mới chuẩn GDPT 2018 đã gộp bảng sẵn và đính kèm sơ đồ đội hình sắc nét để tiết kiệm thời gian cuối tuần.',
+        'BÀI TẶNG MẪU GIÁO ÁN & SƠ ĐỒ: Mời thầy cô dùng thử bộ mẫu Kế hoạch bài dạy GDTC chuẩn GDPT 2018 trên PE SmartPlan 2.0 (đã gộp bảng gọn gàng, kèm sơ đồ đội hình sắc nét) — để link dùng thử ở bình luận #1.',
     },
     {
       pillarKey: 'giai_phap_ngay_mua',
       pillarLabel: 'Xử lý tình huống trời mưa',
-      slotHour: 12,
-      slotMin: 0,
-      slotLabel: 'Giờ nghỉ trưa tại trường (12:00)',
+      slotHour: 11,
+      slotMin: 50,
+      slotLabel: 'Giờ nghỉ trưa tại trường (11:50)',
+      isStoryOnly: false,
       pillarBrief:
-        'Gỡ rối tình huống trời mưa đột ngột không có nhà đa năng: cách tổ chức tiết GDTC trong lớp học vui vẻ, an toàn bằng Giáo viên Ảo chiếu lên TV lớp học.',
+        'BÀI GỠ RỐI NGÀY MƯA: Gợi ý cách xoay sở nhẹ nhàng khi trời đổ mưa bất chợt không có nhà đa năng — cho học sinh vận động tại chỗ trong lớp học vui vẻ, an toàn kết hợp Giáo viên Ảo chiếu lên TV.',
     },
     {
       pillarKey: 'hoi_tham_tuong_tac',
       pillarLabel: 'Hỏi thăm & Kết nối đồng nghiệp',
       slotHour: 20,
-      slotMin: 30,
-      slotLabel: 'Tối thư giãn cuối tuần (20:30)',
+      slotMin: 15,
+      slotLabel: 'Tối thư giãn giao lưu (20:15)',
+      isStoryOnly: true,
       pillarBrief:
-        'Đặt một câu hỏi gần gũi, dễ trả lời về công việc dạy học GDTC (mẹo giữ giọng, môn thể thao học sinh thích nhất, hoặc khâu mất thời gian nhất khi làm hồ sơ) để tạo cộng đồng tương tác ấm áp.',
+        'BÀI HỎI THĂM CỘNG ĐỒNG THUẦN TÚY (KHÔNG quảng cáo/KHÔNG nhắc ứng dụng): Đặt 1 câu hỏi cực gần gũi để thầy cô GDTC cùng tám chuyện cuối ngày (ví dụ: mẹo giữ giọng trên sân nắng hoặc môn học sinh mê nhất).',
     },
   ];
 
@@ -7227,19 +7294,28 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
     pillarKey: string;
     pillarLabel: string;
     pillarBrief: string;
+    isStoryOnly: boolean;
   }> = [];
 
+  const allReservedMs = [...validOccupied];
   let dayOffset = 0;
+
   for (let i = 0; i < count; i++) {
     const p = pillars[i % pillars.length];
-    // Compute UTC timestamp corresponding to Vietnam (baseYear, baseMonth, baseDay + dayOffset, slotHour, slotMin)
     let candidateUtcMs =
       Date.UTC(baseYear, baseMonth, baseDay + dayOffset, p.slotHour, p.slotMin, 0, 0) - VN_OFFSET_MS;
 
-    // Ensure strictly chronological and safely > minValidMs
-    const prevMs = slots.length > 0 ? slots[slots.length - 1].scheduledAtMs + 10 * 60 * 60 * 1000 : minValidMs;
-    while (candidateUtcMs < prevMs) {
+    const minFromPrev = slots.length > 0 ? slots[slots.length - 1].scheduledAtMs + MIN_GAP_MS : minValidMs;
+
+    // Advance day-by-day until strictly >= minFromPrev AND at least MIN_GAP_MS away from any already-scheduled post
+    let safetyDays = 0;
+    while (
+      safetyDays < 27 &&
+      (candidateUtcMs < minFromPrev ||
+        allReservedMs.some((occupied) => Math.abs(candidateUtcMs - occupied) < MIN_GAP_MS))
+    ) {
       dayOffset += 1;
+      safetyDays += 1;
       candidateUtcMs =
         Date.UTC(baseYear, baseMonth, baseDay + dayOffset, p.slotHour, p.slotMin, 0, 0) - VN_OFFSET_MS;
     }
@@ -7250,8 +7326,10 @@ function computeUpcomingTeacherGoldenSlots(count: number): Array<{
       pillarKey: p.pillarKey,
       pillarLabel: p.pillarLabel,
       pillarBrief: p.pillarBrief,
+      isStoryOnly: p.isStoryOnly,
     });
-    // Space posts comfortably (~1 day apart)
+    allReservedMs.push(candidateUtcMs);
+    // Guarantee next post lands on at least the next day
     dayOffset += 1;
   }
 
@@ -7282,7 +7360,11 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
     return res.status(400).json({ success: false, error: 'Đường dẫn đính kèm không hợp lệ (chỉ chấp nhận https:// công khai).' });
   }
 
-  const slots = computeUpcomingTeacherGoldenSlots(count);
+  const occupiedTimestampsMs: number[] = Array.isArray(req.body?.occupiedTimestampsMs)
+    ? req.body.occupiedTimestampsMs.map((v: unknown) => Number(v)).filter((n: number) => Number.isFinite(n) && n > 0)
+    : [];
+
+  const slots = computeUpcomingTeacherGoldenSlots(count, occupiedTimestampsMs);
   const levelLabelMap: Record<string, string> = {
     primary: 'Giáo dục thể chất Tiểu học (Lớp 1–5, chuẩn CV 2345)',
     thcs: 'Giáo dục thể chất THCS (Lớp 6–9, chuẩn CV 5512)',
@@ -7293,26 +7375,28 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
   const slotPlanText = slots
     .map(
       (s, idx) =>
-        `Bài ${idx + 1} [${s.pillarLabel} · Khung giờ: ${s.slotLabel}]: ${s.pillarBrief}`
+        `Bài ${idx + 1} [${s.pillarLabel} · Khung giờ: ${s.slotLabel} · ${s.isStoryOnly ? 'CHỈ KỂ CHUYỆN/CẢM XÚC, CẤM NHẮC APP/BỘ MẪU' : 'CÓ THỂ NHẮC GIẢI PHÁP/CÔNG CỤ'}]: ${s.pillarBrief}`
     )
     .join('\n');
 
   const systemInstruction = [
-    'Bạn là Giám đốc nội dung truyền thông giáo dục Việt Nam cho cộng đồng giáo viên Giáo dục thể chất (GDTC) và ứng dụng PE SmartPlan 2.0.',
-    'Nhiệm vụ: Tạo chuỗi bài viết ĐA DẠNG chủ đề (kể chuyện nghề chân thực, đồng cảm nỗi mệt mỏi & khó khăn, giải pháp ứng dụng AI trong dạy học, năng lượng tích cực yêu nghề, tặng mẫu giáo án) để Admin duyệt trước khi lên lịch tự động trên Fanpage Facebook.',
-    'Quy tắc bắt buộc:',
-    '- Mỗi bài phải có văn phong, câu mở đầu (hook) và góc tiếp cận HOÀN TOÀN KHÁC NHAU — tuyệt đối không lặp cấu trúc giữa các bài.',
-    '- Với bài kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực: viết giàu cảm xúc thật như lời tâm sự đồng nghiệp, KHÔNG quảng cáo thô, chỉ lồng ghép rất tinh tế hoặc để link nhẹ ở bình luận đầu tiên.',
-    '- Không chèn URL thô vào thân bài Fanpage (đưa link vào firstCommentCta để bảo vệ tương tác tự nhiên).',
-    '- Mỗi bài kèm 3 phiên bản ngắn khác nhau (groupVariants) để chia sẻ an toàn vào các Hội nhóm Giáo viên.',
+    'Bạn là người quản lý nội dung cộng đồng Giáo viên Giáo dục thể chất (GDTC) Việt Nam — viết bài Facebook NGẮN GỌN, CHÂN THẬT, ĐÚNG CHỦ ĐỀ để Admin duyệt trước khi lên lịch tự động.',
+    'QUY TẮC BẮT BUỘC:',
+    '1. ĐỘ DÀI CHUẨN FACEBOOK: Mỗi bài Fanpage PHẢI NGẮN GỌN CHỈ TỪ 90 ĐẾN 145 TỪ (tối đa ~650–820 ký tự), chia 3–4 đoạn ngắn (mỗi đoạn 1–2 câu, xuống dòng thoáng mắt cho người đọc trên điện thoại). TUYỆT ĐỐI KHÔNG viết dài lê thê.',
+    '2. TÁCH BẠCH TUYỆT ĐỐI BÀI KỂ CHUYỆN VS. BÀI GIỚI THIỆU APP:',
+    '   - Với các bài có nhãn [CHỈ KỂ CHUYỆN/CẢM XÚC, CẤM NHẮC APP/BỘ MẪU]: viết 100% chuyện nghề, năng lượng sân tập, đồng cảm thầy cô. TUYỆT ĐỐI KHÔNG nhắc "PE SmartPlan", "bộ mẫu giáo án", "gộp bảng", "phần mềm" hay "sơ đồ đội hình" trong cả tiêu đề lẫn nội dung bài; firstCommentCta cũng là lời hỏi thăm tự nhiên, KHÔNG dán link quảng cáo.',
+    '   - CHỈ các bài có nhãn [CÓ THỂ NHẮC GIẢI PHÁP/CÔNG CỤ] mới được giới thiệu giải pháp AI / mẫu giáo án / Giáo viên Ảo và đưa link vào firstCommentCta.',
+    '3. Mỗi bài có câu mở đầu (hook) và giọng điệu HOÀN TOÀN KHÁC NHAU, kết thúc bằng 1 câu hỏi ngắn dễ bình luận.',
+    '4. Chỉ gắn 3 đến 4 hashtag ngắn gọn (KHÔNG nhồi 7–10 hashtag). Không chèn URL thô vào thân bài Fanpage.',
+    '5. Mỗi bài kèm 3 phiên bản ngắn (groupVariants, mỗi bản 60–100 từ) để chia sẻ tự nhiên vào Hội nhóm Giáo viên.',
   ].join('\n');
 
   const prompt = [
-    `Hãy tạo đúng ${count} bài viết đa dạng theo lịch khung giờ vàng của giáo viên Việt Nam dưới đây:`,
+    `Hãy tạo đúng ${count} bài viết NGẮN GỌN (90–145 từ/bài) theo đúng lịch khung giờ vàng giáo viên Việt Nam dưới đây:`,
     slotPlanText,
     `Cấp học mục tiêu: ${levelLabelMap[educationLevel]}`,
     weekNum > 0 ? `Tuần học hiện tại: Tuần ${weekNum}` : 'Dùng linh hoạt cho năm học GDPT 2018',
-    `Đường dẫn PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta): ${safeLink || 'https://giaoan2018.vercel.app'}`,
+    `Đường dẫn PE SmartPlan 2.0 (CHỈ dùng cho firstCommentCta của các bài giải pháp AI / tặng mẫu giáo án): ${safeLink || 'https://giaoan2018.vercel.app'}`,
     'Trả về đúng định dạng JSON mảng items theo schema.',
   ].join('\n\n');
 
@@ -7331,15 +7415,18 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
               items: {
                 type: Type.OBJECT,
                 properties: {
-                  title: { type: Type.STRING, description: 'Tiêu đề ngắn gọn (tối đa 120 ký tự).' },
-                  keywords: { type: Type.ARRAY, items: { type: Type.STRING }, description: '6 đến 10 từ khóa SEO.' },
-                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: '5 đến 8 hashtag có dấu #.' },
-                  fanpageContent: { type: Type.STRING, description: 'Nội dung bài Fanpage đầy đủ, giàu cảm xúc, không chèn URL.' },
-                  firstCommentCta: { type: Type.STRING, description: 'Bình luận #1 nhẹ nhàng gắn link.' },
+                  title: { type: Type.STRING, description: 'Tiêu đề ngắn gọn (tối đa 72 ký tự), đúng chủ đề bài.' },
+                  keywords: { type: Type.ARRAY, items: { type: Type.STRING }, description: '5 đến 8 từ khóa.' },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Chỉ 3 đến 4 hashtag ngắn gọn có dấu #.' },
+                  fanpageContent: {
+                    type: Type.STRING,
+                    description: 'Nội dung bài Fanpage NGẮN GỌN 90 đến 145 từ (3-4 đoạn ngắn 1-2 câu, thoáng trên điện thoại, không chèn URL).',
+                  },
+                  firstCommentCta: { type: Type.STRING, description: 'Bình luận #1 ngắn gọn 1-2 câu (bài kể chuyện không gắn link quảng cáo).' },
                   groupVariants: {
                     type: Type.ARRAY,
                     items: { type: Type.STRING },
-                    description: 'Đúng 3 phiên bản khác nhau cho Hội nhóm Giáo viên.',
+                    description: 'Đúng 3 phiên bản ngắn gọn (60-100 từ) khác nhau cho Hội nhóm Giáo viên.',
                   },
                 },
                 required: ['title', 'keywords', 'hashtags', 'fanpageContent', 'firstCommentCta', 'groupVariants'],
@@ -7364,34 +7451,35 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
     const plannedItems = rawItems.slice(0, count).map((item, idx) => {
       const slot = slots[idx] || slots[slots.length - 1];
       const keywords = Array.isArray(item.keywords)
-        ? item.keywords.map((k: unknown) => String(k || '').trim().slice(0, 80)).filter(Boolean).slice(0, 15)
+        ? item.keywords.map((k: unknown) => String(k || '').trim().slice(0, 80)).filter(Boolean).slice(0, 10)
         : [];
       const hashtags = Array.isArray(item.hashtags)
         ? item.hashtags
             .map((h: unknown) => {
               const s = String(h || '').trim().replace(/\s+/g, '');
               if (!s) return '';
-              return (s.startsWith('#') ? s : `#${s}`).slice(0, 60);
+              return (s.startsWith('#') ? s : `#${s}`).slice(0, 50);
             })
             .filter(Boolean)
-            .slice(0, 12)
+            .slice(0, 5)
         : [];
       const groupVariants = Array.isArray(item.groupVariants)
-        ? item.groupVariants.map((v: unknown) => String(v || '').trim().slice(0, 6000)).filter(Boolean).slice(0, 4)
+        ? item.groupVariants.map((v: unknown) => String(v || '').trim().slice(0, 4000)).filter(Boolean).slice(0, 4)
         : [];
 
       return {
+        pillarKey: slot.pillarKey,
         pillarLabel: slot.pillarLabel,
         slotLabel: slot.slotLabel,
         scheduledAtMs: slot.scheduledAtMs,
-        title: String(item.title || `${slot.pillarLabel} - Tuần ${weekNum || ''}`).trim().slice(0, 180),
+        title: String(item.title || `${slot.pillarLabel} - Tuần ${weekNum || ''}`).trim().slice(0, 120),
         topic: `[${slot.pillarLabel} · ${slot.slotLabel}] ${String(item.title || '').trim()}`.slice(0, 240),
         educationLevel,
         week: weekNum,
         keywords,
         hashtags,
-        fanpageContent: String(item.fanpageContent || '').trim().slice(0, 8000),
-        firstCommentCta: String(item.firstCommentCta || '').trim().slice(0, 2000),
+        fanpageContent: String(item.fanpageContent || '').trim().slice(0, 4000),
+        firstCommentCta: String(item.firstCommentCta || '').trim().slice(0, 1000),
         groupVariants,
         attachLink: safeLink || 'https://giaoan2018.vercel.app',
       };
@@ -8479,9 +8567,103 @@ interface HocLieuVideoJob {
   createdAt: number;
   completedAt?: number;
   videoBuffer?: Buffer;
+  rawVideoBuffer?: Buffer;
   mimeType?: string;
+  watermarked?: boolean;
+  hasVoiceover?: boolean;
+  hasBgm?: boolean;
+  sceneCount?: number;
+  durationSec?: number;
+  resolution?: VideoResolutionOption;
+  aspectRatio?: '16:9' | '9:16';
+  interactionId?: string;
+  canExtend?: boolean;
+  teacherVoice?: TeacherVoiceGender;
+  bgmMood?: PeBgmMood;
+  educationLevel?: string;
+  teacherScript?: string;
+  progressLabel?: string;
   error?: string;
   model: string;
+}
+
+function resolveWatermarkPngPath(): string | null {
+  const candidates = [
+    path.join(__dirname, 'public', 'assets', 'smartplan-watermark.png'),
+    path.join(process.cwd(), 'public', 'assets', 'smartplan-watermark.png'),
+    path.join(__dirname, 'dist', 'assets', 'smartplan-watermark.png')
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+    } catch {}
+  }
+  return null;
+}
+
+async function burnSmartPlanVideoWatermark(
+  rawMp4: Buffer
+): Promise<{ buffer: Buffer; watermarked: boolean }> {
+  const wmPath = resolveWatermarkPngPath();
+  if (!wmPath || !rawMp4 || rawMp4.length < 1024) {
+    return { buffer: rawMp4, watermarked: false };
+  }
+
+  const stamp = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const inFile = path.join(os.tmpdir(), `hlv_in_${stamp}.mp4`);
+  const outFile = path.join(os.tmpdir(), `hlv_out_${stamp}.mp4`);
+
+  try {
+    await fs.promises.writeFile(inFile, rawMp4);
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          inFile,
+          '-i',
+          wmPath,
+          '-filter_complex',
+          "[1:v][0:v]scale2ref=w='min(max(main_w*0.21,175),560)':h='ow/mdar'[wm][base];[base][wm]overlay=W-w-max(14\\,W*0.018):H-h-max(14\\,H*0.022)[outv]",
+          '-map',
+          '[outv]',
+          '-map',
+          '0:a?',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'fast',
+          '-crf',
+          '19',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'copy',
+          '-movflags',
+          '+faststart',
+          outFile
+        ],
+        { timeout: 120000, maxBuffer: 10 * 1024 * 1024 },
+        (err) => {
+          if (err) reject(err);
+          else resolve();
+        }
+      );
+    });
+
+    const outBuf = await fs.promises.readFile(outFile);
+    if (outBuf.length > 1024) {
+      return { buffer: outBuf, watermarked: true };
+    }
+    return { buffer: rawMp4, watermarked: false };
+  } catch (err: any) {
+    console.warn('[hoc-lieu/watermark-video] ffmpeg fallback to raw MP4:', err?.message || err);
+    return { buffer: rawMp4, watermarked: false };
+  } finally {
+    fs.promises.unlink(inFile).catch(() => {});
+    fs.promises.unlink(outFile).catch(() => {});
+  }
 }
 
 const hocLieuVideoJobs = new Map<string, HocLieuVideoJob>();
@@ -8510,6 +8692,40 @@ function getHocLieuAiClient(): GoogleGenAI | null {
   return aiClient;
 }
 
+// Dedicated v1beta client required by gemini-omni-1.2-flash Interactions API on @google/genai >= 3.x
+function getHocLieuVideoAiClient(): { client: GoogleGenAI; apiKey: string } | null {
+  const liveKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!liveKey || liveKey === 'MY_GEMINI_API_KEY') return null;
+  return {
+    apiKey: liveKey,
+    client: new GoogleGenAI({
+      apiKey: liveKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build'
+        }
+      }
+    })
+  };
+}
+
+function extractVideoFromInteraction(interaction: any): { data?: string; uri?: string; mime_type?: string } | null {
+  if (interaction?.output_video?.data || interaction?.output_video?.uri) {
+    return interaction.output_video;
+  }
+  for (const step of interaction?.steps ?? []) {
+    if (step?.type === 'model_output') {
+      for (const block of step?.content ?? []) {
+        if (block?.type === 'video' && (block?.data || block?.uri)) {
+          return block;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function formatGeminiErrorForClient(err: any): { status: number; message: string } {
   const rawStatus = Number(err?.status || err?.code || 500);
   const rawMsg = String(err?.message || err || 'Lỗi kết nối dịch vụ AI');
@@ -8520,11 +8736,26 @@ function formatGeminiErrorForClient(err: any): { status: number; message: string
         'Khóa API chưa hợp lệ hoặc chưa có quyền truy cập mô hình này. Vui lòng kiểm tra GEMINI_API_KEY trong Settings > Secrets.'
     };
   }
-  if (rawStatus === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+  const lowerMsg = rawMsg.toLowerCase();
+  if (lowerMsg.includes('spending cap') || lowerMsg.includes('spend cap')) {
     return {
       status: 429,
       message:
-        'Hạn mức sử dụng API tạm thời đã hết. Vui lòng kiểm tra gói API Key có thanh toán trong Settings > Secrets hoặc thử lại sau ít phút.'
+        'Dự án Google Cloud / API Key hiện đã chạm hạn mức chi tiêu tháng (Monthly spending cap) nên máy chủ AI tạm khóa lượt tạo video. Thầy/cô vui lòng tăng Spend Cap trong Google AI Studio / Google Cloud Billing hoặc đổi sang API Key khác rồi thử lại.'
+    };
+  }
+  if (
+    rawStatus === 429 ||
+    rawMsg.includes('RESOURCE_EXHAUSTED') ||
+    lowerMsg.includes('rate exceeded') ||
+    lowerMsg.includes('rate limit') ||
+    lowerMsg.includes('too many requests') ||
+    lowerMsg.includes('quota')
+  ) {
+    return {
+      status: 429,
+      message:
+        'Đã vượt giới hạn số lượt gọi AI trong phút (Rate exceeded). Hệ thống AI chỉ cho phép tạo một số lượng video nhất định mỗi phút — thầy/cô vui lòng đợi 30–60 giây rồi bấm thử lại cảnh này (các cảnh đã tạo xong vẫn được giữ nguyên).'
     };
   }
   if (rawStatus === 404 || rawMsg.includes('NOT_FOUND')) {
@@ -8567,8 +8798,7 @@ app.post('/api/hoc-lieu/analyze-reference', async (req: Request, res: Response) 
     const levelLabel =
       educationLevel === 'thpt' ? 'THPT (Lớp 10–12)' : educationLevel === 'thcs' ? 'THCS (Lớp 6–9)' : 'Tiểu học (Lớp 1–5)';
 
-    const response = await client.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const analyzeRequestPayload = {
       contents: {
         parts: [
           {
@@ -8578,13 +8808,45 @@ app.post('/api/hoc-lieu/analyze-reference', async (req: Request, res: Response) 
             }
           },
           {
-            text: `Bạn là chuyên gia Giáo dục thể chất (GDTC) phổ thông Việt Nam cấp ${levelLabel}${sportTopic ? `, chuyên đề ${sportTopic}` : ''}. Hãy quan sát kỹ ảnh tham chiếu này và trả về JSON chi tiết, chính xác về mặt giải phẫu - kỹ thuật vận động gồm 6 trường:
-- title: Tên ngắn gọn của động tác / kỹ thuật hoặc trò chơi vận động (tiếng Việt, tối đa 10 từ).
+            text: `Bạn là Tổng chủ biên & chuyên gia Sách Giáo Viên (SGV) Giáo dục thể chất (GDTC) phổ thông Việt Nam chuẩn Chương trình GDPT 2018 cấp ${levelLabel}${sportTopic ? `, chuyên đề ${sportTopic}` : ''}.
+Hãy quan sát THẬT KỸ ảnh tham chiếu này và phân tích NGHIÊM NGẶT theo đúng luật chơi / kỹ thuật trong Sách giáo viên GDTC, quy luật vật lý thực tế, thể chất, thể lực, không gian và bối cảnh sân trường Việt Nam.
+
+NGUYÊN TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
+1. PHÂN LOẠI CHÍNH XÁC BẢN CHẤT BÀI HỌC (contentCategory):
+   - "game" (Trò chơi vận động — VD: Cướp cờ, Chạy tiếp sức, Mèo đuổi chuột, Nhảy ô, Ném bóng trúng đích, Chuyền bóng nhanh...):
+     + Tốc độ thực hiện PHẢI NHANH NHẸN, LINH HOẠT, PHẢN XẠ CHÍNH XÁC, TỐC ĐỘ THẬT ĐÚNG TÍNH CHẤT TRÒ CHƠI (VD Cướp cờ: 2 học sinh ở 2 đội phải chạy bứt tốc lao vào vòng tròn giữa sân để phán đoán, giành giật nhanh lá cờ và chạy rút về vạch an toàn đội mình — TUYỆT ĐỐI KHÔNG đi bộ chậm rãi!).
+     + Chỉ vẽ đúng sân chơi, số học sinh, đội hình và dụng cụ có trong luật chơi SGV (VD Cướp cờ chỉ có 2 vạch giới hạn song song của 2 đội, 1 vòng tròn giữa sân, 1 lá cờ đỏ — KHÔNG thêm vạch "Đích", KHÔNG thêm cọc nấm cam, KHÔNG bịa ra cảnh đi vòng trụ!).
+   - "technique" (Thị phạm kỹ thuật động tác — VD: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng rổ, Bóng chuyền, Cầu lông, Đá cầu, Bài tập đi/chạy vượt chướng ngại vật...):
+     + Lần 1 (Phân cảnh 1 - role "slow_breakdown"): Thị phạm CHẬM RÃI, tách rõ từng pha kỹ thuật chuẩn SGV để học sinh quan sát rõ góc khớp, tư thế, biên độ tay chân.
+     + Lần 2 (Phân cảnh 2 - role "realtime_flow"): Thực hiện LIỀN MẠCH, NHỊP NHÀNG Ở TỐC ĐỘ THỰC TẾ ngoài sân tập (tự nhiên, dứt khoát, chuẩn thể lực).
+     + Chỉ có Phân cảnh 3 (role "return_finish") NẾU bài tập trong SGV thực sự có quy định vòng về vạch xuất phát (VD đi vượt chướng ngại vật vòng về XP). Nếu là kỹ thuật tại chỗ (vươn thở, đệm bóng, đá cầu tại chỗ...) thì CHỈ tạo ĐÚNG 2 phân cảnh, TUYỆT ĐỐI KHÔNG bịa thêm cảnh đi vòng trụ thừa!
+2. CHỐNG BỊA ĐẶT BỐI CẢNH & DỤNG CỤ (ANTI-HALLUCINATION):
+   - Liệt kê chính xác danh sách dụng cụ & vạch kẻ được phép có (allowedEquipment) và danh sách vật thể CẤM xuất hiện (forbiddenElements — luôn cấm khung thành bóng đá, cột bóng rổ, lưới bóng chuyền, cọc nấm/vật cản thừa nếu không thuộc bài học này).
+3. TÍNH NHẤT QUÁN ĐỒNG BỘ GIỮA CÁC PHÂN CẢNH:
+   - Toàn bộ các phân cảnh PHẢI diễn ra trên CÙNG MỘT SÂN TẬP, CÙNG GÓC MÁY CỐ ĐỊNH, CÙNG ĐỘI HÌNH & HỌC SINH, nối tiếp liên tục như một thước phim quay liền mạch.
+4. LỜI KHẨU LỆNH GIÁO VIÊN NGẮN GỌN ĐÚNG KHUNG GIÂY (KHÔNG TRÀN TIẾNG):
+   - Cảnh 5s–6s: tối đa 10–15 từ tiếng Việt dứt khoát, rõ ràng.
+   - Cảnh 8s: tối đa 15–21 từ tiếng Việt ngắn gọn, đúng trọng tâm SGV.
+
+Trả về JSON gồm đầy đủ các trường sau:
+- contentCategory: "game" hoặc "technique".
+- title: Tên ngắn gọn chuẩn SGV của trò chơi / kỹ thuật (tiếng Việt, tối đa 10 từ).
 - suggestedTopic: Chọn 1 chuyên đề khớp nhất trong danh sách: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng chuyền, Bóng rổ, Cầu lông, Đá cầu, Trò chơi vận động.
-- postureAnalysis: Phân tích chi tiết tư thế giải phẫu và cấu trúc kỹ thuật (tư thế thân người, góc khớp tay - chân, hướng nhìn, trọng tâm, bố cục sân tập nếu là trò chơi — 2-4 câu tiếng Việt rõ ràng).
-- keyTeachingPoints: Điểm trọng tâm sư phạm khi hướng dẫn học sinh và lỗi sai phổ biến cần nhắc nhở/sửa chữa (2-3 câu tiếng Việt ngắn gọn, thực tiễn).
-- imagePrompt: Mô tả chi tiết tư thế thân người, vị trí tay, chân, hướng mắt và điểm kỹ thuật quan trọng để tái tạo hình ảnh học liệu GDTC chuẩn xác (tiếng Việt, 2-3 câu).
-- videoPrompt: Mô tả trình tự chuyển động nhịp nhàng, chậm rãi, đúng kỹ thuật để dựng video thị phạm GDTC từ ảnh này (tiếng Việt, 2-3 câu).`
+- postureAnalysis: Phân tích chi tiết không gian sân bãi, đội hình, dụng cụ và kỹ thuật / luật chơi thực tế trong ảnh tham chiếu (2-4 câu tiếng Việt).
+- keyTeachingPoints: Yêu cầu thể chất/tốc độ thực tế, điểm trọng tâm sư phạm và các lỗi sai cần tránh (2-3 câu tiếng Việt).
+- sgkTechnicalGuide: Hướng dẫn chuẩn Sách giáo viên GDTC gồm 4 mục rõ ràng trên từng dòng: (1) Chuẩn bị sân bãi & đội hình; (2) Khẩu lệnh / Hiệu lệnh GV; (3) Cách thực hiện / Luật chơi chuẩn SGV (nêu rõ tốc độ thực tế); (4) Kết thúc & quy tắc hợp lệ (tuyệt đối không thêm chi tiết ngoài SGV).
+- teacherCommandScript: Lời dẫn + khẩu lệnh ngắn gọn, tự nhiên cho video đơn (22–32 từ tiếng Việt, khớp bản chất trò chơi hoặc kỹ thuật).
+- imagePrompt: Mô tả chính xác hình ảnh học liệu GDTC chuẩn xác theo đúng bối cảnh, đội hình và dụng cụ trong ảnh tham chiếu (tiếng Việt, 2-3 câu, không thêm đồ vật ngoài SGV).
+- videoPrompt: Mô tả chuyển động thực tế chuẩn SGV cho video đơn (nếu là trò chơi thì tốc độ nhanh nhẹn, phản xạ chuẩn luật; nếu là kỹ thuật thì rõ ràng chuẩn biên độ; chỉ dùng đúng dụng cụ SGV, 2-3 câu tiếng Việt).
+- sceneBible: Hồ sơ khóa cứng bối cảnh chung cho mọi phân cảnh gồm:
+  + settingDescription: Mô tả 1 sân trường Việt Nam sạch sẽ, thoáng đãng cố định (cấm khung thành/cột rổ thừa).
+  + allowedEquipment: Mảng chuỗi liệt kê CHỈ những vạch kẻ & dụng cụ thực sự có trong bài SGV này.
+  + forbiddenElements: Mảng chuỗi liệt kê những vật thể CẤM xuất hiện (VD: khung thành bóng đá, cột bóng rổ, cọc nấm cam thừa, vạch XP/Đích nếu bài không dùng...).
+  + charactersAndFormation: Khóa cứng số lượng học sinh, độ tuổi, đồng phục và đội hình đứng cố định cho mọi phân cảnh.
+  + physicsAndTempo: Quy luật vật lý, khoảng cách không gian và tốc độ vận động thực tế của bài học này.
+- storyboardScenes: Mảng 2 đến 3 phân cảnh LIÊN KẾT LIỀN MẠCH với nhau trên CÙNG MỘT SÂN VÀ ĐỘI HÌNH:
+  + Nếu contentCategory === "game": Đúng 3 cảnh nối tiếp (1: role "game_setup", 5s — đội hình chuẩn bị & hiệu lệnh; 2: role "game_action", 8s — diễn biến lượt chơi ở tốc độ nhanh thực tế; 3: role "game_finish", 5s — ghi điểm/về vạch an toàn & kết thúc lượt chơi hợp lệ trên CÙNG sân đó).
+  + Nếu contentCategory === "technique": Cảnh 1 (role "slow_breakdown", 6s–8s — thị phạm chậm & phân tích từng pha chuẩn SGV); Cảnh 2 (role "realtime_flow", 6s–8s — thực hiện liền mạch nhịp nhàng ở tốc độ thực tế trên CÙNG sân và học sinh đó); chỉ thêm Cảnh 3 (role "return_finish", 5s) nếu bài SGV thực sự có pha vòng về vị trí cũ.`
           }
         ]
       },
@@ -8593,26 +8855,154 @@ app.post('/api/hoc-lieu/analyze-reference', async (req: Request, res: Response) 
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            contentCategory: { type: Type.STRING },
             title: { type: Type.STRING },
             suggestedTopic: { type: Type.STRING },
             postureAnalysis: { type: Type.STRING },
             keyTeachingPoints: { type: Type.STRING },
+            sgkTechnicalGuide: { type: Type.STRING },
+            teacherCommandScript: { type: Type.STRING },
             imagePrompt: { type: Type.STRING },
-            videoPrompt: { type: Type.STRING }
+            videoPrompt: { type: Type.STRING },
+            sceneBible: {
+              type: Type.OBJECT,
+              properties: {
+                settingDescription: { type: Type.STRING },
+                allowedEquipment: { type: Type.ARRAY, items: { type: Type.STRING } },
+                forbiddenElements: { type: Type.ARRAY, items: { type: Type.STRING } },
+                charactersAndFormation: { type: Type.STRING },
+                physicsAndTempo: { type: Type.STRING }
+              }
+            },
+            storyboardScenes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  role: { type: Type.STRING },
+                  duration: { type: Type.STRING },
+                  visualPrompt: { type: Type.STRING },
+                  teacherScript: { type: Type.STRING }
+                }
+              }
+            }
           }
         }
       }
-    });
+    };
+
+    let response: any;
+    try {
+      response = await client.models.generateContent({
+        model: 'gemini-4-neon',
+        ...analyzeRequestPayload
+      });
+    } catch (neonErr: any) {
+      const m = String(neonErr?.message || '').toLowerCase();
+      if (m.includes('spending cap') || m.includes('spend cap')) throw neonErr;
+      console.warn('[hoc-lieu/analyze-reference] gemini-4-neon fallback to gemini-4-hydrogen:', neonErr?.message || neonErr);
+      response = await client.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        ...analyzeRequestPayload
+      });
+    }
 
     const parsed = JSON.parse((response.text || '{}').trim());
+    const resolvedCategory: PeContentCategory = detectPeContentCategory(
+      String(parsed.suggestedTopic || sportTopic || ''),
+      `${parsed.title || ''} ${parsed.postureAnalysis || ''}`,
+      parsed.contentCategory === 'game' || parsed.contentCategory === 'technique'
+        ? parsed.contentCategory
+        : undefined
+    );
+
+    const allowedRoles = new Set([
+      'slow_breakdown',
+      'realtime_flow',
+      'game_setup',
+      'game_action',
+      'game_finish',
+      'intro_ready',
+      'main_technique',
+      'return_finish'
+    ]);
+    const allowedSceneDurs = new Set(['5s', '6s', '8s', '10s', '12s', '15s']);
+    const rawScenes = Array.isArray(parsed.storyboardScenes) ? parsed.storyboardScenes : [];
+    const normalizedScenes = rawScenes
+      .slice(0, 6)
+      .map((sc: any, idx: number) => {
+        const defaultRole: VideoSceneRole =
+          resolvedCategory === 'game'
+            ? idx === 0
+              ? 'game_setup'
+              : idx === 1
+                ? 'game_action'
+                : 'game_finish'
+            : idx === 0
+              ? 'slow_breakdown'
+              : idx === 1
+                ? 'realtime_flow'
+                : 'return_finish';
+        const defaultTitle =
+          resolvedCategory === 'game'
+            ? idx === 0
+              ? 'Cảnh 1: Đội hình chuẩn bị & Hiệu lệnh bắt đầu'
+              : idx === 1
+                ? 'Cảnh 2: Lượt chơi thực tế (Nhanh, chính xác)'
+                : 'Cảnh 3: Ghi điểm & Kết thúc lượt chơi đúng luật'
+            : idx === 0
+              ? 'Cảnh 1: Thị phạm chậm & Phân tích kỹ thuật chuẩn SGV'
+              : idx === 1
+                ? 'Cảnh 2: Thực hiện liền mạch nhịp nhàng tốc độ thực tế'
+                : 'Cảnh 3: Hoàn tất động tác đúng quy định SGV';
+        return {
+          title: String(sc?.title || '').trim() || defaultTitle,
+          role: allowedRoles.has(String(sc?.role)) ? String(sc.role) : defaultRole,
+          duration: allowedSceneDurs.has(String(sc?.duration))
+            ? String(sc.duration)
+            : resolvedCategory === 'game'
+              ? idx === 1
+                ? '8s'
+                : '5s'
+              : idx === 0
+                ? '6s'
+                : idx === 1
+                  ? '8s'
+                  : '5s',
+          visualPrompt: String(sc?.visualPrompt || '').trim(),
+          teacherScript: String(sc?.teacherScript || '').trim()
+        };
+      })
+      .filter((s: any) => s.visualPrompt || s.teacherScript);
+
+    const rawBible = parsed.sceneBible && typeof parsed.sceneBible === 'object' ? parsed.sceneBible : {};
+    const sceneBible: PeSceneBible = {
+      contentCategory: resolvedCategory,
+      settingDescription: String(rawBible.settingDescription || '').trim(),
+      allowedEquipment: Array.isArray(rawBible.allowedEquipment)
+        ? rawBible.allowedEquipment.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 12)
+        : [],
+      forbiddenElements: Array.isArray(rawBible.forbiddenElements)
+        ? rawBible.forbiddenElements.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 12)
+        : [],
+      charactersAndFormation: String(rawBible.charactersAndFormation || '').trim(),
+      physicsAndTempo: String(rawBible.physicsAndTempo || '').trim()
+    };
+
     return res.json({
       success: true,
+      contentCategory: resolvedCategory,
       title: String(parsed.title || '').trim(),
       suggestedTopic: String(parsed.suggestedTopic || '').trim(),
       postureAnalysis: String(parsed.postureAnalysis || '').trim(),
       keyTeachingPoints: String(parsed.keyTeachingPoints || '').trim(),
+      sgkTechnicalGuide: String(parsed.sgkTechnicalGuide || '').trim(),
+      teacherCommandScript: String(parsed.teacherCommandScript || '').trim(),
       imagePrompt: String(parsed.imagePrompt || '').trim(),
-      videoPrompt: String(parsed.videoPrompt || '').trim()
+      videoPrompt: String(parsed.videoPrompt || '').trim(),
+      sceneBible,
+      storyboardScenes: normalizedScenes
     });
   } catch (err: any) {
     console.error('[hoc-lieu/analyze-reference] error:', err?.message || err);
@@ -8670,11 +9060,12 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
 
     const fullPrompt = [
       parsedImg
-        ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and technical form shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
-        : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration.',
+        ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and ALL painted ground/court markings (starting line "XP", straight/zigzag/curved path lines, lanes, cones, obstacles, baskets, finish/turnaround line "Đích") shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
+        : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration with crisp, clearly visible painted white court lines and exercise markings on the ground when applicable.',
       `Subject: ${subjectDesc}.`,
       topicClause,
-      userInstructions ? `Specific movement & details: ${userInstructions}.` : '',
+      userInstructions ? `Specific movement, court markings & details: ${userInstructions}.` : '',
+      'Court & spatial accuracy: If the exercise uses a track, course, starting line, path line, or obstacles, draw crisp white painted court lines and clear markers directly on the ground so students can follow the exact path.',
       `Visual style & quality: ${selectedStyle}`
     ]
       .filter(Boolean)
@@ -8692,7 +9083,7 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
     parts.push({ text: fullPrompt });
 
     const response = await client.models.generateContent({
-      model: 'gemini-nano-banana-2.1',
+      model: 'gemini-nano-banana-3',
       contents: { parts },
       config: {
         imageConfig: {
@@ -8707,6 +9098,7 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
     let notes = '';
 
     for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if ((part as any).thought) continue;
       if (part.inlineData?.data && !imageDataUrl) {
         mimeType = part.inlineData.mimeType || 'image/png';
         imageDataUrl = `data:${mimeType};base64,${part.inlineData.data}`;
@@ -8725,7 +9117,7 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
       success: true,
       imageDataUrl,
       mimeType,
-      model: 'gemini-nano-banana-2.1',
+      model: 'gemini-nano-banana-3',
       resolution: safeSize,
       aspectRatio: safeRatio,
       notes: notes.trim()
@@ -8737,71 +9129,236 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
   }
 });
 
+function isRetryableOmniRateLimitErr(e: any): boolean {
+  const s = Number(e?.status || e?.code || 0);
+  const m = String(e?.message || e || '').toLowerCase();
+  if (m.includes('spending cap') || m.includes('spend cap')) {
+    return false;
+  }
+  return (
+    s === 429 ||
+    m.includes('rate exceeded') ||
+    m.includes('rate limit') ||
+    m.includes('resource_exhausted') ||
+    m.includes('too many requests')
+  );
+}
+
+async function createOmniVideoInteractionWithRetry(
+  client: GoogleGenAI,
+  payload: Record<string, any>,
+  onProgress: (label: string) => void,
+  resumeLabel: string
+): Promise<any> {
+  const retryDelaysSec = [18, 30];
+  for (let attempt = 0; attempt <= retryDelaysSec.length; attempt++) {
+    try {
+      return await client.interactions.create(payload as any, { timeout: 360000 });
+    } catch (createErr: any) {
+      if (attempt < retryDelaysSec.length && isRetryableOmniRateLimitErr(createErr)) {
+        const waitSec = retryDelaysSec[attempt];
+        onProgress(
+          `Máy chủ AI đang giới hạn lượt/phút — tự động chờ ${waitSec}s rồi thử lại (lần ${attempt + 1}/${retryDelaysSec.length})...`
+        );
+        await new Promise((r) => setTimeout(r, waitSec * 1000));
+        onProgress(resumeLabel);
+        continue;
+      }
+      throw createErr;
+    }
+  }
+  throw new Error('Không thể kết nối máy chủ tạo video AI.');
+}
+
+async function downloadOmniVideoBuffer(
+  interaction: any,
+  apiKey: string
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  const videoPart = extractVideoFromInteraction(interaction);
+  let buf: Buffer | null = null;
+  if (videoPart?.data) {
+    buf = Buffer.from(videoPart.data, 'base64');
+  } else if (videoPart?.uri) {
+    const fetchHeaders: Record<string, string> = {};
+    if (videoPart.uri.startsWith('https://generativelanguage.googleapis.com/')) {
+      fetchHeaders['x-goog-api-key'] = apiKey;
+    }
+    const fetched = await fetch(videoPart.uri, { headers: fetchHeaders });
+    if (!fetched.ok) {
+      throw new Error(`Không tải được luồng video từ máy chủ AI (HTTP ${fetched.status}).`);
+    }
+    buf = Buffer.from(await fetched.arrayBuffer());
+  }
+  if (!buf || buf.length < 1024) {
+    throw new Error('Mô hình video không trả về dữ liệu MP4. Vui lòng thử lại với mô tả ngắn gọn hơn.');
+  }
+  return { buffer: buf, mimeType: videoPart?.mime_type || 'video/mp4' };
+}
+
+async function mergeOmniExtensionSegment(
+  prevBuf: Buffer,
+  nextBuf: Buffer,
+  resolution: VideoResolutionOption,
+  aspectRatio: '16:9' | '9:16'
+): Promise<Buffer> {
+  const prevDur = await probeBufferDurationSec(prevBuf, 8);
+  const nextDur = await probeBufferDurationSec(nextBuf, 8);
+  if (nextDur >= prevDur + 3) {
+    return nextBuf;
+  }
+  return concatRawVideoBuffers([prevBuf, nextBuf], resolution, aspectRatio);
+}
+
+function resolveOmniTurnPlan(durationStr: string): string[] {
+  if (durationStr === '20s') return ['10s', '10s'];
+  if (durationStr === '25s') return ['15s', '10s'];
+  if (durationStr === '30s') return ['10s', '10s', '10s'];
+  const allowedSingle = new Set(['5s', '6s', '8s', '10s', '12s', '15s']);
+  return [allowedSingle.has(durationStr) ? durationStr : '10s'];
+}
+
 app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => {
-  const client = getHocLieuAiClient();
-  if (!client) {
+  const videoCtx = getHocLieuVideoAiClient();
+  if (!videoCtx) {
     return res.status(503).json({
       error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.'
     });
   }
+  const { client, apiKey } = videoCtx;
 
   cleanupExpiredHocLieuVideoJobs();
 
   const {
     referenceImage,
+    continueFromJobId = '',
     prompt = '',
     motionPreset = 'standard_demo',
     educationLevel = 'primary',
     sportTopic = '',
     aspectRatio = '16:9',
-    duration = '6s',
-    resolution = '720p'
+    duration = '10s',
+    resolution = '1080p',
+    fullCourseReturn = false,
+    teacherVoice = 'none',
+    teacherScript = '',
+    bgmMood = 'none',
+    sceneRole = 'single',
+    contentCategory = '',
+    sceneBible = null,
+    skipAudioMix = false
   } = req.body || {};
 
-  const parsedImg = referenceImage ? extractBase64Data(referenceImage) : null;
-  if (!parsedImg && !String(prompt).trim()) {
+  // Seamless last-frame visual continuity chaining when generating Storyboard Scene 2..6 after Scene N-1
+  let anchorImg = referenceImage ? extractBase64Data(referenceImage) : null;
+  let isContinuationFromPrevScene = false;
+  const cleanPrevJobId = String(continueFromJobId || '').trim();
+  if (cleanPrevJobId) {
+    const prevJob = hocLieuVideoJobs.get(cleanPrevJobId);
+    const prevBuf = prevJob?.rawVideoBuffer || prevJob?.videoBuffer;
+    if (prevJob && prevJob.status === 'completed' && prevBuf) {
+      const extractedFrame = await extractLastFrameFromVideoBuffer(prevBuf);
+      if (extractedFrame) {
+        anchorImg = extractedFrame;
+        isContinuationFromPrevScene = true;
+      }
+    }
+  }
+
+  if (!anchorImg && !String(prompt).trim()) {
     return res.status(400).json({
       error: 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC để tạo video.'
     });
   }
 
-  const safeRatio = aspectRatio === '9:16' ? '9:16' : '16:9';
-  const allowedDurations = new Set(['5s', '6s', '8s', '10s']);
-  const safeDuration = allowedDurations.has(String(duration)) ? String(duration) : '6s';
-  const safeResolution = resolution === '1080p' ? '1080p' : '720p';
+  const safeRatio: '16:9' | '9:16' = aspectRatio === '9:16' ? '9:16' : '16:9';
+  const turnPlan = resolveOmniTurnPlan(String(duration || '10s'));
+  const requestedTotalSec = turnPlan.reduce((sum, d) => sum + parseInt(d, 10), 0);
+  const safeResolution: VideoResolutionOption =
+    resolution === '4k' ? '4k' : resolution === '1080p' ? '1080p' : '720p';
+  const includeFullCourseReturn = Boolean(fullCourseReturn);
+  const safeVoice: TeacherVoiceGender =
+    !skipAudioMix && (teacherVoice === 'male' || teacherVoice === 'female') ? teacherVoice : 'none';
+  const safeBgm: PeBgmMood =
+    !skipAudioMix && (bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport')
+      ? bgmMood
+      : 'none';
+  const allowedSceneRoles = new Set<VideoSceneRole>([
+    'single',
+    'slow_breakdown',
+    'realtime_flow',
+    'game_setup',
+    'game_action',
+    'game_finish',
+    'intro_ready',
+    'main_technique',
+    'return_finish'
+  ]);
+  const safeSceneRole: VideoSceneRole = allowedSceneRoles.has(sceneRole as VideoSceneRole)
+    ? (sceneRole as VideoSceneRole)
+    : 'single';
+  const cleanTeacherScript = String(teacherScript || '').trim().slice(0, 900);
+
+  const resolvedCategory: PeContentCategory = detectPeContentCategory(
+    String(sportTopic || ''),
+    String(prompt || ''),
+    contentCategory === 'game' || contentCategory === 'technique' ? contentCategory : undefined
+  );
+
+  const parsedBible: PeSceneBible | null =
+    sceneBible && typeof sceneBible === 'object'
+      ? {
+          contentCategory:
+            sceneBible.contentCategory === 'game' || sceneBible.contentCategory === 'technique'
+              ? sceneBible.contentCategory
+              : resolvedCategory,
+          settingDescription: String(sceneBible.settingDescription || '').trim(),
+          allowedEquipment: Array.isArray(sceneBible.allowedEquipment)
+            ? sceneBible.allowedEquipment.map((x: any) => String(x || '').trim()).filter(Boolean)
+            : [],
+          forbiddenElements: Array.isArray(sceneBible.forbiddenElements)
+            ? sceneBible.forbiddenElements.map((x: any) => String(x || '').trim()).filter(Boolean)
+            : [],
+          charactersAndFormation: String(sceneBible.charactersAndFormation || '').trim(),
+          physicsAndTempo: String(sceneBible.physicsAndTempo || '').trim()
+        }
+      : null;
 
   const subjectDesc = getEducationLevelPeContext(String(educationLevel));
-  const motionInstructions: Record<string, string> = {
-    standard_demo:
-      'Smooth, steady, full-body Physical Education instructional demonstration at clear teaching pace, locked tripod camera so students can observe footwork, torso posture, and arm trajectory clearly, bright daylight Vietnamese school sports yard, crisp biomechanics.',
-    slow_motion:
-      'Educational slow-motion technique analysis video of the exact Physical Education movement, crisp sharp detail of joint angles, foot placement, and balance transition, stable fixed camera, clean bright school gymnasium background.',
-    school_practice:
-      'Authentic lively Vietnamese school Physical Education class demonstration on a sunlit marked sports court, clear full-body framing of the instructor/student executing the exact technique cleanly from start to finish, natural realistic motion.',
-    front_side_clear:
-      'Clean studio-lit instructional sports demonstration with clear unobstructed full-body framing, smooth controlled athletic rhythm, exact technical execution matching the reference pose, zero sudden camera cuts, no distorted limbs.'
-  };
+  const fullVideoPrompt = buildStrictPeVideoPrompt({
+    hasReferenceImage: Boolean(anchorImg),
+    isContinuationFromPrevScene,
+    subjectDesc,
+    sportTopic: String(sportTopic || '').trim(),
+    userInstructions: String(prompt).trim(),
+    motionPreset: String(motionPreset || 'standard_demo'),
+    safeRatio,
+    fullCourseReturn: includeFullCourseReturn,
+    sceneRole: safeSceneRole,
+    contentCategory: resolvedCategory,
+    sceneBible: parsedBible,
+    willMixTeacherAudio: safeVoice !== 'none' || safeBgm !== 'none' || Boolean(skipAudioMix)
+  });
 
-  const selectedMotion = motionInstructions[String(motionPreset)] || motionInstructions.standard_demo;
-  const userInstructions = String(prompt).trim();
-
-  const fullVideoPrompt = [
-    parsedImg
-      ? 'Animate this exact reference Physical Education (GDTC) posture smoothly into a clear, realistic educational demonstration video. Keep the character appearance, uniform, equipment, and initial pose faithful to the reference image.'
-      : 'Create a realistic, clear Vietnamese Physical Education (GDTC) instructional demonstration video.',
-    `Subject: ${subjectDesc}.`,
-    sportTopic ? `Sport / PE topic: ${sportTopic}.` : '',
-    userInstructions ? `Movement sequence to demonstrate: ${userInstructions}.` : '',
-    `Cinematography & motion quality: ${selectedMotion}`
-  ]
-    .filter(Boolean)
-    .join('\n');
-
+  const resBadge = safeResolution === '4k' ? '4K Ultra HD' : safeResolution === '1080p' ? '1080p Full HD' : '720p HD';
   const jobId = `hlv_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const job: HocLieuVideoJob = {
     id: jobId,
     status: 'running',
     createdAt: Date.now(),
+    resolution: safeResolution,
+    aspectRatio: safeRatio,
+    teacherVoice: safeVoice,
+    bgmMood: safeBgm,
+    educationLevel: String(educationLevel || 'primary'),
+    teacherScript: cleanTeacherScript,
+    progressLabel:
+      turnPlan.length > 1
+        ? `Đang dựng video ${resBadge} (${requestedTotalSec}s nối dài tự động — Lượt 1/${turnPlan.length}: ${turnPlan[0]})...`
+        : isContinuationFromPrevScene
+          ? `Đang nối tiếp liền mạch ${resBadge} (${turnPlan[0]}) từ khung hình cuối cảnh trước...`
+          : resolvedCategory === 'game'
+            ? `Đang dựng cảnh Trò chơi vận động ${resBadge} (${turnPlan[0]}) chuẩn SGV...`
+            : `Đang dựng video thị phạm ${resBadge} (${turnPlan[0]}) chuẩn kỹ thuật SGV...`,
     model: 'gemini-omni-1.2-flash'
   };
   hocLieuVideoJobs.set(jobId, job);
@@ -8809,12 +9366,12 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
   // Fire-and-forget server-side execution so client polls cleanly without proxy timeouts
   (async () => {
     try {
-      const inputPayload: any = parsedImg
+      const inputPayload: any = anchorImg
         ? [
             {
               type: 'image',
-              mime_type: parsedImg.mimeType,
-              data: parsedImg.data
+              mime_type: anchorImg.mimeType,
+              data: anchorImg.data
             },
             {
               type: 'text',
@@ -8823,45 +9380,140 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
           ]
         : fullVideoPrompt;
 
-      const interaction = await client.interactions.create(
+      // Turn 1: Always set store: true to enable native multi-turn Video Extension (up to 30s)
+      const firstInteraction = await createOmniVideoInteractionWithRetry(
+        client,
         {
           model: 'gemini-omni-1.2-flash',
           input: inputPayload,
           background: false,
-          store: false,
+          store: true,
           stream: false,
           response_format: {
             type: 'video',
             aspect_ratio: safeRatio,
-            duration: safeDuration,
+            duration: turnPlan[0],
             resolution: safeResolution
           }
-        } as any,
-        { timeout: 300000 }
+        },
+        (label) => {
+          job.progressLabel = label;
+        },
+        `Đang tiếp tục dựng video ${resBadge} (${turnPlan[0]})...`
       );
 
-      const videoPart = (interaction as any)?.output_video;
-      if (videoPart?.data) {
-        job.videoBuffer = Buffer.from(videoPart.data, 'base64');
-        job.mimeType = videoPart.mime_type || 'video/mp4';
-        job.status = 'completed';
-        job.completedAt = Date.now();
-      } else if (videoPart?.uri) {
-        const fetched = await fetch(videoPart.uri);
-        if (!fetched.ok) {
-          throw new Error(`Không tải được luồng video từ máy chủ AI (HTTP ${fetched.status}).`);
+      let currentInteractionId = String(firstInteraction?.id || '').trim();
+      const firstMedia = await downloadOmniVideoBuffer(firstInteraction, apiKey);
+      let rawVideoBuffer = firstMedia.buffer;
+      let latestMimeType = firstMedia.mimeType;
+
+      // Auto multi-turn native Video Extension for 20s / 25s / 30s single-shot production videos
+      for (let turnIdx = 1; turnIdx < turnPlan.length; turnIdx++) {
+        if (!currentInteractionId) break;
+        const extDur = turnPlan[turnIdx];
+        const isLastTurn = turnIdx === turnPlan.length - 1;
+        job.progressLabel = `Đang nối dài mượt thêm +${extDur} chuẩn ${resBadge} (Lượt ${turnIdx + 1}/${turnPlan.length})...`;
+        await new Promise((r) => setTimeout(r, 4000));
+
+        const continuationInstruction = [
+          'SEAMLESS CONTINUOUS VIDEO EXTENSION — DO NOT CUT, DO NOT CHANGE CAMERA ANGLE, DO NOT CHANGE COURT OR STUDENTS.',
+          'Continue smoothly from the exact final frame and motion momentum of the previous video on the exact same Vietnamese schoolyard with the exact same students, uniforms, painted court lines, and SGV equipment whitelist.',
+          resolvedCategory === 'game'
+            ? isLastTurn
+              ? 'Continue the authentic fast-paced Vietnamese PE movement game smoothly until the current round cleanly finishes with the runner crossing back to the safe team line and teammates cheering in formation.'
+              : 'Continue the authentic fast-paced Vietnamese PE movement game smoothly with sharp reflexes, accurate real-world sprinting speed, and strict solid-body physics.'
+            : isLastTurn
+              ? 'Continue the textbook Vietnamese PE movement demonstration smoothly at natural full-speed rhythm and finish cleanly in the proper SGV ending posture / formation with zero hallucinated props.'
+              : 'Continue the textbook Vietnamese PE movement demonstration smoothly, transitioning naturally from careful form analysis into fluent continuous real-world rhythm on the exact same court.',
+          'STRICTLY MAINTAIN SOLID-BODY PHYSICS (zero clipping), ZERO hallucinated soccer goals or extra cones, ZERO text overlays, SILENT ambient audio (no AI speech or music).'
+        ].join('\n');
+
+        const nextInteraction = await createOmniVideoInteractionWithRetry(
+          client,
+          {
+            model: 'gemini-omni-1.2-flash',
+            previous_interaction_id: currentInteractionId,
+            input: continuationInstruction,
+            background: false,
+            store: true,
+            stream: false,
+            response_format: {
+              type: 'video',
+              aspect_ratio: safeRatio,
+              duration: extDur,
+              resolution: safeResolution
+            }
+          },
+          (label) => {
+            job.progressLabel = label;
+          },
+          `Đang hoàn thiện lượt nối dài ${turnIdx + 1}/${turnPlan.length} (+${extDur})...`
+        );
+
+        const nextMedia = await downloadOmniVideoBuffer(nextInteraction, apiKey);
+        job.progressLabel = `Đang ghép liền mạch lượt ${turnIdx + 1}/${turnPlan.length}...`;
+        rawVideoBuffer = await mergeOmniExtensionSegment(
+          rawVideoBuffer,
+          nextMedia.buffer,
+          safeResolution,
+          safeRatio
+        );
+        latestMimeType = nextMedia.mimeType || latestMimeType;
+        if (nextInteraction?.id) {
+          currentInteractionId = String(nextInteraction.id).trim();
         }
-        const arrBuf = await fetched.arrayBuffer();
-        job.videoBuffer = Buffer.from(arrBuf);
-        job.mimeType = videoPart.mime_type || 'video/mp4';
-        job.status = 'completed';
-        job.completedAt = Date.now();
-      } else {
-        throw new Error('Mô hình video không trả về dữ liệu MP4. Vui lòng thử lại với mô tả ngắn gọn hơn.');
       }
+
+      // Preserve clean raw clip so compose-video or extend-video can chain without double-watermarking
+      job.rawVideoBuffer = rawVideoBuffer;
+      job.interactionId = currentInteractionId || undefined;
+      const rawDurationSec = await probeBufferDurationSec(rawVideoBuffer, requestedTotalSec);
+      job.canExtend = Boolean(currentInteractionId) && rawDurationSec < 27;
+
+      if (safeVoice !== 'none' || safeBgm !== 'none') {
+        const mastered = await masterHocLieuVideoWithFfmpeg({
+          clips: [{ buffer: rawVideoBuffer, teacherScript: cleanTeacherScript }],
+          resolution: safeResolution,
+          aspectRatio: safeRatio,
+          teacherVoice: safeVoice,
+          bgmMood: safeBgm,
+          educationLevel: String(educationLevel || 'primary'),
+          applyWatermark: true,
+          watermarkPath: resolveWatermarkPngPath(),
+          v1betaClient: client,
+          defaultClient: getHocLieuAiClient(),
+          onProgress: (label) => {
+            job.progressLabel = label;
+          }
+        });
+        job.videoBuffer = mastered.buffer;
+        job.watermarked = mastered.watermarked;
+        job.hasVoiceover = mastered.hasVoiceover;
+        job.hasBgm = mastered.hasBgm;
+        job.durationSec = mastered.durationSec;
+        job.sceneCount = 1;
+      } else {
+        job.progressLabel = `Đang gắn logo bản quyền PE SmartPlan (${resBadge})...`;
+        const stamped = await burnSmartPlanVideoWatermark(rawVideoBuffer);
+        job.videoBuffer = stamped.buffer;
+        job.watermarked = stamped.watermarked;
+        job.hasVoiceover = false;
+        job.hasBgm = false;
+        job.durationSec = Math.round(rawDurationSec);
+        job.sceneCount = 1;
+      }
+
+      job.mimeType = latestMimeType;
+      job.status = 'completed';
+      job.progressLabel = 'Hoàn tất!';
+      job.completedAt = Date.now();
     } catch (err: any) {
-      console.error(`[hoc-lieu/generate-video:${jobId}] error:`, err?.message || err);
       const formatted = formatGeminiErrorForClient(err);
+      if (formatted.status === 429) {
+        console.warn(`[hoc-lieu/generate-video:${jobId}] rate/quota limited:`, err?.message || err);
+      } else {
+        console.error(`[hoc-lieu/generate-video:${jobId}] error:`, err?.message || err);
+      }
       job.status = 'failed';
       job.error = formatted.message;
       job.completedAt = Date.now();
@@ -8872,8 +9524,331 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     success: true,
     jobId,
     status: 'running',
+    resolution: safeResolution,
+    requestedDurationSec: requestedTotalSec,
     model: 'gemini-omni-1.2-flash'
   });
+});
+
+app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
+  const videoCtx = getHocLieuVideoAiClient();
+  if (!videoCtx) {
+    return res.status(503).json({
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.'
+    });
+  }
+  const { client, apiKey } = videoCtx;
+  cleanupExpiredHocLieuVideoJobs();
+
+  const {
+    sourceJobId = '',
+    extendDuration = '10s',
+    continuationPrompt = '',
+    teacherScript = '',
+    teacherVoice,
+    bgmMood,
+    educationLevel
+  } = req.body || {};
+
+  const cleanSourceId = String(sourceJobId || '').trim();
+  const sourceJob = hocLieuVideoJobs.get(cleanSourceId);
+  if (!sourceJob || sourceJob.status !== 'completed' || !sourceJob.rawVideoBuffer) {
+    return res.status(404).json({
+      error: 'Không tìm thấy video gốc hoặc phiên lưu tạm đã hết hạn. Vui lòng tạo video mới.'
+    });
+  }
+  if (!sourceJob.interactionId) {
+    return res.status(400).json({
+      error: 'Video này không hỗ trợ nối dài trực tiếp (ví dụ video ghép đa cảnh). Hãy dùng tính năng Ghép phân cảnh để thêm cảnh mới.'
+    });
+  }
+
+  const currentDur = await probeBufferDurationSec(sourceJob.rawVideoBuffer, sourceJob.durationSec || 10);
+  if (currentDur >= 28) {
+    return res.status(400).json({
+      error: 'Video đã đạt độ dài tối đa 30 giây của chế độ nối dài liền mạch. Thầy/cô có thể dùng chế độ Ghép phân cảnh để tạo bài giảng dài 60–90 giây.'
+    });
+  }
+
+  const allowedExtDurs = new Set(['5s', '6s', '8s', '10s']);
+  const safeExtDur = allowedExtDurs.has(String(extendDuration)) ? String(extendDuration) : '10s';
+  const safeResolution: VideoResolutionOption = sourceJob.resolution || '1080p';
+  const safeRatio: '16:9' | '9:16' = sourceJob.aspectRatio || '16:9';
+  const safeVoice: TeacherVoiceGender =
+    teacherVoice === 'male' || teacherVoice === 'female' || teacherVoice === 'none'
+      ? teacherVoice
+      : sourceJob.teacherVoice || 'none';
+  const safeBgm: PeBgmMood =
+    bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport' || bgmMood === 'none'
+      ? bgmMood
+      : sourceJob.bgmMood || 'none';
+  const safeEduLevel = String(educationLevel || sourceJob.educationLevel || 'primary');
+  const combinedTeacherScript = [
+    String(sourceJob.teacherScript || '').trim(),
+    String(teacherScript || '').trim()
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 1100);
+
+  const jobId = `hlv_ext_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const job: HocLieuVideoJob = {
+    id: jobId,
+    status: 'running',
+    createdAt: Date.now(),
+    resolution: safeResolution,
+    aspectRatio: safeRatio,
+    teacherVoice: safeVoice,
+    bgmMood: safeBgm,
+    educationLevel: safeEduLevel,
+    teacherScript: combinedTeacherScript,
+    progressLabel: `Đang nối dài liền mạch thêm +${safeExtDur} (${safeResolution.toUpperCase()})...`,
+    model: 'gemini-omni-1.2-flash'
+  };
+  hocLieuVideoJobs.set(jobId, job);
+
+  (async () => {
+    try {
+      const userExtra = String(continuationPrompt || '').trim();
+      const extPrompt = [
+        'SEAMLESS CONTINUOUS VIDEO EXTENSION FROM PREVIOUS INTERACTION — ZERO CAMERA CUTS, EXACT SAME SCHOOLYARD, STUDENTS, UNIFORMS, AND PAINTED LINES.',
+        userExtra
+          ? `Next continuous action (strictly consistent with SGV physical education): ${userExtra}`
+          : 'Continue the Physical Education exercise / movement game smoothly and naturally on the exact same marked schoolyard until a clean, authoritative SGV finish posture.',
+        'Maintain 100% solid-body physics (no clipping), keep ONLY existing court equipment (no hallucinated goals or extra cones), no text overlays, silent background audio.'
+      ].join('\n');
+
+      const nextInteraction = await createOmniVideoInteractionWithRetry(
+        client,
+        {
+          model: 'gemini-omni-1.2-flash',
+          previous_interaction_id: sourceJob.interactionId,
+          input: extPrompt,
+          background: false,
+          store: true,
+          stream: false,
+          response_format: {
+            type: 'video',
+            aspect_ratio: safeRatio,
+            duration: safeExtDur,
+            resolution: safeResolution
+          }
+        },
+        (label) => {
+          job.progressLabel = label;
+        },
+        `Đang hoàn thiện đoạn nối dài +${safeExtDur}...`
+      );
+
+      const nextMedia = await downloadOmniVideoBuffer(nextInteraction, apiKey);
+      job.progressLabel = 'Đang hợp nhất video nối dài liền mạch...';
+      const mergedRawBuffer = await mergeOmniExtensionSegment(
+        sourceJob.rawVideoBuffer!,
+        nextMedia.buffer,
+        safeResolution,
+        safeRatio
+      );
+
+      const newInteractionId = String(nextInteraction?.id || sourceJob.interactionId || '').trim();
+      const newRawDur = await probeBufferDurationSec(mergedRawBuffer, currentDur + parseInt(safeExtDur, 10));
+
+      job.rawVideoBuffer = mergedRawBuffer;
+      job.interactionId = newInteractionId || undefined;
+      job.canExtend = Boolean(newInteractionId) && newRawDur < 27;
+
+      if (safeVoice !== 'none' || safeBgm !== 'none') {
+        const mastered = await masterHocLieuVideoWithFfmpeg({
+          clips: [{ buffer: mergedRawBuffer, teacherScript: combinedTeacherScript }],
+          resolution: safeResolution,
+          aspectRatio: safeRatio,
+          teacherVoice: safeVoice,
+          bgmMood: safeBgm,
+          educationLevel: safeEduLevel,
+          applyWatermark: true,
+          watermarkPath: resolveWatermarkPngPath(),
+          v1betaClient: client,
+          defaultClient: getHocLieuAiClient(),
+          onProgress: (label) => {
+            job.progressLabel = label;
+          }
+        });
+        job.videoBuffer = mastered.buffer;
+        job.watermarked = mastered.watermarked;
+        job.hasVoiceover = mastered.hasVoiceover;
+        job.hasBgm = mastered.hasBgm;
+        job.durationSec = mastered.durationSec;
+        job.sceneCount = 1;
+      } else {
+        job.progressLabel = 'Đang gắn logo bản quyền PE SmartPlan...';
+        const stamped = await burnSmartPlanVideoWatermark(mergedRawBuffer);
+        job.videoBuffer = stamped.buffer;
+        job.watermarked = stamped.watermarked;
+        job.hasVoiceover = false;
+        job.hasBgm = false;
+        job.durationSec = Math.round(newRawDur);
+        job.sceneCount = 1;
+      }
+
+      job.mimeType = nextMedia.mimeType || 'video/mp4';
+      job.status = 'completed';
+      job.progressLabel = 'Đã nối dài video hoàn tất!';
+      job.completedAt = Date.now();
+    } catch (err: any) {
+      const formatted = formatGeminiErrorForClient(err);
+      if (formatted.status === 429) {
+        console.warn(`[hoc-lieu/extend-video:${jobId}] rate/quota limited:`, err?.message || err);
+      } else {
+        console.error(`[hoc-lieu/extend-video:${jobId}] error:`, err?.message || err);
+      }
+      job.status = 'failed';
+      job.error = formatted.message;
+      job.completedAt = Date.now();
+    }
+  })();
+
+  return res.status(202).json({
+    success: true,
+    jobId,
+    status: 'running',
+    resolution: safeResolution,
+    model: 'gemini-omni-1.2-flash'
+  });
+});
+
+app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
+  cleanupExpiredHocLieuVideoJobs();
+  const {
+    sceneJobIds = [],
+    sceneScripts = [],
+    teacherVoice = 'female',
+    bgmMood = 'upbeat_primary',
+    educationLevel = 'primary',
+    aspectRatio = '16:9',
+    resolution = '1080p'
+  } = req.body || {};
+
+  if (!Array.isArray(sceneJobIds) || sceneJobIds.length === 0) {
+    return res.status(400).json({ error: 'Vui lòng tạo ít nhất 1 phân cảnh video trước khi ghép.' });
+  }
+  if (sceneJobIds.length > 6) {
+    return res.status(400).json({ error: 'Tối đa 6 phân cảnh trong một video hoàn chỉnh.' });
+  }
+
+  const clips: Array<{ buffer: Buffer; teacherScript?: string }> = [];
+  for (let i = 0; i < sceneJobIds.length; i++) {
+    const sid = String(sceneJobIds[i] || '').trim();
+    const sJob = hocLieuVideoJobs.get(sid);
+    const buf = sJob?.rawVideoBuffer || sJob?.videoBuffer;
+    if (!sJob || sJob.status !== 'completed' || !buf) {
+      return res.status(404).json({
+        error: `Phân cảnh #${i + 1} chưa sẵn sàng hoặc đã hết hạn lưu tạm. Vui lòng tạo lại phân cảnh này.`
+      });
+    }
+    clips.push({
+      buffer: buf,
+      teacherScript: Array.isArray(sceneScripts) ? String(sceneScripts[i] || '').trim() : ''
+    });
+  }
+
+  const videoCtx = getHocLieuVideoAiClient();
+  const safeRatio: '16:9' | '9:16' = aspectRatio === '9:16' ? '9:16' : '16:9';
+  const safeResolution: VideoResolutionOption =
+    resolution === '4k' ? '4k' : resolution === '1080p' ? '1080p' : '720p';
+  const safeVoice: TeacherVoiceGender =
+    teacherVoice === 'male' || teacherVoice === 'female' ? teacherVoice : 'none';
+  const safeBgm: PeBgmMood =
+    bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport' ? bgmMood : 'none';
+
+  const jobId = `hlv_mix_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const job: HocLieuVideoJob = {
+    id: jobId,
+    status: 'running',
+    createdAt: Date.now(),
+    resolution: safeResolution,
+    aspectRatio: safeRatio,
+    sceneCount: clips.length,
+    progressLabel: `Đang chuẩn bị ghép ${clips.length} phân cảnh (${safeResolution.toUpperCase()})...`,
+    model: 'pe-smartplan-studio-composer'
+  };
+  hocLieuVideoJobs.set(jobId, job);
+
+  (async () => {
+    try {
+      const mastered = await masterHocLieuVideoWithFfmpeg({
+        clips,
+        resolution: safeResolution,
+        aspectRatio: safeRatio,
+        teacherVoice: safeVoice,
+        bgmMood: safeBgm,
+        educationLevel: String(educationLevel || 'primary'),
+        applyWatermark: true,
+        watermarkPath: resolveWatermarkPngPath(),
+        v1betaClient: videoCtx?.client || null,
+        defaultClient: getHocLieuAiClient(),
+        onProgress: (label) => {
+          job.progressLabel = label;
+        }
+      });
+
+      job.videoBuffer = mastered.buffer;
+      job.watermarked = mastered.watermarked;
+      job.hasVoiceover = mastered.hasVoiceover;
+      job.hasBgm = mastered.hasBgm;
+      job.durationSec = mastered.durationSec;
+      job.mimeType = 'video/mp4';
+      job.status = 'completed';
+      job.progressLabel = 'Hoàn tất video ghép!';
+      job.completedAt = Date.now();
+    } catch (err: any) {
+      console.error(`[hoc-lieu/compose-video:${jobId}] error:`, err?.message || err);
+      job.status = 'failed';
+      job.error = String(err?.message || 'Lỗi ghép video hoàn chỉnh.');
+      job.completedAt = Date.now();
+    }
+  })();
+
+  return res.status(202).json({
+    success: true,
+    jobId,
+    status: 'running',
+    resolution: safeResolution,
+    sceneCount: clips.length
+  });
+});
+
+app.post('/api/hoc-lieu/preview-voice', async (req: Request, res: Response) => {
+  const videoCtx = getHocLieuVideoAiClient();
+  if (!videoCtx) {
+    return res.status(503).json({
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ để tạo giọng đọc Giáo viên.'
+    });
+  }
+  try {
+    const { text = '', teacherVoice = 'female', educationLevel = 'primary' } = req.body || {};
+    const cleanText = String(text || '').trim().slice(0, 600);
+    if (!cleanText) {
+      return res.status(400).json({ error: 'Vui lòng nhập lời khẩu lệnh / hướng dẫn để nghe thử.' });
+    }
+    const voiceGender: 'male' | 'female' = teacherVoice === 'male' ? 'male' : 'female';
+    const wavBuf = await synthesizePeTeacherVoiceWav(
+      cleanText,
+      voiceGender,
+      String(educationLevel || 'primary'),
+      videoCtx.client
+    );
+    if (!wavBuf) {
+      return res.status(502).json({
+        error: 'Không thể tạo giọng đọc AI lúc này. Vui lòng thử lại sau vài giây.'
+      });
+    }
+    return res.json({
+      success: true,
+      audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`
+    });
+  } catch (err: any) {
+    const formatted = formatGeminiErrorForClient(err);
+    return res.status(formatted.status).json({ error: formatted.message });
+  }
 });
 
 app.get('/api/hoc-lieu/video-job/:jobId', (req: Request, res: Response) => {
@@ -8889,6 +9864,14 @@ app.get('/api/hoc-lieu/video-job/:jobId', (req: Request, res: Response) => {
       elapsedSec,
       model: job.model,
       mimeType: job.mimeType || 'video/mp4',
+      watermarked: Boolean(job.watermarked),
+      hasVoiceover: Boolean(job.hasVoiceover),
+      hasBgm: Boolean(job.hasBgm),
+      sceneCount: job.sceneCount || 1,
+      durationSec: job.durationSec,
+      resolution: job.resolution || '1080p',
+      canExtend: Boolean(job.canExtend),
+      progressLabel: job.progressLabel || 'Hoàn tất!',
       videoUrl: `/api/hoc-lieu/video-file/${job.id}`
     });
   }
@@ -8902,6 +9885,7 @@ app.get('/api/hoc-lieu/video-job/:jobId', (req: Request, res: Response) => {
   return res.json({
     status: 'running',
     elapsedSec,
+    progressLabel: job.progressLabel || 'Đang xử lý video thị phạm...',
     model: job.model
   });
 });
@@ -8919,6 +9903,7 @@ app.get('/api/hoc-lieu/video-file/:jobId', (req: Request, res: Response) => {
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Content-Type', mimeType);
   res.setHeader('Cache-Control', 'private, max-age=1800');
+  res.setHeader('X-SmartPlan-Watermarked', job.watermarked ? '1' : '0');
 
   if (range) {
     const match = /bytes=(\d+)-(\d*)/.exec(range);
@@ -9023,7 +10008,10 @@ app.get('/sitemap.xml', (req, res) => {
 
 // Setup Vite middleware in dev or static files in production
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const distIndex = path.resolve(__dirname, 'dist', 'index.html');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndex));
   const httpServer = http.createServer(app);
 
   if (!isProd) {

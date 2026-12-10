@@ -82,7 +82,8 @@ export default defineConfig(() => {
             },
             {
               urlPattern: ({ url }) =>
-                url.pathname.startsWith('/audio/intro-tts/') && url.pathname.endsWith('.wav'),
+                url.pathname.startsWith('/audio/intro-tts/') &&
+                (url.pathname.endsWith('.mp3') || url.pathname.endsWith('.wav')),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'smartplan-saved-audio-wav-cache',

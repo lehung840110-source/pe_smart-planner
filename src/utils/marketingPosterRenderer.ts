@@ -1983,41 +1983,64 @@ export function derivePosterDraftFromContent(params: {
   const contentLines = params.fanpageContent
     .split(/\n+/)
     .map((l) => l.replace(/^[\s\-•🔹✅⭐👉📌🔸✨💬☀️🌟]+/, '').trim())
-    .filter((l) => l.length >= 18 && l.length <= 150 && !l.startsWith('#'));
+    .filter((l) => l.length >= 16 && l.length <= 150 && !l.startsWith('#'));
 
-  const textLower = `${params.goal || ''} ${params.title} ${params.topic} ${params.fanpageContent}`.toLowerCase();
-  const goal = (params.goal || '').toLowerCase();
+  const goalLower = (params.goal || '').toLowerCase();
+  const titleTopicLower = `${params.title} ${params.topic}`.toLowerCase();
+  const textLower = `${goalLower} ${titleTopicLower} ${params.fanpageContent}`.toLowerCase();
 
-  // Strictly detect whether the post actually promotes/explains the app vs. teacher story/emotion/energy
-  const mentionsAppExplicitly =
-    goal === 'gioi_thieu_tinh_nang' ||
-    goal === 'tang_giao_an_tuan' ||
-    /pe smartplan|smartplan|giaoan2018|giao diện ứng dụng|mẹo truy cập|dùng thử ứng dụng|tải phần mềm|xuất file word|tự động gộp bảng|tặng mẫu giáo án/.test(
-      textLower
+  // Infer explicit pillar from either goal OR auto-plan bracket tag in topic (e.g. "[Kể chuyện nghề giáo · ...]")
+  const isStoryPillar =
+    goalLower === 'ke_chuyen_nghe' ||
+    goalLower === 'hoi_tham_tuong_tac' ||
+    /\[kể chuyện nghề|\[hỏi thăm|kể chuyện nghề|chuyện nghề gdtc|kỷ niệm sân trường|nắng gió sân trường|buổi sáng đứng giữa sân/.test(
+      titleTopicLower
     );
 
   const isEmpathyFatigue =
-    goal === 'kho_khan_met_moi' ||
-    /mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|khó khăn|đồng cảm|chạnh lòng/.test(textLower);
+    goalLower === 'kho_khan_met_moi' ||
+    /\[đồng cảm|mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|khó khăn|đồng cảm|chạnh lòng/.test(
+      titleTopicLower
+    ) ||
+    (!isStoryPillar &&
+      /mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|chạnh lòng/.test(textLower));
 
   const isPositiveEnergy =
-    goal === 'tich_cuc_truyen_cam_hung' ||
-    /năng lượng tích cực|cùng học cùng chơi|trò chơi khởi động|hào hứng|truyền lửa|vui vẻ|nụ cười|sáng sớm|nắng vàng/.test(
-      textLower
-    );
+    goalLower === 'tich_cuc_truyen_cam_hung' ||
+    /\[tích cực|năng lượng tích cực|cùng học cùng chơi|trò chơi khởi động|hào hứng|truyền lửa|nụ cười|sáng sớm|nắng vàng/.test(
+      titleTopicLower
+    ) ||
+    (!isStoryPillar &&
+      /năng lượng tích cực|cùng học cùng chơi|trò chơi khởi động|hào hứng|truyền lửa/.test(textLower));
 
   const isRainyTopic = /trời mưa|ngày mưa|trong lớp|nhà đa năng/.test(textLower);
 
   const isAiSolution =
-    goal === 'giai_phap_ai' ||
-    /ứng dụng ai|trí tuệ nhân tạo|giải pháp ai|công nghệ dạy học|giáo viên ảo/.test(textLower);
+    goalLower === 'giai_phap_ai' ||
+    goalLower === 'giai_phap_ngay_mua' ||
+    /\[giải pháp ứng dụng ai|\[xử lý tình huống trời mưa|ứng dụng ai|trí tuệ nhân tạo|giải pháp ai|công nghệ dạy học|giáo viên ảo/.test(
+      titleTopicLower
+    );
 
-  // 1) App Showcase ONLY when explicitly mentioning app / interface / access tips / giveaway
-  if (mentionsAppExplicitly && goal !== 'ke_chuyen_nghe' && goal !== 'kho_khan_met_moi' && goal !== 'tich_cuc_truyen_cam_hung') {
+  // Strictly detect whether the post is genuinely an App Showcase / Giveaway (NOT a human teacher story)
+  const isPureHumanStory = isStoryPillar || isEmpathyFatigue || isPositiveEnergy;
+  const isAppShowcaseGoal =
+    goalLower === 'gioi_thieu_tinh_nang' ||
+    goalLower === 'tang_giao_an_tuan' ||
+    /\[tặng mẫu|pe smartplan|smartplan|giaoan2018|giao diện ứng dụng|mẹo truy cập|dùng thử ứng dụng|tải phần mềm|tặng mẫu giáo án/.test(
+      titleTopicLower
+    );
+
+  const mentionsAppStronglyInBody =
+    !isPureHumanStory &&
+    /pe smartplan|smartplan 2\.0|giaoan2018|giao diện ứng dụng|mẹo truy cập|dùng thử miễn phí/.test(textLower);
+
+  // 1) App Showcase ONLY when the post is genuinely about the app / giveaway / interface tips (NEVER for story posts!)
+  if (isAppShowcaseGoal || mentionsAppStronglyInBody) {
     let visualMotif: PosterAppMotifId = 'lesson_table';
     if (isRainyTopic || /giáo viên ảo|tv/.test(textLower)) {
       visualMotif = 'rainy_day_tv';
-    } else if (/sơ đồ|đội hình/.test(textLower)) {
+    } else if (/sơ đồ|đội hình/.test(titleTopicLower)) {
       visualMotif = 'formation_diagram';
     } else if (/5 khối|35 tuần|1 phút|tốc độ/.test(textLower)) {
       visualMotif = 'multi_grade_rocket';
@@ -2044,7 +2067,7 @@ export function derivePosterDraftFromContent(params: {
   }
 
   // 2) Warm Quote Card for difficulties / fatigue / empathy
-  if (isEmpathyFatigue && goal !== 'tich_cuc_truyen_cam_hung') {
+  if (isEmpathyFatigue && goalLower !== 'tich_cuc_truyen_cam_hung') {
     const subheadline =
       contentLines[0]?.slice(0, 108) ||
       'Đằng sau tiếng còi vang trên sân là bao đêm thức khuya lặng lẽ vì từng trang giáo án.';

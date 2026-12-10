@@ -61,11 +61,13 @@ import {
   generateAutoWeeklyPlanWithAI,
   generateMarketingPackWithAI,
   getQuickTeacherGoldenSlots,
+  isTeacherGoldenHourVn,
   isValidFacebookGroupUrl,
   loadAdminMarketingPosts,
   loadAdminTeacherGroups,
   makeSafeDocId,
   normalizeFacebookGroupUrl,
+  pickNextAvailableTeacherGoldenSlot,
   publishToFacebookFanpage,
   sanitizeAttachLink,
   saveAdminMarketingPost,
@@ -211,6 +213,36 @@ function getGroupCooldownInfo(group: AdminTeacherGroup): {
   return { ready: false, daysLeft, label: `Chờ thêm ${daysLeft} ngày để tránh spam` };
 }
 
+function inferPostPillarGoal(post: Pick<AdminMarketingPost, 'topic' | 'title' | 'fanpageContent'>): string {
+  const head = `${post.topic || ''} ${post.title || ''}`.toLowerCase();
+  if (/\[kể chuyện nghề|kể chuyện nghề|chuyện nghề gdtc|nắng gió sân trường|sân trường nắng/.test(head)) {
+    return 'ke_chuyen_nghe';
+  }
+  if (/\[đồng cảm|mệt mỏi|vất vả|áp lực|khó khăn|thức khuya|khản tiếng/.test(head)) {
+    return 'kho_khan_met_moi';
+  }
+  if (/\[tích cực|năng lượng tích cực|cùng học cùng chơi|trò chơi khởi động|truyền cảm hứng/.test(head)) {
+    return 'tich_cuc_truyen_cam_hung';
+  }
+  if (/\[hỏi thăm|kết nối đồng nghiệp/.test(head)) {
+    return 'hoi_tham_tuong_tac';
+  }
+  if (/\[tặng mẫu|tặng mẫu giáo án|pe smartplan|smartplan/.test(head)) {
+    return 'tang_giao_an_tuan';
+  }
+  if (/\[xử lý tình huống trời mưa|\[giải pháp ứng dụng ai|ứng dụng ai|giáo viên ảo/.test(head)) {
+    return 'giai_phap_ai';
+  }
+  return '';
+}
+
+const PURE_STORY_GOALS = new Set([
+  'ke_chuyen_nghe',
+  'kho_khan_met_moi',
+  'tich_cuc_truyen_cam_hung',
+  'hoi_tham_tuong_tac',
+]);
+
 export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   isOpen,
   onClose,
@@ -255,7 +287,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [groupVariants, setGroupVariants] = useState<string[]>([]);
   const [activeVariantIdx, setActiveVariantIdx] = useState<number>(0);
   const [scheduleDatetime, setScheduleDatetime] = useState<string>(() =>
-    toDatetimeLocalValue(Date.now() + 2 * 60 * 60 * 1000)
+    toDatetimeLocalValue(getQuickTeacherGoldenSlots()[0].timestampMs)
   );
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
@@ -495,7 +527,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }
   }, [pendingApprovalPosts.length, onPendingCountChange]);
 
-  const goldenSlotOptions = useMemo(() => getQuickTeacherGoldenSlots(), [isOpen]);
+  const occupiedScheduledTimestamps = useMemo(
+    () =>
+      posts
+        .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0)
+        .map((p) => p.scheduledAtMs),
+    [posts]
+  );
+
+  const goldenSlotOptions = useMemo(
+    () => getQuickTeacherGoldenSlots(occupiedScheduledTimestamps),
+    [isOpen, occupiedScheduledTimestamps]
+  );
 
   const quickTopics = useMemo(
     () => [
@@ -699,13 +742,25 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }
 
     let scheduledAtMs = 0;
+    let scheduleAutoAdjustedNote = '';
     if (mode === 'fb_scheduled') {
       const parsedMs = new Date(scheduleDatetime).getTime();
       if (!Number.isFinite(parsedMs) || parsedMs <= Date.now() + 11 * 60 * 1000) {
         notify('error', 'Giờ hẹn đăng tự động trên Facebook phải sau thời điểm hiện tại ít nhất 11 phút.');
         return;
       }
-      scheduledAtMs = parsedMs;
+      const existingScheduledOnly = posts
+        .filter((p) => p.status === 'scheduled' && p.scheduledAtMs > 0 && p.id !== (targetPost?.id || editingPostId))
+        .map((p) => p.scheduledAtMs);
+      const picked = pickNextAvailableTeacherGoldenSlot(existingScheduledOnly, parsedMs, {
+        minGapHours: 18,
+        enforceGoldenWindow: true,
+      });
+      scheduledAtMs = picked.timestampMs;
+      if (picked.adjusted) {
+        setScheduleDatetime(toDatetimeLocalValue(scheduledAtMs));
+        scheduleAutoAdjustedNote = ` (${picked.reason} → ${formatViDateTime(scheduledAtMs)})`;
+      }
     }
 
     setIsPublishingFb(true);
@@ -782,7 +837,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       if (res.mode === 'fb_scheduled') {
         notify(
           'success',
-          `Đã hẹn giờ đăng tự động${mediaLabel} trực tiếp trên Fanpage Facebook (${formatViDateTime(res.scheduledAtMs)})! Facebook sẽ tự đăng đúng giờ ngay cả khi tắt máy.`
+          `Đã hẹn giờ đăng tự động${mediaLabel} trực tiếp trên Fanpage Facebook (${formatViDateTime(res.scheduledAtMs)})${scheduleAutoAdjustedNote}! Facebook sẽ tự đăng đúng giờ ngay cả khi tắt máy.`
         );
       } else if (res.firstCommentPosted) {
         notify(
@@ -832,10 +887,15 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       return;
     }
     const parsedMs = new Date(scheduleDatetime).getTime();
-    const safeScheduledMs =
-      Number.isFinite(parsedMs) && parsedMs > Date.now() + 15 * 60 * 1000
-        ? parsedMs
-        : goldenSlotOptions[0]?.timestampMs || Date.now() + 2 * 60 * 60 * 1000;
+    const occupiedForQueue = posts
+      .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0 && p.id !== editingPostId)
+      .map((p) => p.scheduledAtMs);
+    const picked = pickNextAvailableTeacherGoldenSlot(occupiedForQueue, Number.isFinite(parsedMs) ? parsedMs : undefined, {
+      minGapHours: 18,
+      enforceGoldenWindow: true,
+    });
+    const safeScheduledMs = picked.timestampMs;
+    setScheduleDatetime(toDatetimeLocalValue(safeScheduledMs));
 
     const saved = await handleSavePostToLibrary({
       status: 'pending_approval',
@@ -846,7 +906,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setActiveTab('calendar');
       notify(
         'success',
-        `Đã đưa bài "${saved.title}" vào Hàng chờ duyệt cho khung giờ ${formatViDateTime(safeScheduledMs)}. Hãy kiểm tra và bấm Duyệt để lên lịch tự động trên Facebook!`
+        `Đã đưa bài "${saved.title}" vào Hàng chờ duyệt cho khung giờ vàng ${formatViDateTime(safeScheduledMs)}${picked.adjusted ? ` (${picked.reason})` : ''}. Hãy kiểm tra và bấm Duyệt để lên lịch tự động trên Facebook!`
       );
     }
   };
@@ -855,18 +915,30 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     setIsAutoPlanning(true);
     setStatusMessage(null);
     try {
+      const existingOccupied = posts
+        .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0)
+        .map((p) => p.scheduledAtMs);
+
       const items = await generateAutoWeeklyPlanWithAI(
         {
           count: autoPlanCount,
           educationLevel,
           week,
           attachLink: sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app',
+          occupiedTimestampsMs: existingOccupied,
         },
         authToken
       );
 
+      const reservedTracker = [...existingOccupied];
       const savedList: AdminMarketingPost[] = [];
       for (const item of items) {
+        const picked = pickNextAvailableTeacherGoldenSlot(reservedTracker, item.scheduledAtMs, {
+          minGapHours: 18,
+          enforceGoldenWindow: true,
+        });
+        reservedTracker.push(picked.timestampMs);
+
         const docId = makeSafeDocId('mkt');
         const { post: saved } = await saveAdminMarketingPost(
           {
@@ -882,7 +954,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             firstCommentCta: item.firstCommentCta,
             groupVariants: item.groupVariants,
             attachLink: item.attachLink,
-            scheduledAtMs: item.scheduledAtMs,
+            scheduledAtMs: picked.timestampMs,
             status: 'pending_approval',
             fbPostId: '',
             fbPublishMode: 'none',
@@ -902,14 +974,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       if (browserNotifyGranted && typeof Notification !== 'undefined') {
         try {
           new Notification(`PE SmartPlan: Có ${savedList.length} bài mới chờ Admin duyệt!`, {
-            body: `Đã tự động xếp lịch đa chủ đề vào khung giờ vàng giáo viên. Mở ứng dụng để duyệt trước khi đăng tự động.`,
+            body: `Đã tự động xếp lịch đa chủ đề cách nhau 1 ngày/bài vào khung giờ vàng giáo viên. Mở ứng dụng để duyệt trước khi đăng tự động.`,
           });
         } catch {}
       }
 
       notify(
         'success',
-        `AI đã tự động soạn & xếp lịch ${savedList.length} bài đa chủ đề (kể chuyện nghề, đồng cảm mệt mỏi, giải pháp AI, năng lượng tích cực) vào khung giờ vàng giáo viên — tất cả đang CHỜ ADMIN DUYỆT trước khi gửi sang Facebook!`
+        `AI đã tự động soạn & xếp lịch ${savedList.length} bài ngắn gọn đa chủ đề, mỗi bài cách nhau ít nhất 18–24 giờ đúng khung giờ vàng giáo viên (06:45 / 11:50 / 20:00) — tất cả đang CHỜ ADMIN DUYỆT!`
       );
     } catch (err: any) {
       notify('error', String(err?.message || 'Không thể tự động lập lịch chiến dịch.'));
@@ -938,20 +1010,29 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }
   };
 
-  const handleApproveAndSchedulePost = async (post: AdminMarketingPost, silent = false): Promise<boolean> => {
+  const handleApproveAndSchedulePost = async (
+    post: AdminMarketingPost,
+    silent = false,
+    extraReservedMs: number[] = []
+  ): Promise<{ ok: boolean; scheduledAtMs?: number }> => {
     if (!hasAnyFbCredsReady) {
       notify('error', 'Chưa kết nối Fanpage Facebook. Vui lòng mở tab "Kết nối Fanpage (0đ)" trước khi duyệt hẹn giờ.');
       setActiveTab('connect');
-      return false;
+      return { ok: false };
     }
 
-    // Ensure scheduledAtMs is valid for Meta Graph API (>= 12 min and <= 29 days ahead)
-    let targetMs = post.scheduledAtMs;
-    const minValid = Date.now() + 12 * 60 * 1000;
-    const maxValid = Date.now() + 29 * 24 * 60 * 60 * 1000;
-    if (!targetMs || targetMs < minValid || targetMs > maxValid) {
-      targetMs = getQuickTeacherGoldenSlots()[0].timestampMs;
-    }
+    // Enforce Vietnam (UTC+7) teacher golden window & >= 18h spacing from all already-scheduled posts
+    const occupiedMs = [
+      ...posts
+        .filter((p) => p.status === 'scheduled' && p.scheduledAtMs > 0 && p.id !== post.id)
+        .map((p) => p.scheduledAtMs),
+      ...extraReservedMs,
+    ];
+    const slotPick = pickNextAvailableTeacherGoldenSlot(occupiedMs, post.scheduledAtMs, {
+      minGapHours: 18,
+      enforceGoldenWindow: true,
+    });
+    const targetMs = slotPick.timestampMs;
 
     setApprovingPostId(post.id);
     try {
@@ -962,18 +1043,52 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         7800
       );
 
-      // Automatically render crisp matching Poster PNG for this approved post
+      // Analyze the post story with AI first so every approved post gets an authentic, story-matched Poster
+      // (sunlit schoolyard / empathy card / positive energy / AI classroom — app showcase ONLY for app posts!)
       let autoPosterDataUrl = '';
       try {
-        const draftPoster = derivePosterDraftFromContent({
+        const inferredGoal = inferPostPillarGoal(post);
+        let posterConfig = derivePosterDraftFromContent({
           title: post.title,
           topic: post.topic,
           fanpageContent: post.fanpageContent,
           week: post.week,
           educationLevel: post.educationLevel,
+          goal: inferredGoal,
         });
+
+        try {
+          const analyzed = await analyzePostAndBuildPosterWithAI(
+            {
+              title: post.title,
+              topic: post.topic,
+              fanpageContent: post.fanpageContent,
+              goal: inferredGoal,
+              educationLevel: post.educationLevel,
+              week: post.week,
+            },
+            authToken
+          );
+          const aiPoster = analyzed?.poster;
+          // Guard: never let a pure teacher story get turned into an app_showcase poster
+          if (aiPoster && !(PURE_STORY_GOALS.has(inferredGoal) && aiPoster.layoutStyle === 'app_showcase')) {
+            posterConfig = {
+              layoutStyle: (aiPoster.layoutStyle || posterConfig.layoutStyle) as PosterLayoutStyleId,
+              badge: aiPoster.badge || posterConfig.badge,
+              headline: aiPoster.headline || posterConfig.headline,
+              subheadline: aiPoster.subheadline || posterConfig.subheadline,
+              highlights: aiPoster.highlights?.length ? aiPoster.highlights : posterConfig.highlights,
+              cta: aiPoster.cta || posterConfig.cta,
+              theme: (aiPoster.theme || posterConfig.theme) as PosterThemeId,
+              visualMotif: (aiPoster.visualMotif || posterConfig.visualMotif) as PosterMotifId,
+            };
+          }
+        } catch {
+          // Graceful fallback to improved pillar-aware heuristic posterConfig
+        }
+
         autoPosterDataUrl = await renderMarketingPosterDataUrl({
-          ...draftPoster,
+          ...posterConfig,
           aspectRatio: '4:5',
           brandName: 'PE SMARTPLAN 2.0',
           websiteLabel: post.attachLink || 'giaoan2018.vercel.app',
@@ -991,11 +1106,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         authToken
       );
 
+      const finalScheduledMs = res.scheduledAtMs || targetMs;
       const { post: saved } = await saveAdminMarketingPost(
         {
           ...post,
           status: 'scheduled',
-          scheduledAtMs: res.scheduledAtMs || targetMs,
+          scheduledAtMs: finalScheduledMs,
           fbPostId: res.fbPostId,
           fbPublishMode: 'fb_scheduled',
           lastError: '',
@@ -1006,15 +1122,15 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       if (!silent) {
         notify(
           'success',
-          `Admin đã duyệt & hẹn giờ tự động${res.hasPhoto ? ' (kèm Poster)' : ''} cho bài "${saved.title}" vào lúc ${formatViDateTime(saved.scheduledAtMs)}!`
+          `Admin đã duyệt & hẹn giờ tự động${res.hasPhoto ? ' (kèm ảnh đúng câu chuyện)' : ''} cho bài "${saved.title}" vào khung giờ vàng ${formatViDateTime(saved.scheduledAtMs)}${slotPick.adjusted ? ` (${slotPick.reason})` : ''}!`
         );
       }
-      return true;
+      return { ok: true, scheduledAtMs: finalScheduledMs };
     } catch (err: any) {
       if (!silent) {
         notify('error', `Không thể duyệt hẹn giờ bài "${post.title}": ${String(err?.message || '')}`);
       }
-      return false;
+      return { ok: false };
     } finally {
       setApprovingPostId(null);
     }
@@ -1029,16 +1145,20 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }
     let okCount = 0;
     const list = [...pendingApprovalPosts];
+    const batchReservedMs: number[] = [];
     for (let i = 0; i < list.length; i++) {
-      setBatchApprovalProgress(`Đang dựng Poster & hẹn giờ tự động bài ${i + 1}/${list.length}...`);
-      const ok = await handleApproveAndSchedulePost(list[i], true);
-      if (ok) okCount += 1;
+      setBatchApprovalProgress(`Đang phân tích câu chuyện, dựng ảnh phù hợp & hẹn khung giờ vàng bài ${i + 1}/${list.length}...`);
+      const res = await handleApproveAndSchedulePost(list[i], true, batchReservedMs);
+      if (res.ok) {
+        okCount += 1;
+        if (res.scheduledAtMs) batchReservedMs.push(res.scheduledAtMs);
+      }
     }
     setBatchApprovalProgress('');
     if (okCount === list.length) {
       notify(
         'success',
-        `Đã duyệt & hẹn giờ tự động thành công cả ${okCount} bài (kèm Poster chuyên nghiệp) lên Fanpage Facebook! Facebook sẽ tự đăng đúng khung giờ vàng kể cả khi bạn tắt máy.`
+        `Đã duyệt & hẹn giờ tự động thành công cả ${okCount} bài (kèm ảnh phân tích đúng câu chuyện, giãn cách ít nhất 18–24 giờ đúng khung giờ vàng giáo viên) lên Fanpage Facebook!`
       );
     } else {
       notify(
@@ -3369,6 +3489,11 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                                 {formatViDateTime(post.scheduledAtMs)}
                               </p>
                             )}
+                            {isPending && post.scheduledAtMs > 0 && !isTeacherGoldenHourVn(post.scheduledAtMs) && (
+                              <p className="text-[10px] font-bold text-rose-700">
+                                Ngoài giờ vàng · Khi duyệt sẽ tự dời về 06:45 / 11:50 / 20:00
+                              </p>
+                            )}
                             {post.status === 'published' && post.publishedAtMs > 0 && (
                               <p className="font-bold text-emerald-700">Đăng lúc: {formatViDateTime(post.publishedAtMs)}</p>
                             )}
@@ -3392,7 +3517,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                             ))}
                             <input
                               type="datetime-local"
-                              value={toDatetimeLocalValue(post.scheduledAtMs || Date.now() + 2 * 60 * 60 * 1000)}
+                              value={toDatetimeLocalValue(post.scheduledAtMs || goldenSlotOptions[0]?.timestampMs || Date.now() + 2 * 60 * 60 * 1000)}
                               onChange={(e) => {
                                 const ms = new Date(e.target.value).getTime();
                                 if (Number.isFinite(ms)) handleUpdatePendingPostSchedule(post, ms);

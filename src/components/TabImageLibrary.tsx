@@ -62,6 +62,7 @@ import {
   downloadHighQualityImage,
   downloadStandardLessonImage,
 } from '../utils/hocLieuImageDownload';
+import { applySmartPlanImageWatermark } from '../utils/smartPlanWatermark';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveImageUsageProvenance } from '../utils/imageProvenance';
 import { FormationStudioModal } from './FormationStudioModal';
@@ -652,13 +653,17 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   }, [showToast]);
 
   // High-quality lossless download (locked for trial/experience accounts)
-  const handleDownloadHighQuality = useCallback((img: SgkImageItem) => {
+  const handleDownloadHighQuality = useCallback(async (img: SgkImageItem) => {
     if (!canDownloadHighQuality) {
       setLockedDownloadItem(img);
       return;
     }
-    downloadHighQualityImage(img.imgUrl, img.title || 'anh_gdtc', 'HD');
-    showToast(`✨ Đã tải hình ảnh chất lượng cao "${img.title}"!`);
+    const alreadyStamped = Boolean(img.caption?.includes('© PE SmartPlan'));
+    const finalUrl = alreadyStamped
+      ? img.imgUrl
+      : await applySmartPlanImageWatermark(img.imgUrl);
+    downloadHighQualityImage(finalUrl, img.title || 'anh_gdtc', 'HD');
+    showToast(`✨ Đã tải hình ảnh chất lượng cao "${img.title}" kèm logo bản quyền PE SmartPlan!`);
   }, [canDownloadHighQuality, showToast]);
 
   // Batch move to another grade

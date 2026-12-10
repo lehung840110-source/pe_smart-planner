@@ -31,6 +31,13 @@ import {
   Check,
   Eye,
   Lock,
+  Volume2,
+  Music,
+  Plus,
+  ChevronUp,
+  ChevronDown,
+  Mic,
+  Scissors,
 } from 'lucide-react';
 import { GradeLevel, ImageCategory, SgkImageItem, SubFolderType } from '../types/gdtc';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
@@ -38,6 +45,10 @@ import {
   downloadHighQualityImage,
   downloadStandardLessonImage,
 } from '../utils/hocLieuImageDownload';
+import {
+  applySmartPlanImageWatermark,
+  downloadVideoWithWatermarkFallback,
+} from '../utils/smartPlanWatermark';
 import { HdDownloadLockedModal } from './HdDownloadLockedModal';
 import { FeatureLockedNoticeModal } from './FeatureLockedNoticeModal';
 import type { AppFeatureKey } from '../utils/featureAccess';
@@ -55,16 +66,61 @@ type VideoMotionPreset = 'standard_demo' | 'slow_motion' | 'school_practice' | '
 type ImageAspectRatio = '4:3' | '1:1' | '16:9' | '3:4' | '9:16';
 type ImageResolution = '1K' | '2K' | '4K';
 type VideoAspectRatio = '16:9' | '9:16';
-type VideoDuration = '5s' | '6s' | '8s' | '10s';
-type VideoResolution = '720p' | '1080p';
+type VideoDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s' | '20s' | '25s' | '30s';
+type SceneDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s';
+type VideoResolution = '720p' | '1080p' | '4k';
+type TeacherVoiceGender = 'female' | 'male' | 'none';
+type PeBgmMood = 'upbeat_primary' | 'energetic_sport' | 'none';
+type VideoWorkflowMode = 'single' | 'storyboard';
+type PeContentCategory = 'technique' | 'game';
+type VideoSceneRole =
+  | 'slow_breakdown'
+  | 'realtime_flow'
+  | 'game_setup'
+  | 'game_action'
+  | 'game_finish'
+  | 'intro_ready'
+  | 'main_technique'
+  | 'return_finish';
+
+interface PeSceneBible {
+  contentCategory: PeContentCategory;
+  settingDescription?: string;
+  allowedEquipment?: string[];
+  forbiddenElements?: string[];
+  charactersAndFormation?: string;
+  physicsAndTempo?: string;
+}
+
+interface StoryboardSceneTemplate {
+  title: string;
+  role: VideoSceneRole;
+  duration: SceneDuration;
+  visualPrompt: string;
+  teacherScript: string;
+}
+
+interface StoryboardSceneItem extends StoryboardSceneTemplate {
+  id: string;
+  status: 'idle' | 'generating' | 'completed' | 'failed';
+  jobId?: string;
+  videoUrl?: string;
+  elapsedSec?: number;
+  error?: string;
+}
 
 interface ReferenceAnalysisDetails {
+  contentCategory?: PeContentCategory;
   title: string;
   suggestedTopic?: string;
   postureAnalysis: string;
   keyTeachingPoints: string;
+  sgkTechnicalGuide?: string;
+  teacherCommandScript?: string;
   imagePrompt: string;
   videoPrompt: string;
+  sceneBible?: PeSceneBible;
+  storyboardScenes?: StoryboardSceneTemplate[];
   analyzedAt: number;
 }
 
@@ -83,6 +139,7 @@ interface GeneratedImageAsset {
   savedToLibrary?: boolean;
   savedAuto?: boolean;
   savedLibraryId?: string;
+  watermarked?: boolean;
   referenceImageUrl?: string | null;
   referenceLabel?: string;
   imagePrompt?: string;
@@ -100,6 +157,13 @@ interface GeneratedVideoAsset {
   aspectRatio: VideoAspectRatio;
   duration: VideoDuration;
   motionPreset: VideoMotionPreset;
+  watermarked?: boolean;
+  hasVoiceover?: boolean;
+  hasBgm?: boolean;
+  sceneCount?: number;
+  durationSec?: number;
+  canExtend?: boolean;
+  voiceLabel?: string;
   createdAt: number;
 }
 
@@ -237,6 +301,131 @@ const QUICK_SAMPLE_PROMPTS: Array<{
   },
 ];
 
+function detectPeContentCategoryClient(
+  sportTopic: string,
+  titleOrPrompt: string,
+  explicit?: PeContentCategory
+): PeContentCategory {
+  if (explicit === 'game' || explicit === 'technique') return explicit;
+  const combined = `${sportTopic || ''} ${titleOrPrompt || ''}`.toLowerCase();
+  if (
+    combined.includes('trò chơi') ||
+    combined.includes('tro choi') ||
+    combined.includes('cướp cờ') ||
+    combined.includes('cuop co') ||
+    combined.includes('mèo đuổi chuột') ||
+    combined.includes('nhảy ô') ||
+    combined.includes('tiếp sức') ||
+    combined.includes('kéo co') ||
+    combined.includes('ném bóng trúng đích')
+  ) {
+    return 'game';
+  }
+  return 'technique';
+}
+
+function syncTeacherPronounInText(text: string, voiceGender: TeacherVoiceGender): string {
+  if (!text || voiceGender === 'none') return text;
+  if (voiceGender === 'male') {
+    return text
+      .replace(/\bHôm nay cô\b/g, 'Hôm nay thầy')
+      .replace(/\bhôm nay cô\b/g, 'hôm nay thầy')
+      .replace(/\bCô hướng dẫn\b/g, 'Thầy hướng dẫn')
+      .replace(/\bcô hướng dẫn\b/g, 'thầy hướng dẫn')
+      .replace(/\btheo cô\b/g, 'theo thầy')
+      .replace(/\bnghe cô\b/g, 'nghe thầy');
+  }
+  return text
+    .replace(/\bHôm nay thầy\b/g, 'Hôm nay cô')
+    .replace(/\bhôm nay thầy\b/g, 'hôm nay cô')
+    .replace(/\bThầy hướng dẫn\b/g, 'Cô hướng dẫn')
+    .replace(/\bthầy hướng dẫn\b/g, 'cô hướng dẫn')
+    .replace(/\btheo thầy\b/g, 'theo cô')
+    .replace(/\bnghe thầy\b/g, 'nghe cô');
+}
+
+function buildDefaultTeacherScript(
+  title: string,
+  sportTopic: string,
+  voiceGender: TeacherVoiceGender,
+  category?: PeContentCategory
+): string {
+  const pronoun = voiceGender === 'male' ? 'thầy' : 'cô';
+  const name = title.trim() || sportTopic || 'bài tập thể dục';
+  const resolvedCat = detectPeContentCategoryClient(sportTopic, name, category);
+  if (resolvedCat === 'game') {
+    return `Các em chú ý! Hôm nay ${pronoun} tổ chức ${name}. Hai đội vào vị trí, sẵn sàng... Bắt đầu! Nhanh nhẹn, quan sát tốt và thi đấu đúng luật nhé!`;
+  }
+  return `Các em chú ý! Hôm nay ${pronoun} hướng dẫn ${name}. Vào vị trí... Bắt đầu! Lần một thực hiện chậm rõ từng nhịp, lần hai nối liền mạch nhịp nhàng chuẩn kỹ thuật.`;
+}
+
+function buildDefaultStoryboardScenes(
+  title: string,
+  sportTopic: string,
+  voiceGender: TeacherVoiceGender,
+  baseVideoPrompt = '',
+  explicitCategory?: PeContentCategory
+): StoryboardSceneItem[] {
+  const pronoun = voiceGender === 'male' ? 'thầy' : 'cô';
+  const name = title.trim() || sportTopic || 'bài tập GDTC';
+  const resolvedCat = detectPeContentCategoryClient(sportTopic, `${name} ${baseVideoPrompt}`, explicitCategory);
+  const detailHint = baseVideoPrompt.trim() ? ` ${baseVideoPrompt.trim()}` : '';
+  const ts = Date.now();
+
+  if (resolvedCat === 'game') {
+    return [
+      {
+        id: `sc_${ts}_1`,
+        title: 'Cảnh 1: Đội hình chuẩn bị & Hiệu lệnh bắt đầu',
+        role: 'game_setup',
+        duration: '5s',
+        visualPrompt: `Đúng bố trí sân chơi và đội hình theo Sách giáo viên cho ${name} trên sân trường thoáng sạch (chỉ vẽ đúng vạch kẻ và dụng cụ của trò chơi, không thêm khung thành hay cọc nấm thừa). Học sinh đứng sẵn sàng tư thế chuẩn bị, nghe hiệu lệnh liền lao người xuất phát nhanh nhẹn.`,
+        teacherScript: `Các em chú ý! Hôm nay ${pronoun} tổ chức ${name}. Hai đội vào vị trí... Bắt đầu!`,
+        status: 'idle',
+      },
+      {
+        id: `sc_${ts}_2`,
+        title: 'Cảnh 2: Diễn biến lượt chơi thực tế (Nhanh, chính xác)',
+        role: 'game_action',
+        duration: '8s',
+        visualPrompt: `Tiếp nối liền mạch trên cùng sân chơi và đội hình Cảnh 1: học sinh thi đấu ở TỐC ĐỘ THẬT nhanh nhẹn, phản xạ linh hoạt, chạy bứt tốc chính xác theo đúng luật chơi SGV của ${name} (tuyệt đối không đi bộ chậm rãi, không thêm vật cản lạ).${detailHint}`,
+        teacherScript: `Chạy nhanh, phản xạ linh hoạt, quan sát đối thủ và thực hiện thật chuẩn luật chơi nhé!`,
+        status: 'idle',
+      },
+      {
+        id: `sc_${ts}_3`,
+        title: 'Cảnh 3: Ghi điểm & Kết thúc lượt chơi đúng luật',
+        role: 'game_finish',
+        duration: '5s',
+        visualPrompt: `Tiếp nối trực tiếp trên cùng sân chơi và góc máy Cảnh 2: học sinh hoàn thành lượt chơi hợp lệ về vạch an toàn của đội mình, các bạn trong đội vỗ tay cổ vũ hào hứng (giữ nguyên sân, tuyệt đối không đổi bối cảnh hay thêm cọc nấm thừa).`,
+        teacherScript: `Xuất sắc! Ghi điểm hợp lệ, cả lớp vỗ tay khen ngợi hai đội nào!`,
+        status: 'idle',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: `sc_${ts}_1`,
+      title: 'Cảnh 1: Thị phạm chậm & Phân tích kỹ thuật chuẩn SGV',
+      role: 'slow_breakdown',
+      duration: '6s',
+      visualPrompt: `Học sinh thị phạm mẫu trên sân trường thoáng sạch (chỉ có đúng vạch kẻ và dụng cụ thuộc bài ${name}, không có khung thành hay đồ vật thừa). Từ tư thế chuẩn bị chuẩn SGV, học sinh thực hiện CHẬM RÃI, tách rõ từng pha kỹ thuật để học sinh quan sát rõ góc khớp và tư thế.${detailHint}`,
+      teacherScript: `Các em chú ý! ${pronoun === 'thầy' ? 'Thầy' : 'Cô'} hướng dẫn ${name}. Lần một, quan sát thật kỹ từng pha động tác chậm nhé!`,
+      status: 'idle',
+    },
+    {
+      id: `sc_${ts}_2`,
+      title: 'Cảnh 2: Thực hiện liền mạch nhịp nhàng (Tốc độ thực tế)',
+      role: 'realtime_flow',
+      duration: '8s',
+      visualPrompt: `Tiếp nối liền mạch trên CÙNG sân tập, học sinh và góc máy Cảnh 1: học sinh thực hiện lại toàn bộ kỹ thuật ${name} liền mạch, nhịp nhàng, dứt khoát đúng tốc độ và nhịp điệu thực tế ngoài sân tập rồi kết thúc cân bằng chuẩn SGV.`,
+      teacherScript: `Lần hai, cả lớp quan sát động tác nối liền mạch, nhịp nhàng đúng tốc độ thực tế... Tốt lắm!`,
+      status: 'idle',
+    },
+  ];
+}
+
 function parseGrade(val?: GradeLevel | number): GradeLevel {
   const n = Number(val);
   if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5) return n;
@@ -307,20 +496,53 @@ function sanitizeFilename(name: string): string {
   );
 }
 
-async function rasterizeSvgUrlIfNeeded(url: string): Promise<string> {
-  const lower = url.toLowerCase();
-  const isSvg = lower.startsWith('data:image/svg+xml') || lower.split('?')[0].endsWith('.svg');
-  if (!isSvg) {
-    return url.split('?')[0].startsWith('/assets/') ? url.split('?')[0] : url;
-  }
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Không đọc được dữ liệu hình ảnh trả về.'));
+    };
+    reader.onerror = () => reject(new Error('Lỗi đọc dữ liệu hình ảnh trên trình duyệt.'));
+    reader.readAsDataURL(blob);
+  });
+}
 
+async function parseJsonResponseSafely<T = any>(resp: Response): Promise<T> {
+  const rawText = await resp.text();
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    if (resp.status === 404) {
+      throw new Error(
+        'Máy chủ chưa có đường dẫn API Học Liệu GDTC (404). Hãy push bản cập nhật mới nhất lên Vercel rồi thử lại.'
+      );
+    }
+    if (resp.status === 413) {
+      throw new Error('Dung lượng ảnh gửi lên vượt quá giới hạn 4.5MB của Vercel. Vui lòng chọn ảnh nhẹ hơn.');
+    }
+    if (resp.status === 504 || resp.status === 502) {
+      throw new Error(
+        'Quá thời gian xử lý của máy chủ Vercel (60 giây). Hãy thử chọn độ phân giải 1K/2K hoặc bật Fluid Compute (tối đa 300 giây) trong cài đặt Vercel.'
+      );
+    }
+    const snippet = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+    throw new Error(snippet || `Máy chủ trả về phản hồi không hợp lệ (HTTP ${resp.status}).`);
+  }
+}
+
+async function rasterizeSvgUrlIfNeeded(url: string): Promise<string> {
+  const MAX_SIDE = 1440;
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const w = Math.max(img.naturalWidth || 800, 600);
-        const h = Math.max(img.naturalHeight || 600, 600);
+        const natW = img.naturalWidth || 800;
+        const natH = img.naturalHeight || 600;
+        const scale = Math.min(1, MAX_SIDE / Math.max(natW, natH));
+        const w = Math.max(1, Math.round(natW * scale));
+        const h = Math.max(1, Math.round(natH * scale));
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
@@ -332,7 +554,9 @@ async function rasterizeSvgUrlIfNeeded(url: string): Promise<string> {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/png'));
+        // Compact JPEG keeps every reference image (including 309 Kho SGK images & 10MB phone photos) well under Vercel's 4.5MB limit
+        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        resolve(compressed.length > 3_600_000 ? canvas.toDataURL('image/jpeg', 0.72) : compressed);
       } catch {
         resolve(url);
       }
@@ -473,8 +697,40 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('standard_demo');
   const [videoAspectRatio, setVideoAspectRatio] = useState<VideoAspectRatio>('16:9');
-  const [videoDuration, setVideoDuration] = useState<VideoDuration>('6s');
-  const [videoResolution, setVideoResolution] = useState<VideoResolution>('720p');
+  const [videoDuration, setVideoDuration] = useState<VideoDuration>('10s');
+  const [videoResolution, setVideoResolution] = useState<VideoResolution>('1080p');
+  const [videoFullCourseReturn, setVideoFullCourseReturn] = useState<boolean>(false);
+  const [videoContentCategory, setVideoContentCategory] = useState<PeContentCategory>('technique');
+  const [lockedSceneBible, setLockedSceneBible] = useState<PeSceneBible | null>(null);
+  const [chainSceneContinuity, setChainSceneContinuity] = useState<boolean>(true);
+  const [videoWorkflowMode, setVideoWorkflowMode] = useState<VideoWorkflowMode>('single');
+  const [teacherVoice, setTeacherVoice] = useState<TeacherVoiceGender>('female');
+  const [bgmMood, setBgmMood] = useState<PeBgmMood>('upbeat_primary');
+  const [teacherScript, setTeacherScript] = useState<string>('');
+  const [storyboardScenes, setStoryboardScenes] = useState<StoryboardSceneItem[]>(() =>
+    buildDefaultStoryboardScenes('', 'Bài thể dục', 'female', '', 'technique')
+  );
+  const [videoProgressLabel, setVideoProgressLabel] = useState<string>('');
+  const [isComposingStoryboard, setIsComposingStoryboard] = useState<boolean>(false);
+  const [isExtendingVideo, setIsExtendingVideo] = useState<boolean>(false);
+  const [extendPromptText, setExtendPromptText] = useState<string>('');
+  const [extendTeacherText, setExtendTeacherText] = useState<string>('');
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
+  const [isDownloadingVideo, setIsDownloadingVideo] = useState<boolean>(false);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const handleSelectTeacherVoice = (nextVoice: TeacherVoiceGender) => {
+    setTeacherVoice(nextVoice);
+    if (nextVoice === 'male' || nextVoice === 'female') {
+      setTeacherScript((prev) => syncTeacherPronounInText(prev, nextVoice));
+      setStoryboardScenes((prev) =>
+        prev.map((sc) => ({
+          ...sc,
+          teacherScript: syncTeacherPronounInText(sc.teacherScript, nextVoice),
+        }))
+      );
+    }
+  };
 
   const [isAnalyzingRef, setIsAnalyzingRef] = useState<boolean>(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState<boolean>(false);
@@ -504,6 +760,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     return () => {
       isMountedRef.current = false;
       stopVideoPolling();
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
     };
   }, [stopVideoPolling]);
 
@@ -741,7 +1001,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       folder: folderMeta.folder,
       category: folderMeta.category,
       imgUrl: asset.imageDataUrl,
-      caption: `${finalTitle} (Học liệu số GDTC AI · ${asset.resolution})${analysisSummary}`,
+      caption: `${finalTitle} (Học liệu số GDTC AI · ${asset.resolution} · © PE SmartPlan)${analysisSummary}`,
       selected: false,
       createdAt: now,
       updatedAt: Date.now(),
@@ -772,31 +1032,132 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           sportTopic,
         }),
       });
-      const data = await resp.json();
+      const data = await parseJsonResponseSafely(resp);
       if (!resp.ok || !data.success) {
         throw new Error(data.error || 'Không thể phân tích ảnh tham chiếu.');
       }
       if (!isMountedRef.current) return;
 
+      const detectedCategory = detectPeContentCategoryClient(
+        data.suggestedTopic || sportTopic,
+        `${data.title || aiTitle} ${data.postureAnalysis || ''}`,
+        data.contentCategory === 'game' || data.contentCategory === 'technique'
+          ? data.contentCategory
+          : undefined
+      );
+      const parsedBible: PeSceneBible | undefined =
+        data.sceneBible && typeof data.sceneBible === 'object'
+          ? {
+              contentCategory: detectedCategory,
+              settingDescription: String(data.sceneBible.settingDescription || '').trim(),
+              allowedEquipment: Array.isArray(data.sceneBible.allowedEquipment)
+                ? data.sceneBible.allowedEquipment
+                : [],
+              forbiddenElements: Array.isArray(data.sceneBible.forbiddenElements)
+                ? data.sceneBible.forbiddenElements
+                : [],
+              charactersAndFormation: String(data.sceneBible.charactersAndFormation || '').trim(),
+              physicsAndTempo: String(data.sceneBible.physicsAndTempo || '').trim(),
+            }
+          : undefined;
+
       const analysisObj: ReferenceAnalysisDetails = {
+        contentCategory: detectedCategory,
         title: data.title || aiTitle || 'Động tác GDTC',
         suggestedTopic: data.suggestedTopic || sportTopic,
         postureAnalysis: data.postureAnalysis || data.imagePrompt || '',
         keyTeachingPoints: data.keyTeachingPoints || '',
+        sgkTechnicalGuide: data.sgkTechnicalGuide || '',
+        teacherCommandScript: data.teacherCommandScript || '',
         imagePrompt: data.imagePrompt || '',
         videoPrompt: data.videoPrompt || '',
+        sceneBible: parsedBible,
+        storyboardScenes: Array.isArray(data.storyboardScenes) ? data.storyboardScenes : [],
         analyzedAt: Date.now(),
       };
 
       setCurrentAnalysis(analysisObj);
+      setVideoContentCategory(detectedCategory);
+      setLockedSceneBible(parsedBible || null);
       if (data.title) setAiTitle(data.title);
       if (data.suggestedTopic && SPORT_TOPICS.includes(data.suggestedTopic)) {
         setSportTopic(data.suggestedTopic);
       }
       if (data.imagePrompt) setImagePrompt(data.imagePrompt);
       if (data.videoPrompt) setVideoPrompt(data.videoPrompt);
+      const resolvedScript = syncTeacherPronounInText(
+        data.teacherCommandScript ||
+          buildDefaultTeacherScript(
+            data.title || aiTitle,
+            data.suggestedTopic || sportTopic,
+            teacherVoice,
+            detectedCategory
+          ),
+        teacherVoice
+      );
+      setTeacherScript(resolvedScript);
+
+      if (Array.isArray(data.storyboardScenes) && data.storyboardScenes.length > 0) {
+        const ts = Date.now();
+        const validRoles = new Set<VideoSceneRole>([
+          'slow_breakdown',
+          'realtime_flow',
+          'game_setup',
+          'game_action',
+          'game_finish',
+          'intro_ready',
+          'main_technique',
+          'return_finish',
+        ]);
+        setStoryboardScenes(
+          data.storyboardScenes.map((sc: any, idx: number) => ({
+            id: `sc_${ts}_${idx + 1}`,
+            title: sc.title || `Phân cảnh ${idx + 1}`,
+            role: validRoles.has(sc.role)
+              ? sc.role
+              : detectedCategory === 'game'
+                ? idx === 0
+                  ? 'game_setup'
+                  : idx === 1
+                    ? 'game_action'
+                    : 'game_finish'
+                : idx === 0
+                  ? 'slow_breakdown'
+                  : 'realtime_flow',
+            duration:
+              sc.duration === '5s' ||
+              sc.duration === '6s' ||
+              sc.duration === '8s' ||
+              sc.duration === '10s' ||
+              sc.duration === '12s' ||
+              sc.duration === '15s'
+                ? sc.duration
+                : idx === 1
+                  ? '10s'
+                  : '8s',
+            visualPrompt: sc.visualPrompt || '',
+            teacherScript: syncTeacherPronounInText(sc.teacherScript || '', teacherVoice),
+            status: 'idle',
+          }))
+        );
+      } else {
+        setStoryboardScenes(
+          buildDefaultStoryboardScenes(
+            data.title || aiTitle,
+            data.suggestedTopic || sportTopic,
+            teacherVoice,
+            data.videoPrompt || '',
+            detectedCategory
+          )
+        );
+      }
+
       setStageView('detail');
-      showToast?.('AI đã hoàn tất phân tích chi tiết động tác & điền sẵn mô tả GDTC!');
+      showToast?.(
+        detectedCategory === 'game'
+          ? 'AI đã nhận diện TRÒ CHƠI VẬN ĐỘNG chuẩn SGV, khóa bối cảnh & lập sẵn phân cảnh tốc độ thật!'
+          : 'AI đã phân tích KỸ THUẬT chuẩn SGV (Chậm phân tích → Liền mạch thực tế) & khóa danh mục dụng cụ!'
+      );
     } catch (err: any) {
       if (!isMountedRef.current) return;
       setAiError(err?.message || 'Lỗi khi phân tích ảnh tham chiếu.');
@@ -828,13 +1189,31 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           imageSize: imageResolution,
         }),
       });
-      const data = await resp.json();
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      let data: any;
+      if (resp.ok && (contentType.startsWith('image/') || resp.headers.get('x-hoclieu-binary') === '1')) {
+        const imgBlob = await resp.blob();
+        const imageDataUrl = await blobToDataUrl(imgBlob);
+        data = {
+          success: true,
+          imageDataUrl,
+          resolution: resp.headers.get('x-hoclieu-resolution') || imageResolution,
+          aspectRatio: resp.headers.get('x-hoclieu-aspectratio') || imageAspectRatio,
+          model: resp.headers.get('x-hoclieu-model') || 'gemini-nano-banana-3',
+          notes: '',
+        };
+      } else {
+        data = await parseJsonResponseSafely(resp);
+      }
       if (!resp.ok || !data.success || !data.imageDataUrl) {
         throw new Error(data.error || 'Sinh hình ảnh học liệu GDTC thất bại.');
       }
       if (!isMountedRef.current) return null;
 
       const now = Date.now();
+      const watermarkedImageUrl = await applySmartPlanImageWatermark(data.imageDataUrl);
+      if (!isMountedRef.current) return null;
+
       const compactRefPreview = referenceToUse
         ? await createCompactReferencePreview(referenceToUse)
         : null;
@@ -845,7 +1224,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       const asset: GeneratedImageAsset = {
         id: `img_${now}_${Math.random().toString(36).slice(2, 6)}`,
         title: assetTitle,
-        imageDataUrl: data.imageDataUrl,
+        imageDataUrl: watermarkedImageUrl,
         resolution: (data.resolution || imageResolution) as ImageResolution,
         aspectRatio: (data.aspectRatio || imageAspectRatio) as ImageAspectRatio,
         stylePreset: imageStyle,
@@ -857,6 +1236,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         savedToLibrary: false,
         savedAuto: false,
         savedLibraryId: generatedLibId,
+        watermarked: true,
         referenceImageUrl: compactRefPreview,
         referenceLabel: refImageLabel || (sourceLibraryItem ? sourceLibraryItem.title : ''),
         imagePrompt: finalPrompt,
@@ -901,17 +1281,106 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     }
   };
 
-  // --- AI Video Generation (async job + polling) ---
+  // --- Helper: Poll a server video job until completed or failed ---
+  const pollVideoJobUntilDone = async (
+    jobId: string,
+    onProgress?: (elapsedSec: number, progressLabel?: string) => void
+  ): Promise<any> => {
+    const startTs = Date.now();
+    while (isMountedRef.current) {
+      await new Promise((r) => setTimeout(r, 2600));
+      if (!isMountedRef.current) throw new Error('Đã hủy tiến trình.');
+      const pollResp = await fetch(`/api/hoc-lieu/video-job/${encodeURIComponent(jobId)}`);
+      const pollData = await parseJsonResponseSafely(pollResp);
+      if (!pollResp.ok) {
+        throw new Error(pollData.error || 'Không thể kiểm tra tiến độ dựng video.');
+      }
+      const elapsed =
+        typeof pollData.elapsedSec === 'number'
+          ? pollData.elapsedSec
+          : Math.max(1, Math.round((Date.now() - startTs) / 1000));
+      onProgress?.(elapsed, pollData.progressLabel);
+      if (pollData.status === 'completed' && pollData.videoUrl) {
+        return pollData;
+      }
+      if (pollData.status === 'failed') {
+        throw new Error(pollData.error || 'Dựng video thị phạm thất bại.');
+      }
+    }
+    throw new Error('Đã dừng theo dõi tiến trình video.');
+  };
+
+  // --- Preview Vietnamese Teacher Voiceover (Thầy / Cô) ---
+  const handlePreviewTeacherVoice = async (overrideText?: string) => {
+    if (teacherVoice === 'none') {
+      showToast?.('Hãy chọn Giọng Cô giáo hoặc Giọng Thầy giáo để nghe thử.');
+      return;
+    }
+    const textToSpeak = (
+      overrideText ??
+      (teacherScript.trim() || buildDefaultTeacherScript(aiTitle, sportTopic, teacherVoice))
+    ).trim();
+    if (!textToSpeak) return;
+
+    setIsPreviewingVoice(true);
+    setAiError(null);
+    try {
+      const resp = await fetch('/api/hoc-lieu/preview-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: textToSpeak,
+          teacherVoice,
+          educationLevel: aiLevel,
+        }),
+      });
+      const data = await parseJsonResponseSafely(resp);
+      if (!resp.ok || !data.audioDataUrl) {
+        throw new Error(data.error || 'Không tạo được giọng đọc mẫu.');
+      }
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      const audio = new Audio(data.audioDataUrl);
+      previewAudioRef.current = audio;
+      await audio.play();
+      showToast?.(
+        `Đang phát giọng ${teacherVoice === 'male' ? 'Thầy giáo' : 'Cô giáo'} GDTC!`
+      );
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setAiError(err?.message || 'Không thể nghe thử giọng Giáo viên lúc này.');
+      }
+    } finally {
+      if (isMountedRef.current) setIsPreviewingVoice(false);
+    }
+  };
+
+  // --- AI Video Generation (Single Scene with Teacher Voice + Upbeat PE BGM + Copyright Logo) ---
   const runVideoGeneration = async (referenceToUse: string | null, customPrompt?: string) => {
     stopVideoPolling();
     setIsGeneratingVideo(true);
     setVideoElapsedSec(1);
+    setVideoProgressLabel('Đang dựng hình ảnh thị phạm chuẩn kỹ thuật SGK...');
     setStageView('detail');
 
     try {
       const normalizedRef = referenceToUse ? await rasterizeSvgUrlIfNeeded(referenceToUse) : null;
       const finalPrompt =
         (customPrompt ?? videoPrompt).trim() || imagePrompt.trim() || aiTitle.trim();
+      const effectiveCategory = detectPeContentCategoryClient(
+        sportTopic,
+        `${aiTitle} ${finalPrompt}`,
+        videoContentCategory
+      );
+      const effectiveTeacherScript =
+        teacherVoice === 'none'
+          ? ''
+          : syncTeacherPronounInText(
+              teacherScript.trim() ||
+                buildDefaultTeacherScript(aiTitle, sportTopic, teacherVoice, effectiveCategory),
+              teacherVoice
+            );
 
       const startResp = await fetch('/api/hoc-lieu/generate-video', {
         method: 'POST',
@@ -925,9 +1394,16 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           aspectRatio: videoAspectRatio,
           duration: videoDuration,
           resolution: videoResolution,
+          fullCourseReturn: videoFullCourseReturn,
+          teacherVoice,
+          teacherScript: effectiveTeacherScript,
+          bgmMood,
+          sceneRole: 'single',
+          contentCategory: effectiveCategory,
+          sceneBible: lockedSceneBible,
         }),
       });
-      const startData = await startResp.json();
+      const startData = await parseJsonResponseSafely(startResp);
       if (!startResp.ok || !startData.jobId) {
         throw new Error(startData.error || 'Không thể khởi tạo tác vụ dựng video GDTC.');
       }
@@ -938,63 +1414,405 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       const requestedRatio = videoAspectRatio;
       const requestedDur = videoDuration;
       const requestedMotion = videoMotion;
+      const requestedVoiceLabel =
+        teacherVoice === 'male' ? 'Giọng Thầy' : teacherVoice === 'female' ? 'Giọng Cô' : undefined;
 
-      const pollOnce = async () => {
-        try {
-          const pollResp = await fetch(`/api/hoc-lieu/video-job/${encodeURIComponent(jobId)}`);
-          const pollData = await pollResp.json();
-          if (!isMountedRef.current) {
-            stopVideoPolling();
-            return;
-          }
-          if (!pollResp.ok) {
-            stopVideoPolling();
-            setIsGeneratingVideo(false);
-            setAiError(pollData.error || 'Không thể kiểm tra tiến độ dựng video.');
-            return;
-          }
-          if (typeof pollData.elapsedSec === 'number') {
-            setVideoElapsedSec(pollData.elapsedSec);
-          }
-          if (pollData.status === 'completed' && pollData.videoUrl) {
-            stopVideoPolling();
-            const vidAsset: GeneratedVideoAsset = {
-              id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              jobId,
-              title: requestedTitle,
-              videoUrl: pollData.videoUrl,
-              resolution: requestedRes,
-              aspectRatio: requestedRatio,
-              duration: requestedDur,
-              motionPreset: requestedMotion,
-              createdAt: Date.now(),
-            };
-            setGeneratedVideos((prev) => [vidAsset, ...prev].slice(0, 8));
-            setActiveVideoId(vidAsset.id);
-            setIsGeneratingVideo(false);
-            showToast?.(`Đã hoàn tất Video thị phạm GDTC (${requestedRes} · ${requestedDur})!`);
-          } else if (pollData.status === 'failed') {
-            stopVideoPolling();
-            setIsGeneratingVideo(false);
-            setAiError(pollData.error || 'Dựng video thị phạm thất bại.');
-          }
-        } catch (pollErr: any) {
-          stopVideoPolling();
-          if (isMountedRef.current) {
-            setIsGeneratingVideo(false);
-            setAiError(pollErr?.message || 'Mất kết nối khi theo dõi tiến độ video.');
-          }
-        }
+      const pollData = await pollVideoJobUntilDone(jobId, (elapsed, label) => {
+        setVideoElapsedSec(elapsed);
+        if (label) setVideoProgressLabel(label);
+      });
+
+      if (!isMountedRef.current) return;
+      const vidAsset: GeneratedVideoAsset = {
+        id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        jobId,
+        title: requestedTitle,
+        videoUrl: pollData.videoUrl,
+        resolution: (pollData.resolution || requestedRes) as VideoResolution,
+        aspectRatio: requestedRatio,
+        duration: requestedDur,
+        motionPreset: requestedMotion,
+        watermarked: Boolean(pollData.watermarked),
+        hasVoiceover: Boolean(pollData.hasVoiceover),
+        hasBgm: Boolean(pollData.hasBgm),
+        sceneCount: pollData.sceneCount || 1,
+        durationSec: pollData.durationSec,
+        canExtend: Boolean(pollData.canExtend),
+        voiceLabel: pollData.hasVoiceover ? requestedVoiceLabel : undefined,
+        createdAt: Date.now(),
       };
-
-      videoPollTimerRef.current = window.setInterval(pollOnce, 3000);
+      setGeneratedVideos((prev) => [vidAsset, ...prev].slice(0, 8));
+      setActiveVideoId(vidAsset.id);
+      setIsGeneratingVideo(false);
+      setVideoProgressLabel('');
+      showToast?.(
+        `Đã hoàn tất Video thị phạm GDTC (${requestedRes.toUpperCase()} · ${pollData.durationSec ? `${pollData.durationSec}s` : requestedDur})${pollData.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''} & logo bản quyền PE SmartPlan!`
+      );
     } catch (err: any) {
       stopVideoPolling();
       if (isMountedRef.current) {
         setIsGeneratingVideo(false);
+        setVideoProgressLabel('');
         setAiError(err?.message || 'Lỗi khi khởi tạo video thị phạm GDTC.');
       }
     }
+  };
+
+  // --- Seamless Native Multi-Turn Video Extension (+10s, up to 30s single continuous video) ---
+  const handleExtendActiveVideo = async (video: GeneratedVideoAsset) => {
+    if (!canCreateAiHd) {
+      setLockedStudioFeature('ai_hd_create');
+      return;
+    }
+    if (!video.jobId || isGeneratingVideo || isExtendingVideo) return;
+    setAiError(null);
+    setIsGeneratingVideo(true);
+    setIsExtendingVideo(true);
+    setVideoElapsedSec(1);
+    setVideoProgressLabel('Đang nối dài liền mạch thêm +10 giây chuẩn học liệu...');
+
+    try {
+      const resp = await fetch('/api/hoc-lieu/extend-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceJobId: video.jobId,
+          extendDuration: '10s',
+          continuationPrompt: extendPromptText.trim(),
+          teacherScript: syncTeacherPronounInText(extendTeacherText.trim(), teacherVoice),
+          teacherVoice,
+          bgmMood,
+          educationLevel: aiLevel,
+        }),
+      });
+      const startData = await parseJsonResponseSafely(resp);
+      if (!resp.ok || !startData.jobId) {
+        throw new Error(startData.error || 'Không thể nối dài video lúc này.');
+      }
+
+      const pollData = await pollVideoJobUntilDone(startData.jobId, (elapsed, label) => {
+        setVideoElapsedSec(elapsed);
+        if (label) setVideoProgressLabel(label);
+      });
+      if (!isMountedRef.current) return;
+
+      const nextDurSec = pollData.durationSec || (video.durationSec || parseInt(video.duration, 10)) + 10;
+      const requestedVoiceLabel =
+        teacherVoice === 'male' ? 'Giọng Thầy' : teacherVoice === 'female' ? 'Giọng Cô' : undefined;
+
+      const extendedAsset: GeneratedVideoAsset = {
+        id: `vid_ext_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        jobId: startData.jobId,
+        title: video.title.includes('(Nối dài')
+          ? video.title.replace(/\(Nối dài[^)]*\)/, `(Nối dài ${Math.round(nextDurSec)}s)`)
+          : `${video.title} (Nối dài ${Math.round(nextDurSec)}s)`,
+        videoUrl: pollData.videoUrl,
+        resolution: (pollData.resolution || video.resolution) as VideoResolution,
+        aspectRatio: video.aspectRatio,
+        duration: `${Math.round(nextDurSec)}s` as VideoDuration,
+        motionPreset: video.motionPreset,
+        watermarked: Boolean(pollData.watermarked),
+        hasVoiceover: Boolean(pollData.hasVoiceover),
+        hasBgm: Boolean(pollData.hasBgm),
+        sceneCount: 1,
+        durationSec: pollData.durationSec,
+        canExtend: Boolean(pollData.canExtend),
+        voiceLabel: pollData.hasVoiceover ? requestedVoiceLabel || video.voiceLabel : undefined,
+        createdAt: Date.now(),
+      };
+      setGeneratedVideos((prev) => [extendedAsset, ...prev].slice(0, 8));
+      setActiveVideoId(extendedAsset.id);
+      setExtendPromptText('');
+      setExtendTeacherText('');
+      showToast?.(
+        `Đã nối dài liền mạch video lên ${Math.round(nextDurSec)} giây (${extendedAsset.resolution.toUpperCase()})!`
+      );
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setAiError(err?.message || 'Lỗi khi nối dài video thị phạm.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsGeneratingVideo(false);
+        setIsExtendingVideo(false);
+        setVideoProgressLabel('');
+      }
+    }
+  };
+
+  // --- Multi-Scene Storyboard: Generate One Scene Clip (with automatic last-frame continuity chaining) ---
+  const runGenerateStoryboardScene = async (
+    scene: StoryboardSceneItem,
+    normalizedRef: string | null,
+    prevCompletedJobId?: string
+  ): Promise<StoryboardSceneItem> => {
+    setStoryboardScenes((prev) =>
+      prev.map((s) =>
+        s.id === scene.id
+          ? { ...s, status: 'generating', error: undefined, elapsedSec: 1 }
+          : s
+      )
+    );
+    try {
+      const effectiveCategory = detectPeContentCategoryClient(
+        sportTopic,
+        `${aiTitle} ${scene.visualPrompt}`,
+        videoContentCategory
+      );
+      const startResp = await fetch('/api/hoc-lieu/generate-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceImage: normalizedRef,
+          continueFromJobId: chainSceneContinuity ? prevCompletedJobId || '' : '',
+          prompt: scene.visualPrompt.trim() || videoPrompt.trim() || aiTitle.trim(),
+          motionPreset: videoMotion,
+          educationLevel: aiLevel,
+          sportTopic,
+          aspectRatio: videoAspectRatio,
+          duration: scene.duration,
+          resolution: videoResolution,
+          fullCourseReturn: scene.role === 'return_finish',
+          sceneRole: scene.role,
+          contentCategory: effectiveCategory,
+          sceneBible: lockedSceneBible,
+          skipAudioMix: true,
+        }),
+      });
+      const startData = await parseJsonResponseSafely(startResp);
+      if (!startResp.ok || !startData.jobId) {
+        throw new Error(startData.error || `Không tạo được ${scene.title}.`);
+      }
+
+      const pollData = await pollVideoJobUntilDone(startData.jobId, (elapsed, label) => {
+        setVideoElapsedSec(elapsed);
+        if (label) setVideoProgressLabel(`${scene.title}: ${label}`);
+        setStoryboardScenes((prev) =>
+          prev.map((s) => (s.id === scene.id ? { ...s, elapsedSec: elapsed } : s))
+        );
+      });
+
+      const updated: StoryboardSceneItem = {
+        ...scene,
+        status: 'completed',
+        jobId: startData.jobId,
+        videoUrl: pollData.videoUrl,
+        error: undefined,
+      };
+      setStoryboardScenes((prev) => prev.map((s) => (s.id === scene.id ? updated : s)));
+      return updated;
+    } catch (err: any) {
+      const msg = err?.message || `Lỗi dựng ${scene.title}`;
+      const failed: StoryboardSceneItem = { ...scene, status: 'failed', error: msg };
+      setStoryboardScenes((prev) => prev.map((s) => (s.id === scene.id ? failed : s)));
+      throw err;
+    }
+  };
+
+  const handleGenerateSingleStoryboardScene = async (sceneId: string) => {
+    if (!canCreateAiHd) {
+      setLockedStudioFeature('ai_hd_create');
+      return;
+    }
+    const targetIdx = storyboardScenes.findIndex((s) => s.id === sceneId);
+    const target = targetIdx >= 0 ? storyboardScenes[targetIdx] : null;
+    if (!target) return;
+    const prevScene = targetIdx > 0 ? storyboardScenes[targetIdx - 1] : null;
+    const prevJobId =
+      chainSceneContinuity && prevScene?.status === 'completed' && prevScene.jobId
+        ? prevScene.jobId
+        : undefined;
+
+    setAiError(null);
+    setIsGeneratingVideo(true);
+    setVideoProgressLabel(
+      prevJobId
+        ? `Đang dựng ${target.title} (nối tiếp khung hình cuối Cảnh ${targetIdx})...`
+        : `Đang dựng ${target.title}...`
+    );
+    try {
+      const normalizedRef = refImageUrl ? await rasterizeSvgUrlIfNeeded(refImageUrl) : null;
+      await runGenerateStoryboardScene(target, normalizedRef, prevJobId);
+      showToast?.(`Đã dựng xong "${target.title}"!`);
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setAiError(err?.message || 'Lỗi tạo phân cảnh video.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsGeneratingVideo(false);
+        setVideoProgressLabel('');
+      }
+    }
+  };
+
+  // --- Multi-Scene Storyboard: Generate Pending Scenes (optional) & Stitch Smooth Master Video ---
+  const handleComposeStoryboardMaster = async (autoGenerateMissing = false) => {
+    if (!canCreateAiHd) {
+      setLockedStudioFeature('ai_hd_create');
+      return;
+    }
+    if (storyboardScenes.length === 0) {
+      setAiError('Vui lòng thêm ít nhất 1 phân cảnh để dựng video.');
+      return;
+    }
+    setAiError(null);
+    setIsGeneratingVideo(true);
+    setIsComposingStoryboard(true);
+    setStageView('detail');
+
+    try {
+      const normalizedRef = refImageUrl ? await rasterizeSvgUrlIfNeeded(refImageUrl) : null;
+      const workingScenes: StoryboardSceneItem[] = [...storyboardScenes];
+
+      for (let i = 0; i < workingScenes.length; i++) {
+        const sc = workingScenes[i];
+        if (sc.status === 'completed' && sc.jobId) continue;
+        if (!autoGenerateMissing) {
+          throw new Error(
+            `Phân cảnh ${i + 1} ("${sc.title}") chưa được tạo. Hãy bấm "Tạo toàn bộ & Ghép Video" hoặc tạo từng cảnh trước.`
+          );
+        }
+        if (i > 0) {
+          setVideoProgressLabel(
+            `Đang giãn nhịp 4 giây trước khi dựng Cảnh ${i + 1}/${workingScenes.length} (tránh vượt giới hạn lượt/phút)...`
+          );
+          await new Promise((r) => setTimeout(r, 4000));
+          if (!isMountedRef.current) return;
+        }
+        const prevCompletedJobId =
+          chainSceneContinuity && i > 0 && workingScenes[i - 1]?.status === 'completed'
+            ? workingScenes[i - 1].jobId
+            : undefined;
+        setVideoProgressLabel(
+          prevCompletedJobId
+            ? `Đang dựng Cảnh ${i + 1}/${workingScenes.length} (nối tiếp khung hình cuối Cảnh ${i})...`
+            : `Đang dựng phân cảnh ${i + 1}/${workingScenes.length}: ${sc.title}...`
+        );
+        workingScenes[i] = await runGenerateStoryboardScene(sc, normalizedRef, prevCompletedJobId);
+      }
+
+      const sceneJobIds = workingScenes.map((s) => s.jobId).filter((v): v is string => Boolean(v));
+      const sceneScripts = workingScenes.map((s) =>
+        syncTeacherPronounInText(s.teacherScript.trim(), teacherVoice)
+      );
+
+      setVideoProgressLabel(
+        `Đang ghép mượt ${sceneJobIds.length} phân cảnh, thu âm giọng GV & lồng nhạc nền...`
+      );
+      const compResp = await fetch('/api/hoc-lieu/compose-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sceneJobIds,
+          sceneScripts,
+          teacherVoice,
+          bgmMood,
+          educationLevel: aiLevel,
+          aspectRatio: videoAspectRatio,
+          resolution: videoResolution,
+        }),
+      });
+      const compData = await parseJsonResponseSafely(compResp);
+      if (!compResp.ok || !compData.jobId) {
+        throw new Error(compData.error || 'Không thể ghép video hoàn chỉnh.');
+      }
+
+      const masterPoll = await pollVideoJobUntilDone(compData.jobId, (elapsed, label) => {
+        setVideoElapsedSec(elapsed);
+        if (label) setVideoProgressLabel(label);
+      });
+
+      if (!isMountedRef.current) return;
+      const totalSec = masterPoll.durationSec || workingScenes.reduce((acc, s) => acc + parseInt(s.duration, 10), 0);
+      const requestedVoiceLabel =
+        teacherVoice === 'male' ? 'Giọng Thầy' : teacherVoice === 'female' ? 'Giọng Cô' : undefined;
+
+      const masterAsset: GeneratedVideoAsset = {
+        id: `vid_master_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        jobId: compData.jobId,
+        title: `${aiTitle.trim() || sportTopic} (Ghép ${sceneJobIds.length} phân cảnh)`,
+        videoUrl: masterPoll.videoUrl,
+        resolution: videoResolution,
+        aspectRatio: videoAspectRatio,
+        duration: `${Math.round(totalSec)}s` as VideoDuration,
+        motionPreset: videoMotion,
+        watermarked: Boolean(masterPoll.watermarked),
+        hasVoiceover: Boolean(masterPoll.hasVoiceover),
+        hasBgm: Boolean(masterPoll.hasBgm),
+        sceneCount: sceneJobIds.length,
+        durationSec: masterPoll.durationSec,
+        voiceLabel: masterPoll.hasVoiceover ? requestedVoiceLabel : undefined,
+        createdAt: Date.now(),
+      };
+      setGeneratedVideos((prev) => [masterAsset, ...prev].slice(0, 8));
+      setActiveVideoId(masterAsset.id);
+      showToast?.(
+        `Đã ghép mượt ${sceneJobIds.length} phân cảnh thành Video hoàn chỉnh kèm giọng GV, nhạc nền & logo PE SmartPlan!`
+      );
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setAiError(err?.message || 'Lỗi trong quá trình dựng & ghép đa phân cảnh.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsGeneratingVideo(false);
+        setIsComposingStoryboard(false);
+        setVideoProgressLabel('');
+      }
+    }
+  };
+
+  const handleUpdateStoryboardScene = (
+    sceneId: string,
+    patch: Partial<StoryboardSceneItem>
+  ) => {
+    setStoryboardScenes((prev) =>
+      prev.map((s) => (s.id === sceneId ? { ...s, ...patch } : s))
+    );
+  };
+
+  const handleAddStoryboardScene = () => {
+    if (storyboardScenes.length >= 6) {
+      showToast?.('Tối đa 6 phân cảnh trong 1 video học liệu GDTC (lên đến 90 giây).');
+      return;
+    }
+    const idx = storyboardScenes.length + 1;
+    const isGame = videoContentCategory === 'game';
+    setStoryboardScenes((prev) => [
+      ...prev,
+      {
+        id: `sc_${Date.now()}_${idx}`,
+        title: isGame
+          ? `Cảnh ${idx}: Bổ sung lượt chơi tiếp nối`
+          : `Cảnh ${idx}: Bổ sung nhịp thực hiện chuẩn SGV`,
+        role: isGame ? 'game_action' : 'realtime_flow',
+        duration: '10s',
+        visualPrompt: isGame
+          ? `Tiếp nối liền mạch trên cùng sân chơi và đội hình: học sinh thực hiện nhanh nhẹn, chính xác theo đúng luật chơi SGV của ${aiTitle.trim() || sportTopic}.`
+          : `Tiếp nối liền mạch trên cùng sân tập và góc máy: học sinh thực hiện nhịp nhàng, đúng tốc độ thực tế động tác ${aiTitle.trim() || sportTopic} chuẩn SGV.`,
+        teacherScript: isGame
+          ? `Nhanh nhẹn, quan sát thật tốt và thi đấu đúng luật nhé!`
+          : `Thực hiện liền mạch, nhịp nhàng và giữ đúng tư thế chuẩn kỹ thuật.`,
+        status: 'idle',
+      },
+    ]);
+  };
+
+  const handleMoveStoryboardScene = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= storyboardScenes.length) return;
+    setStoryboardScenes((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const handleRemoveStoryboardScene = (sceneId: string) => {
+    if (storyboardScenes.length <= 1) return;
+    setStoryboardScenes((prev) => prev.filter((s) => s.id !== sceneId));
   };
 
   const handleGeneratePrimary = async () => {
@@ -1014,9 +1832,17 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     if (generateMode === 'image') {
       await runImageGeneration(refImageUrl);
     } else if (generateMode === 'video') {
-      await runVideoGeneration(refImageUrl);
+      if (videoWorkflowMode === 'storyboard') {
+        await handleComposeStoryboardMaster(true);
+      } else {
+        await runVideoGeneration(refImageUrl);
+      }
     } else {
-      await Promise.all([runImageGeneration(refImageUrl), runVideoGeneration(refImageUrl)]);
+      if (videoWorkflowMode === 'storyboard') {
+        await Promise.all([runImageGeneration(refImageUrl), handleComposeStoryboardMaster(true)]);
+      } else {
+        await Promise.all([runImageGeneration(refImageUrl), runVideoGeneration(refImageUrl)]);
+      }
     }
   };
 
@@ -1052,7 +1878,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       folder: folderMeta.folder,
       category: folderMeta.category,
       imgUrl: asset.imageDataUrl,
-      caption: `${asset.title.trim() || sourceLibraryItem.title} (Tái tạo Học liệu số AI · ${asset.resolution})`,
+      caption: `${asset.title.trim() || sourceLibraryItem.title} (Tái tạo Học liệu số AI · ${asset.resolution} · © PE SmartPlan)`,
       updatedAt: Date.now(),
     };
     onReplaceLibraryImage(sourceLibraryItem.id, updatedRecord);
@@ -1121,13 +1947,37 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     showToast?.(`Đã tải phiên bản ảnh thường "${title}" (dùng để chèn vào giáo án)!`);
   };
 
-  const handleHighQualityDownload = (imageUrl: string, title: string, resolutionTag = 'HD') => {
+  const handleHighQualityDownload = async (
+    imageUrl: string,
+    title: string,
+    resolutionTag = 'HD',
+    alreadyWatermarked = false
+  ) => {
     if (!canDownloadHighQuality) {
       setLockedDownloadTarget({ imageUrl, title });
       return;
     }
-    downloadHighQualityImage(imageUrl, title, resolutionTag);
-    showToast?.(`Đã tải ảnh chất lượng cao "${title}" (${resolutionTag})!`);
+    const finalUrl = alreadyWatermarked
+      ? imageUrl
+      : await applySmartPlanImageWatermark(imageUrl);
+    downloadHighQualityImage(finalUrl, title, resolutionTag);
+    showToast?.(`Đã tải ảnh chất lượng cao "${title}" (${resolutionTag}) kèm logo bản quyền PE SmartPlan!`);
+  };
+
+  const handleDownloadGeneratedVideo = async (video: GeneratedVideoAsset) => {
+    if (isDownloadingVideo) return;
+    setIsDownloadingVideo(true);
+    try {
+      const filenameBase = `${sanitizeFilename(video.title)}_${video.resolution}_PE_SmartPlan`;
+      await downloadVideoWithWatermarkFallback(
+        video.videoUrl,
+        filenameBase,
+        Boolean(video.watermarked)
+      );
+      showToast?.(`Đã tải Video thị phạm "${video.title}" kèm logo bản quyền PE SmartPlan!`);
+    } finally {
+      if (isMountedRef.current) setIsDownloadingVideo(false);
+    }
   };
 
   // --- Tab 2 Save Dock handlers ---
@@ -1578,7 +2428,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       <button
                         key={topic}
                         type="button"
-                        onClick={() => setSportTopic(topic)}
+                        onClick={() => {
+                          setSportTopic(topic);
+                          const nextCat: PeContentCategory =
+                            topic === 'Trò chơi vận động' ? 'game' : 'technique';
+                          setVideoContentCategory(nextCat);
+                        }}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
                           sportTopic === topic
                             ? 'bg-blue-600 text-white border-blue-600'
@@ -1719,33 +2574,41 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                   )}
 
                   {(generateMode === 'video' || generateMode === 'both') && (
-                    <div className="space-y-2 rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-3">
+                    <div className="space-y-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-3">
                       <div className="flex items-center justify-between flex-wrap gap-1.5">
                         <span className="text-[11px] font-extrabold text-indigo-950 flex items-center gap-1">
                           <Clapperboard className="w-3.5 h-3.5 text-indigo-600" />
-                          Thiết lập Video Thị Phạm
+                          Thiết lập Video Thị Phạm Chuẩn SGK
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 flex-wrap">
                           <select
                             value={videoResolution}
                             onChange={(e) => setVideoResolution(e.target.value as VideoResolution)}
                             className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
-                            title="Độ phân giải video"
+                            title="Chất lượng độ phân giải video học liệu"
                           >
-                            <option value="720p">720p HD</option>
-                            <option value="1080p">1080p Full HD</option>
+                            <option value="720p">720p HD (Nhanh)</option>
+                            <option value="1080p">1080p Full HD (Chuẩn)</option>
+                            <option value="4k">4K Ultra HD (Siêu nét)</option>
                           </select>
-                          <select
-                            value={videoDuration}
-                            onChange={(e) => setVideoDuration(e.target.value as VideoDuration)}
-                            className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
-                            title="Thời lượng video"
-                          >
-                            <option value="5s">5 giây</option>
-                            <option value="6s">6 giây</option>
-                            <option value="8s">8 giây</option>
-                            <option value="10s">10 giây</option>
-                          </select>
+                          {videoWorkflowMode === 'single' && (
+                            <select
+                              value={videoDuration}
+                              onChange={(e) => setVideoDuration(e.target.value as VideoDuration)}
+                              className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
+                              title="Thời lượng video học liệu"
+                            >
+                              <option value="5s">5 giây</option>
+                              <option value="6s">6 giây</option>
+                              <option value="8s">8 giây</option>
+                              <option value="10s">10 giây (Chuẩn)</option>
+                              <option value="12s">12 giây</option>
+                              <option value="15s">15 giây (Đơn dài)</option>
+                              <option value="20s">20 giây (Nối dài tự động)</option>
+                              <option value="25s">25 giây (Nối dài tự động)</option>
+                              <option value="30s">30 giây (Tối đa liền mạch)</option>
+                            </select>
+                          )}
                           <select
                             value={videoAspectRatio}
                             onChange={(e) => setVideoAspectRatio(e.target.value as VideoAspectRatio)}
@@ -1756,6 +2619,133 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             <option value="9:16">9:16 (Dọc)</option>
                           </select>
                         </div>
+                      </div>
+                      {(videoResolution === '4k' ||
+                        (videoWorkflowMode === 'single' &&
+                          (videoDuration === '20s' ||
+                            videoDuration === '25s' ||
+                            videoDuration === '30s'))) && (
+                        <div className="rounded-md bg-amber-50/90 border border-amber-200 px-2 py-1 text-[10px] text-amber-900 leading-snug">
+                          <strong>Chế độ sản xuất học liệu cao cấp:</strong>{' '}
+                          {videoResolution === '4k'
+                            ? 'Xuất siêu nét 4K Ultra HD. '
+                            : ''}
+                          {videoWorkflowMode === 'single' &&
+                          (videoDuration === '20s' ||
+                            videoDuration === '25s' ||
+                            videoDuration === '30s')
+                            ? `Tự động nối dài liền mạch ${videoDuration} trên 1 bối cảnh và lồng nhạc Lyria Pro.`
+                            : 'Thời gian kết xuất sẽ lâu hơn bản 720p.'}
+                        </div>
+                      )}
+
+                      {/* Single Scene vs Multi-Scene Storyboard Stitch Mode */}
+                      <div className="grid grid-cols-2 gap-1.5 bg-white/80 p-1 rounded-lg border border-indigo-200">
+                        <button
+                          type="button"
+                          onClick={() => setVideoWorkflowMode('single')}
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                            videoWorkflowMode === 'single'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-700 hover:bg-indigo-50'
+                          }`}
+                        >
+                          <Film className="w-3.5 h-3.5" />
+                          <span>1 cảnh đơn (Nhanh)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVideoWorkflowMode('storyboard');
+                            setStageView('detail');
+                          }}
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                            videoWorkflowMode === 'storyboard'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-700 hover:bg-indigo-50'
+                          }`}
+                        >
+                          <Scissors className="w-3.5 h-3.5" />
+                          <span>Ghép phân cảnh ({storyboardScenes.length})</span>
+                        </button>
+                      </div>
+
+                      {/* Teacher Voice (Cô / Thầy) & Energetic PE Background Music */}
+                      <div className="rounded-lg bg-white border border-indigo-200/90 p-2.5 space-y-2">
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] font-extrabold text-indigo-950 flex items-center gap-1">
+                            <Mic className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Âm thanh GV hô khẩu lệnh &amp; thuyết minh</span>
+                          </span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                { id: 'female', label: 'Giọng Cô giáo' },
+                                { id: 'male', label: 'Giọng Thầy giáo' },
+                                { id: 'none', label: 'Tắt giọng đọc' },
+                              ] as Array<{ id: TeacherVoiceGender; label: string }>
+                            ).map((v) => (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => handleSelectTeacherVoice(v.id)}
+                                className={`py-1 px-1.5 rounded-md text-[10.5px] font-bold border transition cursor-pointer ${
+                                  teacherVoice === v.id
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+                                }`}
+                              >
+                                {v.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold text-slate-700 flex items-center gap-1 shrink-0">
+                            <Music className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Nhạc nền:</span>
+                          </span>
+                          <select
+                            value={bgmMood}
+                            onChange={(e) => setBgmMood(e.target.value as PeBgmMood)}
+                            className="flex-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[10.5px] font-bold text-slate-800"
+                          >
+                            <option value="upbeat_primary">Sôi nổi, vui tươi (Tiểu học)</option>
+                            <option value="energetic_sport">Năng động thể thao (THCS/THPT)</option>
+                            <option value="none">Không lồng nhạc nền</option>
+                          </select>
+                        </div>
+
+                        {teacherVoice !== 'none' && videoWorkflowMode === 'single' && (
+                          <div className="space-y-1 pt-1 border-t border-slate-100">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-bold text-slate-700">
+                                Khẩu lệnh &amp; lời dẫn GV:
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isPreviewingVoice}
+                                onClick={() => handlePreviewTeacherVoice()}
+                                className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                              >
+                                {isPreviewingVoice ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Volume2 className="w-3 h-3" />
+                                )}
+                                <span>Nghe thử giọng</span>
+                              </button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={teacherScript}
+                              onChange={(e) => setTeacherScript(e.target.value)}
+                              placeholder={`VD: Các em chú ý! Bài tập ${aiTitle || sportTopic}. Vào vị trí! Vào chỗ... Bắt đầu! Bước đều chuẩn mực, không chạm vật cản...`}
+                              className="w-full bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1780,17 +2770,98 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                         ))}
                       </div>
 
-                      <textarea
-                        rows={2}
-                        value={videoPrompt}
-                        onChange={(e) => setVideoPrompt(e.target.value)}
-                        placeholder={
-                          refImageUrl
-                            ? 'Mô tả trình tự chuyển động từ tư thế ảnh tham chiếu (hoặc để trống để AI tự diễn hoạt chuẩn nhịp)...'
-                            : 'Mô tả nhịp điệu thực hiện động tác từ đầu đến cuối...'
-                        }
-                        className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
-                      />
+                      {/* SGV Pedagogical Nature: Technique Demo vs Movement Game */}
+                      <div className="rounded-lg bg-white/95 border border-indigo-200 p-2 space-y-1.5">
+                        <span className="text-[10.5px] font-extrabold text-indigo-950 block">
+                          Bản chất bài học SGV (Quy luật tốc độ &amp; không gian):
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVideoContentCategory('technique');
+                              setStoryboardScenes(
+                                buildDefaultStoryboardScenes(
+                                  aiTitle,
+                                  sportTopic,
+                                  teacherVoice,
+                                  videoPrompt,
+                                  'technique'
+                                )
+                              );
+                            }}
+                            className={`p-1.5 rounded-md border text-left transition cursor-pointer ${
+                              videoContentCategory === 'technique'
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+                            }`}
+                          >
+                            <div className="text-[10.5px] font-extrabold leading-tight">
+                              Thị phạm kỹ thuật
+                            </div>
+                            <div
+                              className={`text-[9.5px] leading-tight mt-0.5 ${
+                                videoContentCategory === 'technique'
+                                  ? 'text-indigo-100'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              Lần 1 chậm phân tích → Lần 2 liền mạch thực tế
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVideoContentCategory('game');
+                              setStoryboardScenes(
+                                buildDefaultStoryboardScenes(
+                                  aiTitle,
+                                  sportTopic,
+                                  teacherVoice,
+                                  videoPrompt,
+                                  'game'
+                                )
+                              );
+                            }}
+                            className={`p-1.5 rounded-md border text-left transition cursor-pointer ${
+                              videoContentCategory === 'game'
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'
+                            }`}
+                          >
+                            <div className="text-[10.5px] font-extrabold leading-tight">
+                              Trò chơi vận động
+                            </div>
+                            <div
+                              className={`text-[9.5px] leading-tight mt-0.5 ${
+                                videoContentCategory === 'game'
+                                  ? 'text-emerald-100'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              Tốc độ thật nhanh nhạy · Đúng luật &amp; đội hình SGV
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+
+                      {videoWorkflowMode === 'single' ? (
+                        <textarea
+                          rows={2}
+                          value={videoPrompt}
+                          onChange={(e) => setVideoPrompt(e.target.value)}
+                          placeholder={
+                            videoContentCategory === 'game'
+                              ? 'Mô tả đúng luật chơi SGV (tốc độ nhanh, đội hình, dụng cụ thực tế — không thêm đồ vật thừa)...'
+                              : 'Mô tả đúng trình tự kỹ thuật chuẩn SGV (góc khớp, nhịp điệu, không thêm bước ngoài SGV)...'
+                          }
+                          className="w-full bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                        />
+                      ) : (
+                        <div className="rounded-lg bg-indigo-100/70 border border-indigo-200 px-2.5 py-2 text-[11px] text-indigo-950 leading-snug">
+                          Chế độ <strong>Ghép phân cảnh ({storyboardScenes.length} cảnh)</strong> đang mở bên phải. Cảnh sau tự động nối tiếp khung hình cuối cảnh trước để giữ nguyên 1 sân &amp; đội hình!
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -1870,8 +2941,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                         {generateMode === 'image'
                           ? `Tạo & Lưu Ảnh GDTC (${imageResolution})`
                           : generateMode === 'video'
-                            ? `Tạo Video Thị Phạm (${videoResolution} · ${videoDuration})`
-                            : `Tự Động Tạo Ảnh ${imageResolution} & Video ${videoResolution}`}
+                            ? videoWorkflowMode === 'storyboard'
+                              ? `Tạo & Ghép ${storyboardScenes.length} Phân Cảnh (${videoResolution.toUpperCase()} · ~${storyboardScenes.reduce((s, sc) => s + parseInt(sc.duration, 10), 0)}s)`
+                              : `Tạo Video Thị Phạm (${videoResolution.toUpperCase()} · ${videoDuration})`
+                            : `Tạo Ảnh ${imageResolution} & Video ${videoResolution.toUpperCase()}`}
                       </span>
                     </>
                   )}
@@ -2049,7 +3122,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                     handleHighQualityDownload(
                                       item.imageDataUrl,
                                       item.title,
-                                      item.resolution
+                                      item.resolution,
+                                      Boolean(item.watermarked)
                                     )
                                   }
                                   className={`p-1.5 rounded-lg border cursor-pointer ${
@@ -2120,17 +3194,28 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                               {currentAnalysis.keyTeachingPoints || 'Giữ đúng biên độ khớp, nhịp điệu đều và tư thế an toàn cho học sinh.'}
                             </p>
                           </div>
+                          {currentAnalysis.sgkTechnicalGuide && (
+                            <div className="md:col-span-2 rounded-xl bg-emerald-50/60 border border-emerald-200/80 p-3 space-y-1">
+                              <div className="font-extrabold text-emerald-950">
+                                Trình tự hướng dẫn kỹ thuật chuẩn Sách giáo khoa GDTC
+                              </div>
+                              <p className="text-slate-700 leading-relaxed whitespace-pre-line">
+                                {currentAnalysis.sgkTechnicalGuide}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </section>
                     )}
 
-                    {/* Empty Welcome Stage (ONLY when no history, no analysis, not busy) */}
+                    {/* Empty Welcome Stage (ONLY when no history, no analysis, not busy, not in storyboard studio) */}
                     {historyLoaded &&
                       !activeImage &&
                       !activeVideo &&
                       !currentAnalysis &&
                       !isGeneratingImage &&
-                      !isGeneratingVideo && (
+                      !isGeneratingVideo &&
+                      !(videoWorkflowMode === 'storyboard' && (generateMode === 'video' || generateMode === 'both')) && (
                         <div className="max-w-3xl mx-auto py-3 space-y-6">
                           <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-xs space-y-4">
                             <div className="flex items-start gap-3.5">
@@ -2314,7 +3399,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                     handleHighQualityDownload(
                                       activeImage.imageDataUrl,
                                       activeImage.title,
-                                      activeImage.resolution
+                                      activeImage.resolution,
+                                      Boolean(activeImage.watermarked)
                                     )
                                   }
                                   className={`py-2 px-3 rounded-lg font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${
@@ -2448,6 +3534,18 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                 </div>
                               )}
 
+                              {/* SGK Technical Breakdown */}
+                              {activeAnalysisToShow?.sgkTechnicalGuide && (
+                                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1">
+                                  <div className="text-[11px] font-extrabold text-emerald-950">
+                                    Hướng dẫn kỹ thuật chuẩn SGK GDTC
+                                  </div>
+                                  <p className="text-[11.5px] text-slate-700 leading-relaxed whitespace-pre-line">
+                                    {activeAnalysisToShow.sgkTechnicalGuide}
+                                  </p>
+                                </div>
+                              )}
+
                               {/* Prompt Used for Image Generation */}
                               <div className="rounded-xl bg-indigo-50/50 border border-indigo-100 p-3 space-y-1">
                                 <div className="text-[11px] font-extrabold text-indigo-950">
@@ -2475,20 +3573,348 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       </div>
                     )}
 
+                    {/* MULTI-SCENE STORYBOARD STUDIO (visible when videoWorkflowMode === 'storyboard' & video/both mode) */}
+                    {(generateMode === 'video' || generateMode === 'both') &&
+                      videoWorkflowMode === 'storyboard' && (
+                        <section className="rounded-2xl bg-white border border-indigo-200 shadow-xs overflow-hidden">
+                          <div className="px-4 py-3 bg-gradient-to-r from-indigo-50 to-blue-50 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Scissors className="w-4 h-4 text-indigo-600 shrink-0" />
+                              <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h3 className="text-xs sm:text-sm font-extrabold text-indigo-950">
+                                    Xưởng Phân Cảnh &amp; Ghép Video Chuẩn SGV
+                                  </h3>
+                                  <span
+                                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
+                                      videoContentCategory === 'game'
+                                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
+                                        : 'bg-indigo-100 text-indigo-900 border border-indigo-200'
+                                    }`}
+                                  >
+                                    {videoContentCategory === 'game'
+                                      ? 'Trò chơi vận động · Tốc độ thật'
+                                      : 'Thị phạm kỹ thuật · Chậm → Thực tế'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-600">
+                                  Cảnh sau tự động kế thừa khung hình cuối cảnh trước để khóa cứng 1 sân tập, 1 đội hình &amp; chỉ vẽ đúng dụng cụ SGV.
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-900 text-[10.5px] font-bold cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={chainSceneContinuity}
+                                  onChange={(e) => setChainSceneContinuity(e.target.checked)}
+                                  className="w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
+                                />
+                                <span>Nối tiếp khung hình cuối</span>
+                              </label>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setStoryboardScenes(
+                                    buildDefaultStoryboardScenes(
+                                      aiTitle,
+                                      sportTopic,
+                                      teacherVoice,
+                                      videoPrompt,
+                                      videoContentCategory
+                                    )
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                              >
+                                {videoContentCategory === 'game'
+                                  ? 'Nạp mẫu Trò chơi SGV'
+                                  : 'Nạp mẫu Chậm → Thực tế'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy || storyboardScenes.length >= 6}
+                                onClick={handleAddStoryboardScene}
+                                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                                title="Thêm phân cảnh (tối đa 6 cảnh, tổng thời lượng lên đến 90 giây)"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Thêm cảnh ({storyboardScenes.length}/6)</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleComposeStoryboardMaster(true)}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-50"
+                              >
+                                {isComposingStoryboard ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                                )}
+                                <span>
+                                  {storyboardScenes.every((s) => s.status === 'completed' && s.jobId)
+                                    ? 'Ghép lại Video hoàn chỉnh'
+                                    : 'Tạo nối tiếp & Ghép Video'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Locked Master Scene Bible Strip (Anti-Hallucination & Continuity Guard) */}
+                          {lockedSceneBible &&
+                            (lockedSceneBible.allowedEquipment?.length ||
+                              lockedSceneBible.forbiddenElements?.length ||
+                              lockedSceneBible.physicsAndTempo) && (
+                              <div className="px-4 py-2.5 bg-emerald-50/50 border-b border-emerald-100 grid grid-cols-1 md:grid-cols-3 gap-2 text-[10.5px]">
+                                {lockedSceneBible.allowedEquipment &&
+                                  lockedSceneBible.allowedEquipment.length > 0 && (
+                                    <div>
+                                      <span className="font-extrabold text-emerald-950 block">
+                                        Dụng cụ &amp; vạch sân SGV được phép:
+                                      </span>
+                                      <span className="text-slate-700">
+                                        {lockedSceneBible.allowedEquipment.join(', ')}
+                                      </span>
+                                    </div>
+                                  )}
+                                {lockedSceneBible.forbiddenElements &&
+                                  lockedSceneBible.forbiddenElements.length > 0 && (
+                                    <div>
+                                      <span className="font-extrabold text-rose-900 block">
+                                        Cấm bịa đặt ngoài SGV:
+                                      </span>
+                                      <span className="text-slate-700">
+                                        {lockedSceneBible.forbiddenElements.join(', ')}
+                                      </span>
+                                    </div>
+                                  )}
+                                {lockedSceneBible.physicsAndTempo && (
+                                  <div>
+                                    <span className="font-extrabold text-indigo-950 block">
+                                      Quy luật tốc độ &amp; không gian:
+                                    </span>
+                                    <span className="text-slate-700">
+                                      {lockedSceneBible.physicsAndTempo}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                          <div
+                            className={`p-4 grid grid-cols-1 gap-3 ${
+                              storyboardScenes.length === 2
+                                ? 'lg:grid-cols-2'
+                                : 'lg:grid-cols-3'
+                            }`}
+                          >
+                            {storyboardScenes.map((scene, idx) => (
+                              <div
+                                key={scene.id}
+                                className={`rounded-xl border p-3 flex flex-col gap-2 transition ${
+                                  scene.status === 'completed'
+                                    ? 'bg-emerald-50/35 border-emerald-200'
+                                    : scene.status === 'generating'
+                                      ? 'bg-indigo-50/60 border-indigo-400 ring-1 ring-indigo-400/30'
+                                      : scene.status === 'failed'
+                                        ? 'bg-rose-50/40 border-rose-200'
+                                        : 'bg-slate-50/70 border-slate-200'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-md bg-indigo-600 text-white shrink-0">
+                                    Cảnh {idx + 1}
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    <select
+                                      value={scene.duration}
+                                      onChange={(e) =>
+                                        handleUpdateStoryboardScene(scene.id, {
+                                          duration: e.target.value as SceneDuration,
+                                        })
+                                      }
+                                      className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[10.5px] font-bold text-slate-800"
+                                    >
+                                      <option value="5s">5s</option>
+                                      <option value="6s">6s</option>
+                                      <option value="8s">8s</option>
+                                      <option value="10s">10s</option>
+                                      <option value="12s">12s</option>
+                                      <option value="15s">15s</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0 || isBusy}
+                                      onClick={() => handleMoveStoryboardScene(idx, -1)}
+                                      className="p-1 rounded bg-white border border-slate-200 text-slate-500 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                                      title="Đưa lên trước"
+                                    >
+                                      <ChevronUp className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === storyboardScenes.length - 1 || isBusy}
+                                      onClick={() => handleMoveStoryboardScene(idx, 1)}
+                                      className="p-1 rounded bg-white border border-slate-200 text-slate-500 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                                      title="Đưa xuống sau"
+                                    >
+                                      <ChevronDown className="w-3 h-3" />
+                                    </button>
+                                    {storyboardScenes.length > 1 && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleRemoveStoryboardScene(scene.id)}
+                                        className="p-1 rounded bg-white border border-slate-200 text-slate-400 hover:text-rose-600 disabled:opacity-40 cursor-pointer"
+                                        title="Xóa phân cảnh"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <input
+                                  type="text"
+                                  value={scene.title}
+                                  onChange={(e) =>
+                                    handleUpdateStoryboardScene(scene.id, { title: e.target.value })
+                                  }
+                                  className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11.5px] font-bold text-slate-900 focus:outline-none focus:border-indigo-500"
+                                />
+
+                                {scene.videoUrl && (
+                                  <video
+                                    key={scene.videoUrl}
+                                    src={scene.videoUrl}
+                                    controls
+                                    playsInline
+                                    className="w-full h-32 rounded-lg bg-black object-contain"
+                                  />
+                                )}
+
+                                <div className="space-y-1">
+                                  <span className="text-[10px] font-bold text-slate-600">
+                                    Mô tả hình ảnh &amp; động tác chuẩn SGK:
+                                  </span>
+                                  <textarea
+                                    rows={3}
+                                    value={scene.visualPrompt}
+                                    onChange={(e) =>
+                                      handleUpdateStoryboardScene(scene.id, {
+                                        visualPrompt: e.target.value,
+                                      })
+                                    }
+                                    className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[10px] font-bold text-indigo-800">
+                                      Khẩu lệnh / thuyết minh GV:
+                                    </span>
+                                    {teacherVoice !== 'none' && scene.teacherScript.trim() && (
+                                      <button
+                                        type="button"
+                                        disabled={isPreviewingVoice}
+                                        onClick={() => handlePreviewTeacherVoice(scene.teacherScript)}
+                                        className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                                      >
+                                        <Volume2 className="w-3 h-3" />
+                                        <span>Nghe thử</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                  <textarea
+                                    rows={2}
+                                    value={scene.teacherScript}
+                                    onChange={(e) =>
+                                      handleUpdateStoryboardScene(scene.id, {
+                                        teacherScript: e.target.value,
+                                      })
+                                    }
+                                    placeholder="VD: Các em chú ý! Vào vị trí! Vào chỗ... Bắt đầu!"
+                                    className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                                  />
+                                </div>
+
+                                {scene.error && (
+                                  <p className="text-[10.5px] text-rose-600 leading-snug">
+                                    {scene.error}
+                                  </p>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleGenerateSingleStoryboardScene(scene.id)}
+                                  className={`mt-auto w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 ${
+                                    scene.status === 'completed'
+                                      ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300'
+                                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                  }`}
+                                >
+                                  {scene.status === 'generating' ? (
+                                    <>
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>Đang dựng ({scene.elapsedSec || 1}s)...</span>
+                                    </>
+                                  ) : scene.status === 'completed' ? (
+                                    <>
+                                      <RefreshCw className="w-3.5 h-3.5" />
+                                      <span>Đã xong · Tạo lại cảnh này</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Play className="w-3.5 h-3.5" />
+                                      <span>Tạo phân cảnh {idx + 1}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
                     {/* ACTIVE GENERATED VIDEO CARD */}
                     {(activeVideo || isGeneratingVideo) && (
                       <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex flex-col">
-                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-indigo-50/60">
+                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-indigo-50/60 flex-wrap">
                           <div className="flex items-center gap-2 min-w-0">
                             <Clapperboard className="w-4 h-4 text-indigo-600 shrink-0" />
                             <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                              {activeVideo?.title || 'Đang dựng Video thị phạm GDTC...'}
+                              {activeVideo?.title || 'Đang dựng Video thị phạm GDTC chuẩn SGK...'}
                             </h3>
                           </div>
                           {activeVideo ? (
-                            <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md shrink-0 tabular-nums">
-                              {activeVideo.resolution} · {activeVideo.duration} · {activeVideo.aspectRatio}
-                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {activeVideo.voiceLabel && (
+                                <span className="text-[10.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                  {activeVideo.voiceLabel}
+                                </span>
+                              )}
+                              {activeVideo.hasBgm && (
+                                <span className="text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                                  Nhạc nền
+                                </span>
+                              )}
+                              <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md shrink-0 tabular-nums">
+                                {activeVideo.resolution === '4k'
+                                  ? '4K Ultra HD'
+                                  : activeVideo.resolution === '1080p'
+                                    ? '1080p Full HD'
+                                    : '720p HD'}{' '}
+                                ·{' '}
+                                {activeVideo.durationSec
+                                  ? `${activeVideo.durationSec}s`
+                                  : activeVideo.duration}{' '}
+                                · {activeVideo.aspectRatio}
+                              </span>
+                            </div>
                           ) : (
                             <span className="text-[11px] font-bold text-indigo-700 tabular-nums">
                               {videoElapsedSec}s
@@ -2504,38 +3930,103 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                               </div>
                               <div className="space-y-1">
                                 <div className="text-sm font-extrabold text-white tabular-nums">
-                                  Đang dựng Video thị phạm HD... ({videoElapsedSec}s)
+                                  {videoProgressLabel || 'Đang dựng Video thị phạm HD...'} ({videoElapsedSec}s)
                                 </div>
-                                <p className="text-xs text-slate-300 max-w-xs leading-relaxed">
-                                  Video chất lượng cao ({videoResolution} · {videoDuration}) thường mất khoảng 30–90 giây để kết xuất mượt mà.
+                                <p className="text-xs text-slate-300 max-w-sm leading-relaxed">
+                                  Hệ thống đang kết xuất động tác chuẩn mực SGK (không xuyên vật cản), thu âm giọng GV, hòa nhạc nền và gắn logo bản quyền PE SmartPlan 2.0.
                                 </p>
                               </div>
                             </div>
                           )}
                           {activeVideo && (
-                            <video
-                              key={activeVideo.videoUrl}
-                              src={activeVideo.videoUrl}
-                              controls
-                              playsInline
-                              className="w-full max-h-[420px] rounded-lg bg-black"
-                            />
+                            <div className="relative w-full flex items-center justify-center">
+                              <video
+                                key={activeVideo.videoUrl}
+                                src={activeVideo.videoUrl}
+                                controls
+                                playsInline
+                                className="w-full max-h-[420px] rounded-lg bg-black"
+                              />
+                              {!activeVideo.watermarked && (
+                                <img
+                                  src="/assets/smartplan-watermark.png"
+                                  alt="© Bản quyền PE SmartPlan 2.0"
+                                  className="pointer-events-none select-none absolute bottom-12 right-3 h-7 sm:h-8 w-auto opacity-95 drop-shadow-md"
+                                />
+                              )}
+                            </div>
                           )}
                         </div>
 
                         {activeVideo && (
-                          <div className="p-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
-                            <span className="text-xs text-slate-600 font-medium">
-                              Sẵn sàng chiếu trực tiếp trên TV lớp học hoặc tải về giáo án PowerPoint.
-                            </span>
-                            <a
-                              href={activeVideo.videoUrl}
-                              download={`${sanitizeFilename(activeVideo.title)}_${activeVideo.resolution}.mp4`}
-                              className="py-2 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 transition"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Tải Video MP4</span>
-                            </a>
+                          <div className="p-4 border-t border-slate-100 space-y-3 bg-white">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-slate-600 font-medium">
+                                Đã gắn logo bản quyền <strong>PE SmartPlan 2.0</strong>
+                                {activeVideo.hasVoiceover ? ' · Có khẩu lệnh & giọng GV' : ''}
+                                {activeVideo.hasBgm ? ' · Có nhạc nền thể thao' : ''} · Sẵn sàng chiếu TV hoặc PowerPoint.
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isDownloadingVideo}
+                                onClick={() => handleDownloadGeneratedVideo(activeVideo)}
+                                className="py-2 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                              >
+                                {isDownloadingVideo ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>Đang gắn logo &amp; xuất video...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Tải Video MP4</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+
+                            {activeVideo.canExtend && !isGeneratingVideo && (
+                              <div className="rounded-xl bg-indigo-50/75 border border-indigo-200 p-3 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold text-indigo-950 flex items-center gap-1.5">
+                                    <Plus className="w-3.5 h-3.5 text-indigo-600" />
+                                    <span>
+                                      Nối dài liền mạch thêm +10 giây trên cùng bối cảnh (tối đa 30s)
+                                    </span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isExtendingVideo || isGeneratingVideo}
+                                    onClick={() => handleExtendActiveVideo(activeVideo)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-extrabold flex items-center gap-1.5 transition cursor-pointer"
+                                  >
+                                    {isExtendingVideo ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                                    )}
+                                    <span>Kéo dài +10s</span>
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    value={extendPromptText}
+                                    onChange={(e) => setExtendPromptText(e.target.value)}
+                                    placeholder="Tùy chọn: Diễn biến nối tiếp 10s sau (để trống để AI tự nối mượt)..."
+                                    className="bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={extendTeacherText}
+                                    onChange={(e) => setExtendTeacherText(e.target.value)}
+                                    placeholder="Tùy chọn: Lời thuyết minh / khẩu lệnh GV thêm cho 10s nối dài..."
+                                    className="bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500"
+                                  />
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

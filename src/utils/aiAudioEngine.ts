@@ -25,8 +25,8 @@ export function getServerTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMod
   return `${getChapterScriptVersion(chapterId)}_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
-export function getStaticTtsAudioUrl(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `/audio/intro-tts/${encodeURIComponent(getServerTtsCacheKey(chapterId, voiceMode))}.wav`;
+export function getStaticTtsAudioUrl(chapterId: string, voiceMode: IntroVoiceMode, ext: '.mp3' | '.wav' = '.mp3'): string {
+  return `/audio/intro-tts/${encodeURIComponent(getServerTtsCacheKey(chapterId, voiceMode))}${ext}`;
 }
 
 export function isQuotaErrorMessage(message?: string | null): boolean {
@@ -132,46 +132,61 @@ export async function tryFetchPermanentStaticWav(
     return null;
   }
 
-  try {
-    const resp = await raceWithTimeout(
-      fetch(getStaticTtsAudioUrl(chapterId, voiceMode), {
-        headers: { Accept: 'audio/wav' }
-      }),
-      12000,
-      null
-    );
-    if (!resp || !resp.ok) return null;
+  for (const ext of ['.mp3', '.wav'] as const) {
+    try {
+      const resp = await raceWithTimeout(
+        fetch(getStaticTtsAudioUrl(chapterId, voiceMode, ext), {
+          headers: { Accept: ext === '.mp3' ? 'audio/mpeg, audio/*' : 'audio/wav, audio/*' }
+        }),
+        12000,
+        null
+      );
+      if (!resp || !resp.ok) continue;
 
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    // Guard against SPA index.html fallback when file doesn't exist
-    if (ct.includes('text/html')) return null;
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      // Guard against SPA index.html fallback when file doesn't exist
+      if (ct.includes('text/html')) continue;
 
-    const blob = await resp.blob();
-    if (!blob || blob.size <= 44) return null;
+      const blob = await resp.blob();
+      if (!blob || blob.size <= 64) continue;
 
-    // Verify RIFF/WAVE magic header
-    const headBuf = await blob.slice(0, 4).arrayBuffer();
-    const headBytes = new Uint8Array(headBuf);
-    const isRiff =
-      headBytes[0] === 0x52 &&
-      headBytes[1] === 0x49 &&
-      headBytes[2] === 0x46 &&
-      headBytes[3] === 0x46;
-    if (!isRiff) return null;
+      const headBuf = await blob.slice(0, 4).arrayBuffer();
+      const headBytes = new Uint8Array(headBuf);
+      const isRiff =
+        headBytes[0] === 0x52 &&
+        headBytes[1] === 0x49 &&
+        headBytes[2] === 0x46 &&
+        headBytes[3] === 0x46;
+      const isId3 = headBytes[0] === 0x49 && headBytes[1] === 0x44 && headBytes[2] === 0x33;
+      const isMp3Sync = headBytes[0] === 0xff && (headBytes[1] & 0xe0) === 0xe0;
 
-    markServerTtsKeySaved(chapterId, voiceMode);
-    return blob.type ? blob : new Blob([blob], { type: 'audio/wav' });
-  } catch {
-    return null;
+      if (ext === '.mp3' && (isId3 || isMp3Sync)) {
+        markServerTtsKeySaved(chapterId, voiceMode);
+        return new Blob([blob], { type: 'audio/mpeg' });
+      }
+      if (ext === '.wav' && isRiff) {
+        markServerTtsKeySaved(chapterId, voiceMode);
+        return new Blob([blob], { type: 'audio/wav' });
+      }
+    } catch {
+      // try next extension
+    }
   }
+  return null;
 }
 
 export function downloadAudioBlob(blob: Blob, filename: string): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const isMp3 = blob.type.includes('mpeg') || blob.type.includes('mp3');
+  const normalizedName = isMp3
+    ? filename.replace(/\.wav$/i, '.mp3')
+    : filename.endsWith('.wav')
+      ? filename
+      : `${filename}.wav`;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename.endsWith('.wav') ? filename : `${filename}.wav`;
+  a.download = normalizedName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

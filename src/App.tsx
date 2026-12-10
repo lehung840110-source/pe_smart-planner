@@ -27,44 +27,66 @@ import {
 } from './data/formationDiagrams';
 import { ParsedLessonFileResult, customTemplateToMasterPlan } from './utils/documentParser';
 
+// Resilient dynamic-import wrapper: retries transient network / server-restart blips cleanly
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  retries = 3
+) {
+  return lazy(async () => {
+    const delays = [400, 1000, 1800];
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await loader();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, delays[attempt] ?? 1500));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
 // Lazy-loaded heavy tabs (keeps initial JS bundle lean & fast on mobile + desktop)
 const loadTabExportPrint = () => import('./components/TabExportPrint');
 const loadTabImageLibrary = () => import('./components/TabImageLibrary');
-const TabScan = lazy(() => import('./components/TabScan').then((m) => ({ default: m.TabScan })));
-const TabImageLibrary = lazy(() => loadTabImageLibrary().then((m) => ({ default: m.TabImageLibrary })));
-const TabExtractSample = lazy(() => import('./components/TabExtractSample').then((m) => ({ default: m.TabExtractSample })));
-const TabScenarioLibrary = lazy(() => import('./components/TabScenarioLibrary').then((m) => ({ default: m.TabScenarioLibrary })));
-const TabExportPrint = lazy(() => loadTabExportPrint().then((m) => ({ default: m.TabExportPrint })));
-const TabTemplateLab = lazy(() => import('./components/TabTemplateLab').then((m) => ({ default: m.TabTemplateLab })));
-const TabIntro = lazy(() => import('./components/TabIntro').then((m) => ({ default: m.TabIntro })));
-const TabFeedback = lazy(() => import('./components/TabFeedback').then((m) => ({ default: m.TabFeedback })));
-const ThcsLessonStudio = lazy(() => import('./components/ThcsLessonStudio').then((m) => ({ default: m.ThcsLessonStudio })));
-const ThptLessonStudio = lazy(() => import('./components/ThptLessonStudio').then((m) => ({ default: m.ThptLessonStudio })));
+const TabScan = lazyWithRetry(() => import('./components/TabScan').then((m) => ({ default: m.TabScan })));
+const TabImageLibrary = lazyWithRetry(() => loadTabImageLibrary().then((m) => ({ default: m.TabImageLibrary })));
+const TabExtractSample = lazyWithRetry(() => import('./components/TabExtractSample').then((m) => ({ default: m.TabExtractSample })));
+const TabScenarioLibrary = lazyWithRetry(() => import('./components/TabScenarioLibrary').then((m) => ({ default: m.TabScenarioLibrary })));
+const TabExportPrint = lazyWithRetry(() => loadTabExportPrint().then((m) => ({ default: m.TabExportPrint })));
+const TabTemplateLab = lazyWithRetry(() => import('./components/TabTemplateLab').then((m) => ({ default: m.TabTemplateLab })));
+const TabIntro = lazyWithRetry(() => import('./components/TabIntro').then((m) => ({ default: m.TabIntro })));
+const TabFeedback = lazyWithRetry(() => import('./components/TabFeedback').then((m) => ({ default: m.TabFeedback })));
+const ThcsLessonStudio = lazyWithRetry(() => import('./components/ThcsLessonStudio').then((m) => ({ default: m.ThcsLessonStudio })));
+const ThptLessonStudio = lazyWithRetry(() => import('./components/ThptLessonStudio').then((m) => ({ default: m.ThptLessonStudio })));
 
 // Lazy-loaded modals (never downloaded or mounted until actually opened)
-const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
-const SelectCellModal = lazy(() => import('./components/SelectCellModal').then((m) => ({ default: m.SelectCellModal })));
-const ScenarioModal = lazy(() => import('./components/ScenarioModal').then((m) => ({ default: m.ScenarioModal })));
-const VisionAnalysisModal = lazy(() => import('./components/VisionAnalysisModal').then((m) => ({ default: m.VisionAnalysisModal })));
-const ImportLessonModal = lazy(() => import('./components/ImportLessonModal').then((m) => ({ default: m.ImportLessonModal })));
-const SmartCleanModal = lazy(() => import('./components/SmartCleanModal').then((m) => ({ default: m.SmartCleanModal })));
-const FormationStudioModal = lazy(() => import('./components/FormationStudioModal').then((m) => ({ default: m.FormationStudioModal })));
-const HocLieuGdtcModal = lazy(() => import('./components/HocLieuGdtcModal').then((m) => ({ default: m.HocLieuGdtcModal })));
-const SelectFormationModal = lazy(() => import('./components/SelectFormationModal').then((m) => ({ default: m.SelectFormationModal })));
-const GoogleDriveModal = lazy(() => import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal })));
-const BackupRestoreModal = lazy(() => import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
-const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
-const SemesterBundleExportModal = lazy(() => import('./components/SemesterBundleExportModal').then((m) => ({ default: m.SemesterBundleExportModal })));
-const WeeklyPlanLibraryModal = lazy(() => import('./components/WeeklyPlanLibraryModal').then((m) => ({ default: m.WeeklyPlanLibraryModal })));
-const OerPlatformSearchModal = lazy(() => import('./components/OerPlatformSearchModal').then((m) => ({ default: m.OerPlatformSearchModal })));
-const RelaxationLoungeModal = lazy(() => import('./components/RelaxationLoungeModal').then((m) => ({ default: m.RelaxationLoungeModal })));
-const RealTeacherRainyDemoModal = lazy(() =>
+const SettingsModal = lazyWithRetry(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const SelectCellModal = lazyWithRetry(() => import('./components/SelectCellModal').then((m) => ({ default: m.SelectCellModal })));
+const ScenarioModal = lazyWithRetry(() => import('./components/ScenarioModal').then((m) => ({ default: m.ScenarioModal })));
+const VisionAnalysisModal = lazyWithRetry(() => import('./components/VisionAnalysisModal').then((m) => ({ default: m.VisionAnalysisModal })));
+const ImportLessonModal = lazyWithRetry(() => import('./components/ImportLessonModal').then((m) => ({ default: m.ImportLessonModal })));
+const SmartCleanModal = lazyWithRetry(() => import('./components/SmartCleanModal').then((m) => ({ default: m.SmartCleanModal })));
+const FormationStudioModal = lazyWithRetry(() => import('./components/FormationStudioModal').then((m) => ({ default: m.FormationStudioModal })));
+const HocLieuGdtcModal = lazyWithRetry(() => import('./components/HocLieuGdtcModal').then((m) => ({ default: m.HocLieuGdtcModal })));
+const SelectFormationModal = lazyWithRetry(() => import('./components/SelectFormationModal').then((m) => ({ default: m.SelectFormationModal })));
+const GoogleDriveModal = lazyWithRetry(() => import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal })));
+const BackupRestoreModal = lazyWithRetry(() => import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
+const AuthModal = lazyWithRetry(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const SemesterBundleExportModal = lazyWithRetry(() => import('./components/SemesterBundleExportModal').then((m) => ({ default: m.SemesterBundleExportModal })));
+const WeeklyPlanLibraryModal = lazyWithRetry(() => import('./components/WeeklyPlanLibraryModal').then((m) => ({ default: m.WeeklyPlanLibraryModal })));
+const OerPlatformSearchModal = lazyWithRetry(() => import('./components/OerPlatformSearchModal').then((m) => ({ default: m.OerPlatformSearchModal })));
+const RelaxationLoungeModal = lazyWithRetry(() => import('./components/RelaxationLoungeModal').then((m) => ({ default: m.RelaxationLoungeModal })));
+const RealTeacherRainyDemoModal = lazyWithRetry(() =>
   import('./components/RealTeacherRainyDemoModal').then((m) => ({ default: m.RealTeacherRainyDemoModal }))
 );
-const PerformanceBoosterModal = lazy(() =>
+const PerformanceBoosterModal = lazyWithRetry(() =>
   import('./components/PerformanceBoosterModal').then((m) => ({ default: m.PerformanceBoosterModal }))
 );
-const AdminMarketingHubModal = lazy(() =>
+const AdminMarketingHubModal = lazyWithRetry(() =>
   import('./components/AdminMarketingHubModal').then((m) => ({ default: m.AdminMarketingHubModal }))
 );
 import type { MarketingTabId } from './components/AdminMarketingHubModal';
