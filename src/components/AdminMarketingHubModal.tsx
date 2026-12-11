@@ -42,6 +42,11 @@ import {
   Play,
   Square,
   Volume2,
+  HeartHandshake,
+  Maximize2,
+  Minimize2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -109,6 +114,8 @@ import {
 } from '../data/marketingPostLibrary';
 import { MarketingPostLibraryPanel } from './MarketingPostLibraryPanel';
 import { Marketing30DayPlanPanel } from './Marketing30DayPlanPanel';
+import { MarketingExtendedCommentsPanel } from './MarketingExtendedCommentsPanel';
+import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -150,7 +157,7 @@ interface AdminMarketingHubModalProps {
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'library' | 'plan30' | 'calendar' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'library' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -274,6 +281,47 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [cloudConnected, setCloudConnected] = useState<boolean>(() => isFirebaseAdminUser(auth.currentUser));
   const [isConnectingCloud, setIsConnectingCloud] = useState(false);
 
+  // Accessibility: Fullscreen + Large Font Scale (default Fullscreen + Large for easy reading)
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('pe_smartplan_marketing_fullscreen_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [fontScale, setFontScale] = useState<'md' | 'lg' | 'xl'>(() => {
+    try {
+      const saved = localStorage.getItem('pe_smartplan_marketing_font_scale_v1');
+      if (saved === 'md' || saved === 'lg' || saved === 'xl') return saved;
+    } catch {}
+    return 'lg';
+  });
+
+  const handleToggleFullscreen = () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pe_smartplan_marketing_fullscreen_v1', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleSetFontScale = (next: 'md' | 'lg' | 'xl') => {
+    setFontScale(next);
+    try {
+      localStorage.setItem('pe_smartplan_marketing_font_scale_v1', next);
+    } catch {}
+  };
+
+  const handleStepFontScale = (dir: -1 | 1) => {
+    const order: Array<'md' | 'lg' | 'xl'> = ['md', 'lg', 'xl'];
+    const idx = order.indexOf(fontScale);
+    const nextIdx = Math.max(0, Math.min(order.length - 1, idx + dir));
+    handleSetFontScale(order[nextIdx]);
+  };
+
   // Saved Cloud/Local State
   const [posts, setPosts] = useState<AdminMarketingPost[]>([]);
   const [groups, setGroups] = useState<AdminTeacherGroup[]>([]);
@@ -282,6 +330,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(
     null
   );
+  const [selectedPostIdForComments, setSelectedPostIdForComments] = useState<string | null>(null);
 
   // Composer State
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -1914,52 +1963,108 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 no-print"
+      className={`fixed inset-0 z-[80] bg-slate-900/65 backdrop-blur-[2px] flex items-center justify-center no-print ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-3'
+      }`}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Phòng Truyền Thông Fanpage & Hội Nhóm Giáo Viên dành riêng cho Quản trị viên"
-        className="w-full max-w-5xl max-h-[92dvh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        data-font-scale={fontScale}
+        className={`marketing-hub-dialog bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all duration-150 ${
+          isFullscreen
+            ? 'w-screen h-[100dvh] rounded-none border-0'
+            : 'w-[97vw] max-w-[1560px] h-[94dvh] rounded-2xl'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-4 py-3.5 border-b border-slate-200 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-              <Megaphone className="w-5 h-5 text-white" />
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Megaphone className="w-6 h-6 text-white" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-extrabold truncate">
+                <h2 className="text-base sm:text-xl font-extrabold truncate">
                   Phòng Truyền Thông Facebook (0 Đồng)
                 </h2>
-                <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
                   Chỉ Quản trị viên
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-blue-100 truncate">
+              <p className="text-xs text-blue-100 truncate">
                 Tạo từ khóa AI · Viết bài Fanpage &amp; 4 biến thể Hội nhóm chống spam · Đăng thẳng &amp; Hẹn giờ Fanpage
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* Large-print Font Size Control (for nearsightedness / easy reading) */}
+            <div
+              className="flex items-center rounded-xl bg-white/15 border border-white/25 p-0.5"
+              role="group"
+              aria-label="Điều chỉnh cỡ chữ Phòng Truyền Thông"
+            >
+              <button
+                type="button"
+                onClick={() => handleStepFontScale(-1)}
+                disabled={fontScale === 'md'}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg hover:bg-white/20 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1 cursor-pointer transition"
+                title="Giảm cỡ chữ"
+              >
+                <ZoomOut className="w-4 h-4" />
+                <span>A-</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleSetFontScale(fontScale === 'md' ? 'lg' : fontScale === 'lg' ? 'xl' : 'md')
+                }
+                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white/20 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                title="Bấm để đổi nhanh cỡ chữ: Vừa (100%) · Lớn (120%) · Rất lớn (135%)"
+              >
+                {fontScale === 'xl' ? 'Chữ Rất Lớn' : fontScale === 'lg' ? 'Chữ Lớn' : 'Chữ Vừa'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStepFontScale(1)}
+                disabled={fontScale === 'xl'}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg hover:bg-white/20 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1 cursor-pointer transition"
+                title="Tăng cỡ chữ to hơn nữa"
+              >
+                <ZoomIn className="w-4 h-4" />
+                <span>A+</span>
+              </button>
+            </div>
+
+            {/* Fullscreen toggle */}
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition"
+              title={isFullscreen ? 'Thu gọn khung cửa sổ' : 'Phóng to toàn màn hình'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span className="hidden md:inline">{isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}</span>
+            </button>
+
             {!cloudConnected ? (
               <button
                 type="button"
                 onClick={handleConnectCloudAdmin}
                 disabled={isConnectingCloud}
-                className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 title="Kết nối Cloud Admin để đồng bộ bài viết & hội nhóm giữa PC và Điện thoại"
               >
-                {isConnectingCloud ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">Đồng bộ Cloud</span>
+                {isConnectingCloud ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+                <span className="hidden lg:inline">Đồng bộ Cloud</span>
               </button>
             ) : (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-[11px] font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-xs font-bold">
+                <CheckCircle2 className="w-4 h-4" />
                 Cloud Admin
               </span>
             )}
@@ -1967,15 +2072,15 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Đóng Phòng Truyền Thông"
-              className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-xl bg-white/15 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="px-3 sm:px-4 pt-2.5 pb-2 border-b border-slate-200 bg-slate-50/90 flex items-center gap-1.5 overflow-x-auto shrink-0">
+        {/* Navigation Tabs (wraps cleanly on wide screens so every tab is visible at a glance) */}
+        <div className="px-4 sm:px-6 pt-3 pb-2.5 border-b border-slate-200 bg-slate-50/95 flex flex-wrap items-center gap-2 shrink-0">
           {[
             { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
             {
@@ -1996,6 +2101,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               icon: CalendarClock,
               badge: pendingApprovalPosts.length,
             },
+            {
+              id: 'comments' as const,
+              label: 'Bình Luận Tương Tác',
+              icon: MessageSquare,
+              badge: 0,
+            },
+            {
+              id: 'engagement' as const,
+              label: 'Tương Tác FB & Zalo',
+              icon: HeartHandshake,
+              badge: 0,
+            },
             { id: 'groups' as const, label: `Hội Nhóm GV (${groups.length})`, icon: Users, badge: 0 },
             {
               id: 'connect' as const,
@@ -2014,16 +2131,16 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   setActiveTab(tab.id);
                   setStatusMessage(null);
                 }}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-blue-50 hover:text-blue-700'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-white text-slate-800 border border-slate-300 hover:bg-blue-50 hover:text-blue-800'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0" />
                 <span>{tab.label}</span>
                 {tab.badge > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
+                  <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
                     {tab.badge} duyệt
                   </span>
                 )}
@@ -2087,7 +2204,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         )}
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8 space-y-5">
           {/* ===================== TAB 1: AI COMPOSER ===================== */}
           {activeTab === 'composer' && (
             <div className="space-y-4">
@@ -3892,6 +4009,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                setSelectedPostIdForComments(post.id);
+                                setActiveTab('comments');
+                                setStatusMessage(null);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              Bình luận mở rộng
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
                                 setSelectedCampaignIdForGroups(post.id);
                                 setActiveTab('groups');
                               }}
@@ -3939,6 +4068,78 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* ===================== TAB 2.5: EXTENDED INTERACTIVE COMMENTS (Q&A & SEEDING) ===================== */}
+          {activeTab === 'comments' && (
+            <MarketingExtendedCommentsPanel
+              posts={posts}
+              initialPostId={selectedPostIdForComments}
+              authToken={authToken}
+              hasAnyFbCredsReady={hasAnyFbCredsReady}
+              sessionPageId={sessionPageId}
+              sessionPageToken={sessionPageToken}
+              onEnsureCloudAdminAuth={async () => {
+                if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+                  const fbUser = await signInFirebaseAdminPopup();
+                  if (isFirebaseAdminUser(fbUser)) {
+                    setCloudConnected(true);
+                  }
+                }
+              }}
+              onOpenConnectTab={() => setActiveTab('connect')}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ===================== TAB 2.75: FACEBOOK & ZALO GROUP ENGAGEMENT HUB ===================== */}
+          {activeTab === 'engagement' && (
+            <MarketingGroupEngagementPanel
+              authToken={authToken}
+              verifiedPageLink={verifiedPage?.link || ''}
+              onEnsureCloudAdminAuth={async () => {
+                if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+                  const fbUser = await signInFirebaseAdminPopup();
+                  if (isFirebaseAdminUser(fbUser)) {
+                    setCloudConnected(true);
+                  }
+                }
+              }}
+              onLoadIntoComposer={(payload) => {
+                setEditingPostId(null);
+                setTitle(payload.title);
+                setTopic(payload.title);
+                setEducationLevel('all');
+                setKeywords([]);
+                setHashtags(payload.hashtags);
+                setFanpageContent(payload.fanpageContent);
+                setFirstCommentCta(payload.firstCommentCta);
+                setGroupVariants([]);
+                setAttachLink(payload.attachLink);
+                setIncludeLinkInPost(true);
+                setActiveVariantIdx(0);
+                const derived = derivePosterDraftFromContent({
+                  title: payload.title,
+                  topic: payload.title,
+                  fanpageContent: payload.fanpageContent,
+                  week,
+                  educationLevel: 'all',
+                });
+                setPosterConfig((prev) => ({ ...prev, ...derived }));
+                setVideoConfig((prev) => ({
+                  ...deriveVideoStoryboardFromContent({
+                    title: payload.title,
+                    topic: payload.title,
+                    fanpageContent: payload.fanpageContent,
+                  }),
+                  aspectRatio: prev.aspectRatio,
+                }));
+                setVideoAnalysisNote('');
+                setActiveTab('composer');
+                notify('success', `Đã nạp bài "${payload.title}" vào tab Tạo Bài & Poster AI!`);
+              }}
+              onNotify={notify}
+            />
           )}
 
           {/* ===================== TAB 3: TEACHER GROUPS 1-TAP ROTATION ===================== */}
@@ -4403,7 +4604,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                           Graph API Explorer
                           <ExternalLink className="w-3 h-3" />
                         </a>{' '}
-                        → ở cột phải chọn <strong>Meta App</strong> vừa tạo → mục <strong>User or Page</strong> chọn <strong>Get Page Access Token</strong> → cấp 2 quyền: <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_manage_posts</code> và <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_read_engagement</code>.
+                        → ở cột phải chọn <strong>Meta App</strong> vừa tạo → mục <strong>User or Page</strong> chọn <strong>Get Page Access Token</strong> → cấp đủ 3 quyền: <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_manage_posts</code>, <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_read_engagement</code> và <code className="px-1 bg-white rounded border border-indigo-200 font-mono">pages_manage_engagement</code> (để đăng &amp; trả lời bình luận tự động).
                       </li>
                       <li>
                         Chọn đúng <strong>Fanpage PE SmartPlan</strong> của bạn trong danh sách thả xuống <strong>User or Page</strong> → sao chép chuỗi <strong>Access Token</strong>. (Muốn Token dùng lâu dài 60 ngày/không hết hạn, mở{' '}

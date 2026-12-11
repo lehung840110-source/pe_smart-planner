@@ -385,6 +385,68 @@ export async function generateAutoWeeklyPlanWithAI(
   return data.items as AutoPlannedMarketingItem[];
 }
 
+export interface GeneratedGroupReplyPack {
+  scenarioTitle: string;
+  pureHelpful: string;
+  valueWithLink: string;
+  zaloShort: string;
+}
+
+export async function generateGroupMemberReplyWithAI(
+  params: {
+    memberPost: string;
+    platform: 'facebook' | 'zalo';
+    attachLink: string;
+    fanpageLink?: string;
+  },
+  authToken?: string | null
+): Promise<GeneratedGroupReplyPack> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/generate-group-reply', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result) {
+    throw new Error(data?.error || 'Không thể tạo bình luận AI lúc này.');
+  }
+  return data.result as GeneratedGroupReplyPack;
+}
+
+export interface AnalyzedGroupFeedApiItem {
+  index: number;
+  classification: 'real_teacher_life' | 'real_teacher_pro' | 'seller_spam' | 'uncertain';
+  teacherConfidence: number;
+  topicTag: string;
+  signals: string[];
+  thankYouReply: string;
+  deepenRelationReply: string;
+}
+
+export async function analyzeGroupFeedWithAI(
+  items: Array<{
+    authorName: string;
+    schoolOrGroupHint?: string;
+    rawContent: string;
+  }>,
+  authToken?: string | null
+): Promise<AnalyzedGroupFeedApiItem[]> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/analyze-group-feed', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ items }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !Array.isArray(data?.results)) {
+    throw new Error(data?.error || 'Không thể lọc tin bài bằng AI lúc này.');
+  }
+  return data.results as AnalyzedGroupFeedApiItem[];
+}
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 /**
@@ -639,6 +701,74 @@ export async function publishToFacebookFanpage(
     firstCommentPosted: Boolean(data.firstCommentPosted),
     firstCommentId: String(data.firstCommentId || ''),
     firstCommentError: String(data.firstCommentError || ''),
+  };
+}
+
+export interface GeneratedCommentPairItem {
+  id: string;
+  angle: 'skeptic_verify' | 'features_deep' | 'older_busy_teacher' | 'engagement_poll' | 'cost_comparison';
+  title: string;
+  teacherPersona: string;
+  teacherQuestion: string;
+  pageReply: string;
+}
+
+export interface GeneratedPinnedCommentItem {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export async function generateExtendedCommentsWithAI(
+  params: {
+    title: string;
+    fanpageContent: string;
+    attachLink: string;
+  },
+  authToken?: string | null
+): Promise<{ pairs: GeneratedCommentPairItem[]; pinnedComments: GeneratedPinnedCommentItem[] }> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/generate-comments', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không thể sinh bộ bình luận tương tác AI lúc này.');
+  }
+  return {
+    pairs: Array.isArray(data.pairs) ? data.pairs : [],
+    pinnedComments: Array.isArray(data.pinnedComments) ? data.pinnedComments : [],
+  };
+}
+
+export async function postCommentToFacebookPost(
+  params: {
+    fbPostId: string;
+    parentCommentId?: string;
+    message: string;
+    pageId?: string;
+    pageAccessToken?: string;
+  },
+  authToken?: string | null
+): Promise<{ commentId: string; targetObjectId: string; permalink: string }> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/facebook/comment', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không thể đăng bình luận lên bài viết Facebook lúc này.');
+  }
+  return {
+    commentId: String(data.commentId || ''),
+    targetObjectId: String(data.targetObjectId || ''),
+    permalink: String(data.permalink || ''),
   };
 }
 

@@ -7787,6 +7787,405 @@ app.post('/api/admin/marketing/facebook/publish', async (req: Request, res: Resp
   }
 });
 
+app.post('/api/admin/marketing/generate-comments', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền tạo bộ bình luận tương tác.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ.',
+    });
+  }
+
+  const title = String(req.body?.title || '').trim().slice(0, 200);
+  const fanpageContent = String(req.body?.fanpageContent || '').trim().slice(0, 4500);
+  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/') || 'https://pe-smart-planner.vercel.app/';
+
+  if (!title && !fanpageContent) {
+    return res.status(400).json({ success: false, error: 'Vui lòng chọn bài viết hoặc dán nội dung bài đăng trước khi tạo bình luận.' });
+  }
+
+  const systemInstruction = [
+    'Bạn là chuyên gia truyền thông cộng đồng Giáo viên Giáo dục thể chất (GDTC) Việt Nam.',
+    'Nhiệm vụ: Tạo bộ BÌNH LUẬN MỞ RỘNG BÊN DƯỚI BÀI ĐĂNG FACEBOOK để kích thích tương tác (Like, Thả tim, Chia sẻ, Bình luận thật).',
+    'QUY TẮC BẮT BUỘC:',
+    '1. Viết ĐÚNG giọng thật của giáo viên Việt Nam trên Facebook (xưng em/mình/thầy/cô tự nhiên, ngắn gọn 2–4 câu, KHÔNG viết văn mẫu sáo rỗng).',
+    '2. Tạo đúng 6 cặp Hỏi–Đáp đa góc nhìn bám sát nội dung bài viết:',
+    '   - 2 câu hỏi kiểm chứng/nghi ngờ thực tế ("Có đúng như bài viết đăng không?", "Có thu phí ẩn không?", "Xuất Word có bị vỡ bảng/nhảy trang không?") [angle = "skeptic_verify"]',
+    '   - 2 câu hỏi sâu về tính năng ("Ứng dụng làm được những gì?", "Có sơ đồ/ảnh động tác/video/chạy offline không?") [angle = "features_deep"]',
+    '   - 1 câu hỏi từ góc nhìn GV lớn tuổi / không rành công nghệ / dùng điện thoại [angle = "older_busy_teacher"]',
+    '   - 1 bình luận khảo sát mở rộng kêu gọi thả ❤️ / Like / Comment số khối / Chia sẻ cho tổ chuyên môn [angle = "engagement_poll"]',
+    '3. Mỗi câu trả lời của Fanpage phải chân thành, khẳng định quyền lợi dùng thử miễn phí 120 ngày, trả lời thẳng vào nỗi lo, gắn link trải nghiệm tự nhiên và khéo léo mời thả tim/chia sẻ/comment khối lớp.',
+    '4. Tạo thêm 2 bình luận ghim mở rộng hoàn chỉnh (pinnedComments) dành cho Fanpage tự đăng thẳng dưới bài viết (dạng Mini-FAQ + lời kêu gọi tương tác Like/Tim/Share).',
+  ].join('\n');
+
+  const prompt = [
+    `Tiêu đề bài đã đăng: ${title || '(Không tiêu đề)'}`,
+    `Nội dung bài đã đăng:\n${fanpageContent || title}`,
+    `Link trải nghiệm PE SmartPlan 2.0 (miễn phí 120 ngày): ${safeLink}`,
+    'Trả về đúng JSON theo schema.',
+  ].join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            pairs: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  angle: { type: Type.STRING, description: 'skeptic_verify | features_deep | older_busy_teacher | engagement_poll | cost_comparison' },
+                  title: { type: Type.STRING },
+                  teacherPersona: { type: Type.STRING },
+                  teacherQuestion: { type: Type.STRING },
+                  pageReply: { type: Type.STRING },
+                },
+                required: ['angle', 'title', 'teacherPersona', 'teacherQuestion', 'pageReply'],
+              },
+            },
+            pinnedComments: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  content: { type: Type.STRING },
+                },
+                required: ['title', 'content'],
+              },
+            },
+          },
+          required: ['pairs', 'pinnedComments'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const validAngles = new Set(['skeptic_verify', 'features_deep', 'older_busy_teacher', 'engagement_poll', 'cost_comparison']);
+    const pairs = (Array.isArray(parsed?.pairs) ? parsed.pairs : []).slice(0, 8).map((p: any, idx: number) => ({
+      id: `ai_cmt_${Date.now()}_${idx}`,
+      angle: validAngles.has(String(p?.angle)) ? String(p.angle) : 'features_deep',
+      title: String(p?.title || `Câu hỏi tương tác #${idx + 1}`).trim().slice(0, 160),
+      teacherPersona: String(p?.teacherPersona || 'Giáo viên GDTC').trim().slice(0, 120),
+      teacherQuestion: String(p?.teacherQuestion || '').trim().slice(0, 1800),
+      pageReply: String(p?.pageReply || '').trim().slice(0, 2200),
+    })).filter((p: any) => p.teacherQuestion && p.pageReply);
+
+    const pinnedComments = (Array.isArray(parsed?.pinnedComments) ? parsed.pinnedComments : []).slice(0, 4).map((c: any, idx: number) => ({
+      id: `ai_pin_${Date.now()}_${idx}`,
+      title: String(c?.title || `Bình luận ghim mở rộng #${idx + 1}`).trim().slice(0, 140),
+      content: String(c?.content || '').trim().slice(0, 2500),
+    })).filter((c: any) => c.content);
+
+    return res.json({ success: true, pairs, pinnedComments });
+  } catch (err: any) {
+    return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
+      success: false,
+      error: `Không thể sinh bộ bình luận AI: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+    });
+  }
+});
+
+app.post('/api/admin/marketing/facebook/comment', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền đăng bình luận Fanpage.' });
+  }
+
+  const creds = resolveFacebookCredentials(req.body);
+  if (!creds.pageAccessToken) {
+    return res.status(400).json({
+      success: false,
+      error: 'Chưa có Page Access Token của Fanpage. Vui lòng thiết lập ở tab Kết nối Fanpage trước.',
+    });
+  }
+
+  const fbPostId = String(req.body?.fbPostId || '').trim();
+  const parentCommentId = String(req.body?.parentCommentId || '').trim();
+  const targetObjectId = parentCommentId || fbPostId;
+  if (!/^[0-9_]{5,80}$/.test(targetObjectId)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Mã bài đăng Facebook (Post ID) hoặc Comment ID không hợp lệ (chỉ gồm chữ số và dấu _).',
+    });
+  }
+
+  const message = String(req.body?.message || '').trim();
+  if (!message || message.length > 3000) {
+    return res.status(400).json({
+      success: false,
+      error: 'Nội dung bình luận không hợp lệ (cần từ 1 đến 3.000 ký tự).',
+    });
+  }
+
+  try {
+    const resolved = await resolveLiveFacebookPageContext(creds.pageAccessToken, creds.pageId);
+    if (!resolved.ok) {
+      return res.status(400).json({ success: false, error: resolved.error });
+    }
+
+    const postCommentToTarget = async (idToUse: string) => {
+      const cForm = new URLSearchParams();
+      cForm.set('message', message);
+      const r = await fetch(`https://graph.facebook.com/v22.0/${idToUse}/comments`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: cForm.toString(),
+      });
+      const d: any = await r.json().catch(() => ({}));
+      return { res: r, data: d, usedId: idToUse };
+    };
+
+    let attempt = await postCommentToTarget(targetObjectId);
+    // If user pasted a bare numeric post/photo ID without pageId prefix, retry with "{pageId}_{id}"
+    if (
+      (!attempt.res.ok || attempt.data?.error || !attempt.data?.id) &&
+      !parentCommentId &&
+      !targetObjectId.includes('_') &&
+      resolved.effectivePageId
+    ) {
+      const prefixed = `${resolved.effectivePageId}_${targetObjectId}`;
+      const retryAttempt = await postCommentToTarget(prefixed);
+      if (retryAttempt.res.ok && !retryAttempt.data?.error && retryAttempt.data?.id) {
+        attempt = retryAttempt;
+      }
+    }
+
+    const commentId = String(attempt.data?.id || '').trim();
+    if (!attempt.res.ok || attempt.data?.error || !commentId) {
+      const fbCode = Number(attempt.data?.error?.code || 0);
+      const fbErr = String(attempt.data?.error?.message || `Facebook trả về mã lỗi ${attempt.res.status}`);
+      if (fbCode === 200 || /sufficient permissions|pages_manage_engagement/i.test(fbErr)) {
+        return res.status(400).json({
+          success: false,
+          code: 'MISSING_COMMENT_PERMISSION',
+          error:
+            'Mã Token Fanpage hiện tại mới có quyền đăng bài (pages_manage_posts) nhưng CHƯA có quyền đăng bình luận (pages_manage_engagement). Bạn hãy mở Trình khám phá API Đồ thị → mục "Thêm quyền" chọn thêm "pages_manage_engagement" → bấm "Generate Access Token" → chọn lại tên Fanpage → copy mã mới dán vào tab "Fanpage · Đã kết nối" (hoặc bấm "Copy & Mở bài FB" để dán bình luận ngay trong 2 giây).',
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        error: `Facebook từ chối đăng bình luận: ${fbErr.slice(0, 260)}`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      commentId,
+      targetObjectId: attempt.usedId,
+      permalink: `https://www.facebook.com/${commentId}`,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Không thể gửi bình luận tới Facebook Graph API: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
+    });
+  }
+});
+
+app.post('/api/admin/marketing/generate-group-reply', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền dùng trợ lý tương tác nhóm.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({ success: false, error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ.' });
+  }
+
+  const memberPost = String(req.body?.memberPost || '').trim().slice(0, 3500);
+  const platform = String(req.body?.platform || 'facebook').trim() === 'zalo' ? 'zalo' : 'facebook';
+  const safeAppLink =
+    parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/') ||
+    'https://pe-smart-planner.vercel.app/';
+  const safePageLink =
+    parseSafePublicHttpsUrl(req.body?.fanpageLink ?? '') || '';
+
+  if (!memberPost) {
+    return res.status(400).json({ success: false, error: 'Vui lòng dán nội dung bài đăng/câu hỏi của thành viên trong nhóm.' });
+  }
+
+  const systemInstruction = [
+    'Bạn là một Giáo viên Giáo dục thể chất (GDTC) nhiệt tình, giàu kinh nghiệm và thân thiện trong các nhóm Facebook & Zalo giáo viên Việt Nam.',
+    'Nhiệm vụ: Đọc bài đăng/câu hỏi của một thành viên trong nhóm và viết 3 kiểu bình luận phản hồi CHÂN THẬT, TỰ NHIÊN, HỮU ÍCH, KHÔNG mang giọng quảng cáo thô hay spam.',
+    'QUY TẮC BẮT BUỘC:',
+    '1. "pureHelpful" (Giúp thật 100%, TUYỆT ĐỐI KHÔNG chèn link, KHÔNG nhắc tên phần mềm): Cho lời khuyên chuyên môn GDTC thực tế, đồng cảm ấm áp và đặt 1 câu hỏi nhỏ mở rộng để tăng sự hiện diện tự nhiên & uy tín trong nhóm (3–4 câu ngắn).',
+    '2. "valueWithLink" (Hữu ích + Gắn link lợi ích tự nhiên): Trước hết giải quyết đúng nỗi khó của thành viên, sau đó giới thiệu nhẹ nhàng quyền lợi dùng thử miễn phí 120 ngày trên PE SmartPlan 2.0 (chuẩn CV 2345/5512, xuất Word không vỡ bảng, có sơ đồ & học liệu) kèm link trải nghiệm tự nhiên để thành viên thấy có lợi thật sự (3–5 câu).',
+    '3. "zaloShort" (Bản gọn ấm áp cho nhóm Zalo): Ngắn 2–3 câu thân thiện, dễ đọc trên điện thoại, lịch sự, kèm link lợi ích nếu phù hợp.',
+    '4. Không dùng từ ngữ quảng cáo phản cảm ("siêu phẩm", "mua ngay", "cam kết 100%"). Xưng hô gần gũi kiểu đồng nghiệp giáo viên (mình/em/thầy/cô).',
+  ].join('\n');
+
+  const prompt = [
+    `Kênh thành viên đang hỏi: ${platform === 'zalo' ? 'Nhóm Zalo Giáo viên' : 'Nhóm Facebook Giáo viên'}`,
+    `Nội dung bài đăng / câu hỏi của thành viên:\n"""\n${memberPost}\n"""`,
+    `Đường dẫn lợi ích (PE SmartPlan 2.0 miễn phí 120 ngày): ${safeAppLink}`,
+    safePageLink ? `Đường dẫn Fanpage (tùy chọn nhắc nếu hợp ngữ cảnh): ${safePageLink}` : '',
+    'Trả về đúng định dạng JSON theo schema.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            scenarioTitle: { type: Type.STRING, description: 'Tóm tắt ngắn 5-10 từ về nhu cầu của thành viên' },
+            pureHelpful: { type: Type.STRING },
+            valueWithLink: { type: Type.STRING },
+            zaloShort: { type: Type.STRING },
+          },
+          required: ['scenarioTitle', 'pureHelpful', 'valueWithLink', 'zaloShort'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const result = {
+      scenarioTitle: String(parsed?.scenarioTitle || 'Phản hồi bài thành viên nhóm').trim().slice(0, 140),
+      pureHelpful: String(parsed?.pureHelpful || '').trim().slice(0, 2000),
+      valueWithLink: String(parsed?.valueWithLink || '').trim().slice(0, 2200),
+      zaloShort: String(parsed?.zaloShort || '').trim().slice(0, 1400),
+    };
+
+    if (!result.pureHelpful && !result.valueWithLink) {
+      return res.status(502).json({ success: false, error: 'AI chưa sinh được bình luận phù hợp. Vui lòng thử lại.' });
+    }
+
+    return res.json({ success: true, result });
+  } catch (err: any) {
+    return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
+      success: false,
+      error: `Không thể tạo bình luận nhóm bằng AI: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+    });
+  }
+});
+
+app.post('/api/admin/marketing/analyze-group-feed', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền lọc tin bài cộng đồng.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({ success: false, error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ.' });
+  }
+
+  const rawItems: any[] = Array.isArray(req.body?.items) ? req.body.items.slice(0, 12) : [];
+  const items = rawItems
+    .map((it, idx) => ({
+      index: idx,
+      authorName: String(it?.authorName || `Thành viên #${idx + 1}`).trim().slice(0, 80),
+      schoolOrGroupHint: String(it?.schoolOrGroupHint || '').trim().slice(0, 80),
+      rawContent: String(it?.rawContent || '').trim().slice(0, 1800),
+    }))
+    .filter((it) => it.rawContent.length >= 8);
+
+  if (items.length === 0) {
+    return res.status(400).json({ success: false, error: 'Vui lòng dán ít nhất 1 tin bài từ nhóm Facebook/Zalo để phân tích.' });
+  }
+
+  const systemInstruction = [
+    'Bạn là chuyên gia phân tích cộng đồng Giáo viên Giáo dục thể chất (GDTC) Việt Nam.',
+    'Nhiệm vụ: Đọc danh sách các bài đăng trong nhóm Facebook/Zalo giáo viên để:',
+    '1. PHÁT HIỆN CHÍNH XÁC bài của GIÁO VIÊN GDTC THẬT đang công tác tại trường học vs. thành viên BÁN HÀNG / QUẢNG CÁO / MÔI GIỚI / SPAM.',
+    '   - "real_teacher_life": Giáo viên GDTC thật chia sẻ đời sống sân tập, học sinh, trường học, Hội khỏe Phù Đổng, hội thao, ngày mưa nắng, cảm xúc nghề.',
+    '   - "real_teacher_pro": Giáo viên GDTC thật hỏi hoặc chia sẻ chuyên môn (giáo án CV 2345/5512, động tác, sơ đồ, khởi động, đánh giá TT27/TT22, thi GVDG, SKKN).',
+    '   - "seller_spam": Tài khoản bán hàng (quần áo thể thao, còi, dụng cụ, giá sỉ/lẻ, ship COD, inbox giá, tuyển CTV, vay vốn, bảo hiểm, viết thuê, bán chứng chỉ, quảng cáo).',
+    '   - "uncertain": Bài quá ngắn hoặc chưa đủ căn cứ.',
+    '2. Chấm điểm "teacherConfidence" từ 0 đến 100 (bán hàng <= 20, GV thật >= 75).',
+    '3. Với MỌI bài của GIÁO VIÊN THẬT ("real_teacher_life" hoặc "real_teacher_pro"), soạn 2 câu bình luận XÂY DỰNG MỐI QUAN HỆ CHÂN THÀNH:',
+    '   - "thankYouReply": 2–3 câu ấm áp, cảm ơn bài chia sẻ/câu hỏi của thầy cô, đồng cảm nghề giáo viên GDTC. TUYỆT ĐỐI KHÔNG BÁN HÀNG, KHÔNG CHÈN LINK, KHÔNG NHẮC PHẦN MỀM.',
+    '   - "deepenRelationReply": 2–3 câu hỏi thăm chuyên môn hoặc sân tập trường thầy cô để gợi mở cuộc trò chuyện thân thiết giữa đồng nghiệp (KHÔNG bán hàng, KHÔNG link).',
+    '4. Với bài "seller_spam", để trống thankYouReply và deepenRelationReply ("").',
+  ].join('\n');
+
+  const prompt = [
+    'Phân tích danh sách bài đăng sau và trả về đúng JSON mảng results khớp theo index:',
+    JSON.stringify(items, null, 2),
+  ].join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            results: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  index: { type: Type.INTEGER },
+                  classification: {
+                    type: Type.STRING,
+                    description: 'real_teacher_life | real_teacher_pro | seller_spam | uncertain',
+                  },
+                  teacherConfidence: { type: Type.INTEGER },
+                  topicTag: { type: Type.STRING },
+                  signals: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  thankYouReply: { type: Type.STRING },
+                  deepenRelationReply: { type: Type.STRING },
+                },
+                required: [
+                  'index',
+                  'classification',
+                  'teacherConfidence',
+                  'topicTag',
+                  'signals',
+                  'thankYouReply',
+                  'deepenRelationReply',
+                ],
+              },
+            },
+          },
+          required: ['results'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const validClass = new Set(['real_teacher_life', 'real_teacher_pro', 'seller_spam', 'uncertain']);
+    const results = (Array.isArray(parsed?.results) ? parsed.results : []).map((r: any) => ({
+      index: Math.max(0, Math.min(items.length - 1, Math.floor(Number(r?.index) || 0))),
+      classification: validClass.has(String(r?.classification)) ? String(r.classification) : 'uncertain',
+      teacherConfidence: Math.max(0, Math.min(100, Math.round(Number(r?.teacherConfidence) || 50))),
+      topicTag: String(r?.topicTag || 'Trao đổi nhóm GV').trim().slice(0, 80),
+      signals: Array.isArray(r?.signals)
+        ? r.signals.map((s: unknown) => String(s || '').trim().slice(0, 140)).filter(Boolean).slice(0, 4)
+        : [],
+      thankYouReply: String(r?.thankYouReply || '').trim().slice(0, 1200),
+      deepenRelationReply: String(r?.deepenRelationReply || '').trim().slice(0, 1200),
+    }));
+
+    return res.json({ success: true, results });
+  } catch (err: any) {
+    return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
+      success: false,
+      error: `Không thể phân tích danh sách tin bài bằng AI: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+    });
+  }
+});
+
 app.get('/api/workspace', (req: Request, res: Response) => {
   const user = authenticateRequest(req);
   if (!user) {
