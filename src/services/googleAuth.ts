@@ -1,6 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
-  getAuth,
   signInWithPopup,
   getRedirectResult,
   browserPopupRedirectResolver,
@@ -9,11 +7,9 @@ import {
   User,
   signOut
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from '../firebase';
 
-// Initialize Firebase App instance once
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+export { auth };
 
 // Configure Google Provider with Google Drive, Google Docs, and Gmail scopes
 export const googleDriveProvider = new GoogleAuthProvider();
@@ -128,6 +124,10 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     return null;
   }
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Thiết bị đang ngoại tuyến. Vui lòng kiểm tra kết nối Internet rồi bấm kết nối lại.');
+  }
+
   const inAppName = getInAppBrowserName();
   if (inAppName) {
     throw new Error(
@@ -163,6 +163,12 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
       throw new Error(
         'Trình duyệt đang chặn cửa sổ đăng nhập Google (popup). Vui lòng cho phép popup cho trang này rồi bấm thử lại.'
+      );
+    }
+
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      throw new Error(
+        'Kết nối mạng tới máy chủ đăng nhập Google bị gián đoạn hoặc bị tiện ích chặn quảng cáo cản trở. Vui lòng kiểm tra mạng rồi bấm thử lại.'
       );
     }
 
@@ -232,6 +238,11 @@ export const googleGmailReadAndSendSignIn = async (): Promise<{
     if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
       throw new Error(
         'Trình duyệt đang chặn cửa sổ cấp quyền Gmail (popup). Hãy cho phép popup rồi bấm kiểm tra lại.'
+      );
+    }
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      throw new Error(
+        'Kết nối mạng tới máy chủ Google bị gián đoạn (auth/network-request-failed). Vui lòng kiểm tra mạng rồi bấm thử lại.'
       );
     }
     throw error;

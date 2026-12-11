@@ -102,6 +102,22 @@ import {
   deriveVideoStoryboardFromContent,
   renderMarketingVideoBlob,
 } from '../utils/marketingVideoRenderer';
+import {
+  MARKETING_POST_LIBRARY,
+  MarketingLibraryPost,
+  formatLibraryPostForCopy,
+} from '../data/marketingPostLibrary';
+import { MarketingPostLibraryPanel } from './MarketingPostLibraryPanel';
+import { Marketing30DayPlanPanel } from './Marketing30DayPlanPanel';
+import {
+  MARKETING_30DAY_UPDATED_EVENT,
+  Marketing30DaySlot,
+  ensure30DayMarketingPlan,
+  getCategoryMetaById,
+  getDueReviewSlots,
+  getLibraryPostById,
+  illustrationUrlToDataUrl,
+} from '../utils/marketing30DayPlan';
 
 const VIDEO_ACCENT_SWATCHES: Array<{ id: VideoAccentTheme; label: string; color: string }> = [
   { id: 'golden', label: 'Nắng vàng', color: '#F59E0B' },
@@ -134,7 +150,7 @@ interface AdminMarketingHubModalProps {
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'calendar' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'library' | 'plan30' | 'calendar' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -520,6 +536,31 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         .sort((a, b) => (a.scheduledAtMs || 0) - (b.scheduledAtMs || 0)),
     [posts]
   );
+
+  const [due30DayReviewCount, setDue30DayReviewCount] = useState<number>(() => {
+    try {
+      return getDueReviewSlots(ensure30DayMarketingPlan()).length;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    const syncDue = () => {
+      try {
+        setDue30DayReviewCount(getDueReviewSlots(ensure30DayMarketingPlan()).length);
+      } catch {
+        setDue30DayReviewCount(0);
+      }
+    };
+    syncDue();
+    window.addEventListener(MARKETING_30DAY_UPDATED_EVENT, syncDue);
+    const interval = window.setInterval(syncDue, 30000);
+    return () => {
+      window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT, syncDue);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   useEffect(() => {
     if (onPendingCountChange) {
@@ -1021,7 +1062,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       return { ok: false };
     }
 
-    // Enforce Vietnam (UTC+7) teacher golden window & >= 18h spacing from all already-scheduled posts
+    // Enforce Vietnam (UTC+7) teacher golden window & >= 4h spacing (supports 3 shifts/day: 06:45 / 11:50 / 20:00)
     const occupiedMs = [
       ...posts
         .filter((p) => p.status === 'scheduled' && p.scheduledAtMs > 0 && p.id !== post.id)
@@ -1029,7 +1070,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       ...extraReservedMs,
     ];
     const slotPick = pickNextAvailableTeacherGoldenSlot(occupiedMs, post.scheduledAtMs, {
-      minGapHours: 18,
+      minGapHours: 4,
       enforceGoldenWindow: true,
     });
     const targetMs = slotPick.timestampMs;
@@ -1043,11 +1084,20 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         7800
       );
 
-      // Analyze the post story with AI first so every approved post gets an authentic, story-matched Poster
-      // (sunlit schoolyard / empathy card / positive energy / AI classroom — app showcase ONLY for app posts!)
+      // Prefer bespoke editorial illustration if this post comes from the curated library; otherwise generate AI story Poster
       let autoPosterDataUrl = '';
-      try {
-        const inferredGoal = inferPostPillarGoal(post);
+      const matchedLibPost = MARKETING_POST_LIBRARY.find(
+        (lp) => lp.title.trim() === post.title.trim() && Boolean(lp.illustrationUrl)
+      );
+      if (matchedLibPost?.illustrationUrl) {
+        try {
+          autoPosterDataUrl = await illustrationUrlToDataUrl(matchedLibPost.illustrationUrl);
+        } catch {}
+      }
+
+      if (!autoPosterDataUrl) {
+        try {
+          const inferredGoal = inferPostPillarGoal(post);
         let posterConfig = derivePosterDraftFromContent({
           title: post.title,
           topic: post.topic,
@@ -1087,13 +1137,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           // Graceful fallback to improved pillar-aware heuristic posterConfig
         }
 
-        autoPosterDataUrl = await renderMarketingPosterDataUrl({
-          ...posterConfig,
-          aspectRatio: '4:5',
-          brandName: 'PE SMARTPLAN 2.0',
-          websiteLabel: post.attachLink || 'giaoan2018.vercel.app',
-        });
-      } catch {}
+          autoPosterDataUrl = await renderMarketingPosterDataUrl({
+            ...posterConfig,
+            aspectRatio: '4:5',
+            brandName: 'PE SMARTPLAN 2.0',
+            websiteLabel: post.attachLink || 'giaoan2018.vercel.app',
+          });
+        } catch {}
+      }
 
       const res = await publishToFacebookFanpage(
         {
@@ -1456,6 +1507,175 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     setActiveTab('composer');
   };
 
+  const handleLoadLibraryPostIntoComposer = (
+    libPost: MarketingLibraryPost,
+    ctaLink: string,
+    scheduledAtMs?: number
+  ) => {
+    const fullText = formatLibraryPostForCopy(libPost, ctaLink, false, false);
+    setEditingPostId(null);
+    setTitle(libPost.title);
+    setTopic(libPost.title);
+    setEducationLevel('all');
+    setKeywords([]);
+    setHashtags(libPost.hashtags);
+    setFanpageContent(fullText);
+    setFirstCommentCta(libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`);
+    setGroupVariants([]);
+    setAttachLink(ctaLink);
+    setIncludeLinkInPost(true);
+    if (scheduledAtMs && scheduledAtMs > 0) {
+      setScheduleDatetime(toDatetimeLocalValue(scheduledAtMs));
+    }
+    setActiveVariantIdx(0);
+    const derived = derivePosterDraftFromContent({
+      title: libPost.title,
+      topic: libPost.title,
+      fanpageContent: fullText,
+      week,
+      educationLevel: 'all',
+    });
+    setPosterConfig((prev) => ({ ...prev, ...derived }));
+    setVideoConfig((prev) => ({
+      ...deriveVideoStoryboardFromContent({
+        title: libPost.title,
+        topic: libPost.title,
+        fanpageContent: fullText,
+      }),
+      aspectRatio: prev.aspectRatio,
+    }));
+    setVideoAnalysisNote('');
+    setActiveTab('composer');
+    notify('success', `Đã nạp bài "${libPost.title}" vào Trình soạn để chỉnh sửa hoặc tạo Poster/Video!`);
+  };
+
+  const handlePush30DaySlotsToApprovalQueue = async (
+    slots: Marketing30DaySlot[],
+    ctaLink: string
+  ): Promise<Record<string, string>> => {
+    const linkedMap: Record<string, string> = {};
+    const savedBatch: AdminMarketingPost[] = [];
+    for (const slot of slots) {
+      const libPost = getLibraryPostById(slot.postId);
+      if (!libPost) continue;
+      const catMeta = getCategoryMetaById(slot.category);
+      const docId = slot.linkedMarketingPostId || makeSafeDocId(`plan30_${slot.slotId}`);
+      const isExisting = Boolean(
+        slot.linkedMarketingPostId && posts.some((p) => p.id === slot.linkedMarketingPostId)
+      );
+      const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true);
+      try {
+        const { post: saved } = await saveAdminMarketingPost(
+          {
+            id: docId,
+            title: libPost.title,
+            topic: `Kế hoạch 30N · N${slot.dayIndex} (${slot.shiftLabel}) · ${catMeta.shortLabel}`,
+            educationLevel: 'all',
+            week,
+            targetChannel: 'both',
+            keywords: [catMeta.shortLabel, slot.shiftLabel, `Ngày ${slot.dayIndex}`],
+            hashtags: libPost.hashtags,
+            fanpageContent: fullContent,
+            firstCommentCta: libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`,
+            groupVariants: [],
+            attachLink: sanitizeAttachLink(ctaLink),
+            scheduledAtMs: slot.scheduledAtMs,
+            status: 'pending_approval',
+            fbPostId: '',
+            fbPublishMode: 'none',
+            publishedAtMs: 0,
+            lastError: '',
+            postedGroupIds: [],
+          },
+          isExisting
+        );
+        linkedMap[slot.slotId] = saved.id;
+        savedBatch.push(saved);
+      } catch {}
+    }
+
+    if (savedBatch.length > 0) {
+      setPosts((prev) => {
+        const map = new Map(prev.map((p) => [p.id, p]));
+        for (const item of savedBatch) map.set(item.id, item);
+        return Array.from(map.values()).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      });
+      notify(
+        'success',
+        `Đã đẩy ${savedBatch.length} bài từ Kế hoạch 30 Ngày vào Hàng chờ duyệt (Chờ Duyệt & Lịch)!`
+      );
+    }
+    return linkedMap;
+  };
+
+  const handleApprove30DaySlotDirect = async (
+    slot: Marketing30DaySlot,
+    ctaLink: string
+  ): Promise<{ ok: boolean; linkedPostId?: string; fbPostId?: string; scheduledAtMs?: number }> => {
+    const libPost = getLibraryPostById(slot.postId);
+    if (!libPost) {
+      notify('error', 'Không tìm thấy bài mẫu trong thư viện.');
+      return { ok: false };
+    }
+    const catMeta = getCategoryMetaById(slot.category);
+    const docId = slot.linkedMarketingPostId || makeSafeDocId(`plan30_${slot.slotId}`);
+    const isExisting = Boolean(
+      slot.linkedMarketingPostId && posts.some((p) => p.id === slot.linkedMarketingPostId)
+    );
+    const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true);
+
+    const { post: savedPending } = await saveAdminMarketingPost(
+      {
+        id: docId,
+        title: libPost.title,
+        topic: `Kế hoạch 30N · N${slot.dayIndex} (${slot.shiftLabel}) · ${catMeta.shortLabel}`,
+        educationLevel: 'all',
+        week,
+        targetChannel: 'both',
+        keywords: [catMeta.shortLabel, slot.shiftLabel, `Ngày ${slot.dayIndex}`],
+        hashtags: libPost.hashtags,
+        fanpageContent: fullContent,
+        firstCommentCta: libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`,
+        groupVariants: [],
+        attachLink: sanitizeAttachLink(ctaLink),
+        scheduledAtMs: slot.scheduledAtMs,
+        status: 'pending_approval',
+        fbPostId: '',
+        fbPublishMode: 'none',
+        publishedAtMs: 0,
+        lastError: '',
+        postedGroupIds: [],
+      },
+      isExisting
+    );
+
+    setPosts((prev) => {
+      const exists = prev.some((p) => p.id === savedPending.id);
+      return exists
+        ? prev.map((p) => (p.id === savedPending.id ? savedPending : p))
+        : [savedPending, ...prev];
+    });
+
+    if (!hasAnyFbCredsReady) {
+      notify(
+        'info',
+        `Đã lưu bài Ngày ${slot.dayIndex} (${slot.shiftLabel}) vào Hàng chờ duyệt. Kết nối Fanpage ở tab "Kết nối Fanpage (0đ)" để hẹn đăng tự động lên Facebook, hoặc bấm "Chép" để đăng thủ công!`
+      );
+      return { ok: true, linkedPostId: savedPending.id, scheduledAtMs: savedPending.scheduledAtMs };
+    }
+
+    const res = await handleApproveAndSchedulePost(savedPending, false);
+    if (res.ok) {
+      return {
+        ok: true,
+        linkedPostId: savedPending.id,
+        fbPostId: 'scheduled',
+        scheduledAtMs: res.scheduledAtMs || slot.scheduledAtMs,
+      };
+    }
+    return { ok: false, linkedPostId: savedPending.id };
+  };
+
   const handleDeletePost = async (postId: string) => {
     try {
       await deleteAdminMarketingPost(postId);
@@ -1678,6 +1898,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         <div className="px-3 sm:px-4 pt-2.5 pb-2 border-b border-slate-200 bg-slate-50/90 flex items-center gap-1.5 overflow-x-auto shrink-0">
           {[
             { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
+            {
+              id: 'library' as const,
+              label: `Thư viện Bài Mẫu (${MARKETING_POST_LIBRARY.length})`,
+              icon: BookOpen,
+              badge: 0,
+            },
+            {
+              id: 'plan30' as const,
+              label: 'Kế hoạch 30 Ngày (90 bài)',
+              icon: Bell,
+              badge: due30DayReviewCount,
+            },
             {
               id: 'calendar' as const,
               label: pendingApprovalPosts.length > 0 ? `Chờ Duyệt & Lịch (${posts.length})` : `Lịch & Kho Bài (${posts.length})`,
@@ -3260,6 +3492,27 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* ===================== TAB 1.5: CURATED MARKETING POST LIBRARY ===================== */}
+          {activeTab === 'library' && (
+            <MarketingPostLibraryPanel
+              onLoadIntoComposer={handleLoadLibraryPostIntoComposer}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ===================== TAB 1.8: 30-DAY PLAN & REVIEW NOTIFICATIONS ===================== */}
+          {activeTab === 'plan30' && (
+            <Marketing30DayPlanPanel
+              browserNotifyGranted={browserNotifyGranted}
+              hasAnyFbCredsReady={hasAnyFbCredsReady}
+              onRequestBrowserNotify={handleRequestBrowserNotify}
+              onLoadIntoComposer={handleLoadLibraryPostIntoComposer}
+              onPushSlotsToApprovalQueue={handlePush30DaySlotsToApprovalQueue}
+              onApproveAndAutoScheduleSlot={handleApprove30DaySlotDirect}
+              onNotify={notify}
+            />
           )}
 
           {/* ===================== TAB 2: ADMIN APPROVAL QUEUE & AUTO-SCHEDULE ===================== */}

@@ -27,6 +27,7 @@ import {
   synthesizePeTeacherVoiceWav,
   type PeBgmMood,
   type PeContentCategory,
+  type PeCourtDistancePreset,
   type PeSceneBible,
   type TeacherVoiceGender,
   type VideoResolutionOption,
@@ -134,7 +135,7 @@ app.use(
     }
   })
 );
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '50mb' }));
 
 // Initialize Gemini SDK if key exists
 const apiKey = process.env.GEMINI_API_KEY;
@@ -8692,7 +8693,7 @@ function getHocLieuAiClient(): GoogleGenAI | null {
   return aiClient;
 }
 
-// Dedicated v1beta client required by gemini-omni-1.2-flash Interactions API on @google/genai >= 3.x
+// Dedicated v1beta client required by gemini-omni-1.2-flash Interactions API, TTS, and Lyria preview models on @google/genai >= 3.x
 function getHocLieuVideoAiClient(): { client: GoogleGenAI; apiKey: string } | null {
   const liveKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!liveKey || liveKey === 'MY_GEMINI_API_KEY') return null;
@@ -8702,6 +8703,7 @@ function getHocLieuVideoAiClient(): { client: GoogleGenAI; apiKey: string } | nu
       apiKey: liveKey,
       apiVersion: 'v1beta',
       httpOptions: {
+        apiVersion: 'v1beta',
         headers: {
           'User-Agent': 'aistudio-build'
         }
@@ -8824,29 +8826,31 @@ NGUYÊN TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
    - Liệt kê chính xác danh sách dụng cụ & vạch kẻ được phép có (allowedEquipment) và danh sách vật thể CẤM xuất hiện (forbiddenElements — luôn cấm khung thành bóng đá, cột bóng rổ, lưới bóng chuyền, cọc nấm/vật cản thừa nếu không thuộc bài học này).
 3. TÍNH NHẤT QUÁN ĐỒNG BỘ GIỮA CÁC PHÂN CẢNH:
    - Toàn bộ các phân cảnh PHẢI diễn ra trên CÙNG MỘT SÂN TẬP, CÙNG GÓC MÁY CỐ ĐỊNH, CÙNG ĐỘI HÌNH & HỌC SINH, nối tiếp liên tục như một thước phim quay liền mạch.
-4. LỜI KHẨU LỆNH GIÁO VIÊN NGẮN GỌN ĐÚNG KHUNG GIÂY (KHÔNG TRÀN TIẾNG):
+4. CỰ LY SÂN BÃI THỰC TẾ CHUẨN SGV (CHỐNG CO NGẮN KHOẢNG CÁCH THEO TRANH SGK):
+   - Tranh minh họa SGK thường vẽ nén khoảng cách cho vừa trang sách — khi lập kịch bản video, BẮT BUỘC quy đổi ra CỰ LY THỰC TẾ ngoài sân trường (VD trò chơi chạy tiếp sức / trao gậy tiếp sức / chạy con thoi: vạch CB cách XP 1–1,5m, vạch XP cách chóp nón quay đầu 8–10m; kéo lùi góc máy toàn cảnh rộng để học sinh chạy thực tế 6–8 bước dài mỗi lượt, KHÔNG đặt chóp nón sát vạch XP chỉ 2–3m!).
+5. LỜI KHẨU LỆNH GIÁO VIÊN NGẮN GỌN ĐÚNG KHUNG GIÂY (KHÔNG TRÀN TIẾNG):
    - Cảnh 5s–6s: tối đa 10–15 từ tiếng Việt dứt khoát, rõ ràng.
-   - Cảnh 8s: tối đa 15–21 từ tiếng Việt ngắn gọn, đúng trọng tâm SGV.
+   - Cảnh 8s–10s: tối đa 15–22 từ tiếng Việt ngắn gọn, đúng trọng tâm SGV (hô "Chuẩn bị — Bắt đầu!" sớm để khớp chuyển động thực tế).
 
 Trả về JSON gồm đầy đủ các trường sau:
 - contentCategory: "game" hoặc "technique".
 - title: Tên ngắn gọn chuẩn SGV của trò chơi / kỹ thuật (tiếng Việt, tối đa 10 từ).
 - suggestedTopic: Chọn 1 chuyên đề khớp nhất trong danh sách: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng chuyền, Bóng rổ, Cầu lông, Đá cầu, Trò chơi vận động.
-- postureAnalysis: Phân tích chi tiết không gian sân bãi, đội hình, dụng cụ và kỹ thuật / luật chơi thực tế trong ảnh tham chiếu (2-4 câu tiếng Việt).
+- postureAnalysis: Phân tích chi tiết không gian sân bãi, cự ly thực tế chuẩn SGV (bằng mét), đội hình, dụng cụ và kỹ thuật / luật chơi thực tế trong ảnh tham chiếu (2-4 câu tiếng Việt).
 - keyTeachingPoints: Yêu cầu thể chất/tốc độ thực tế, điểm trọng tâm sư phạm và các lỗi sai cần tránh (2-3 câu tiếng Việt).
-- sgkTechnicalGuide: Hướng dẫn chuẩn Sách giáo viên GDTC gồm 4 mục rõ ràng trên từng dòng: (1) Chuẩn bị sân bãi & đội hình; (2) Khẩu lệnh / Hiệu lệnh GV; (3) Cách thực hiện / Luật chơi chuẩn SGV (nêu rõ tốc độ thực tế); (4) Kết thúc & quy tắc hợp lệ (tuyệt đối không thêm chi tiết ngoài SGV).
-- teacherCommandScript: Lời dẫn + khẩu lệnh ngắn gọn, tự nhiên cho video đơn (22–32 từ tiếng Việt, khớp bản chất trò chơi hoặc kỹ thuật).
+- sgkTechnicalGuide: Hướng dẫn chuẩn Sách giáo viên GDTC gồm 4 mục rõ ràng trên từng dòng: (1) Chuẩn bị sân bãi, cự ly (mét) & đội hình; (2) Khẩu lệnh / Hiệu lệnh GV; (3) Cách thực hiện / Luật chơi chuẩn SGV (nêu rõ tốc độ thực tế); (4) Kết thúc & quy tắc hợp lệ (tuyệt đối không thêm chi tiết ngoài SGV).
+- teacherCommandScript: Lời dẫn + khẩu lệnh ngắn gọn, súc tích cho video đơn (18–28 từ tiếng Việt, hô khẩu lệnh bắt đầu dứt khoát, khớp bản chất trò chơi hoặc kỹ thuật).
 - imagePrompt: Mô tả chính xác hình ảnh học liệu GDTC chuẩn xác theo đúng bối cảnh, đội hình và dụng cụ trong ảnh tham chiếu (tiếng Việt, 2-3 câu, không thêm đồ vật ngoài SGV).
-- videoPrompt: Mô tả chuyển động thực tế chuẩn SGV cho video đơn (nếu là trò chơi thì tốc độ nhanh nhẹn, phản xạ chuẩn luật; nếu là kỹ thuật thì rõ ràng chuẩn biên độ; chỉ dùng đúng dụng cụ SGV, 2-3 câu tiếng Việt).
+- videoPrompt: Mô tả chuyển động thực tế chuẩn SGV cho video đơn (nêu rõ cự ly sân thực tế 8–10m nếu là trò chơi/chạy tiếp sức, kéo góc máy toàn cảnh rộng, bắt đầu từ tư thế chuẩn bị 2 giây rồi chạy bứt tốc thực tế, chỉ dùng đúng dụng cụ SGV, 2-3 câu tiếng Việt).
 - sceneBible: Hồ sơ khóa cứng bối cảnh chung cho mọi phân cảnh gồm:
-  + settingDescription: Mô tả 1 sân trường Việt Nam sạch sẽ, thoáng đãng cố định (cấm khung thành/cột rổ thừa).
+  + settingDescription: Mô tả 1 sân trường Việt Nam rộng thoáng, sạch sẽ cố định với góc máy toàn cảnh rộng (cấm khung thành/cột rổ thừa).
   + allowedEquipment: Mảng chuỗi liệt kê CHỈ những vạch kẻ & dụng cụ thực sự có trong bài SGV này.
   + forbiddenElements: Mảng chuỗi liệt kê những vật thể CẤM xuất hiện (VD: khung thành bóng đá, cột bóng rổ, cọc nấm cam thừa, vạch XP/Đích nếu bài không dùng...).
   + charactersAndFormation: Khóa cứng số lượng học sinh, độ tuổi, đồng phục và đội hình đứng cố định cho mọi phân cảnh.
-  + physicsAndTempo: Quy luật vật lý, khoảng cách không gian và tốc độ vận động thực tế của bài học này.
+  + physicsAndTempo: Quy luật vật lý, cự ly khoảng cách chuẩn SGV bằng mét (VD vạch CB cách XP 1,5m; XP cách chóp nón 8–10m) và tốc độ vận động thực tế của bài học này.
 - storyboardScenes: Mảng 2 đến 3 phân cảnh LIÊN KẾT LIỀN MẠCH với nhau trên CÙNG MỘT SÂN VÀ ĐỘI HÌNH:
-  + Nếu contentCategory === "game": Đúng 3 cảnh nối tiếp (1: role "game_setup", 5s — đội hình chuẩn bị & hiệu lệnh; 2: role "game_action", 8s — diễn biến lượt chơi ở tốc độ nhanh thực tế; 3: role "game_finish", 5s — ghi điểm/về vạch an toàn & kết thúc lượt chơi hợp lệ trên CÙNG sân đó).
-  + Nếu contentCategory === "technique": Cảnh 1 (role "slow_breakdown", 6s–8s — thị phạm chậm & phân tích từng pha chuẩn SGV); Cảnh 2 (role "realtime_flow", 6s–8s — thực hiện liền mạch nhịp nhàng ở tốc độ thực tế trên CÙNG sân và học sinh đó); chỉ thêm Cảnh 3 (role "return_finish", 5s) nếu bài SGV thực sự có pha vòng về vị trí cũ.`
+  + Nếu contentCategory === "game": Đúng 3 cảnh nối tiếp (1: role "game_setup", 6s — đội hình chuẩn bị & hiệu lệnh; 2: role "game_action", 10s — diễn biến lượt chơi ở tốc độ nhanh trên đủ cự ly 8–10m thực tế; 3: role "game_finish", 6s — ghi điểm/trao gậy/về vạch an toàn & kết thúc lượt chơi hợp lệ trên CÙNG sân đó).
+  + Nếu contentCategory === "technique": Cảnh 1 (role "slow_breakdown", 6s–8s — thị phạm chậm & phân tích từng pha chuẩn SGV); Cảnh 2 (role "realtime_flow", 8s–10s — thực hiện liền mạch nhịp nhàng ở tốc độ thực tế trên CÙNG sân và học sinh đó); chỉ thêm Cảnh 3 (role "return_finish", 6s) nếu bài SGV thực sự có pha vòng về vị trí cũ.`
           }
         ]
       },
@@ -9241,10 +9245,12 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     fullCourseReturn = false,
     teacherVoice = 'none',
     teacherScript = '',
+    customVoiceAudio = null,
     bgmMood = 'none',
     sceneRole = 'single',
     contentCategory = '',
     sceneBible = null,
+    courtDistance = 'auto',
     skipAudioMix = false
   } = req.body || {};
 
@@ -9276,8 +9282,20 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
   const safeResolution: VideoResolutionOption =
     resolution === '4k' ? '4k' : resolution === '1080p' ? '1080p' : '720p';
   const includeFullCourseReturn = Boolean(fullCourseReturn);
+  const parsedCustomVoiceAudio =
+    typeof customVoiceAudio === 'string' && customVoiceAudio.trim().length > 64
+      ? { data: customVoiceAudio.trim() }
+      : customVoiceAudio && typeof customVoiceAudio === 'object' && typeof customVoiceAudio.data === 'string'
+        ? {
+            data: String(customVoiceAudio.data).trim(),
+            mimeType: customVoiceAudio.mimeType ? String(customVoiceAudio.mimeType) : undefined
+          }
+        : null;
   const safeVoice: TeacherVoiceGender =
-    !skipAudioMix && (teacherVoice === 'male' || teacherVoice === 'female') ? teacherVoice : 'none';
+    !skipAudioMix &&
+    (teacherVoice === 'male' || teacherVoice === 'female' || teacherVoice === 'custom')
+      ? teacherVoice
+      : 'none';
   const safeBgm: PeBgmMood =
     !skipAudioMix && (bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport')
       ? bgmMood
@@ -9323,6 +9341,18 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
         }
       : null;
 
+  const allowedCourtDistances = new Set<PeCourtDistancePreset>([
+    'auto',
+    'compact',
+    'standard_8m',
+    'wide_12m'
+  ]);
+  const safeCourtDistance: PeCourtDistancePreset = allowedCourtDistances.has(
+    courtDistance as PeCourtDistancePreset
+  )
+    ? (courtDistance as PeCourtDistancePreset)
+    : 'auto';
+
   const subjectDesc = getEducationLevelPeContext(String(educationLevel));
   const fullVideoPrompt = buildStrictPeVideoPrompt({
     hasReferenceImage: Boolean(anchorImg),
@@ -9336,7 +9366,9 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     sceneRole: safeSceneRole,
     contentCategory: resolvedCategory,
     sceneBible: parsedBible,
-    willMixTeacherAudio: safeVoice !== 'none' || safeBgm !== 'none' || Boolean(skipAudioMix)
+    willMixTeacherAudio: safeVoice !== 'none' || safeBgm !== 'none' || Boolean(skipAudioMix),
+    courtDistance: safeCourtDistance,
+    durationSec: requestedTotalSec
   });
 
   const resBadge = safeResolution === '4k' ? '4K Ultra HD' : safeResolution === '1080p' ? '1080p Full HD' : '720p HD';
@@ -9416,12 +9448,12 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
         await new Promise((r) => setTimeout(r, 4000));
 
         const continuationInstruction = [
-          'SEAMLESS CONTINUOUS VIDEO EXTENSION — DO NOT CUT, DO NOT CHANGE CAMERA ANGLE, DO NOT CHANGE COURT OR STUDENTS.',
-          'Continue smoothly from the exact final frame and motion momentum of the previous video on the exact same Vietnamese schoolyard with the exact same students, uniforms, painted court lines, and SGV equipment whitelist.',
+          'SEAMLESS CONTINUOUS VIDEO EXTENSION — DO NOT CUT, DO NOT CHANGE CAMERA ANGLE, DO NOT ZOOM IN, DO NOT SHRINK COURT DISTANCE OR CHANGE STUDENTS.',
+          'Continue smoothly from the exact final frame and motion momentum of the previous video on the exact same wide-angle Vietnamese schoolyard with the exact same students, uniforms, full-length painted court lines, cone positions, and SGV equipment whitelist.',
           resolvedCategory === 'game'
             ? isLastTurn
-              ? 'Continue the authentic fast-paced Vietnamese PE movement game smoothly until the current round cleanly finishes with the runner crossing back to the safe team line and teammates cheering in formation.'
-              : 'Continue the authentic fast-paced Vietnamese PE movement game smoothly with sharp reflexes, accurate real-world sprinting speed, and strict solid-body physics.'
+              ? 'Continue the authentic fast-paced Vietnamese PE movement game smoothly across the full 8–10m lane until the current round cleanly finishes with the runner crossing back to the safe team line and teammates cheering in formation.'
+              : 'Continue the authentic fast-paced Vietnamese PE movement game smoothly across the full 8–10m lane with full-stride sprinting speed, crisp turns/handoffs, and strict solid-body physics.'
             : isLastTurn
               ? 'Continue the textbook Vietnamese PE movement demonstration smoothly at natural full-speed rhythm and finish cleanly in the proper SGV ending posture / formation with zero hallucinated props.'
               : 'Continue the textbook Vietnamese PE movement demonstration smoothly, transitioning naturally from careful form analysis into fluent continuous real-world rhythm on the exact same court.',
@@ -9472,7 +9504,13 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
 
       if (safeVoice !== 'none' || safeBgm !== 'none') {
         const mastered = await masterHocLieuVideoWithFfmpeg({
-          clips: [{ buffer: rawVideoBuffer, teacherScript: cleanTeacherScript }],
+          clips: [
+            {
+              buffer: rawVideoBuffer,
+              teacherScript: cleanTeacherScript,
+              customAudio: safeVoice !== 'none' ? parsedCustomVoiceAudio : null
+            }
+          ],
           resolution: safeResolution,
           aspectRatio: safeRatio,
           teacherVoice: safeVoice,
@@ -9720,6 +9758,7 @@ app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
   const {
     sceneJobIds = [],
     sceneScripts = [],
+    sceneCustomAudios = [],
     teacherVoice = 'female',
     bgmMood = 'upbeat_primary',
     educationLevel = 'primary',
@@ -9730,11 +9769,15 @@ app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
   if (!Array.isArray(sceneJobIds) || sceneJobIds.length === 0) {
     return res.status(400).json({ error: 'Vui lòng tạo ít nhất 1 phân cảnh video trước khi ghép.' });
   }
-  if (sceneJobIds.length > 6) {
-    return res.status(400).json({ error: 'Tối đa 6 phân cảnh trong một video hoàn chỉnh.' });
+  if (sceneJobIds.length > 8) {
+    return res.status(400).json({ error: 'Tối đa 8 phân cảnh trong một video hoàn chỉnh.' });
   }
 
-  const clips: Array<{ buffer: Buffer; teacherScript?: string }> = [];
+  const clips: Array<{
+    buffer: Buffer;
+    teacherScript?: string;
+    customAudio?: { data: string; mimeType?: string } | null;
+  }> = [];
   for (let i = 0; i < sceneJobIds.length; i++) {
     const sid = String(sceneJobIds[i] || '').trim();
     const sJob = hocLieuVideoJobs.get(sid);
@@ -9744,9 +9787,20 @@ app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
         error: `Phân cảnh #${i + 1} chưa sẵn sàng hoặc đã hết hạn lưu tạm. Vui lòng tạo lại phân cảnh này.`
       });
     }
+    const rawCustom = Array.isArray(sceneCustomAudios) ? sceneCustomAudios[i] : null;
+    const parsedCustom =
+      typeof rawCustom === 'string' && rawCustom.trim().length > 64
+        ? { data: rawCustom.trim() }
+        : rawCustom && typeof rawCustom === 'object' && typeof rawCustom.data === 'string'
+          ? {
+              data: String(rawCustom.data).trim(),
+              mimeType: rawCustom.mimeType ? String(rawCustom.mimeType) : undefined
+            }
+          : null;
     clips.push({
       buffer: buf,
-      teacherScript: Array.isArray(sceneScripts) ? String(sceneScripts[i] || '').trim() : ''
+      teacherScript: Array.isArray(sceneScripts) ? String(sceneScripts[i] || '').trim() : '',
+      customAudio: parsedCustom
     });
   }
 
@@ -9755,7 +9809,9 @@ app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
   const safeResolution: VideoResolutionOption =
     resolution === '4k' ? '4k' : resolution === '1080p' ? '1080p' : '720p';
   const safeVoice: TeacherVoiceGender =
-    teacherVoice === 'male' || teacherVoice === 'female' ? teacherVoice : 'none';
+    teacherVoice === 'male' || teacherVoice === 'female' || teacherVoice === 'custom'
+      ? teacherVoice
+      : 'none';
   const safeBgm: PeBgmMood =
     bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport' ? bgmMood : 'none';
 
@@ -9813,6 +9869,114 @@ app.post('/api/hoc-lieu/compose-video', async (req: Request, res: Response) => {
     status: 'running',
     resolution: safeResolution,
     sceneCount: clips.length
+  });
+});
+
+app.post('/api/hoc-lieu/remaster-audio', async (req: Request, res: Response) => {
+  cleanupExpiredHocLieuVideoJobs();
+  const {
+    sourceJobId = '',
+    teacherVoice = 'custom',
+    teacherScript = '',
+    customVoiceAudio = null,
+    bgmMood = 'upbeat_primary',
+    educationLevel = 'primary'
+  } = req.body || {};
+
+  const cleanSourceId = String(sourceJobId || '').trim();
+  const sourceJob = hocLieuVideoJobs.get(cleanSourceId);
+  const rawBuf = sourceJob?.rawVideoBuffer || sourceJob?.videoBuffer;
+  if (!sourceJob || sourceJob.status !== 'completed' || !rawBuf) {
+    return res.status(404).json({
+      error: 'Không tìm thấy video gốc hoặc phiên lưu tạm đã hết hạn. Vui lòng tạo lại video.'
+    });
+  }
+
+  const parsedCustom =
+    typeof customVoiceAudio === 'string' && customVoiceAudio.trim().length > 64
+      ? { data: customVoiceAudio.trim() }
+      : customVoiceAudio && typeof customVoiceAudio === 'object' && typeof customVoiceAudio.data === 'string'
+        ? {
+            data: String(customVoiceAudio.data).trim(),
+            mimeType: customVoiceAudio.mimeType ? String(customVoiceAudio.mimeType) : undefined
+          }
+        : null;
+
+  const safeVoice: TeacherVoiceGender =
+    teacherVoice === 'male' || teacherVoice === 'female' || teacherVoice === 'custom'
+      ? teacherVoice
+      : 'none';
+  const safeBgm: PeBgmMood =
+    bgmMood === 'upbeat_primary' || bgmMood === 'energetic_sport' ? bgmMood : 'none';
+  const safeRes: VideoResolutionOption = sourceJob.resolution || '1080p';
+  const safeRatio: '16:9' | '9:16' = sourceJob.aspectRatio || '16:9';
+  const videoCtx = getHocLieuVideoAiClient();
+
+  const jobId = `hlv_aud_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const job: HocLieuVideoJob = {
+    id: jobId,
+    status: 'running',
+    createdAt: Date.now(),
+    resolution: safeRes,
+    aspectRatio: safeRatio,
+    rawVideoBuffer: rawBuf,
+    interactionId: sourceJob.interactionId,
+    canExtend: sourceJob.canExtend,
+    teacherVoice: safeVoice,
+    bgmMood: safeBgm,
+    educationLevel: String(educationLevel || sourceJob.educationLevel || 'primary'),
+    teacherScript: String(teacherScript || '').trim().slice(0, 900),
+    progressLabel: 'Đang lồng lại giọng Thầy/Cô & nhạc nền vào video...',
+    model: 'pe-smartplan-audio-remaster'
+  };
+  hocLieuVideoJobs.set(jobId, job);
+
+  (async () => {
+    try {
+      const mastered = await masterHocLieuVideoWithFfmpeg({
+        clips: [
+          {
+            buffer: rawBuf,
+            teacherScript: String(teacherScript || '').trim().slice(0, 900),
+            customAudio: safeVoice !== 'none' ? parsedCustom : null
+          }
+        ],
+        resolution: safeRes,
+        aspectRatio: safeRatio,
+        teacherVoice: safeVoice,
+        bgmMood: safeBgm,
+        educationLevel: String(educationLevel || sourceJob.educationLevel || 'primary'),
+        applyWatermark: true,
+        watermarkPath: resolveWatermarkPngPath(),
+        v1betaClient: videoCtx?.client || null,
+        defaultClient: getHocLieuAiClient(),
+        onProgress: (label) => {
+          job.progressLabel = label;
+        }
+      });
+      job.videoBuffer = mastered.buffer;
+      job.watermarked = mastered.watermarked;
+      job.hasVoiceover = mastered.hasVoiceover;
+      job.hasBgm = mastered.hasBgm;
+      job.durationSec = mastered.durationSec;
+      job.sceneCount = sourceJob.sceneCount || 1;
+      job.mimeType = 'video/mp4';
+      job.status = 'completed';
+      job.progressLabel = 'Đã cập nhật âm thanh hoàn tất!';
+      job.completedAt = Date.now();
+    } catch (err: any) {
+      console.error(`[hoc-lieu/remaster-audio:${jobId}] error:`, err?.message || err);
+      job.status = 'failed';
+      job.error = String(err?.message || 'Lỗi lồng lại âm thanh cho video.');
+      job.completedAt = Date.now();
+    }
+  })();
+
+  return res.status(202).json({
+    success: true,
+    jobId,
+    status: 'running',
+    resolution: safeRes
   });
 });
 

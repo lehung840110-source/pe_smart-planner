@@ -1,9 +1,14 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
   GoogleAuthProvider,
   signInWithPopup,
   browserPopupRedirectResolver,
+  Auth,
   User
 } from 'firebase/auth';
 import {
@@ -35,8 +40,26 @@ function createFirestoreDb(): Firestore {
   }
 }
 
+function createFirebaseAuth(): Auth {
+  try {
+    // Initialize without eager popupRedirectResolver so Firebase Auth does NOT
+    // proactively inject a hidden cross-origin firebaseapp.com iframe on app boot
+    // (which times out with auth/network-request-failed on slow networks / sandboxed previews).
+    // All interactive signInWithPopup() calls pass browserPopupRedirectResolver explicitly.
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+      ],
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
 export const db = createFirestoreDb();
-export const auth = getAuth(app);
+export const auth = createFirebaseAuth();
 
 export const ADMIN_CLOUD_EMAIL = 'lehung840110@gmail.com';
 export const FIREBASE_AUTHORIZED_DOMAINS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
@@ -167,6 +190,9 @@ export function clearFirestoreWriteQuotaCooldown(): void {
  */
 export async function signInFirebaseAdminPopup(): Promise<User> {
   if (typeof navigator !== 'undefined') {
+    if (navigator.onLine === false) {
+      throw new Error('Thiết bị đang ngoại tuyến. Vui lòng kiểm tra kết nối Internet rồi bấm kết nối lại.');
+    }
     const ua = navigator.userAgent || '';
     if (/Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|TikTok/i.test(ua)) {
       throw new Error(
@@ -179,6 +205,22 @@ export async function signInFirebaseAdminPopup(): Promise<User> {
     login_hint: ADMIN_CLOUD_EMAIL,
     prompt: 'select_account',
   });
-  const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    return result.user;
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '').toLowerCase();
+    if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+      throw new Error(
+        'Kết nối tới máy chủ đăng nhập Google (Firebase Auth) bị gián đoạn hoặc bị chặn bởi tiện ích chặn quảng cáo/mạng yếu. Vui lòng kiểm tra mạng hoặc tắt chặn cửa sổ/quảng cáo rồi bấm thử lại.'
+      );
+    }
+    if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+      throw new Error(
+        'Trình duyệt đang chặn cửa sổ đăng nhập Google (popup). Vui lòng cho phép popup cho trang này rồi bấm thử lại.'
+      );
+    }
+    throw error;
+  }
 }

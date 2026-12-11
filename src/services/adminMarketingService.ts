@@ -239,7 +239,7 @@ function loadLocalCache<T>(key: string): T[] {
 
 function saveLocalCache<T>(key: string, items: T[]): void {
   try {
-    localStorage.setItem(key, JSON.stringify(items.slice(0, 60)));
+    localStorage.setItem(key, JSON.stringify(items.slice(0, 120)));
   } catch {}
 }
 
@@ -414,7 +414,7 @@ export function pickNextAvailableTeacherGoldenSlot(
   desiredMs?: number,
   options?: { minGapHours?: number; enforceGoldenWindow?: boolean }
 ): { timestampMs: number; label: string; adjusted: boolean; reason: string } {
-  const minGapMs = Math.max(4, options?.minGapHours ?? 18) * 60 * 60 * 1000;
+  const minGapMs = Math.max(3, options?.minGapHours ?? 18) * 60 * 60 * 1000;
   const enforceGolden = options?.enforceGoldenWindow ?? true;
   const nowMs = Date.now();
   const minValidMs = nowMs + 20 * 60 * 1000;
@@ -731,7 +731,7 @@ export async function loadAdminMarketingPosts(): Promise<{
     return { posts: loadLocalCache<AdminMarketingPost>(LOCAL_POSTS_CACHE_KEY), source: 'local' };
   }
   try {
-    const q = query(collection(db, POSTS_COLLECTION), orderBy('updatedAt', 'desc'), limit(50));
+    const q = query(collection(db, POSTS_COLLECTION), orderBy('updatedAt', 'desc'), limit(100));
     const snap = await getDocs(q);
     const now = Date.now();
     const posts: AdminMarketingPost[] = snap.docs.map((d) => {

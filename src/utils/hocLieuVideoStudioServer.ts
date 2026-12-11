@@ -3,11 +3,12 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Modality } from '@google/genai';
 
-export type TeacherVoiceGender = 'none' | 'male' | 'female';
+export type TeacherVoiceGender = 'none' | 'male' | 'female' | 'custom';
 export type PeBgmMood = 'none' | 'upbeat_primary' | 'energetic_sport';
 export type PeContentCategory = 'technique' | 'game';
+export type PeCourtDistancePreset = 'auto' | 'compact' | 'standard_8m' | 'wide_12m';
 export type VideoSceneRole =
   | 'single'
   | 'slow_breakdown'
@@ -28,9 +29,15 @@ export interface PeSceneBible {
   physicsAndTempo?: string;
 }
 
+export interface CustomTeacherAudioInput {
+  data: string;
+  mimeType?: string;
+}
+
 export interface StoryboardSceneInput {
   buffer: Buffer;
   teacherScript?: string;
+  customAudio?: CustomTeacherAudioInput | null;
 }
 
 export type VideoResolutionOption = '720p' | '1080p' | '4k';
@@ -336,6 +343,8 @@ export function buildStrictPeVideoPrompt(params: {
   contentCategory?: PeContentCategory;
   sceneBible?: PeSceneBible | null;
   willMixTeacherAudio: boolean;
+  courtDistance?: PeCourtDistancePreset;
+  durationSec?: number;
 }): string {
   const {
     hasReferenceImage,
@@ -348,7 +357,9 @@ export function buildStrictPeVideoPrompt(params: {
     fullCourseReturn,
     sceneRole,
     sceneBible,
-    willMixTeacherAudio
+    willMixTeacherAudio,
+    courtDistance = 'auto',
+    durationSec = 12
   } = params;
 
   const category = detectPeContentCategory(
@@ -382,35 +393,66 @@ export function buildStrictPeVideoPrompt(params: {
     ? `REAL-WORLD PHYSICS, SPACE & TEMPO RULES: ${sceneBible.physicsAndTempo}`
     : '';
 
+  const combinedTextForSpace = `${sportTopic || ''} ${userInstructions || ''} ${sceneBible?.physicsAndTempo || ''} ${sceneBible?.charactersAndFormation || ''}`.toLowerCase();
+  const isRunningOrDistanceLesson =
+    category === 'game' ||
+    /tiếp sức|trao gậy|cướp cờ|chạy|con thoi|xuất phát|vượt chướng ngại|vòng qua|cọc tiêu|chóp nón|nấm|lò cò|vạch đích|xp/i.test(
+      combinedTextForSpace
+    );
+
+  const effectiveDistance: Exclude<PeCourtDistancePreset, 'auto'> =
+    courtDistance !== 'auto'
+      ? courtDistance
+      : isRunningOrDistanceLesson
+        ? /12m|15m|20m|30m|chạy tốc độ|chạy cự ly ngắn|tiếp sức dài/i.test(combinedTextForSpace)
+          ? 'wide_12m'
+          : 'standard_8m'
+        : 'compact';
+
+  let spatialScaleDirective = '';
+  if (effectiveDistance === 'wide_12m') {
+    spatialScaleDirective =
+      'TRUE REAL-WORLD SCHOOLYARD DISTANCE & EXTRA-WIDE CAMERA PULLBACK (10–15 METERS — CRITICAL): Pull the elevated wide-angle camera FAR BACK to capture a generous 15–18 meter span across the sunlit schoolyard. Place the turning cones / target / finish line at a TRUE 10–15 meters (~9–12 student body-lengths) away from the XP starting line (with CB line 1.5m behind XP). NEVER copy compressed textbook diagram proportions where cones sit 2–3 meters from XP! Students must take 8–12 genuine full-stride sprints each way across the wide open yard. Do NOT rush or cram extra laps—let real athletic distance and stride rhythm breathe naturally.';
+  } else if (effectiveDistance === 'standard_8m') {
+    spatialScaleDirective =
+      'TRUE REAL-WORLD SCHOOLYARD DISTANCE & WIDE CAMERA PULLBACK (8–10 METERS — CRITICAL): Reference textbook (SGK/SGV) drawings often compress running lanes to fit on a book page—NEVER copy that cramped 2–3 meter spacing! Pull the elevated wide-angle tripod camera further back to span 12–15 meters horizontally across the open schoolyard. Place the turning cones / center flag / target at a TRUE real-world SGV distance of 8–10 meters (~7–9 student body-lengths) from the XP line (with CB line 1.5m behind XP), so runners genuinely accelerate and take 6–8 full athletic running strides each way instead of 2–3 tiny steps. Prioritize 1–2 realistic full-distance turns rather than squeezing 3–4 cramped short hops into the clip.';
+  } else {
+    spatialScaleDirective =
+      'REALISTIC SCHOOLYARD PROPORTIONS (2–4 METERS INSTRUCTIONAL FRAMING): Frame the full body head-to-toe with comfortable spatial breathing room (~1.5–2m safety spacing between students) and clear ground markings in natural sunlit perspective.';
+  }
+
   // Category-specific pedagogy & tempo directives
   let categoryDirective = '';
   let sceneRoleDirective = '';
 
   if (category === 'game') {
     categoryDirective =
-      'MOVEMENT GAME AUTHENTICITY MANDATE (TRÒ CHƠI VẬN ĐỘNG CHUẨN SGV — CRITICAL): This is an active Vietnamese PE Movement Game, NOT a slow-motion drill. Players MUST move at AUTHENTIC, FAST, AGILE, COMPETITIVE REAL-WORLD GAME SPEED — explosive starts, brisk sprinting, sharp reflexes, agile dodging/feinting, natural athletic energy, and authentic teamwork strictly following the SGV game rules. STRICTLY FORBID slow-motion strolling, robotic walking, or fabricated obstacle-cone detours that are NOT in the game rules!';
+      'MOVEMENT GAME AUTHENTICITY MANDATE (TRÒ CHƠI VẬN ĐỘNG CHUẨN SGV — CRITICAL): This is an active Vietnamese PE Movement Game, NOT a slow-motion drill. Players MUST move at AUTHENTIC, FAST, AGILE, COMPETITIVE REAL-WORLD GAME SPEED — explosive starts, brisk full-stride sprinting across the full 8–10m lane, sharp reflexes, agile turning/dodging, and authentic teamwork strictly following the SGV game rules. STRICTLY FORBID slow-motion strolling, robotic walking, cramped 2-meter micro-sprints, or fabricated obstacles that are NOT in the game rules!';
 
     if (sceneRole === 'game_setup' || sceneRole === 'intro_ready') {
       sceneRoleDirective =
-        'SCENE ROLE — GAME FORMATION & START SIGNAL (CẢNH 1 - ĐỘI HÌNH & HIỆU LỆNH BẮT ĐẦU): Show the exact SGV game court layout and full opposing team formations standing alert and ready behind their boundary lines (knees slightly bent, eyes focused sharply on the game target/center). After ~1.5 seconds of ready anticipation, the designated competing students launch forward energetically with fast, eager athletic acceleration on the start cue.';
+        'SCENE ROLE — GAME FORMATION & START SIGNAL (CẢNH 1 - ĐỘI HÌNH & HIỆU LỆNH BẮT ĐẦU): Show the full wide-angle SGV game court layout (8–10m lane clearly visible) with opposing teams standing completely stationary, alert, and ready behind their CB/XP boundary lines (knees slightly bent, first runners poised with equipment ready). Hold this clean ready formation for ~2.0 seconds until the start cue, then the lead students launch explosively forward with fast athletic acceleration.';
     } else if (sceneRole === 'game_action' || sceneRole === 'main_technique') {
       sceneRoleDirective =
-        'SCENE ROLE — REAL-SPEED GAMEPLAY ACTION (CẢNH 2 - DIỄN BIẾN LƯỢT CHƠI TỐC ĐỘ THẬT): Show the competing students executing the core gameplay at FULL REAL-WORLD ATHLETIC SPEED — rapid sprinting, quick tactical feints/reflexes, swift decisive action on the game objective (e.g., swiftly snatching the center flag and pivoting explosively back toward their team line while the opponent reacts rapidly to chase/tag), while teammates cheer along the boundary lines. Zero slow walking, zero unrelated props!';
+        'SCENE ROLE — REAL-SPEED GAMEPLAY ACTION (CẢNH 2 - DIỄN BIẾN LƯỢT CHƠI TỐC ĐỘ THẬT): Show the competing students executing the core gameplay at FULL REAL-WORLD ATHLETIC SPEED across the full 8–10m court — full-stride sprinting out to the distant cone/target, crisp agile turn or decisive objective action, and fast sprint back to hand off/tag the next teammate while teammates cheer along the boundary lines. Zero slow walking, zero shrunken distances!';
     } else if (sceneRole === 'game_finish' || sceneRole === 'return_finish') {
       sceneRoleDirective =
-        'SCENE ROLE — VALID SCORE & ROUND FINISH (CẢNH 3 - GHI ĐIỂM & KẾT THÚC LƯỢT CHƠI ĐÚNG LUẬT): Continue directly on the EXACT same game court and team formation (NO court change, NO extra cones!). The active student sprints cleanly across their team safety line (or completes the valid SGV handoff/scoring action), raises the flag/celebrates briefly while teammates applaud and cheer enthusiastically along the line. Keep 100% faithful to SGV game rules.';
+        'SCENE ROLE — VALID SCORE & ROUND FINISH (CẢNH 3 - GHI ĐIỂM & KẾT THÚC LƯỢT CHƠI ĐÚNG LUẬT): Continue directly on the EXACT same wide-angle game court and team formation (NO court change, NO extra cones!). The active student sprints cleanly across their team safety/XP line (or completes the valid SGV baton handoff/scoring action), raises the baton/flag briefly while teammates applaud and cheer enthusiastically along the line. Keep 100% faithful to SGV game rules.';
     } else {
-      sceneRoleDirective =
-        'COMPLETE REAL-SPEED MOVEMENT GAME ROUND: Show teams poised in exact SGV formation for ~1s, then launch into fast, agile, authentic real-world gameplay executing the exact game rules from start to scoring completion on one single uncluttered schoolyard court.';
+      const roundPacingHint =
+        durationSec >= 18
+          ? 'With the extended video duration, show a crisp ~2.0s ready formation behind CB/XP, then 2 full-distance, unhurried, high-energy relay/game turns across the full 8–10m lane with crisp baton handoffs/turns and joyful team cheering.'
+          : 'Begin at 0.0s with ALL students clearly stationary in ready formation behind CB/XP for ~2.0 seconds (never start mid-sprint!), then launch on cue into 1–2 complete, full-distance, fast athletic sprints across the full 8–10m lane and clean handoff/finish.';
+      sceneRoleDirective = `COMPLETE REAL-SPEED MOVEMENT GAME ROUND: ${roundPacingHint} Keep one single uncluttered wide schoolyard court throughout.`;
     }
   } else {
     // Technical Movement Demonstration (Thị phạm động tác kỹ thuật)
     categoryDirective =
-      'TEXTBOOK PE TECHNIQUE DEMONSTRATION MANDATE (THỊ PHẠM KỸ THUẬT CHUẨN SGV): Strictly obey the Vietnamese Physical Education Teacher Guide (SGV) biomechanics, joint alignment, spatial distances, and natural athletic physics. Never invent extra steps, extra obstacles, or unrelated turnaround walks that are not part of this specific technique.';
+      'TEXTBOOK PE TECHNIQUE DEMONSTRATION MANDATE (THỊ PHẠM KỸ THUẬT CHUẨN SGV): Strictly obey the Vietnamese Physical Education Teacher Guide (SGV) biomechanics, joint alignment, real-world spatial distances, and natural athletic physics. Never invent extra steps, extra obstacles, or unrelated turnaround walks that are not part of this specific technique.';
 
     if (sceneRole === 'slow_breakdown' || sceneRole === 'intro_ready') {
       sceneRoleDirective =
-        'SCENE ROLE — PHASE 1: SLOW PEDAGOGICAL BREAKDOWN (CẢNH 1 - PHÂN TÍCH CHẬM CHUẨN SGV): Show the model student in textbook starting posture for ~1.2s, then execute the exact SGV technique at a CLEAR, MEASURED, DELIBERATE PEDAGOGICAL PACE (~0.7x speed) so learners can clearly observe every joint angle, arm/leg timing, balance, and spatial placement. Zero rushing, zero skipped phases, zero invented extra movements.';
+        'SCENE ROLE — PHASE 1: SLOW PEDAGOGICAL BREAKDOWN (CẢNH 1 - PHÂN TÍCH CHẬM CHUẨN SGV): Show the model student in textbook starting posture for ~1.5s, then execute the exact SGV technique at a CLEAR, MEASURED, DELIBERATE PEDAGOGICAL PACE (~0.7x speed) so learners can clearly observe every joint angle, arm/leg timing, balance, and spatial placement. Zero rushing, zero skipped phases, zero invented extra movements.';
     } else if (sceneRole === 'realtime_flow' || sceneRole === 'main_technique') {
       sceneRoleDirective =
         'SCENE ROLE — PHASE 2: FLUID REAL-TIME EXECUTION (CẢNH 2 - THỰC HIỆN LIỀN MẠCH TỐC ĐỘ THỰC TẾ): On the EXACT same court and camera angle, the same student now performs the EXACT same technique in ONE SMOOTH, CONTINUOUS, RHYTHMIC REAL-TIME FLOW (1.0x authentic athletic tempo) — coordinated, natural, balanced, and crisp from start to clean finish, demonstrating how the skill looks in real PE practice.';
@@ -419,31 +461,33 @@ export function buildStrictPeVideoPrompt(params: {
         'SCENE ROLE — CLEAN SGV COMPLETION (CẢNH 3 - HOÀN TẤT ĐÚNG QUY ĐỊNH SGV): Continue seamlessly on the EXACT same court and camera angle to complete the final phase strictly described in the SGV instructions and finish in poised, balanced attention posture. Do NOT add cones or turnaround loops unless explicitly required by this exercise.';
     } else if (fullCourseReturn) {
       sceneRoleDirective =
-        'COMPLETE SGV TECHNIQUE SEQUENCE: Begin in textbook starting posture (~1s), execute the exact SGV technique smoothly with clear, accurate biomechanics from start through valid completion strictly following the exercise description, using a locked wide camera showing the full body and court markings.';
+        'COMPLETE SGV TECHNIQUE SEQUENCE: Begin in textbook starting posture (~1.5s), execute the exact SGV technique smoothly across the full realistic schoolyard distance with clear, accurate biomechanics from start through valid completion strictly following the exercise description, using a locked pulled-back wide camera showing the full body and court markings.';
     } else {
       sceneRoleDirective =
-        'SINGLE-SEQUENCE SGV TECHNIQUE DEMO: Hold starting stance cleanly (~1s), then perform the exact SGV technique rhythmically and accurately from start to balanced finish with zero fabricated elements.';
+        'SINGLE-SEQUENCE SGV TECHNIQUE DEMO: Hold starting stance cleanly (~1.5s), then perform the exact SGV technique rhythmically and accurately from start to balanced finish with zero fabricated elements.';
     }
   }
 
   const cameraPresetMap: Record<string, string> = {
     standard_demo:
-      'Locked-off elevated wide-angle tripod camera capturing full bodies, complete spatial layout, and authentic ground markings in crisp natural daylight. Zero shaky camera or erratic zoom cuts.',
+      effectiveDistance === 'compact'
+        ? 'Locked-off elevated wide-angle tripod camera capturing full bodies, complete spatial layout, and authentic ground markings in crisp natural daylight. Zero shaky camera or erratic zoom cuts.'
+        : 'Locked-off elevated PULLED-BACK WIDE-ANGLE ESTABLISHING TRIPOD CAMERA positioned far enough back to capture the ENTIRE 10–15m schoolyard lane from CB/XP line to the far turning cone/target in one unobstructed panoramic frame with natural daylight. Zero tight zoom, zero shaky camera cuts.',
     slow_motion:
       category === 'game'
-        ? 'Crisp high-frame-rate wide sports camera capturing fast agile gameplay clearly with zero motion blur and stable framing.'
+        ? 'Crisp high-frame-rate pulled-back wide sports camera capturing the entire 10–15m court and fast agile full-stride gameplay clearly with zero motion blur and stable framing.'
         : 'Educational slow-cadence fixed wide tripod camera capturing crisp joint alignment, footwork, and spatial clearance in bright natural daylight.',
     school_practice:
-      'Authentic sunlit Vietnamese schoolyard Physical Education filming with a stable elevated wide tripod camera capturing realistic space, depth, and student energy.',
+      'Authentic sunlit Vietnamese schoolyard Physical Education filming with a stable elevated pulled-back wide tripod camera capturing realistic long-lane depth (10–15m when running/playing), natural scale, and student energy.',
     front_side_clear:
-      'Unobstructed clear instructional wide/three-quarter fixed camera angle focusing cleanly on posture, spatial rules, and authentic human movement with zero distorted limbs.'
+      'Unobstructed clear instructional wide three-quarter elevated fixed camera angle showing real court depth, accurate spatial distances, posture, and authentic human movement with zero distorted limbs.'
   };
   const selectedCamera = cameraPresetMap[motionPreset] || cameraPresetMap.standard_demo;
 
   const openingAnchor = isContinuationFromPrevScene
     ? 'SEAMLESS DIRECT CONTINUATION FROM THE ATTACHED END-FRAME OF THE PREVIOUS SCENE (CRITICAL CONTINUITY RULE): The attached image is the EXACT final frame of the preceding scene. You MUST preserve the EXACT same Vietnamese schoolyard, fixed camera position and angle, lighting, painted court lines, equipment placement, and exact same student(s) wearing identical PE uniforms. Continue the motion immediately and naturally from this exact frame with ZERO scene cut, ZERO location jump, and ZERO prop change.'
     : hasReferenceImage
-      ? 'Transform the attached Vietnamese Physical Education (SGV/SGK) reference image into a realistic, faithful, full-frame instructional video on a clean sunlit Vietnamese schoolyard. Strictly preserve the exact number of students, formation, uniforms, court markings, and ONLY the equipment shown in the reference image.'
+      ? 'Transform the attached Vietnamese Physical Education (SGV/SGK) reference image into a realistic, faithful, full-frame instructional video on a clean sunlit Vietnamese schoolyard. Strictly preserve the exact number of students, team formation, uniforms, court markings, and ONLY the equipment shown in the reference image—while expanding any compressed textbook diagram spacing into authentic real-world schoolyard meters.'
       : 'Create a realistic, SGV-accurate Vietnamese Physical Education (GDTC) instructional video on a clean sunlit Vietnamese schoolyard.';
 
   return [
@@ -451,9 +495,10 @@ export function buildStrictPeVideoPrompt(params: {
     `FULL-BLEED EDGE-TO-EDGE ${safeRatio} FRAMING: Fill 100% of the ${safeRatio} frame edge-to-edge with the sunlit schoolyard. STRICTLY NO black pillarbox bars, NO letterboxing, NO white borders.`,
     lockedSettingText,
     lockedFormationText,
+    spatialScaleDirective,
     allowedEquipText,
     forbiddenText,
-    'SOLID-BODY PHYSICS & REALISTIC BIOMECHANICS: Every physical object (flag stand, ball, basket, hurdle, mat, student body) is 100% solid and impenetrable. Students NEVER clip, walk through, or phase through objects or through each other. Maintain realistic human proportions, natural gravity, and authentic athletic momentum.',
+    'SOLID-BODY PHYSICS & REALISTIC BIOMECHANICS: Every physical object (flag stand, cone, baton, ball, basket, hurdle, mat, student body) is 100% solid and impenetrable. Students NEVER clip, walk through, or phase through objects or through each other. Maintain realistic human proportions, natural gravity, and authentic athletic momentum.',
     categoryDirective,
     lockedPhysicsText,
     sceneRoleDirective,
@@ -628,6 +673,78 @@ function ensureWavBuffer(buf: Buffer, mimeType: string): Buffer {
   return buf;
 }
 
+/**
+ * Decodes & normalizes a teacher's own recorded/uploaded voice clip (WebM/MP3/WAV/M4A/OGG)
+ * into a crisp, loudness-balanced 44.1kHz mono WAV ready for studio mixing.
+ */
+async function normalizeCustomTeacherAudioToWav(
+  audio: CustomTeacherAudioInput,
+  outWavPath: string,
+  tmpDir: string,
+  idx: number
+): Promise<boolean> {
+  const rawStr = String(audio?.data || '').trim();
+  if (!rawStr) return false;
+  let b64 = rawStr;
+  let mime = String(audio?.mimeType || '').toLowerCase();
+  const dataUrlMatch = /^data:([^;,]+)(?:;[^,]*)?,(.*)$/s.exec(rawStr);
+  if (dataUrlMatch) {
+    if (!mime) mime = dataUrlMatch[1].toLowerCase();
+    b64 = dataUrlMatch[2];
+  }
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length < 256 || buf.length > 18 * 1024 * 1024) return false;
+
+  const ext = mime.includes('webm')
+    ? 'webm'
+    : mime.includes('ogg')
+      ? 'ogg'
+      : mime.includes('mpeg') || mime.includes('mp3')
+        ? 'mp3'
+        : mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')
+          ? 'm4a'
+          : mime.includes('wav')
+            ? 'wav'
+            : 'bin';
+
+  const rawInPath = path.join(tmpDir, `custom_voice_raw_${idx}.${ext}`);
+  await fs.promises.writeFile(rawInPath, buf);
+  try {
+    try {
+      await runExecFile(
+        'ffmpeg',
+        [
+          '-y',
+          '-i',
+          rawInPath,
+          '-af',
+          'highpass=f=85,lowpass=f=12000,loudnorm=I=-16:TP=-1.5:LRA=11',
+          '-ar',
+          '44100',
+          '-ac',
+          '1',
+          '-c:a',
+          'pcm_s16le',
+          outWavPath
+        ],
+        45000
+      );
+    } catch {
+      await runExecFile(
+        'ffmpeg',
+        ['-y', '-i', rawInPath, '-ar', '44100', '-ac', '1', '-c:a', 'pcm_s16le', outWavPath],
+        45000
+      );
+    }
+    return fs.existsSync(outWavPath) && fs.statSync(outWavPath).size > 512;
+  } catch (err: any) {
+    console.warn(`[hoc-lieu/custom-voice:${idx}] ffmpeg decode failed:`, err?.message || err);
+    return false;
+  } finally {
+    fs.promises.unlink(rawInPath).catch(() => {});
+  }
+}
+
 const bgmGenerationLocks = new Map<string, Promise<string | null>>();
 
 /**
@@ -667,26 +784,29 @@ export async function getOrGeneratePeBgmFile(
 
           const stream = await aiClient.models.generateContentStream({
             model: lyriaModel,
-            contents: prompt
+            contents: prompt,
+            config: {
+              responseModalities: [Modality.AUDIO]
+            }
           });
 
-          let audioBase64 = '';
-          let mimeType = 'audio/wav';
+          const audioChunks: Buffer[] = [];
+          let mimeType = 'audio/mpeg';
           for await (const chunk of stream) {
             const parts = chunk.candidates?.[0]?.content?.parts;
             if (!parts) continue;
             for (const part of parts) {
               if (part.inlineData?.data) {
-                if (!audioBase64 && part.inlineData.mimeType) {
+                if (audioChunks.length === 0 && part.inlineData.mimeType) {
                   mimeType = part.inlineData.mimeType;
                 }
-                audioBase64 += part.inlineData.data;
+                audioChunks.push(Buffer.from(part.inlineData.data, 'base64'));
               }
             }
           }
 
-          if (audioBase64.length > 4000) {
-            const rawBuf = Buffer.from(audioBase64, 'base64');
+          const rawBuf = audioChunks.length > 0 ? Buffer.concat(audioChunks) : Buffer.alloc(0);
+          if (rawBuf.length > 3000) {
             const rawExt = mimeType.includes('mpeg') || mimeType.includes('mp3') ? 'mp3' : 'wav';
             const tmpRaw = path.join(os.tmpdir(), `pe_bgm_raw_${cacheKey}_${Date.now()}.${rawExt}`);
             await fs.promises.writeFile(tmpRaw, rawBuf);
@@ -851,18 +971,41 @@ export async function masterHocLieuVideoWithFfmpeg(
     const voiceFiles: PreparedVoice[] = [];
     let bgmFilePath: string | null = null;
 
-    if (teacherVoice !== 'none' || bgmMood !== 'none') {
+    const hasAnyCustomAudio = clips.some((c) => Boolean(c.customAudio?.data));
+    if (teacherVoice !== 'none' || hasAnyCustomAudio || bgmMood !== 'none') {
       onProgress?.(
-        teacherVoice !== 'none' && bgmMood !== 'none'
-          ? 'Đang thu âm giọng Giáo viên & soạn nhạc nền thể thao...'
-          : teacherVoice !== 'none'
-            ? 'Đang thu âm khẩu lệnh & thuyết minh giọng Giáo viên...'
+        (teacherVoice !== 'none' || hasAnyCustomAudio) && bgmMood !== 'none'
+          ? hasAnyCustomAudio
+            ? 'Đang xử lý giọng thu âm của Thầy/Cô & soạn nhạc nền thể thao...'
+            : 'Đang thu âm giọng Giáo viên & soạn nhạc nền thể thao...'
+          : teacherVoice !== 'none' || hasAnyCustomAudio
+            ? hasAnyCustomAudio
+              ? 'Đang chuẩn hóa giọng thu âm của Thầy/Cô...'
+              : 'Đang thu âm khẩu lệnh & thuyết minh giọng Giáo viên...'
             : 'Đang soạn nhạc nền thể thao sôi nổi...'
       );
     }
 
     const voiceTasks = clips.map(async (clip, idx): Promise<PreparedVoice | null> => {
       if (teacherVoice === 'none') return null;
+      const wavPath = path.join(tmpDir, `voice_${idx}.wav`);
+
+      // Priority 1: Teacher's own recorded or uploaded real voice audio for this scene
+      if (clip.customAudio?.data) {
+        const ok = await normalizeCustomTeacherAudioToWav(clip.customAudio, wavPath, tmpDir, idx);
+        if (ok) {
+          const wavDur = await probeMediaDurationSec(wavPath, 3);
+          return {
+            sceneIdx: idx,
+            path: wavPath,
+            startSec: sceneStarts[idx] + (idx === 0 ? 0.12 : 0.2),
+            wavDur
+          };
+        }
+      }
+
+      // Priority 2: AI Teacher TTS when male/female voice is selected
+      if (teacherVoice !== 'male' && teacherVoice !== 'female') return null;
       const script = String(clip.teacherScript || '').trim();
       if (!script) return null;
       const wavBuf = await synthesizePeTeacherVoiceWav(
@@ -872,7 +1015,6 @@ export async function masterHocLieuVideoWithFfmpeg(
         v1betaClient
       );
       if (!wavBuf) return null;
-      const wavPath = path.join(tmpDir, `voice_${idx}.wav`);
       await fs.promises.writeFile(wavPath, wavBuf);
       const wavDur = await probeMediaDurationSec(wavPath, 3);
       return {
@@ -885,7 +1027,7 @@ export async function masterHocLieuVideoWithFfmpeg(
 
     const bgmTask =
       bgmMood !== 'none'
-        ? getOrGeneratePeBgmFile(bgmMood, defaultClient || v1betaClient, baseVideoDuration > 24)
+        ? getOrGeneratePeBgmFile(bgmMood, v1betaClient || defaultClient, baseVideoDuration > 24)
         : Promise.resolve(null);
 
     const [resolvedVoices, resolvedBgm] = await Promise.all([Promise.all(voiceTasks), bgmTask]);

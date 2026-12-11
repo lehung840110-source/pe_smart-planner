@@ -26,6 +26,16 @@ import {
   standardFormationDiagrams
 } from './data/formationDiagrams';
 import { ParsedLessonFileResult, customTemplateToMasterPlan } from './utils/documentParser';
+import {
+  MARKETING_30DAY_UPDATED_EVENT,
+  Marketing30DaySlot,
+  formatVnTimeHHmm,
+  getCategoryMetaById,
+  getDueReviewSlots,
+  getLibraryPostById,
+  load30DayMarketingPlan,
+  mark30DaySlotsNotified,
+} from './utils/marketing30DayPlan';
 
 // Resilient dynamic-import wrapper: retries transient network / server-restart blips cleanly
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -338,6 +348,7 @@ export default function App() {
   const [adminMarketingInitialTab, setAdminMarketingInitialTab] =
     useState<MarketingTabId>('composer');
   const [pendingMarketingApprovalCount, setPendingMarketingApprovalCount] = useState<number>(0);
+  const [due30DayReviewSlots, setDue30DayReviewSlots] = useState<Marketing30DaySlot[]>([]);
   const [dismissedMarketingApprovalBar, setDismissedMarketingApprovalBar] =
     useState<boolean>(false);
   const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
@@ -345,6 +356,7 @@ export default function App() {
   useEffect(() => {
     if (!isAdminOwner) {
       setPendingMarketingApprovalCount(0);
+      setDue30DayReviewSlots([]);
       return;
     }
     setPendingMarketingApprovalCount(getCachedPendingMarketingApprovalCount());
@@ -358,8 +370,50 @@ export default function App() {
       .catch(() => {
         // Ignore background refresh errors
       });
+
+    // Background 30-day marketing review notification watcher (client-only, zero Firestore reads)
+    const check30DayDueReviews = () => {
+      try {
+        const plan = load30DayMarketingPlan();
+        if (!plan || !plan.notificationsEnabled) {
+          setDue30DayReviewSlots([]);
+          return;
+        }
+        const due = getDueReviewSlots(plan, Date.now());
+        setDue30DayReviewSlots(due);
+
+        const unnotified = due.filter((s) => !s.notifiedAtMs);
+        if (unnotified.length > 0) {
+          setDismissedMarketingApprovalBar(false);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            const first = unnotified[0];
+            const post = getLibraryPostById(first.postId);
+            const cat = getCategoryMetaById(first.category);
+            try {
+              new Notification(
+                `PE SmartPlan · Đến giờ kiểm duyệt ${first.shiftLabel} (${formatVnTimeHHmm(first.scheduledAtMs)})`,
+                {
+                  body:
+                    unnotified.length === 1 && post
+                      ? `Ngày ${first.dayIndex}/30 · [${cat.shortLabel}] ${post.title}`
+                      : `Có ${unnotified.length} bài trong Kế hoạch 30 Ngày đến khung giờ kiểm duyệt!`,
+                }
+              );
+            } catch {}
+          }
+          mark30DaySlotsNotified(unnotified.map((s) => s.slotId));
+        }
+      } catch {}
+    };
+
+    check30DayDueReviews();
+    window.addEventListener(MARKETING_30DAY_UPDATED_EVENT, check30DayDueReviews);
+    const intervalId = window.setInterval(check30DayDueReviews, 60000);
+
     return () => {
       cancelled = true;
+      window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT, check30DayDueReviews);
+      window.clearInterval(intervalId);
     };
   }, [isAdminOwner, authUser]);
 
@@ -4129,33 +4183,57 @@ export default function App() {
         </div>
       )}
 
-      {/* Admin-only Notification Bar: Marketing Posts Waiting for Approval before Auto-Scheduling */}
-      {isAdminOwner && pendingMarketingApprovalCount > 0 && !dismissedMarketingApprovalBar && (
-        <div className="bg-amber-50 text-amber-950 border-b border-amber-300 no-print">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-            <span>
-              Thông báo Admin: Có {pendingMarketingApprovalCount} bài truyền thông Facebook (kể chuyện nghề · AI · giờ vàng giáo viên) đang chờ bạn duyệt trước khi hẹn giờ đăng tự động.
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleOpenAdminMarketing('calendar')}
-                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] cursor-pointer transition"
-              >
-                Mở duyệt &amp; hẹn giờ ngay
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedMarketingApprovalBar(true)}
-                className="px-2 py-1 rounded-lg border border-amber-300 bg-white/80 hover:bg-white text-amber-900 font-bold text-[11px] cursor-pointer"
-                aria-label="Ẩn thông báo duyệt bài"
-              >
-                Ẩn
-              </button>
+      {/* Admin-only Notification Bar: 30-Day Due Review & Pending Approval Posts */}
+      {isAdminOwner &&
+        (pendingMarketingApprovalCount > 0 || due30DayReviewSlots.length > 0) &&
+        !dismissedMarketingApprovalBar && (
+          <div className="bg-amber-50 text-amber-950 border-b border-amber-300 no-print">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+              <span>
+                {due30DayReviewSlots.length > 0 ? (
+                  <>
+                    Thông báo kiểm duyệt khung giờ vàng: Có {due30DayReviewSlots.length} bài trong Kế hoạch 30 Ngày đến giờ kiểm duyệt ({due30DayReviewSlots[0].shiftLabel} {formatVnTimeHHmm(due30DayReviewSlots[0].scheduledAtMs)})
+                    {pendingMarketingApprovalCount > 0
+                      ? ` · và ${pendingMarketingApprovalCount} bài đang chờ duyệt Cloud.`
+                      : '.'}
+                  </>
+                ) : (
+                  <>
+                    Thông báo Admin: Có {pendingMarketingApprovalCount} bài truyền thông Facebook (kể chuyện nghề · AI · giờ vàng giáo viên) đang chờ bạn duyệt trước khi hẹn giờ đăng tự động.
+                  </>
+                )}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {due30DayReviewSlots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAdminMarketing('plan30')}
+                    className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[11px] cursor-pointer transition"
+                  >
+                    Kiểm duyệt lịch 30 ngày ngay
+                  </button>
+                )}
+                {pendingMarketingApprovalCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAdminMarketing('calendar')}
+                    className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] cursor-pointer transition"
+                  >
+                    Mở duyệt &amp; hẹn giờ ngay
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDismissedMarketingApprovalBar(true)}
+                  className="px-2 py-1 rounded-lg border border-amber-300 bg-white/80 hover:bg-white text-amber-900 font-bold text-[11px] cursor-pointer"
+                  aria-label="Ẩn thông báo duyệt bài"
+                >
+                  Ẩn
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
       {appConfig.maintenanceMode && !isAdminOwner && (
         <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 no-print">

@@ -75,6 +75,21 @@ class RootErrorBoundary extends React.Component<
 // Capture beforeinstallprompt BEFORE React mounts so 1-click Install is never missed
 initEarlyPwaListeners();
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason as { code?: string; message?: string } | undefined;
+    const code = typeof reason?.code === 'string' ? reason.code : '';
+    const msg = typeof reason?.message === 'string' ? reason.message : String(reason || '');
+    if (
+      code === 'auth/network-request-failed' ||
+      msg.includes('auth/network-request-failed')
+    ) {
+      event.preventDefault();
+      console.warn('Kết nối Firebase Auth tạm gián đoạn (auth/network-request-failed) — đã tự động bỏ qua lỗi nền.');
+    }
+  });
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     const updateSW = registerSW({

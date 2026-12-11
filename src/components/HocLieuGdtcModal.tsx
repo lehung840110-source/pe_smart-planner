@@ -38,6 +38,7 @@ import {
   ChevronDown,
   Mic,
   Scissors,
+  Activity,
 } from 'lucide-react';
 import { GradeLevel, ImageCategory, SgkImageItem, SubFolderType } from '../types/gdtc';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
@@ -52,12 +53,17 @@ import {
 import { HdDownloadLockedModal } from './HdDownloadLockedModal';
 import { FeatureLockedNoticeModal } from './FeatureLockedNoticeModal';
 import type { AppFeatureKey } from '../utils/featureAccess';
+import {
+  TeacherVoiceInputControl,
+  type TeacherCustomAudioClip,
+} from './TeacherVoiceInputControl';
+import { TacticalMotionDiagramStudio } from './TacticalMotionDiagramStudio';
 
 export const HOC_LIEU_GDTC_URL = 'https://x-ng-in-40-60-ng-t-c-ph-i-h-p.ai.studio/';
 const HISTORY_DB_KEY = 'hoc_lieu_ai_history_v1';
 const MAX_HISTORY_ITEMS = 40;
 
-type StudioTab = 'ai' | 'extractor';
+type StudioTab = 'ai' | 'motion_diagram' | 'extractor';
 type StageView = 'detail' | 'history';
 type EducationLevelKey = 'primary' | 'thcs' | 'thpt';
 type GenerateMode = 'image' | 'video' | 'both';
@@ -69,10 +75,11 @@ type VideoAspectRatio = '16:9' | '9:16';
 type VideoDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s' | '20s' | '25s' | '30s';
 type SceneDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s';
 type VideoResolution = '720p' | '1080p' | '4k';
-type TeacherVoiceGender = 'female' | 'male' | 'none';
+type TeacherVoiceGender = 'female' | 'male' | 'custom' | 'none';
 type PeBgmMood = 'upbeat_primary' | 'energetic_sport' | 'none';
 type VideoWorkflowMode = 'single' | 'storyboard';
 type PeContentCategory = 'technique' | 'game';
+type PeCourtDistancePreset = 'auto' | 'compact' | 'standard_8m' | 'wide_12m';
 type VideoSceneRole =
   | 'slow_breakdown'
   | 'realtime_flow'
@@ -107,6 +114,7 @@ interface StoryboardSceneItem extends StoryboardSceneTemplate {
   videoUrl?: string;
   elapsedSec?: number;
   error?: string;
+  customAudio?: TeacherCustomAudioClip | null;
 }
 
 interface ReferenceAnalysisDetails {
@@ -325,7 +333,7 @@ function detectPeContentCategoryClient(
 }
 
 function syncTeacherPronounInText(text: string, voiceGender: TeacherVoiceGender): string {
-  if (!text || voiceGender === 'none') return text;
+  if (!text || voiceGender === 'none' || voiceGender === 'custom') return text;
   if (voiceGender === 'male') {
     return text
       .replace(/\bHôm nay cô\b/g, 'Hôm nay thầy')
@@ -342,6 +350,15 @@ function syncTeacherPronounInText(text: string, voiceGender: TeacherVoiceGender)
     .replace(/\bthầy hướng dẫn\b/g, 'cô hướng dẫn')
     .replace(/\btheo thầy\b/g, 'theo cô')
     .replace(/\bnghe thầy\b/g, 'nghe cô');
+}
+
+function estimateViSpeechSec(text: string): { words: number; approxSec: number } {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const approxSec = words > 0 ? Math.max(1, Math.round((words / 3.1) * 10) / 10) : 0;
+  return { words, approxSec };
 }
 
 function buildDefaultTeacherScript(
@@ -697,8 +714,9 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('standard_demo');
   const [videoAspectRatio, setVideoAspectRatio] = useState<VideoAspectRatio>('16:9');
-  const [videoDuration, setVideoDuration] = useState<VideoDuration>('10s');
+  const [videoDuration, setVideoDuration] = useState<VideoDuration>('15s');
   const [videoResolution, setVideoResolution] = useState<VideoResolution>('1080p');
+  const [videoCourtDistance, setVideoCourtDistance] = useState<PeCourtDistancePreset>('auto');
   const [videoFullCourseReturn, setVideoFullCourseReturn] = useState<boolean>(false);
   const [videoContentCategory, setVideoContentCategory] = useState<PeContentCategory>('technique');
   const [lockedSceneBible, setLockedSceneBible] = useState<PeSceneBible | null>(null);
@@ -707,6 +725,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   const [teacherVoice, setTeacherVoice] = useState<TeacherVoiceGender>('female');
   const [bgmMood, setBgmMood] = useState<PeBgmMood>('upbeat_primary');
   const [teacherScript, setTeacherScript] = useState<string>('');
+  const [singleCustomAudio, setSingleCustomAudio] = useState<TeacherCustomAudioClip | null>(null);
+  const [isRemasteringAudio, setIsRemasteringAudio] = useState<boolean>(false);
   const [storyboardScenes, setStoryboardScenes] = useState<StoryboardSceneItem[]>(() =>
     buildDefaultStoryboardScenes('', 'Bài thể dục', 'female', '', 'technique')
   );
@@ -1079,6 +1099,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       setCurrentAnalysis(analysisObj);
       setVideoContentCategory(detectedCategory);
       setLockedSceneBible(parsedBible || null);
+      if (detectedCategory === 'game') {
+        setVideoDuration((prev) =>
+          prev === '20s' || prev === '25s' || prev === '30s' ? prev : '15s'
+        );
+        setVideoCourtDistance((prev) => (prev === 'auto' ? 'standard_8m' : prev));
+      }
       if (data.title) setAiTitle(data.title);
       if (data.suggestedTopic && SPORT_TOPICS.includes(data.suggestedTopic)) {
         setSportTopic(data.suggestedTopic);
@@ -1312,8 +1338,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   // --- Preview Vietnamese Teacher Voiceover (Thầy / Cô) ---
   const handlePreviewTeacherVoice = async (overrideText?: string) => {
-    if (teacherVoice === 'none') {
-      showToast?.('Hãy chọn Giọng Cô giáo hoặc Giọng Thầy giáo để nghe thử.');
+    if (teacherVoice === 'none' || teacherVoice === 'custom') {
+      showToast?.(
+        teacherVoice === 'custom'
+          ? 'Bạn đang dùng chế độ Giọng thật Thầy/Cô — hãy bấm nút phát ngay trên thanh âm thanh vừa thu/tải lên.'
+          : 'Hãy chọn Giọng Cô giáo hoặc Giọng Thầy giáo để nghe thử.'
+      );
       return;
     }
     const textToSpeak = (
@@ -1397,10 +1427,13 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           fullCourseReturn: videoFullCourseReturn,
           teacherVoice,
           teacherScript: effectiveTeacherScript,
+          customVoiceAudio:
+            teacherVoice !== 'none' && singleCustomAudio ? singleCustomAudio.dataUrl : null,
           bgmMood,
           sceneRole: 'single',
           contentCategory: effectiveCategory,
           sceneBible: lockedSceneBible,
+          courtDistance: videoCourtDistance,
         }),
       });
       const startData = await parseJsonResponseSafely(startResp);
@@ -1415,7 +1448,13 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       const requestedDur = videoDuration;
       const requestedMotion = videoMotion;
       const requestedVoiceLabel =
-        teacherVoice === 'male' ? 'Giọng Thầy' : teacherVoice === 'female' ? 'Giọng Cô' : undefined;
+        teacherVoice === 'custom' || (teacherVoice !== 'none' && singleCustomAudio)
+          ? 'Giọng thật GV'
+          : teacherVoice === 'male'
+            ? 'Giọng Thầy'
+            : teacherVoice === 'female'
+              ? 'Giọng Cô'
+              : undefined;
 
       const pollData = await pollVideoJobUntilDone(jobId, (elapsed, label) => {
         setVideoElapsedSec(elapsed);
@@ -1576,6 +1615,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           sceneRole: scene.role,
           contentCategory: effectiveCategory,
           sceneBible: lockedSceneBible,
+          courtDistance: videoCourtDistance,
           skipAudioMix: true,
         }),
       });
@@ -1696,9 +1736,15 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       const sceneScripts = workingScenes.map((s) =>
         syncTeacherPronounInText(s.teacherScript.trim(), teacherVoice)
       );
+      const sceneCustomAudios = workingScenes.map((s) =>
+        teacherVoice !== 'none' && s.customAudio?.dataUrl ? s.customAudio.dataUrl : null
+      );
+      const hasAnyCustomSceneAudio = sceneCustomAudios.some(Boolean);
 
       setVideoProgressLabel(
-        `Đang ghép mượt ${sceneJobIds.length} phân cảnh, thu âm giọng GV & lồng nhạc nền...`
+        hasAnyCustomSceneAudio
+          ? `Đang ghép mượt ${sceneJobIds.length} phân cảnh với giọng thu âm của Thầy/Cô & nhạc nền...`
+          : `Đang ghép mượt ${sceneJobIds.length} phân cảnh, thu âm giọng GV & lồng nhạc nền...`
       );
       const compResp = await fetch('/api/hoc-lieu/compose-video', {
         method: 'POST',
@@ -1706,6 +1752,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         body: JSON.stringify({
           sceneJobIds,
           sceneScripts,
+          sceneCustomAudios,
           teacherVoice,
           bgmMood,
           educationLevel: aiLevel,
@@ -1725,8 +1772,13 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
       if (!isMountedRef.current) return;
       const totalSec = masterPoll.durationSec || workingScenes.reduce((acc, s) => acc + parseInt(s.duration, 10), 0);
-      const requestedVoiceLabel =
-        teacherVoice === 'male' ? 'Giọng Thầy' : teacherVoice === 'female' ? 'Giọng Cô' : undefined;
+      const requestedVoiceLabel = hasAnyCustomSceneAudio
+        ? 'Giọng thật GV'
+        : teacherVoice === 'male'
+          ? 'Giọng Thầy'
+          : teacherVoice === 'female'
+            ? 'Giọng Cô'
+            : undefined;
 
       const masterAsset: GeneratedVideoAsset = {
         id: `vid_master_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1748,7 +1800,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       setGeneratedVideos((prev) => [masterAsset, ...prev].slice(0, 8));
       setActiveVideoId(masterAsset.id);
       showToast?.(
-        `Đã ghép mượt ${sceneJobIds.length} phân cảnh thành Video hoàn chỉnh kèm giọng GV, nhạc nền & logo PE SmartPlan!`
+        `Đã ghép mượt ${sceneJobIds.length} phân cảnh (${Math.round(totalSec)}s) thành Video dài hoàn chỉnh${masterPoll.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''} & logo PE SmartPlan!`
       );
     } catch (err: any) {
       if (isMountedRef.current) {
@@ -1772,9 +1824,80 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     );
   };
 
+  const handleRemasterActiveVideoAudio = async (video: GeneratedVideoAsset) => {
+    if (!video.jobId) {
+      setAiError('Video này không còn tệp gốc trong phiên hiện tại. Thầy/cô hãy tạo video mới hoặc ghép lại từ danh sách phân cảnh.');
+      return;
+    }
+    if (teacherVoice === 'custom' && !singleCustomAudio) {
+      setAiError('Thầy/cô hãy bấm "Thu âm giọng GV" hoặc "Tải file âm thanh" ở bảng bên trái trước khi lồng lại âm thanh nhé.');
+      return;
+    }
+    setAiError(null);
+    setIsRemasteringAudio(true);
+    setIsGeneratingVideo(true);
+    setVideoProgressLabel('Đang lồng lại giọng Thầy/Cô & nhạc nền vào video (không cần tạo lại hình ảnh)...');
+    try {
+      const resp = await fetch('/api/hoc-lieu/remaster-audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceJobId: video.jobId,
+          teacherVoice,
+          teacherScript: syncTeacherPronounInText(teacherScript.trim(), teacherVoice),
+          customVoiceAudio:
+            teacherVoice !== 'none' && singleCustomAudio ? singleCustomAudio.dataUrl : null,
+          bgmMood,
+          educationLevel: aiLevel,
+        }),
+      });
+      const startData = await parseJsonResponseSafely(resp);
+      if (!resp.ok || !startData.jobId) {
+        throw new Error(startData.error || 'Không thể lồng lại âm thanh cho video này.');
+      }
+      const pollData = await pollVideoJobUntilDone(startData.jobId, (elapsed, label) => {
+        setVideoElapsedSec(elapsed);
+        if (label) setVideoProgressLabel(label);
+      });
+      if (!isMountedRef.current) return;
+      const voiceLabel =
+        teacherVoice === 'custom' || (teacherVoice !== 'none' && singleCustomAudio)
+          ? 'Giọng thật GV'
+          : teacherVoice === 'male'
+            ? 'Giọng Thầy'
+            : teacherVoice === 'female'
+              ? 'Giọng Cô'
+              : undefined;
+      const updatedAsset: GeneratedVideoAsset = {
+        ...video,
+        id: `vid_aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        jobId: startData.jobId,
+        videoUrl: pollData.videoUrl,
+        hasVoiceover: Boolean(pollData.hasVoiceover),
+        hasBgm: Boolean(pollData.hasBgm),
+        durationSec: pollData.durationSec || video.durationSec,
+        voiceLabel: pollData.hasVoiceover ? voiceLabel : undefined,
+        createdAt: Date.now(),
+      };
+      setGeneratedVideos((prev) => [updatedAsset, ...prev].slice(0, 8));
+      setActiveVideoId(updatedAsset.id);
+      showToast?.('Đã lồng lại giọng nói & nhạc nền mới vào video thành công!');
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setAiError(err?.message || 'Lỗi khi lồng lại âm thanh.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsRemasteringAudio(false);
+        setIsGeneratingVideo(false);
+        setVideoProgressLabel('');
+      }
+    }
+  };
+
   const handleAddStoryboardScene = () => {
-    if (storyboardScenes.length >= 6) {
-      showToast?.('Tối đa 6 phân cảnh trong 1 video học liệu GDTC (lên đến 90 giây).');
+    if (storyboardScenes.length >= 8) {
+      showToast?.('Tối đa 8 phân cảnh trong 1 video học liệu GDTC (lên đến 120 giây).');
       return;
     }
     const idx = storyboardScenes.length + 1;
@@ -1784,8 +1907,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       {
         id: `sc_${Date.now()}_${idx}`,
         title: isGame
-          ? `Cảnh ${idx}: Bổ sung lượt chơi tiếp nối`
-          : `Cảnh ${idx}: Bổ sung nhịp thực hiện chuẩn SGV`,
+          ? `Cảnh ${idx}: Lượt chơi / Diễn biến tiếp nối`
+          : `Cảnh ${idx}: Phân cảnh kỹ thuật tiếp nối`,
         role: isGame ? 'game_action' : 'realtime_flow',
         duration: '10s',
         visualPrompt: isGame
@@ -1795,8 +1918,47 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           ? `Nhanh nhẹn, quan sát thật tốt và thi đấu đúng luật nhé!`
           : `Thực hiện liền mạch, nhịp nhàng và giữ đúng tư thế chuẩn kỹ thuật.`,
         status: 'idle',
+        customAudio: null,
       },
     ]);
+  };
+
+  const handleCreateBlankCustomStoryboard = () => {
+    const ts = Date.now();
+    const label = aiTitle.trim() || sportTopic || 'Bài học GDTC';
+    setStoryboardScenes([
+      {
+        id: `sc_${ts}_1`,
+        title: `Cảnh 1: Giới thiệu đội hình & Khẩu lệnh chuẩn bị`,
+        role: videoContentCategory === 'game' ? 'game_setup' : 'slow_breakdown',
+        duration: '10s',
+        visualPrompt: `Nhập kịch bản hình ảnh riêng cho Cảnh 1 của bài ${label} (đội hình, sân bãi, cự ly, tư thế chuẩn bị)...`,
+        teacherScript: `Các em chú ý! Hôm nay chúng ta thực hiện ${label}. Vào vị trí chuẩn bị!`,
+        status: 'idle',
+        customAudio: null,
+      },
+      {
+        id: `sc_${ts}_2`,
+        title: `Cảnh 2: Diễn biến chính / Thực hiện động tác`,
+        role: videoContentCategory === 'game' ? 'game_action' : 'realtime_flow',
+        duration: '12s',
+        visualPrompt: `Nhập kịch bản hình ảnh riêng cho Cảnh 2 của bài ${label} (tốc độ thực hiện, chuyển động chính)...`,
+        teacherScript: `Bắt đầu! Quan sát kỹ động tác và thực hiện đúng kỹ thuật nhé!`,
+        status: 'idle',
+        customAudio: null,
+      },
+      {
+        id: `sc_${ts}_3`,
+        title: `Cảnh 3: Kết thúc & Tổng kết lượt thực hiện`,
+        role: videoContentCategory === 'game' ? 'game_finish' : 'return_finish',
+        duration: '8s',
+        visualPrompt: `Nhập kịch bản hình ảnh riêng cho Cảnh 3 của bài ${label} (về vị trí kết thúc, vỗ tay tuyên dương)...`,
+        teacherScript: `Rất tốt! Các em về vị trí tập hợp và giữ trật tự nhé.`,
+        status: 'idle',
+        customAudio: null,
+      },
+    ]);
+    showToast?.('Đã khởi tạo khung 3 phân cảnh tự soạn — Thầy/cô có thể sửa kịch bản, thu âm từng cảnh hoặc thêm tới 8 cảnh!');
   };
 
   const handleMoveStoryboardScene = (index: number, direction: -1 | 1) => {
@@ -1821,10 +1983,15 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       return;
     }
     setAiError(null);
-    const hasPrompt = Boolean(imagePrompt.trim() || videoPrompt.trim() || aiTitle.trim());
+    const hasStoryboardPrompt =
+      videoWorkflowMode === 'storyboard' &&
+      storyboardScenes.some((s) => Boolean(s.visualPrompt.trim()));
+    const hasPrompt = Boolean(
+      imagePrompt.trim() || videoPrompt.trim() || aiTitle.trim() || hasStoryboardPrompt
+    );
     if (!refImageUrl && !hasPrompt) {
       setAiError(
-        'Vui lòng tải lên / chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC để bắt đầu.'
+        'Vui lòng tải lên / chọn ảnh tham chiếu hoặc nhập kịch bản mô tả động tác GDTC để bắt đầu.'
       );
       return;
     }
@@ -2068,12 +2235,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
             </div>
           </div>
 
-          {/* 2-Tab Studio Switcher */}
-          <div className="flex items-center bg-slate-950/45 p-1 rounded-xl border border-white/15">
+          {/* 3-Tab Studio Switcher */}
+          <div className="flex items-center bg-slate-950/45 p-1 rounded-xl border border-white/15 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('ai')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 activeTab === 'ai'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-sky-100 hover:text-white hover:bg-white/10'
@@ -2089,6 +2256,19 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('motion_diagram')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'motion_diagram'
+                  ? 'bg-emerald-400 text-slate-950 shadow-xs font-extrabold'
+                  : 'text-emerald-200 hover:text-white hover:bg-white/10'
+              }`}
+              title="Tạo Video Sơ Đồ Chuyển Động Pro (Broadcast HUD) & xem Video Mẫu Đã Lưu"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Video Sơ Đồ Chuyển Động Pro</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 if (!canUseImageScan) {
                   setLockedStudioFeature('image_scan');
@@ -2096,7 +2276,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                 }
                 setActiveTab('extractor');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 activeTab === 'extractor'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-sky-100 hover:text-white hover:bg-white/10'
@@ -2610,6 +2790,19 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             </select>
                           )}
                           <select
+                            value={videoCourtDistance}
+                            onChange={(e) =>
+                              setVideoCourtDistance(e.target.value as PeCourtDistancePreset)
+                            }
+                            className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
+                            title="Cự ly sân bãi thực tế (chống nén khoảng cách theo tranh SGK)"
+                          >
+                            <option value="auto">Cự ly chuẩn SGV</option>
+                            <option value="standard_8m">Sân 6–10m (Tiếp sức/TC)</option>
+                            <option value="wide_12m">Sân rộng 10–15m (Chạy dài)</option>
+                            <option value="compact">Tại chỗ / 2–4m</option>
+                          </select>
+                          <select
                             value={videoAspectRatio}
                             onChange={(e) => setVideoAspectRatio(e.target.value as VideoAspectRatio)}
                             className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
@@ -2670,18 +2863,19 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                         </button>
                       </div>
 
-                      {/* Teacher Voice (Cô / Thầy) & Energetic PE Background Music */}
+                      {/* Teacher Voice (Giọng thật GV / Cô AI / Thầy AI) & Energetic PE Background Music */}
                       <div className="rounded-lg bg-white border border-indigo-200/90 p-2.5 space-y-2">
                         <div className="space-y-1">
                           <span className="text-[10.5px] font-extrabold text-indigo-950 flex items-center gap-1">
                             <Mic className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>Âm thanh GV hô khẩu lệnh &amp; thuyết minh</span>
+                            <span>Âm thanh giọng GV &amp; kịch bản lời thoại</span>
                           </span>
-                          <div className="grid grid-cols-3 gap-1">
+                          <div className="grid grid-cols-2 gap-1">
                             {(
                               [
-                                { id: 'female', label: 'Giọng Cô giáo' },
-                                { id: 'male', label: 'Giọng Thầy giáo' },
+                                { id: 'custom', label: 'Giọng thật Thầy/Cô' },
+                                { id: 'female', label: 'Giọng Cô giáo (AI)' },
+                                { id: 'male', label: 'Giọng Thầy giáo (AI)' },
                                 { id: 'none', label: 'Tắt giọng đọc' },
                               ] as Array<{ id: TeacherVoiceGender; label: string }>
                             ).map((v) => (
@@ -2691,7 +2885,9 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                 onClick={() => handleSelectTeacherVoice(v.id)}
                                 className={`py-1 px-1.5 rounded-md text-[10.5px] font-bold border transition cursor-pointer ${
                                   teacherVoice === v.id
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    ? v.id === 'custom'
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
                                 }`}
                               >
@@ -2718,32 +2914,74 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                         </div>
 
                         {teacherVoice !== 'none' && videoWorkflowMode === 'single' && (
-                          <div className="space-y-1 pt-1 border-t border-slate-100">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10.5px] font-bold text-slate-700">
-                                Khẩu lệnh &amp; lời dẫn GV:
+                          <div className="space-y-1.5 pt-1.5 border-t border-slate-100">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="text-[10.5px] font-extrabold text-indigo-950">
+                                Kịch bản âm thanh (chỉnh sửa trước khi tạo):
                               </span>
-                              <button
-                                type="button"
-                                disabled={isPreviewingVoice}
-                                onClick={() => handlePreviewTeacherVoice()}
-                                className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
-                              >
-                                {isPreviewingVoice ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Volume2 className="w-3 h-3" />
+                              <div className="flex items-center gap-1.5">
+                                {(() => {
+                                  const est = estimateViSpeechSec(teacherScript);
+                                  const targetSec = parseInt(videoDuration, 10) || 15;
+                                  return est.words > 0 ? (
+                                    <span
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                        est.approxSec > targetSec + 1.5
+                                          ? 'bg-amber-100 text-amber-900'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      {est.words} từ · ~{est.approxSec}s/{targetSec}s
+                                    </span>
+                                  ) : null;
+                                })()}
+                                {(teacherVoice === 'male' || teacherVoice === 'female') && (
+                                  <button
+                                    type="button"
+                                    disabled={isPreviewingVoice}
+                                    onClick={() => handlePreviewTeacherVoice()}
+                                    className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isPreviewingVoice ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Volume2 className="w-3 h-3" />
+                                    )}
+                                    <span>Nghe thử AI</span>
+                                  </button>
                                 )}
-                                <span>Nghe thử giọng</span>
-                              </button>
+                              </div>
                             </div>
                             <textarea
-                              rows={2}
+                              rows={3}
                               value={teacherScript}
                               onChange={(e) => setTeacherScript(e.target.value)}
-                              placeholder={`VD: Các em chú ý! Bài tập ${aiTitle || sportTopic}. Vào vị trí! Vào chỗ... Bắt đầu! Bước đều chuẩn mực, không chạm vật cản...`}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                              placeholder={`Chỉnh sửa lời thoại / khẩu lệnh của Thầy/Cô trước khi thu âm hoặc tạo video... VD: Các em chú ý! Bài tập ${aiTitle || sportTopic}. Vào vị trí... Sẵn sàng... Bắt đầu!`}
+                              className="w-full bg-slate-50 border border-indigo-200 rounded-md px-2 py-1.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-y"
                             />
+                            <TeacherVoiceInputControl
+                              value={singleCustomAudio}
+                              onChange={(clip) => {
+                                setSingleCustomAudio(clip);
+                                if (clip && teacherVoice !== 'custom') {
+                                  setTeacherVoice('custom');
+                                }
+                              }}
+                              targetDurationSec={parseInt(videoDuration, 10) || 15}
+                              disabled={isBusy}
+                              compact
+                              label={
+                                teacherVoice === 'custom'
+                                  ? 'Đưa giọng thật của Thầy/Cô vào video (đọc theo kịch bản trên):'
+                                  : 'Hoặc thu âm / tải file giọng thật Thầy/Cô thay giọng AI:'
+                              }
+                            />
+                          </div>
+                        )}
+
+                        {teacherVoice !== 'none' && videoWorkflowMode === 'storyboard' && (
+                          <div className="rounded-md bg-emerald-50/80 border border-emerald-200 px-2 py-1.5 text-[10.5px] text-emerald-950 leading-snug">
+                            <strong>Âm thanh theo từng phân cảnh:</strong> Thầy/cô chỉnh sửa kịch bản lời thoại &amp; bấm <strong>Thu âm giọng GV / Tải file âm thanh</strong> riêng ngay trên từng thẻ phân cảnh ở bên phải trước khi tạo hoặc ghép!
                           </div>
                         )}
                       </div>
@@ -3634,13 +3872,22 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                               </button>
                               <button
                                 type="button"
-                                disabled={isBusy || storyboardScenes.length >= 6}
+                                disabled={isBusy}
+                                onClick={handleCreateBlankCustomStoryboard}
+                                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                title="Khởi tạo khung phân cảnh tự soạn theo kịch bản riêng của thầy/cô"
+                              >
+                                Tự soạn kịch bản riêng
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy || storyboardScenes.length >= 8}
                                 onClick={handleAddStoryboardScene}
                                 className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
-                                title="Thêm phân cảnh (tối đa 6 cảnh, tổng thời lượng lên đến 90 giây)"
+                                title="Thêm phân cảnh (tối đa 8 cảnh, tổng thời lượng lên đến 120 giây)"
                               >
                                 <Plus className="w-3.5 h-3.5" />
-                                <span>Thêm cảnh ({storyboardScenes.length}/6)</span>
+                                <span>Thêm cảnh ({storyboardScenes.length}/8)</span>
                               </button>
                               <button
                                 type="button"
@@ -3655,8 +3902,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                 )}
                                 <span>
                                   {storyboardScenes.every((s) => s.status === 'completed' && s.jobId)
-                                    ? 'Ghép lại Video hoàn chỉnh'
-                                    : 'Tạo nối tiếp & Ghép Video'}
+                                    ? 'Ghép lại Video dài (Âm thanh mới)'
+                                    : 'Tạo từng cảnh & Ghép Video dài'}
                                 </span>
                               </button>
                             </div>
@@ -3776,14 +4023,33 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                   </div>
                                 </div>
 
-                                <input
-                                  type="text"
-                                  value={scene.title}
-                                  onChange={(e) =>
-                                    handleUpdateStoryboardScene(scene.id, { title: e.target.value })
-                                  }
-                                  className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11.5px] font-bold text-slate-900 focus:outline-none focus:border-indigo-500"
-                                />
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={scene.title}
+                                    onChange={(e) =>
+                                      handleUpdateStoryboardScene(scene.id, { title: e.target.value })
+                                    }
+                                    className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11.5px] font-bold text-slate-900 focus:outline-none focus:border-indigo-500"
+                                  />
+                                  <select
+                                    value={scene.role}
+                                    onChange={(e) =>
+                                      handleUpdateStoryboardScene(scene.id, {
+                                        role: e.target.value as VideoSceneRole,
+                                      })
+                                    }
+                                    title="Vai trò sư phạm của phân cảnh"
+                                    className="bg-white border border-slate-200 rounded-lg px-1.5 py-1 text-[10px] font-bold text-slate-700 max-w-[118px]"
+                                  >
+                                    <option value="slow_breakdown">Thị phạm chậm</option>
+                                    <option value="realtime_flow">Thực hiện thực tế</option>
+                                    <option value="game_setup">Đội hình &amp; Hiệu lệnh</option>
+                                    <option value="game_action">Diễn biến trò chơi</option>
+                                    <option value="game_finish">Ghi điểm &amp; Kết thúc</option>
+                                    <option value="return_finish">Hoàn tất / Về đích</option>
+                                  </select>
+                                </div>
 
                                 {scene.videoUrl && (
                                   <video
@@ -3797,7 +4063,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
                                 <div className="space-y-1">
                                   <span className="text-[10px] font-bold text-slate-600">
-                                    Mô tả hình ảnh &amp; động tác chuẩn SGK:
+                                    Kịch bản hình ảnh &amp; động tác riêng của cảnh {idx + 1}:
                                   </span>
                                   <textarea
                                     rows={3}
@@ -3807,26 +4073,46 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                         visualPrompt: e.target.value,
                                       })
                                     }
-                                    className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                                    className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-y"
                                   />
                                 </div>
 
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="text-[10px] font-bold text-indigo-800">
-                                      Khẩu lệnh / thuyết minh GV:
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1 flex-wrap">
+                                    <span className="text-[10px] font-extrabold text-indigo-900">
+                                      Kịch bản âm thanh / Lời thoại GV (sửa trước khi tạo):
                                     </span>
-                                    {teacherVoice !== 'none' && scene.teacherScript.trim() && (
-                                      <button
-                                        type="button"
-                                        disabled={isPreviewingVoice}
-                                        onClick={() => handlePreviewTeacherVoice(scene.teacherScript)}
-                                        className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-0.5 cursor-pointer"
-                                      >
-                                        <Volume2 className="w-3 h-3" />
-                                        <span>Nghe thử</span>
-                                      </button>
-                                    )}
+                                    <div className="flex items-center gap-1.5">
+                                      {(() => {
+                                        const est = estimateViSpeechSec(scene.teacherScript);
+                                        const sceneSec = parseInt(scene.duration, 10) || 8;
+                                        return est.words > 0 ? (
+                                          <span
+                                            className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
+                                              est.approxSec > sceneSec + 1.5
+                                                ? 'bg-amber-100 text-amber-900'
+                                                : 'bg-slate-100 text-slate-600'
+                                            }`}
+                                          >
+                                            {est.words} từ · ~{est.approxSec}s/{sceneSec}s
+                                          </span>
+                                        ) : null;
+                                      })()}
+                                      {(teacherVoice === 'male' || teacherVoice === 'female') &&
+                                        scene.teacherScript.trim() && (
+                                          <button
+                                            type="button"
+                                            disabled={isPreviewingVoice}
+                                            onClick={() =>
+                                              handlePreviewTeacherVoice(scene.teacherScript)
+                                            }
+                                            className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                                          >
+                                            <Volume2 className="w-3 h-3" />
+                                            <span>Nghe AI</span>
+                                          </button>
+                                        )}
+                                    </div>
                                   </div>
                                   <textarea
                                     rows={2}
@@ -3836,9 +4122,20 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                         teacherScript: e.target.value,
                                       })
                                     }
-                                    placeholder="VD: Các em chú ý! Vào vị trí! Vào chỗ... Bắt đầu!"
-                                    className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-none"
+                                    placeholder="Chỉnh sửa lời thuyết minh / khẩu lệnh riêng cho cảnh này..."
+                                    className="w-full bg-white border border-indigo-200 rounded-lg px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-500 resize-y"
                                   />
+                                  {teacherVoice !== 'none' && (
+                                    <TeacherVoiceInputControl
+                                      value={scene.customAudio || null}
+                                      onChange={(clip) =>
+                                        handleUpdateStoryboardScene(scene.id, { customAudio: clip })
+                                      }
+                                      targetDurationSec={parseInt(scene.duration, 10) || 8}
+                                      disabled={isBusy}
+                                      compact
+                                    />
+                                  )}
                                 </div>
 
                                 {scene.error && (
@@ -3966,24 +4263,44 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                 {activeVideo.hasVoiceover ? ' · Có khẩu lệnh & giọng GV' : ''}
                                 {activeVideo.hasBgm ? ' · Có nhạc nền thể thao' : ''} · Sẵn sàng chiếu TV hoặc PowerPoint.
                               </span>
-                              <button
-                                type="button"
-                                disabled={isDownloadingVideo}
-                                onClick={() => handleDownloadGeneratedVideo(activeVideo)}
-                                className="py-2 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                              >
-                                {isDownloadingVideo ? (
-                                  <>
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    <span>Đang gắn logo &amp; xuất video...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Download className="w-3.5 h-3.5" />
-                                    <span>Tải Video MP4</span>
-                                  </>
-                                )}
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {activeVideo.jobId &&
+                                  (activeVideo.sceneCount || 1) === 1 &&
+                                  !isGeneratingVideo && (
+                                    <button
+                                      type="button"
+                                      disabled={isRemasteringAudio || isGeneratingVideo}
+                                      onClick={() => handleRemasterActiveVideoAudio(activeVideo)}
+                                      className="py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 disabled:opacity-60 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                                      title="Cập nhật lại giọng thu âm / lời thoại mới ở bảng bên trái vào video này mà không cần tạo lại hình ảnh"
+                                    >
+                                      {isRemasteringAudio ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <Mic className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>Lồng lại giọng GV mới</span>
+                                    </button>
+                                  )}
+                                <button
+                                  type="button"
+                                  disabled={isDownloadingVideo}
+                                  onClick={() => handleDownloadGeneratedVideo(activeVideo)}
+                                  className="py-2 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                                >
+                                  {isDownloadingVideo ? (
+                                    <>
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>Đang gắn logo &amp; xuất video...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Download className="w-3.5 h-3.5" />
+                                      <span>Tải Video MP4</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
 
                             {activeVideo.canExtend && !isGeneratingVideo && (
@@ -4117,6 +4434,32 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                 )}
               </div>
             </main>
+          </div>
+        ) : activeTab === 'motion_diagram' ? (
+          /* ================================================================
+             TAB 1.5: PRO BROADCAST TACTICAL MOTION DIAGRAM VIDEO STUDIO
+             ================================================================ */
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <TacticalMotionDiagramStudio
+              showToast={showToast}
+              onSaveSnapshotToLibrary={
+                onSaveToLibrary
+                  ? (dataUrl, title) => {
+                      const newImg: SgkImageItem = {
+                        id: `motion_snap_${Date.now()}`,
+                        title,
+                        grade: String(defaultGrade),
+                        folder: 'luyenTap',
+                        category: 'tap_luyen',
+                        imgUrl: dataUrl,
+                        caption: `${title} · Video Sơ Đồ Chuyển Động Pro`,
+                        matchKeywords: ['sơ đồ chuyển động', 'video sơ đồ', title.toLowerCase()],
+                      };
+                      onSaveToLibrary(newImg);
+                    }
+                  : undefined
+              }
+            />
           </div>
         ) : (
           /* ================================================================

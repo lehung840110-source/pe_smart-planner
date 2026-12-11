@@ -1,0 +1,1403 @@
+import imgAiTransformWorld from '../assets/images/ai_transform_world_1796915952863.jpg';
+import imgTwoGenerationsTeachers from '../assets/images/two_generations_teachers_1796915951971.jpg';
+import imgSmartWorkflowPlans from '../assets/images/smart_workflow_plans_1796915952526.jpg';
+import imgSocialMediaVsGrowth from '../assets/images/social_media_vs_growth_1796915955086.jpg';
+import imgInvestInTools from '../assets/images/invest_in_tools_1796915954803.jpg';
+import imgDigitalTransformationEdu from '../assets/images/digital_transformation_edu_1796915956083.jpg';
+import imgFounderDedicationDesk from '../assets/images/founder_dedication_desk_1796917133177.jpg';
+import imgSundayCoffeePeace from '../assets/images/sunday_coffee_peace_1796917135370.jpg';
+import imgTeacherFamilyEvening from '../assets/images/teacher_family_evening_1796917134804.jpg';
+import imgAllInOneTechHub from '../assets/images/all_in_one_tech_hub_1796917134588.jpg';
+import imgPeSpecialistField from '../assets/images/pe_specialist_field_1796917139752.jpg';
+import imgFutureMultiSubjectCampus from '../assets/images/future_multi_subject_campus_1796917135190.jpg';
+
+export type MarketingLibraryCategoryId =
+  | 'all'
+  | 'founder_story_value'
+  | 'ai_digital_analysis'
+  | 'intro'
+  | 'basic_features'
+  | 'advanced_features'
+  | 'teacher_pain_points'
+  | 'highlights'
+  | 'digital_era'
+  | 'discussion_questions'
+  | 'cost_and_comparison'
+  | 'trial_and_collab'
+  | 'community_project';
+
+export interface MarketingLibraryPost {
+  id: string;
+  category: Exclude<MarketingLibraryCategoryId, 'all'>;
+  title: string;
+  angle: string;
+  suggestedMedia: string;
+  illustrationUrl?: string;
+  illustrationCaption?: string;
+  openingQuestion?: string;
+  body: string;
+  hashtags: string[];
+  ctaText: string;
+  firstComment?: string;
+}
+
+export const MARKETING_LIBRARY_CATEGORIES: Array<{
+  id: MarketingLibraryCategoryId;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}> = [
+  {
+    id: 'all',
+    label: 'Tất cả chủ đề',
+    shortLabel: 'Tất cả',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  {
+    id: 'founder_story_value',
+    label: 'Tâm huyết tác giả & Giá trị cốt lõi',
+    shortLabel: 'Tâm huyết & Giá trị',
+    badgeClass: 'bg-amber-50 text-amber-900 border-amber-300',
+  },
+  {
+    id: 'ai_digital_analysis',
+    label: 'Phân tích AI & Chuyển đổi số',
+    shortLabel: 'Phân tích AI & CĐS',
+    badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
+  },
+  {
+    id: 'intro',
+    label: 'Giới thiệu ứng dụng',
+    shortLabel: 'Giới thiệu',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+  },
+  {
+    id: 'basic_features',
+    label: 'Tính năng cơ bản',
+    shortLabel: 'Cơ bản',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  {
+    id: 'advanced_features',
+    label: 'Tính năng nâng cao',
+    shortLabel: 'Nâng cao',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  {
+    id: 'teacher_pain_points',
+    label: 'Khó khăn khi soạn thủ công',
+    shortLabel: 'Nỗi khó GV',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  {
+    id: 'highlights',
+    label: 'Đặc điểm nổi bật',
+    shortLabel: 'Nổi bật',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  {
+    id: 'digital_era',
+    label: 'Thời đại công nghệ số',
+    shortLabel: 'Công nghệ số',
+    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+  },
+  {
+    id: 'discussion_questions',
+    label: 'Câu hỏi gợi mở đa góc nhìn',
+    shortLabel: 'Gợi mở thảo luận',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  {
+    id: 'cost_and_comparison',
+    label: 'Phân tích chi phí & So sánh thị trường',
+    shortLabel: 'Chi phí & So sánh',
+    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+  },
+  {
+    id: 'trial_and_collab',
+    label: 'Trải nghiệm 120 ngày & Ưu đãi cộng tác',
+    shortLabel: '120 ngày & Cộng tác',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+  },
+  {
+    id: 'community_project',
+    label: 'Dự án vùng khó & Lan tỏa cảm hứng',
+    shortLabel: 'Dự án vùng khó',
+    badgeClass: 'bg-pink-50 text-pink-800 border-pink-200',
+  },
+];
+
+export const DEFAULT_MARKETING_LINKS = [
+  'https://pe-smart-planner.vercel.app/',
+  'https://giaoan2018.vercel.app/',
+];
+
+const CORE_HASHTAGS = [
+  '#PeSmartPlan20',
+  '#Pesmartplan',
+  '#giaoantudong2018',
+  '#giaoanthongminh',
+  '#ungdungsoangiaoan',
+  '#thietkebaidaytudong',
+  '#videohoclieu',
+  '#gdtc2018',
+  '#pesmartapp',
+];
+
+export const MARKETING_POST_LIBRARY: MarketingLibraryPost[] = [
+  // ===================== 1. GIỚI THIỆU ỨNG DỤNG =====================
+  {
+    id: 'intro_01_overview',
+    category: 'intro',
+    title: 'Giới thiệu tổng quan PE SmartPlan 2.0 cho cả 3 cấp học',
+    angle: 'Tổng quan trọn bộ tính năng — văn phong hướng dẫn trực tiếp như bài gốc',
+    suggestedMedia: 'Video quay màn hình 30–45s thao tác chọn tuần và xuất giáo án tự động',
+    body: `Xin chào Quý thầy cô!
+
+Đây là giới thiệu tổng quan về ứng dụng hỗ trợ soạn giảng chuyên biệt cho giáo viên Giáo dục thể chất #PeSmartPlan20, sử dụng trọn bộ cho cả 3 cấp học (Tiểu học, THCS, THPT). Thao tác đơn giản, chỉ cần chọn tuần, ứng dụng sẽ tự động tạo ra bộ giáo án nhiều khối lớp, đã tích hợp đầy đủ theo tinh thần Công văn 5512, Công văn 2345 và Chương trình GDPT 2018.
+
+Ứng dụng tự động sao lưu, đồng bộ dữ liệu, chạy offline mượt mà ngay cả khi không cần kết nối mạng:
+- Tính năng tạo giáo án tự động nhiều khối lớp chỉ trong vài phút.
+- Tính năng quét hình ảnh, tái tạo sắc nét với chất lượng 2K–4K và quản lý thư viện hình ảnh.
+- Tính năng tạo sơ đồ đội hình tự động từ hình ảnh, quản lý và vẽ sơ đồ thủ công với nhiều công cụ mạnh mẽ (dóng hàng, xoay, nhóm nhiều đối tượng, zoom, tô màu...).
+- Tính năng soạn thảo, chỉnh sửa giáo án trực tiếp: thay hình ảnh, chèn sơ đồ đội hình, chỉnh sửa bảng biểu, tự động cập nhật đồng bộ SGK, SGV.
+- Tính năng nâng cao tạo hình ảnh học liệu chất lượng cao, tạo video thị phạm động tác chuẩn SGV.
+- Tính năng giáo viên ảo, video giới thiệu và hướng dẫn thực hiện động tác.
+- Kết nối với Google Drive, xuất bản Word chuẩn in ấn và trình chiếu PowerPoint.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Pesmartplan luôn hiểu sự vất vả của Quý thầy cô. Ứng dụng giúp giải quyết nhanh gọn bộ giáo án trong vòng 15 phút thay cho quý thầy cô. Hãy để dành năng lượng, tâm huyết trên mỗi giờ lên lớp thật hào hứng.`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Truy cập, trải nghiệm và đăng ký ứng dụng tại:',
+    firstComment: 'Thầy cô đang dạy cấp Tiểu học, THCS hay THPT? Bình luận khối lớp để mình gửi hướng dẫn trải nghiệm nhanh nhé!',
+  },
+  {
+    id: 'intro_02_15_minutes',
+    category: 'intro',
+    title: 'Giải quyết trọn bộ giáo án tuần trong 15 phút để lên lớp trọn năng lượng',
+    angle: 'Tập trung vào giá trị tiết kiệm thời gian & giữ lửa sân tập',
+    suggestedMedia: 'Poster giáo viên GDTC tươi cười trên sân trường kèm laptop mở PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Mỗi tuần lên lớp hàng chục tiết ngoài sân nắng gió, điều Quý thầy cô cần nhất sau giờ dạy là thời gian nghỉ ngơi, hồi phục sức khỏe và chuẩn bị tinh thần thật hứng khởi cho buổi học hôm sau — chứ không phải ngồi cặm cụi gõ từng dòng giáo án đến tận khuya.
+
+Với #PeSmartPlan20, việc chuẩn bị bộ kế hoạch bài dạy cho cả tuần nay nhẹ nhàng hơn rất nhiều:
+- Chọn cấp học, chọn bộ sách và chọn tuần dạy — ứng dụng tự động khởi tạo giáo án đầy đủ tiến trình lên lớp.
+- Nội dung bám sát khung năng lực, phẩm chất, mục tiêu và thiết bị dạy học theo đúng tinh thần Công văn 5512.
+- Chèn sẵn hình ảnh động tác và sơ đồ đội hình trực quan, thầy cô chỉ cần rà soát và tinh chỉnh theo đặc thù sân bãi trường mình.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Quý thầy cô ơi! Hãy lên lớp bằng sự tâm huyết và thật năng lượng trong mỗi giờ học vận động nhé. Giáo án cứ để #Pesmartplan lo trong vòng 15 phút.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#giaoantudong2018', '#giaoanthongminh', '#thietkebaidaytudong', '#gdtc2018'],
+    ctaText: 'Trải nghiệm ứng dụng ngay tại:',
+  },
+  {
+    id: 'intro_03_offline_sync',
+    category: 'intro',
+    title: 'Chạy offline mượt mà, tự động sao lưu & đồng bộ Google Drive',
+    angle: 'Giải quyết nỗi lo mất mạng ngoài sân trường / mất file giáo án',
+    suggestedMedia: 'Ảnh chụp giao diện cài đặt ứng dụng / đồng bộ Google Drive và chế độ offline',
+    body: `Xin chào Quý thầy cô!
+
+Nhiều thầy cô hay băn khoăn: "Dùng phần mềm trên mạng lỡ lúc ở trường mạng yếu, mất wifi hay đổi máy tính thì giáo án có bị mất không?"
+
+Khi xây dựng #PeSmartPlan20, sự ổn định và an toàn dữ liệu của thầy cô luôn được đặt lên hàng đầu:
+- Chạy offline mượt mà: không cần kết nối mạng vẫn mở xem, chỉnh sửa giáo án, sơ đồ đội hình và thư viện hình ảnh bình thường.
+- Tự động sao lưu & đồng bộ dữ liệu: mọi thay đổi đều được lưu tự động, hạn chế tối đa cảnh làm gần xong thì mất điện hay quên bấm lưu.
+- Kết nối trực tiếp Google Drive: lưu trữ gọn gàng từng tuần, từng khối lớp, mở lại trên máy tính trường hay máy cá nhân đều đồng bộ ngay.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Một công cụ tốt không chỉ làm nhanh, mà phải bền bỉ và yên tâm đồng hành cùng Quý thầy cô suốt cả năm học.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#ungdungsoangiaoan', '#giaoantudong2018', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Quý thầy cô trải nghiệm trực tiếp tại:',
+  },
+
+  // ===================== 2. TÍNH NĂNG CƠ BẢN =====================
+  {
+    id: 'basic_01_auto_plan',
+    category: 'basic_features',
+    title: 'Tạo giáo án tự động nhiều khối lớp chuẩn Công văn 5512 chỉ với 1 lần chọn tuần',
+    angle: 'Hướng dẫn rõ tính năng cốt lõi nhất của ứng dụng',
+    suggestedMedia: 'Video 20s chọn Tuần → hiện bảng giáo án đầy đủ Mở đầu, Hình thành kiến thức, Luyện tập, Vận dụng',
+    body: `Xin chào Quý thầy cô!
+
+Nếu thầy cô đang phụ trách dạy từ 2 đến 5 khối lớp cùng lúc, chắc hẳn mỗi dịp cuối tuần phải mở hàng loạt file Word để sửa ngày tháng, sửa tên bài, sửa mục tiêu từng khối rất mất công.
+
+Trên #PeSmartPlan20, quy trình tạo giáo án cơ bản được rút gọn tối đa:
+- Hỗ trợ đầy đủ cả 3 cấp học: Tiểu học, THCS và THPT.
+- Chỉ cần chọn đúng tuần giảng dạy, ứng dụng tự động khởi tạo trọn bộ giáo án cho nhiều khối lớp liên tiếp.
+- Bố cục chuẩn tinh thần Công văn 5512 / 2345: đầy đủ Mục tiêu (Kiến thức, Năng lực, Phẩm chất), Thiết bị dạy học, Tiến trình 4 hoạt động (Mở đầu, Hình thành kiến thức, Luyện tập, Vận dụng) và định lượng thời gian, số lần hợp lý.
+- Tự động đồng bộ theo chương trình, SGK và SGV GDPT 2018.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Chỉ mất khoảng 15 phút để hoàn thiện bộ giáo án chuẩn chỉnh cho cả tuần, giúp Quý thầy cô nhẹ gánh hồ sơ sổ sách.`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Mời Quý thầy cô dùng thử tại:',
+  },
+  {
+    id: 'basic_02_editor_tables',
+    category: 'basic_features',
+    title: 'Chỉnh sửa giáo án trực quan sau khi tạo tự động — không lo vỡ bảng biểu',
+    angle: 'Khẳng định giáo án tạo ra hoàn toàn linh hoạt theo thực tế trường mình',
+    suggestedMedia: 'Ảnh chụp trình soạn thảo trực tiếp: thay ảnh động tác, chèn sơ đồ, chỉnh bảng biểu',
+    body: `Xin chào Quý thầy cô!
+
+Giáo án tự động chỉ thật sự hữu ích khi thầy cô có thể chỉnh sửa lại thật thoải mái theo đúng điều kiện sân bãi, dụng cụ và trình độ học sinh của trường mình.
+
+Trình soạn thảo tích hợp sẵn trong #PeSmartPlan20 giúp Quý thầy cô tùy biến cực kỳ nhanh gọn:
+- Chỉnh sửa trực tiếp nội dung từng mục, từng dòng hoạt động của Giáo viên và Học sinh ngay trên giao diện.
+- Chỉnh sửa bảng biểu gọn gàng, thêm/bớt dòng cột mà không bị xô lệch hay nhảy trang khó chịu.
+- Thay thế hình ảnh động tác, chèn sơ đồ đội hình đúng vị trí chỉ bằng vài cú click chuột.
+- Tự động chèn hình ảnh minh họa khớp với tên bài học trong SGK, SGV.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Tự động để tiết kiệm thời gian, nhưng vẫn giữ trọn dấu ấn chuyên môn và sự linh hoạt của từng người thầy trên sân tập.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthongminh', '#ungdungsoangiaoan', '#thietkebaidaytudong', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Truy cập và trải nghiệm ngay tại:',
+  },
+  {
+    id: 'basic_03_scan_2k_4k',
+    category: 'basic_features',
+    title: 'Quét hình ảnh, tái tạo chất lượng 2K–4K & quản lý thư viện hình ảnh GDTC',
+    angle: 'Giải quyết nỗi khổ ảnh chụp SGK mờ, nhòe, nghiêng khi in hoặc chiếu',
+    suggestedMedia: 'Ảnh so sánh Trước/Sau: trang SGK chụp mờ → hình minh họa động tác tái tạo sắc nét 4K',
+    body: `Xin chào Quý thầy cô!
+
+Thầy cô đã bao giờ chụp lại một động tác trong sách giáo khoa để chèn vào giáo án hay bài trình chiếu, nhưng khi phóng to lên màn hình TV lại bị mờ nhòe, tối góc hoặc dính bóng chữ chưa ạ?
+
+Tính năng quét và quản lý thư viện hình ảnh trên #PeSmartPlan20 giải quyết gọn vấn đề này:
+- Quét trực tiếp hình ảnh động tác từ sách hoặc ảnh có sẵn và tái tạo lại rõ nét với độ phân giải 2K–4K.
+- Nền sạch sẽ, tư thế và góc khớp động tác rõ ràng, in ra giáo án hay chiếu lên màn hình lớn đều sắc nét.
+- Quản lý thư viện hình ảnh khoa học theo từng chủ đề, khối lớp — cần bài nào là gọi ra chèn ngay, không phải lưu lộn xộn hàng trăm file ảnh trên máy tính.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Hình ảnh rõ nét giúp học sinh quan sát đúng ngay từ lần đầu, thầy cô cũng đỡ phải làm mẫu lặp lại quá nhiều lần ngoài trời nắng.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Khám phá tính năng ngay tại:',
+  },
+  {
+    id: 'basic_04_ppt_drive',
+    category: 'basic_features',
+    title: 'Xuất Word chuẩn in ấn, tạo bài trình chiếu PowerPoint & lưu thẳng Google Drive',
+    angle: 'Hoàn thiện khâu cuối: từ giáo án đến bài giảng trình chiếu trên lớp',
+    suggestedMedia: 'Ảnh slide PowerPoint GDTC gọn đẹp + nút xuất Word và kết nối Google Drive',
+    body: `Xin chào Quý thầy cô!
+
+Soạn xong giáo án chỉ là bước đầu — nhiều tiết hội giảng, thao giảng hay những ngày trời mưa dạy trong lớp, thầy cô còn cần thêm bài trình chiếu PowerPoint thật sinh động và file Word sạch đẹp để nộp tổ chuyên môn.
+
+Trên #PeSmartPlan20, tất cả được kết nối liền mạch trong một quy trình duy nhất:
+- Xuất giáo án ra file Word (.docx) chuẩn khổ giấy, căn lề, bảng biểu ngay ngắn sẵn sàng in ấn hoặc nộp duyệt điện tử.
+- Tự động dựng bài trình chiếu PowerPoint (.pptx) từ chính giáo án đã soạn, kèm sẵn hình ảnh động tác và sơ đồ đội hình.
+- Kết nối trực tiếp với Google Drive để đồng bộ, chia sẻ nhanh trong tổ chuyên môn hoặc mở chiếu ở bất kỳ phòng học nào.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Chỉ một lần chuẩn bị, thầy cô có đủ cả giáo án giấy, bài trình chiếu lớp học và bản lưu trữ đám mây an toàn.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoantudong2018', '#thietkebaidaytudong', '#ungdungsoangiaoan', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Đăng ký và trải nghiệm tại:',
+  },
+
+  // ===================== 3. TÍNH NĂNG NÂNG CAO =====================
+  {
+    id: 'adv_01_diagram_studio',
+    category: 'advanced_features',
+    title: 'Tạo sơ đồ đội hình tự động từ hình ảnh & bộ công cụ vẽ sơ đồ chuyên sâu',
+    angle: 'Điểm ăn tiền đặc trưng nhất dành riêng cho môn GDTC',
+    suggestedMedia: 'Video 20s thao tác kéo thả, dóng hàng, xoay, nhóm đối tượng và tô màu trong trình vẽ sơ đồ',
+    body: `Xin chào Quý thầy cô!
+
+Với giáo viên Giáo dục thể chất, sơ đồ đội hình tập luyện và tổ chức trò chơi là "linh hồn" của giáo án. Thế nhưng vẽ sơ đồ bằng các hình khối rời rạc trên Word lại cực kỳ mất thời gian.
+
+#PeSmartPlan20 trang bị riêng một bộ công cụ sơ đồ đội hình mạnh mẽ cho thầy cô:
+- Tự động tạo sơ đồ đội hình từ hình ảnh tham chiếu chỉ trong tích tắc.
+- Kho ký hiệu chuẩn sân tập GDTC: giáo viên, hàng ngang, hàng dọc, vòng tròn, mũi tên di chuyển, chóp nón, bóng, rổ, vạch xuất phát – đích...
+- Bộ công cụ chỉnh sửa thủ công chuyên nghiệp: dóng hàng đối tượng thẳng tắp, xoay góc chính xác, nhóm nhiều đối tượng để di chuyển cùng lúc, phóng to/thu nhỏ (zoom), tô màu phân biệt đội chơi.
+- Lưu vào thư viện sơ đồ riêng để tái sử dụng cho nhiều tiết dạy khác nhau.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Sơ đồ rõ ràng, đẹp mắt không chỉ giúp giáo án chuyên nghiệp hơn mà còn giúp học sinh nhìn là hiểu ngay vị trí đứng và đường chạy.`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Thử ngay bộ công cụ vẽ sơ đồ tại:',
+  },
+  {
+    id: 'adv_02_video_hoc_lieu',
+    category: 'advanced_features',
+    title: 'Tạo video học liệu thị phạm động tác & trò chơi vận động chuẩn SGV',
+    angle: 'Tính năng nâng cao nổi bật: sản xuất học liệu video Full HD/4K chuẩn sư phạm',
+    suggestedMedia: 'Đoạn video ngắn 12–15s thị phạm trò chơi Trao gậy tiếp sức hoặc động tác thể dục có giọng GV',
+    body: `Xin chào Quý thầy cô!
+
+Điểm nâng cấp rất tâm đắc trên #PeSmartPlan20 chính là Phòng sản xuất Học liệu số — hỗ trợ thầy cô tạo hình ảnh chất lượng cao và video thị phạm động tác sát theo Sách giáo viên GDTC.
+
+Video học liệu được thiết kế bám sát thực tế giảng dạy:
+- Phân biệt rõ bài thị phạm kỹ thuật (lượt 1 làm chậm phân tích từng pha, lượt 2 thực hiện liền mạch tốc độ thực tế) và trò chơi vận động (tốc độ nhanh nhẹn, phản xạ chuẩn luật chơi).
+- Tùy chỉnh độ phân giải sắc nét Full HD 1080p / 4K, thời lượng linh hoạt đến 15–30 giây và cự ly sân bãi thực tế (6–10m, 10–15m).
+- Tích hợp sẵn giọng đọc khẩu lệnh Giáo viên (giọng Thầy / giọng Cô) và nhạc nền thể thao sôi nổi.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Thầy cô có thể chiếu ngay trước giờ tập hoặc gửi trước cho học sinh tự quan sát ở nhà — tiết dạy vừa sinh động vừa đạt hiệu quả kỹ thuật cao hơn hẳn.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthongminh', '#thietkebaidaytudong', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trải nghiệm tạo học liệu số tại:',
+  },
+  {
+    id: 'adv_03_virtual_teacher',
+    category: 'advanced_features',
+    title: 'Giáo viên ảo, video giới thiệu bài học & hướng dẫn thực hiện động tác',
+    angle: 'Hỗ trợ truyền đạt khẩu lệnh và hướng dẫn trực quan cho các tiết hội giảng, học liệu số',
+    suggestedMedia: 'Clip ngắn tính năng giáo viên ảo giới thiệu mục tiêu bài học và hướng dẫn động tác',
+    body: `Xin chào Quý thầy cô!
+
+Khi chuẩn bị các tiết dạy chuyên đề, thao giảng hay xây dựng kho học liệu số của nhà trường, một đoạn video giới thiệu bài học ngắn gọn có giọng hướng dẫn chuẩn xác luôn tạo ấn tượng rất tốt với cả học sinh lẫn đồng nghiệp dự giờ.
+
+Trên #PeSmartPlan20, thầy cô có sẵn tính năng nâng cao:
+- Giáo viên ảo giới thiệu tên bài học, mục tiêu cần đạt và lưu ý an toàn trước khi ra sân tập.
+- Video hướng dẫn thực hiện từng động tác, kèm nhịp hô khẩu lệnh dứt khoát, rõ ràng.
+- Dễ dàng kết hợp trực tiếp vào bài trình chiếu PowerPoint hoặc chia sẻ lên nhóm lớp để học sinh ôn tập thêm tại nhà.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Ứng dụng công nghệ đúng chỗ sẽ giúp mỗi giờ học thể chất trở nên trực quan, hiện đại và hấp dẫn hơn với các em học sinh.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Mời Quý thầy cô trải nghiệm tại:',
+  },
+  {
+    id: 'adv_04_auto_sync_curriculum',
+    category: 'advanced_features',
+    title: 'Tự động cập nhật, đồng bộ chương trình SGK – SGV & tự chèn hình ảnh đúng bài',
+    angle: 'Giảm công sức tra cứu chéo giữa phân phối chương trình, SGK và kho ảnh',
+    suggestedMedia: 'Ảnh màn hình chọn bộ sách Kết nối tri thức / Chân trời sáng tạo / Cánh Diều → tự khớp bài và ảnh',
+    body: `Xin chào Quý thầy cô!
+
+Một trong những khâu tốn nhiều công sức thầm lặng nhất khi soạn giáo án GDPT 2018 là phải mở cùng lúc 3–4 tài liệu: Phân phối chương trình, Sách giáo khoa, Sách giáo viên rồi lại lật tìm hình minh họa cho khớp đúng tiết dạy.
+
+#PeSmartPlan20 tự động hóa trọn gói khâu kết nối dữ liệu này:
+- Tự động cập nhật và đồng bộ cấu trúc bài học theo đúng chương trình, SGK, SGV của từng khối lớp.
+- Khi thầy cô chọn tuần hoặc đổi bài dạy, hệ thống tự động đối chiếu mục tiêu, yêu cầu cần đạt, trò chơi bổ trợ và tự chèn hình ảnh động tác tương ứng.
+- Mọi chỉnh sửa cá nhân vẫn được giữ lại và đồng bộ xuyên suốt giữa giáo án, thư viện ảnh và bài trình chiếu.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Bớt đi những thao tác tra cứu lặp đi lặp lại để thầy cô có thêm thời gian sáng tạo các trò chơi vận động thật vui cho học trò.`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Trải nghiệm sự tiện lợi ngay tại:',
+  },
+
+  // ===================== 4. KHÓ KHĂN KHI CHỈNH SỬA THỦ CÔNG =====================
+  {
+    id: 'pain_01_word_tables',
+    category: 'teacher_pain_points',
+    title: 'Nỗi ám ảnh "vỡ khung bảng biểu" khi chỉnh sửa giáo án thủ công trên Word',
+    angle: 'Chạm đúng trải nghiệm quen thuộc 100% giáo viên từng gặp',
+    suggestedMedia: 'Ảnh vui/so sánh cảnh bảng Word bị nhảy trang vỡ cột vs giao diện bảng ngay ngắn của PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Không biết Quý thầy cô có từng gặp cảnh này chưa:
+Giáo án đã soạn gần xong, chỉ muốn chèn thêm một tấm ảnh động tác hoặc thêm 2 dòng hoạt động luyện tập... thế là cả bảng biểu trên Word bị đẩy xuống trang sau, cột Giáo viên – Học sinh lệch hẳn đi, mất thêm 30 phút chỉ để kéo lại từng đường kẻ!
+
+Chỉnh sửa giáo án thủ công thường khiến thầy cô mất sức vào những việc rất vụn vặt:
+- Căn chỉnh lại bảng biểu, phông chữ, cỡ chữ mỗi lần copy từ bài cũ sang bài mới.
+- Chèn hình ảnh vào là chữ nhảy lung tung, ảnh bị co méo hoặc che mất nội dung.
+- Phải rà lại từng số tuần, ngày soạn, ngày dạy cho cả 4–5 khối lớp dễ dẫn đến nhầm sót.
+
+Đó chính là lý do #PeSmartPlan20 ra đời: tự động tạo giáo án chuẩn cấu trúc, chỉnh sửa bảng biểu và thay hình ảnh trực tiếp mà không lo vỡ khung, xuất Word chuẩn đẹp chỉ trong 15 phút.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Thầy cô hãy để dành thời gian và sức khỏe cho sân tập, còn việc căn chỉnh sổ sách hãy để ứng dụng gánh giúp nhé!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoantudong2018', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018'],
+    ctaText: 'Trải nghiệm miễn phí ngay tại:',
+    openingQuestion: 'Quý thầy cô mất bao lâu mỗi tuần chỉ để căn chỉnh lại bảng biểu và hình ảnh trên Word?',
+  },
+  {
+    id: 'pain_02_multi_grades',
+    category: 'teacher_pain_points',
+    title: 'Dạy nhiều khối lớp cùng lúc: nỗi vất vả ít ai thấy của giáo viên GDTC',
+    angle: 'Đồng cảm sâu sắc với đặc thù môn chuyên dạy liên khối',
+    suggestedMedia: 'Poster bảng thời khóa biểu nhiều khối 1–5 / 6–9 kèm đồng hồ 15 phút xử lý gọn trên PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Nhiều người ngoài ngành cứ nghĩ dạy Thể dục chỉ cần ra sân thổi còi là xong. Nhưng chỉ người trong nghề mới hiểu: một giáo viên GDTC thường dạy phủ kín từ 3 đến 5 khối lớp, mỗi tuần phải hoàn thiện hàng loạt giáo án khác nhau, chưa kể hồ sơ kiểm tra, kế hoạch hội khỏe, sân bãi, dụng cụ.
+
+Nếu làm hoàn toàn thủ công từng bài:
+- Riêng việc tổng hợp lại mục tiêu năng lực đặc thù, năng lực chung, phẩm chất cho từng khối đã chiếm trọn buổi tối.
+- Dễ rơi vào cảnh "râu ông nọ cắm cằm bà kia" khi chỉnh sửa vội giáo án cũ.
+- Cuối tuần đáng lẽ là lúc nghỉ ngơi thì lại ôm máy tính từ sáng đến tối.
+
+Với #PeSmartPlan20, thầy cô chỉ cần chọn tuần — ứng dụng tự động tạo đồng loạt bộ giáo án nhiều khối lớp cho cả 3 cấp học, bám sát Công văn 5512, đồng bộ sẵn SGK – SGV và hình ảnh.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Pesmartplan luôn hiểu sự vất vả của Quý thầy cô. Giải quyết gọn bộ giáo án trong 15 phút để mỗi sáng thứ Hai lên lớp đều tràn đầy năng lượng!`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Truy cập và đăng ký trải nghiệm tại:',
+  },
+  {
+    id: 'pain_03_manual_diagrams',
+    category: 'teacher_pain_points',
+    title: 'Khổ nhất khi soạn giáo án GDTC thủ công: vẽ sơ đồ đội hình bằng hình tròn, mũi tên rời',
+    angle: 'Đánh trúng nỗi đau kỹ thuật đặc trưng riêng của môn Thể dục',
+    suggestedMedia: 'Ảnh so sánh sơ đồ vẽ tay bằng dấu X/O lộn xộn vs sơ đồ đội hình căn chỉnh thẳng tắp trên PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Nói đến khâu "ngại" nhất khi tự chỉnh sửa giáo án GDTC thủ công, chắc chắn nhiều thầy cô sẽ gọi tên ngay: vẽ sơ đồ đội hình!
+
+Làm thủ công trên Word thường gặp đủ thứ bất tiện:
+- Kéo từng dấu X, từng hình tròn, từng mũi tên — căn thẳng hàng rất mỏi mắt.
+- Lỡ bấm nhầm một phím Enter là cả chục hình vẽ trôi tuột mỗi thứ một nơi.
+- Muốn đổi từ đội hình 4 hàng ngang sang vòng tròn hay đường chạy tiếp sức lại phải ngồi vẽ lại từ đầu.
+
+Trên #PeSmartPlan20, công việc này trở nên nhẹ tênh:
+- Tự động tạo sơ đồ đội hình từ hình ảnh chỉ trong vài giây.
+- Tự do tùy chỉnh với bộ công cụ chuyên biệt: dóng hàng tự động, xoay góc, nhóm nhiều đối tượng thành một khối, zoom chi tiết và tô màu phân biệt đội chơi.
+- Chèn thẳng vào giáo án và bài trình chiếu, không bao giờ bị xô lệch.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Nhẹ việc vẽ vời thủ công để thầy cô tập trung tổ chức đội hình thật khoa học và an toàn ngoài sân tập.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#thietkebaidaytudong', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Thử ngay trình tạo sơ đồ đội hình tại:',
+  },
+  {
+    id: 'pain_04_sunday_back',
+    category: 'teacher_pain_points',
+    title: 'Đừng để những ngày Chủ nhật trôi qua bên màn hình máy tính',
+    angle: 'Cảm xúc, nhân văn, gắn liền khẩu hiệu thương hiệu của tác giả',
+    suggestedMedia: 'Ảnh sân trường nắng đẹp hoặc gia đình cuối tuần bình yên kèm thông điệp Trả lại ngày Chủ nhật thảnh thơi',
+    body: `Xin chào Quý thầy cô!
+
+Cả tuần dạy ngoài sân nắng gió, hô khẩu lệnh đến khản cả giọng, đôi chân đứng suốt mấy tiếng đồng hồ mỗi ngày... Vậy mà cứ đến chiều thứ Bảy, ngày Chủ nhật, nhiều thầy cô vẫn phải ngồi trước màn hình máy tính chỉnh sửa từng trang giáo án, tìm từng tấm ảnh minh họa cho kịp đầu tuần.
+
+Sự tâm huyết của người thầy nên được dồn vào những giờ dạy sinh động cùng học trò, chứ không nên bị bào mòn bởi những thao tác giấy tờ lặp đi lặp lại.
+
+#PeSmartPlan20 được tạo ra với một mong muốn rất giản dị:
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+- Giải quyết nhanh gọn bộ giáo án tuần chuẩn Công văn 5512 chỉ trong khoảng 15 phút.
+- Tích hợp sẵn thư viện ảnh 2K–4K, sơ đồ đội hình, video học liệu và xuất PowerPoint tiện lợi.
+- Tự động sao lưu, dùng mượt cả khi offline.
+
+Chúc Quý thầy cô luôn giữ được sức khỏe, niềm vui và thật nhiều năng lượng tích cực trên mỗi giờ lên lớp!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#giaoantudong2018', '#giaoanthongminh', '#gdtc2018'],
+    ctaText: 'Trải nghiệm ứng dụng cùng đồng nghiệp tại:',
+  },
+
+  // ===================== 5. ĐẶC ĐIỂM NỔI BẬT =====================
+  {
+    id: 'high_01_specialized_pe',
+    category: 'highlights',
+    title: 'Vì sao PE SmartPlan 2.0 khác biệt so với các công cụ soạn giáo án chung chung?',
+    angle: 'Khẳng định tính chuyên sâu 100% cho môn GDTC',
+    suggestedMedia: 'Infographic 5 điểm chuyên biệt dành riêng cho giáo viên GDTC trên PE SmartPlan 2.0',
+    body: `Xin chào Quý thầy cô!
+
+Hiện nay có rất nhiều công cụ hỗ trợ soạn văn bản, nhưng giáo viên Giáo dục thể chất dùng thử thường thấy "thiếu trước hụt sau" — vì môn học của chúng ta có đặc thù hoàn toàn khác: cần định lượng vận động, đội hình tập luyện, hình ảnh động tác chuẩn khớp và trò chơi vận động ngoài sân.
+
+Những đặc điểm nổi bật làm nên sự khác biệt của #PeSmartPlan20:
+- Thiết kế CHUYÊN BIỆT 100% cho môn GDTC đủ 3 cấp học (Tiểu học, THCS, THPT) theo Chương trình 2018 và Công văn 5512.
+- Có riêng trình vẽ & tạo sơ đồ đội hình tự động với đủ công cụ dóng hàng, xoay, nhóm đối tượng, tô màu.
+- Có riêng tính năng quét, tái tạo hình ảnh động tác 2K–4K và dựng video thị phạm chuẩn Sách giáo viên.
+- Tự động chèn hình ảnh đúng bài, xuất cả Word lẫn PowerPoint và kết nối Google Drive.
+- Chạy offline mượt mà, tự động sao lưu không lo mất dữ liệu.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Đúng nghề, đúng việc, đúng nhu cầu thực tế của thầy cô trên sân tập!`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Trải nghiệm trọn bộ tính năng tại:',
+  },
+  {
+    id: 'high_02_all_in_one',
+    category: 'highlights',
+    title: 'Tất cả trong 1 ứng dụng: Giáo án + Sơ đồ + Ảnh 4K + Video học liệu + PowerPoint',
+    angle: 'Nhấn mạnh hệ sinh thái khép kín giúp không phải chuyển qua lại 5–6 phần mềm',
+    suggestedMedia: 'Sơ đồ 6 biểu tượng tính năng hội tụ trong 1 màn hình laptop PE SmartPlan 2.0',
+    body: `Xin chào Quý thầy cô!
+
+Trước đây, để chuẩn bị trọn vẹn một tiết dạy GDTC chất lượng, thầy cô thường phải mở cùng lúc đủ thứ công cụ: Word để gõ bài, Paint hoặc PowerPoint để vẽ sơ đồ, Google để tìm ảnh, phần mềm cắt ghép để làm video, rồi tự tải lên Drive lưu trữ...
+
+Giờ đây, toàn bộ quy trình đó đã gói gọn ngay trong #PeSmartPlan20:
+1. Tạo giáo án tự động nhiều khối lớp chuẩn Công văn 5512.
+2. Soạn thảo, chỉnh sửa bảng biểu, thay ảnh và chèn sơ đồ trực tiếp.
+3. Quét, nâng nét ảnh 2K–4K và lưu vào thư viện hình ảnh riêng.
+4. Tạo sơ đồ đội hình tự động hoặc chỉnh sửa thủ công chuyên nghiệp.
+5. Tạo video học liệu thị phạm động tác & giáo viên ảo hướng dẫn.
+6. Xuất Word, tạo slide PowerPoint và đồng bộ thẳng lên Google Drive.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Gọn nhẹ trên một nền tảng duy nhất — tiết kiệm tối đa thời gian và công sức cho Quý thầy cô!`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Truy cập và trải nghiệm ngay tại:',
+  },
+  {
+    id: 'high_03_easy_for_everyone',
+    category: 'highlights',
+    title: 'Không rành công nghệ vẫn dùng mượt sau 5 phút làm quen',
+    angle: 'Xóa bỏ tâm lý ngại phần mềm phức tạp ở giáo viên lâu năm',
+    suggestedMedia: 'Ảnh giao diện tiếng Việt trực quan với các bước 1–2–3 rõ ràng',
+    body: `Xin chào Quý thầy cô!
+
+Có nhiều thầy cô tâm sự thật lòng: "Mình dạy thể chất quen vận động ngoài sân, không rành tin học lắm nên ngại dùng phần mềm mới vì sợ rối và khó thao tác."
+
+Khi phát triển #PeSmartPlan20, tiêu chí quan trọng nhất là ai cũng có thể dùng được ngay:
+- Giao diện tiếng Việt hoàn toàn, nút chức năng rõ ràng từng bước.
+- Chỉ cần chọn cấp học và chọn tuần là đã có ngay bộ giáo án hoàn chỉnh.
+- Các thao tác thay ảnh, chèn sơ đồ, căn chỉnh bảng biểu đều trực quan bằng chuột, không cần nhớ công thức hay kỹ thuật phức tạp.
+- Tự động sao lưu liên tục, chạy offline ổn định nên thầy cô cứ yên tâm bấm thử mà không sợ hỏng dữ liệu.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Công nghệ sinh ra là để phục vụ thầy cô đơn giản hơn — chứ không phải làm khó thầy cô thêm!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#ungdungsoangiaoan', '#giaoanthongminh', '#giaoantudong2018', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Mời Quý thầy cô vào trải nghiệm thử tại:',
+  },
+
+  // ===================== 6. SỰ CẦN THIẾT TRONG THỜI ĐẠI CÔNG NGHỆ SỐ =====================
+  {
+    id: 'digital_01_visual_pe',
+    category: 'digital_era',
+    title: 'Chuyển đổi số môn Giáo dục thể chất: Dạy trực quan hơn, học sinh hứng thú hơn',
+    angle: 'Kết nối xu hướng chuyển đổi số giáo dục với thực tế sân tập GDTC',
+    suggestedMedia: 'Ảnh lớp học xem video thị phạm trên màn hình / TV trước khi ra sân thực hành',
+    body: `Xin chào Quý thầy cô!
+
+Trong thời đại công nghệ số, chuyển đổi số trong môn Giáo dục thể chất không có nghĩa là cho học sinh ngồi xem màn hình thay cho vận động — mà là dùng công nghệ để học sinh HIỂU NHANH HƠN và VẬN ĐỘNG HIỆU QUẢ HƠN.
+
+Khi thầy cô ứng dụng #PeSmartPlan20 vào giảng dạy:
+- Hình ảnh động tác được tái tạo 2K–4K sắc nét, sơ đồ đội hình trực quan giúp học sinh nắm ngay đội hình và luật chơi chỉ trong 1–2 phút.
+- Video học liệu thị phạm chuẩn SGV (phân tích chậm → liền mạch tốc độ thực tế) giúp các em nhìn rõ biên độ tay chân, hạn chế tập sai kỹ thuật.
+- Hồ sơ giáo án, bài trình chiếu PowerPoint và kho học liệu được số hóa, đồng bộ Google Drive gọn gàng, sẵn sàng cho các đợt kiểm tra và sinh hoạt chuyên môn.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Đổi mới từ những công cụ thiết thực nhất sẽ giúp vị thế môn Giáo dục thể chất ngày càng chuyên nghiệp và hiện đại hơn.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthongminh', '#thietkebaidaytudong', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Cùng chuyển đổi số nhẹ nhàng tại:',
+  },
+  {
+    id: 'digital_02_tech_empowers_teacher',
+    category: 'digital_era',
+    title: 'Công nghệ không thay thế người thầy — công nghệ giải phóng người thầy khỏi việc giấy tờ',
+    angle: 'Góc nhìn sâu sắc, truyền cảm hứng về vai trò của AI và ứng dụng số trong nghề giáo',
+    suggestedMedia: 'Ảnh thầy cô GDTC tận tình uốn nắn động tác cho học sinh ngoài sân trường',
+    body: `Xin chào Quý thầy cô!
+
+Trong kỷ nguyên số, không máy móc nào có thể thay thế ánh mắt khích lệ của thầy cô trên sân tập, tiếng còi dứt khoát truyền năng lượng hay bàn tay kịp thời đỡ một học trò tập bật nhảy.
+
+Nhưng công nghệ hoàn toàn có thể làm thay thầy cô những phần việc tiêu tốn thời gian sau giờ lên lớp:
+- Tự động tổng hợp giáo án chuẩn Công văn 5512 cho nhiều khối lớp.
+- Tự động dựng sơ đồ đội hình, chuẩn hóa bảng biểu và quản lý kho hình ảnh 2K–4K.
+- Hỗ trợ tạo video thị phạm, giáo viên ảo hướng dẫn động tác và bài trình chiếu PowerPoint đồng bộ Google Drive.
+
+Khi phần giấy tờ được rút ngắn xuống còn 15 phút nhờ #PeSmartPlan20, thầy cô có trọn vẹn sức lực và sự sáng tạo để chăm chút cho từng tiết vận động thật chất lượng.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Hãy để công nghệ làm trợ lý thầm lặng, còn sân trường rực rỡ tiếng cười vẫn luôn là nơi tỏa sáng của Quý thầy cô!`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Trải nghiệm trợ lý soạn giảng GDTC tại:',
+  },
+  {
+    id: 'digital_03_save_class_time',
+    category: 'digital_era',
+    title: 'Tăng thời gian vận động thực tế trên sân nhờ học liệu trực quan thời đại số',
+    angle: 'Lợi ích trực tiếp cho chất lượng tiết học 35–45 phút',
+    suggestedMedia: 'Ảnh học sinh hào hứng chạy tiếp sức trên sân trường sau khi xem sơ đồ đội hình rõ ràng',
+    body: `Xin chào Quý thầy cô!
+
+Một tiết Giáo dục thể chất chỉ có 35 đến 45 phút. Nếu thầy cô mất quá nhiều thời gian giải thích miệng đội hình hay làm mẫu lặp lại nhiều lần cho từng hàng nhìn rõ, thời gian vận động thực tế của các em sẽ bị thu hẹp đi đáng kể.
+
+Ứng dụng học liệu số từ #PeSmartPlan20 mang lại thay đổi rất rõ rệt:
+- Chỉ cần 1 phút chiếu sơ đồ đội hình sắc nét hoặc đoạn video thị phạm chuẩn SGV có sẵn giọng hướng dẫn, cả lớp lập tức hiểu rõ cách đứng, đường chạy và luật chơi.
+- Học sinh nắm đúng kỹ thuật ngay từ đầu, thầy cô dành nhiều thời gian hơn để quan sát, sửa sai cá nhân và tổ chức thi đua sôi nổi.
+- Đặc biệt hữu ích cho các tiết dạy chuyên đề, tiết hội giảng hoặc những ngày thời tiết xấu phải dạy kết hợp trong lớp.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Công nghệ khi đi đúng vào chuyên môn sẽ tạo ra giá trị thực chất cho từng phút trên sân tập.`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthechat', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Khám phá kho công cụ học liệu tại:',
+  },
+
+  // ===================== 7. CÂU HỎI GỢI MỞ ĐA GÓC NHÌN =====================
+  {
+    id: 'ask_01_sunday_hours',
+    category: 'discussion_questions',
+    title: 'Góc nhìn thời gian: Ngày Chủ nhật của thầy cô đang dành bao nhiêu tiếng cho giáo án?',
+    angle: 'Câu hỏi gợi mở tự nhiên kéo bình luận đồng cảm từ cộng đồng GV',
+    suggestedMedia: 'Poster tối giản câu hỏi lớn: "Ngày Chủ nhật của thầy cô mất mấy tiếng để soạn giáo án?"',
+    openingQuestion: 'Trung bình mỗi tuần, Quý thầy cô mất bao nhiêu tiếng để hoàn thiện và chỉnh sửa đủ bộ giáo án cho các khối lớp mình dạy?',
+    body: `Xin chào Quý thầy cô!
+
+Cuối tuần rồi, cho phép #Pesmartplan hỏi thăm đồng nghiệp một câu nhỏ nhé:
+Trung bình mỗi tuần, Quý thầy cô đang dành bao nhiêu tiếng để soạn, căn chỉnh bảng biểu, vẽ sơ đồ đội hình và chèn hình ảnh cho bộ giáo án các khối lớp mình dạy ạ?
+
+- Dưới 1 tiếng (đã có bộ mẫu chuẩn hoặc dùng công cụ hỗ trợ)
+- Từ 2 – 3 tiếng mỗi tối Chủ nhật
+- Có tuần nhiều khối lớp hoặc sắp kiểm tra chuyên môn là làm gần như cả ngày!
+
+Nhiều thầy cô chia sẻ rằng điều tốn thời gian nhất không phải là ý tưởng dạy học, mà là những thao tác chỉnh sửa thủ công lặp đi lặp lại trên Word. Nếu bộ giáo án tuần được xử lý gọn trong khoảng 15 phút để thầy cô có trọn ngày Chủ nhật bên gia đình, thầy cô sẽ dành khoảng thời gian dư ra đó cho việc gì đầu tiên ạ?
+
+Mời Quý thầy cô chia sẻ góc nhìn ở phần bình luận nhé!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#giaoantudong2018', '#gdtc2018'],
+    ctaText: 'Thầy cô muốn thử rút ngắn thời gian soạn bài xuống 15 phút có thể ghé trải nghiệm tại:',
+    firstComment: 'Thầy cô bình luận con số thời gian thực tế của mình để xem anh em GDTC mình ai "cày" giáo án lâu nhất nhé!',
+  },
+  {
+    id: 'ask_02_hardest_step',
+    category: 'discussion_questions',
+    title: 'Góc nhìn thao tác: Khâu nào tốn công nhất khi tự làm giáo án GDTC?',
+    angle: 'Khảo sát 4 lựa chọn giúp thầy cô dễ bình luận bằng số 1–2–3–4',
+    suggestedMedia: 'Ảnh trắc nghiệm 4 ô vuông A/B/C/D vui nhộn về các khâu soạn giáo án GDTC',
+    openingQuestion: 'Trong 4 khâu làm giáo án GDTC dưới đây, khâu nào khiến Quý thầy cô "ngại" và tốn thời gian nhất?',
+    body: `Xin chào Quý thầy cô!
+
+Trong tất cả các khâu chuẩn bị hồ sơ dạy học môn Giáo dục thể chất, đâu là phần khiến Quý thầy cô tốn công nhất khi chỉnh sửa thủ công ạ?
+
+1. Căn chỉnh bảng biểu, mục tiêu năng lực – phẩm chất chuẩn Công văn 5512 cho nhiều khối lớp.
+2. Vẽ sơ đồ đội hình tập luyện, mũi tên di chuyển và bố trí sân chơi.
+3. Tìm kiếm, chụp và xử lý hình ảnh động tác sắc nét để chèn vào giáo án, PowerPoint.
+4. Chuẩn bị video thị phạm động tác, trò chơi vận động trực quan cho học sinh xem mẫu.
+
+Thầy cô hãy bình luận con số (1, 2, 3 hoặc 4) mà mình thấy "đau đầu" nhất nhé! Mọi góp ý thực tế của thầy cô đều là nguồn cảm hứng để #PeSmartPlan20 hoàn thiện tính năng sát với công việc hằng ngày hơn nữa.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthongminh', '#ungdungsoangiaoan', '#thietkebaidaytudong', '#gdtc2018'],
+    ctaText: 'Cả 4 khâu trên hiện đều đã được tích hợp sẵn tại:',
+  },
+  {
+    id: 'ask_03_video_impact',
+    category: 'discussion_questions',
+    title: 'Góc nhìn học sinh: Xem video thị phạm chuẩn SGV trước khi tập có giúp các em nhớ nhanh hơn?',
+    angle: 'Thảo luận chuyên môn sư phạm về vai trò trực quan trong giờ vận động',
+    suggestedMedia: 'Ảnh học sinh chăm chú xem clip thị phạm động tác rồi hào hứng tập theo ngoài sân',
+    openingQuestion: 'Theo Quý thầy cô, khi học sinh được xem video thị phạm chuẩn (làm chậm phân tích → tốc độ thật) trước khi ra sân, hiệu quả tiếp thu thay đổi thế nào?',
+    body: `Xin chào Quý thầy cô!
+
+Học sinh ngày nay tiếp thu thông tin qua hình ảnh và video chuyển động cực kỳ nhanh. Trong các tiết dạy động tác mới hoặc trò chơi vận động phức tạp, bên cạnh việc thầy cô trực tiếp làm mẫu trên sân, nhiều thầy cô bắt đầu kết hợp chiếu thêm video thị phạm ngắn có phân tích chậm và giọng hướng dẫn.
+
+Theo góc nhìn chuyên môn của Quý thầy cô:
+- Cách kết hợp này giúp học sinh nắm đúng biên độ động tác và luật chơi nhanh hơn bao nhiêu phần trăm?
+- Với những động tác kỹ thuật khó (nhảy xa, ném bóng, bài thể dục liên hoàn, trao gậy tiếp sức...), thầy cô thích trình chiếu theo kiểu làm chậm tách pha hay tốc độ thực tế ngay từ đầu hơn?
+
+Rất mong nhận được chia sẻ kinh nghiệm thực tế từ Quý thầy cô cả 3 cấp học ở phần bình luận ạ!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#videohoclieu', '#giaoanthechat', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Thầy cô quan tâm công cụ tự tạo video thị phạm chuẩn SGV có thể xem thử tại:',
+  },
+  {
+    id: 'ask_04_team_sync',
+    category: 'discussion_questions',
+    title: 'Góc nhìn tổ chuyên môn: Đồng bộ giáo án & kho học liệu chung trên Google Drive',
+    angle: 'Góc nhìn của Tổ trưởng chuyên môn / nhóm giáo viên cùng trường',
+    suggestedMedia: 'Ảnh nhóm giáo viên GDTC trao đổi chuyên môn vui vẻ bên laptop và kho Google Drive chung',
+    openingQuestion: 'Ở trường Quý thầy cô, tổ GDTC đang lưu trữ và chia sẻ giáo án, hình ảnh, sơ đồ đội hình chung theo cách nào?',
+    body: `Xin chào Quý thầy cô!
+
+Mỗi dịp sinh hoạt tổ chuyên môn hay phân công dạy thay, dạy ghép khối, việc thống nhất định dạng giáo án và chia sẻ kho hình ảnh, sơ đồ đội hình giữa các thầy cô trong tổ là điều rất quan trọng.
+
+Quý thầy cô cho #Pesmartplan hỏi thăm chút kinh nghiệm nhé:
+- Ở trường thầy cô, tổ GDTC đang dùng chung một kho học liệu trên Google Drive hay mỗi thầy cô tự lưu riêng trên máy tính cá nhân?
+- Theo thầy cô, nếu cả tổ cùng dùng một nền tảng đồng bộ sẵn chương trình SGK – SGV, kho hình ảnh 2K–4K, thư viện sơ đồ đội hình và xuất được ngay cả Word lẫn PowerPoint, thì việc xây dựng kế hoạch giảng dạy của tổ sẽ thuận lợi hơn ở điểm nào nhất?
+
+Mời các thầy cô Tổ trưởng và đồng nghiệp cùng chia sẻ cách làm hay của trường mình nhé!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoantudong2018', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018'],
+    ctaText: 'Trải nghiệm tính năng đồng bộ Google Drive và kho học liệu tại:',
+  },
+  {
+    id: 'ask_05_habit_vs_tech',
+    category: 'discussion_questions',
+    title: 'Góc nhìn đổi mới: Giữ thói quen soạn tay quen thuộc hay để công nghệ gánh bớt giấy tờ?',
+    angle: 'Câu hỏi mở hai chiều tôn trọng lựa chọn của giáo viên, khơi gợi suy nghĩ tích cực',
+    suggestedMedia: 'Ảnh bàn làm việc ngăn nắp với laptop mở giáo án và ly trà nóng thư thái',
+    openingQuestion: 'Thầy cô thuộc "phe" thích tự tay gõ từng dòng cho quen mắt, hay sẵn sàng để ứng dụng thông minh tạo khung chuẩn trong 15 phút rồi mình chỉ tập trung tinh chỉnh?',
+    body: `Xin chào Quý thầy cô!
+
+Khi nói chuyện với nhiều đồng nghiệp GDTC, mình nhận thấy có hai góc nhìn rất thú vị:
+- Góc nhìn 1: Thích tự tay gõ từng dòng trên Word từ đầu vì đã quen tay nhiều năm, cảm thấy yên tâm khi tự kiểm soát từng câu chữ.
+- Góc nhìn 2: Để ứng dụng tự động tạo sẵn khung chuẩn Công văn 5512, chèn sẵn hình ảnh, sơ đồ đội hình trong 15 phút — sau đó thầy cô dành thời gian đọc kỹ và chỉnh sửa những điểm đặc thù theo học sinh trường mình.
+
+Cá nhân thầy cô đang nghiêng về cách làm nào hơn ạ? Điều gì khiến thầy cô tin tưởng nhất khi quyết định thử một ứng dụng hỗ trợ soạn giáo án mới (dễ dùng, chạy offline ổn định, chuẩn SGK – SGV, hay có thể chỉnh sửa tự do sau khi tạo)?
+
+Rất vui được lắng nghe ý kiến chân thành từ Quý thầy cô!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthongminh', '#ungdungsoangiaoan', '#thietkebaidaytudong', '#gdtc2018'],
+    ctaText: 'Quý thầy cô có thể trải nghiệm thử cả hai sự chủ động (tự động + tùy chỉnh thoải mái) tại:',
+  },
+  {
+    id: 'ask_06_rainy_day_class',
+    category: 'discussion_questions',
+    title: 'Góc nhìn tình huống thực tế: Trời mưa dạy GDTC trong lớp, thầy cô tổ chức thế nào cho sôi nổi?',
+    angle: 'Chủ đề thực tế 100% GV GDTC quan tâm — kết nối tự nhiên với PowerPoint & Video học liệu',
+    suggestedMedia: 'Ảnh sân trường mưa nhẹ và màn hình lớp học trình chiếu sơ đồ trò chơi + video động tác',
+    openingQuestion: 'Những hôm trời mưa bất chợt hoặc nắng gắt không ra sân được, thầy cô thường "chữa cháy" tiết GDTC trong lớp học bằng cách nào để học sinh vẫn hào hứng?',
+    body: `Xin chào Quý thầy cô!
+
+Có một "đặc sản" mà giáo viên Giáo dục thể chất nào cũng từng gặp: vừa soạn bài ra sân thật kỹ thì trời đổ mưa to, hoặc giữa trưa nắng gắt phải đưa cả lớp vào phòng học!
+
+Những lúc như vậy, Quý thầy cô thường tổ chức hoạt động gì trong lớp để các em vừa vui, vừa không bị mất mạch kiến thức bài học ạ?
+- Trình chiếu PowerPoint phân tích kỹ thuật động tác và luật trò chơi vận động?
+- Cho học sinh xem video thị phạm chuẩn SGV kết hợp tập mô phỏng nhịp nhàng tại chỗ?
+- Tổ chức đố vui nhận diện sơ đồ đội hình và tình huống phạm quy trên màn hình?
+
+Mời Quý thầy cô chia sẻ những "bí kíp dạy tiết trời mưa" hay nhất của mình ở bình luận để đồng nghiệp cả nước cùng học hỏi nhé!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#videohoclieu', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Thầy cô cần tạo nhanh bài trình chiếu PPT và video thị phạm cho tiết học trong lớp có thể dùng ngay tại:',
+  },
+
+  // ===================== 8. PHÂN TÍCH CHI PHÍ & SO SÁNH THỊ TRƯỜNG =====================
+  {
+    id: 'cost_01_1m_static_vs_smartplan',
+    category: 'cost_and_comparison',
+    title: 'Cùng mức chi phí ~1 triệu đồng: Mua bộ giáo án Word đơn điệu lặp lại hay sở hữu bộ công cụ sáng tạo?',
+    angle: 'Phân tích thẳng thắn, thực tế giá trị đồng tiền của giáo viên khi đứng trước 2 lựa chọn',
+    suggestedMedia: 'Ảnh so sánh 2 cột: Trái "Bộ file Word mẫu ~1 triệu (cứng nhắc, lặp lại)" vs Phải "PE SmartPlan 2.0 (bộ công cụ sáng tạo trọn gói + 120 ngày trải nghiệm miễn phí)"',
+    openingQuestion: 'Cùng bỏ ra khoảng 1 triệu đồng, Quý thầy cô chọn mua một tập giáo án mẫu rập khuôn hay sở hữu cả một bộ công cụ giúp mình tự do sáng tạo suốt nhiều năm?',
+    body: `Xin chào Quý thầy cô!
+
+Trên thị trường hiện nay, để mua đủ bộ giáo án mẫu các khối lớp (Tiểu học, THCS hoặc THPT), nhiều thầy cô phải bỏ ra mức chi phí dao động quanh 1 triệu đồng — nhưng thực tế khi tải về dùng lại gặp không ít bất cập:
+- Nội dung đơn điệu, rập khuôn, hàng nghìn người dùng giống hệt nhau từ câu chữ đến trò chơi.
+- Là file Word tĩnh nên mỗi khi đổi sân bãi, đổi đối tượng học sinh hay chèn thêm hình ảnh đều phải tự ngồi sửa tay, rất dễ vỡ bảng biểu.
+- Không có công cụ vẽ sơ đồ đội hình, không có kho hình ảnh 2K–4K, không có video thị phạm hay bài trình chiếu PowerPoint đồng bộ.
+- Sang năm đổi khối dạy, đổi bộ sách hoặc cập nhật theo công văn mới lại phải tốn tiền mua thêm bộ khác!
+
+Trong khi đó, #PeSmartPlan20 không bán cho thầy cô "những trang giáo án đóng khung lặp đi lặp lại", mà trao tận tay một bộ công cụ sáng tạo toàn diện cho cả 3 cấp học:
+- Tự động khởi tạo giáo án chuẩn Công văn 5512 trong 15 phút, nhưng thầy cô toàn quyền chỉnh sửa bảng biểu, thay ảnh, chèn sơ đồ đội hình theo phong cách riêng.
+- Quét & tái tạo hình ảnh 2K–4K, tự vẽ sơ đồ đội hình chuyên nghiệp (dóng hàng, xoay, nhóm đối tượng, tô màu).
+- Tự biên tập kịch bản, thu âm chính giọng nói của thầy cô để tạo video thị phạm nhiều phân cảnh dài sắc nét, xuất Word & PowerPoint và đồng bộ Google Drive.
+- Đặc biệt: Miễn phí đăng ký trải nghiệm lên đến 120 ngày để thầy cô dùng thật, kiểm chứng thật trước khi quyết định!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Đầu tư đúng công cụ không chỉ giúp tiết kiệm chi phí, công sức mà còn giúp Quý thầy cô ngày càng sáng tạo và chủ động hơn trong từng tiết dạy.`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Đăng ký trải nghiệm miễn phí 120 ngày ngay tại:',
+    firstComment: 'Thầy cô nào từng mua giáo án mẫu về mà vẫn phải ngồi sửa lại gần hết thì chia sẻ cảm nhận cùng đồng nghiệp nhé!',
+  },
+  {
+    id: 'cost_02_multiple_apps_breakdown',
+    category: 'cost_and_comparison',
+    title: 'Thử cộng chi phí khi phải dùng rời rạc nhiều ứng dụng trên thị trường so với 1 nền tảng PE SmartPlan',
+    angle: 'Bài toán tài chính minh bạch giúp thầy cô nhìn rõ khoản chi ẩn mỗi tháng',
+    suggestedMedia: 'Infographic phép cộng chi phí 4–5 công cụ rời rạc mỗi tháng vs 1 ứng dụng PE SmartPlan 2.0 gọn nhẹ',
+    body: `Xin chào Quý thầy cô!
+
+Nhiều thầy cô tâm sự rằng muốn ứng dụng công nghệ vào dạy GDTC nhưng nhìn bảng giá các phần mềm trên thị trường lại thấy quá tốn kém. Thử làm một phép tính nhỏ nhé:
+- Thuê 1 công cụ AI viết nội dung giáo án: ~500.000đ/tháng (vẫn phải tự nhắc cấu trúc Công văn 5512 từng lần, không có sẵn khung GDTC).
+- Thuê 1 công cụ thiết kế ảnh / trình chiếu slide: ~150.000đ – 300.000đ/tháng (không có ký hiệu đội hình sân tập GDTC).
+- Thuê 1 công cụ tạo video & lồng tiếng AI riêng: ~400.000đ – 700.000đ/tháng (khó bám chuẩn động tác Sách giáo viên).
+- Mua thêm bộ giáo án mẫu Word đóng sẵn: ~800.000đ – 1.000.000đ/năm.
+
+Cộng lại có thể lên tới vài triệu đồng mỗi năm, chưa kể công sức phải copy qua lại giữa 4–5 phần mềm khác nhau, mất mạng là không làm việc được!
+
+Giải pháp với #PeSmartPlan20 gói gọn tất cả nhu cầu chuyên môn của giáo viên GDTC vào MỘT ứng dụng duy nhất:
+- Tạo giáo án tự động 3 cấp học chuẩn Công văn 5512, tự động sao lưu và chạy offline mượt mà.
+- Tích hợp sẵn quét ảnh 2K–4K, trình vẽ sơ đồ đội hình tự động & thủ công, tạo video học liệu có giọng thật của thầy cô, xuất Word/PowerPoint và kết nối Google Drive.
+- Mở đăng ký trải nghiệm miễn phí 120 ngày để mọi thầy cô đều dễ dàng tiếp cận mà không phải đắn đo chi phí ban đầu.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Tiết kiệm chi phí, tiết kiệm công sức và quan trọng nhất là giải phóng thời gian quý báu cho Quý thầy cô!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthongminh', '#ungdungsoangiaoan', '#giaoantudong2018', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trải nghiệm miễn phí trọn vẹn 120 ngày tại:',
+  },
+  {
+    id: 'cost_03_market_limitations',
+    category: 'cost_and_comparison',
+    title: '5 hạn chế của các ứng dụng soạn giáo án đại trà mà chỉ giáo viên GDTC mới thấy rõ',
+    angle: 'Phân tích khách quan khoảng trống thị trường & điểm PE SmartPlan làm tốt hơn hẳn',
+    suggestedMedia: 'Checklist 5 hạng mục so sánh "Ứng dụng đại trà" vs "PE SmartPlan 2.0 chuyên biệt GDTC"',
+    body: `Xin chào Quý thầy cô!
+
+Không thiếu ứng dụng hỗ trợ soạn giáo án trên thị trường, nhưng khi giáo viên Giáo dục thể chất mang vào dùng thực tế thường gặp 5 hạn chế rất rõ:
+
+1. Chỉ tạo văn bản chữ khô khan: Không hiểu định lượng vận động, số lần lặp lại, cự ly sân bãi hay luật trò chơi vận động trong Sách giáo viên GDTC.
+2. Không có trình vẽ sơ đồ đội hình chuyên sâu: Các công cụ khác không thể tự tạo sơ đồ từ ảnh, cũng không có bộ công cụ dóng hàng, xoay, nhóm đối tượng, zoom, tô màu ký hiệu sân tập.
+3. Không xử lý được hình ảnh động tác sắc nét: Phải tự tìm ảnh rời rạc trên mạng, ảnh mờ nhòe khi in hoặc chiếu TV, thiếu kho thư viện quản lý theo từng khối lớp.
+4. Không hỗ trợ làm video học liệu theo kịch bản riêng & lồng giọng thật GV: Khó cắt ghép nhiều phân cảnh đúng trình tự sư phạm (chậm phân tích → thực hiện thực tế) hay đưa chính giọng hô khẩu lệnh của thầy cô vào video.
+5. Phụ thuộc hoàn toàn vào Internet: Ra sân trường hoặc về vùng sóng yếu là không mở được dữ liệu, dễ mất bài khi rớt mạng.
+
+#PeSmartPlan20 được xây dựng để khắc phục trọn vẹn cả 5 hạn chế trên — đồng bộ 3 cấp học, chạy offline mượt mà, tự động sao lưu và trao quyền sáng tạo tối đa cho Quý thầy cô.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Đăng ký kiểm chứng miễn phí 120 ngày tại:',
+  },
+  {
+    id: 'cost_04_creativity_not_copying',
+    category: 'cost_and_comparison',
+    title: 'Giáo án mua sẵn chỉ giúp "chép lại" — PE SmartPlan giúp thầy cô sáng tạo hơn mỗi giờ lên lớp',
+    angle: 'Nâng tầm giá trị sáng tạo & bản sắc sư phạm của từng giáo viên',
+    suggestedMedia: 'Ảnh giáo viên đang tự chỉnh sơ đồ đội hình & thu âm giọng mình vào video thị phạm trên PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Mỗi ngôi trường có một diện tích sân bãi khác nhau, mỗi lớp học trò lại có thể lực và sở thích vận động khác nhau. Nếu dùng những bộ giáo án mẫu đơn điệu bán sẵn giá gần 1 triệu đồng, tiết dạy rất dễ rơi vào lối mòn nhàm chán, lặp đi lặp lại từ năm này qua năm khác.
+
+Triết lý của #PeSmartPlan20 hoàn toàn khác: giải phóng thầy cô khỏi phần khung lặp lại để thầy cô có thời gian SÁNG TẠO hơn!
+- Phần khung chuẩn Công văn 5512, mục tiêu, phân phối chương trình, SGK – SGV được tự động hóa gọn trong 15 phút.
+- Từ nền tảng chuẩn đó, thầy cô thỏa sức biến tấu: tự vẽ sơ đồ trò chơi mới bằng bộ công cụ kéo-thả, dóng hàng, tô màu; tự quét và nâng nét hình ảnh 2K–4K; tự viết kịch bản từng phân cảnh, thu âm chính giọng nói truyền cảm hứng của mình để dựng video học liệu dài trình chiếu trước lớp.
+
+Khi giáo viên được trao đúng bộ công cụ sáng tạo, mỗi giờ học Giáo dục thể chất sẽ luôn mới mẻ, hào hứng và mang đậm dấu ấn riêng của người thầy!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#thietkebaidaytudong', '#videohoclieu', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Mở khóa sáng tạo miễn phí 120 ngày tại:',
+  },
+
+  // ===================== 9. TRẢI NGHIỆM 120 NGÀY & ƯU ĐÃI CỘNG TÁC =====================
+  {
+    id: 'collab_01_free_120_days',
+    category: 'trial_and_collab',
+    title: 'Miễn phí đăng ký trải nghiệm 120 ngày — dùng trọn một học kỳ để tự kiểm chứng!',
+    angle: 'Xóa bỏ mọi rào cản do dự: không quảng cáo suông, mời thầy cô dùng thực tế suốt 4 tháng',
+    suggestedMedia: 'Poster nổi bật con số "120 NGÀY MIỄN PHÍ TRẢI NGHIỆM" kèm lịch học kỳ và giao diện PE SmartPlan 2.0',
+    body: `Xin chào Quý thầy cô!
+
+Thay vì nói thật hay rồi yêu cầu thầy cô trả phí ngay khi chưa biết ứng dụng có hợp với mình hay không, #PeSmartPlan20 dành tặng chương trình MIỄN PHÍ ĐĂNG KÝ TRẢI NGHIỆM 120 NGÀY (trọn vẹn 4 tháng — gần trọn một học kỳ!).
+
+Trong 120 ngày trải nghiệm miễn phí này, Quý thầy cô có thể trực tiếp kiểm chứng trên chính các tiết dạy hằng tuần của mình:
+- Tạo giáo án tự động nhiều khối lớp cho cả 3 cấp học chuẩn Công văn 5512 trong 15 phút.
+- Tự do chỉnh sửa bảng biểu, thay hình ảnh, vẽ sơ đồ đội hình tự động & thủ công.
+- Quét tái tạo ảnh 2K–4K, tạo video học liệu lồng giọng thật thầy cô, xuất Word & PowerPoint và đồng bộ Google Drive.
+- Chạy offline mượt mà ngay cả khi không có kết nối mạng.
+
+Chỉ khi thầy cô thực sự thấy công việc nhẹ nhàng hơn, ngày Chủ nhật thảnh thơi hơn và tiết dạy sinh động hơn thì mới cân nhắc đồng hành lâu dài!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoantudong2018', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Đăng ký nhận ngay 120 ngày trải nghiệm miễn phí tại:',
+    firstComment: 'Thầy cô đăng ký gặp bất kỳ vướng mắc nào trong bước làm quen cứ bình luận hoặc nhắn tin, mình hỗ trợ tận tình nhé!',
+  },
+  {
+    id: 'collab_02_partner_invitation',
+    category: 'trial_and_collab',
+    title: 'Mời Quý thầy cô cộng tác cùng phát triển PE SmartPlan 2.0 — Chung tay vì cộng đồng GDTC',
+    angle: 'Lời mời chân thành tới giáo viên tâm huyết, tổ trưởng chuyên môn, giáo viên cốt cán',
+    suggestedMedia: 'Poster "CỘNG TÁC CÙNG PHÁT TRIỂN PE SMARTPLAN 2.0" — kết nối mạng lưới giáo viên GDTC 3 miền',
+    body: `Xin chào Quý thầy cô!
+
+Để một ứng dụng dành cho giáo viên Giáo dục thể chất ngày càng chuẩn xác, sát thực tế sân tập ở mọi vùng miền, không ai hiểu rõ hơn chính Quý thầy cô đang ngày ngày đứng lớp.
+
+#PeSmartPlan20 trân trọng mời Quý thầy cô tâm huyết, các Tổ trưởng chuyên môn và giáo viên cốt cán cùng cộng tác phát triển hệ sinh thái học liệu GDTC với nhiều ưu đãi thiết thực:
+- Đồng hành chuyên môn: Đóng góp ý kiến hoàn thiện giáo án, sơ đồ đội hình, ngân hàng trò chơi vận động và video thị phạm chuẩn SGV.
+- Lan tỏa tới đồng nghiệp: Giới thiệu chương trình trải nghiệm miễn phí 120 ngày đến tổ chuyên môn, cụm trường và hội nhóm giáo viên GDTC.
+- Quyền lợi & ưu đãi cộng tác viên:
+  + Tặng gói sử dụng nâng cao & gia hạn dài hạn miễn phí toàn bộ tính năng.
+  + Chính sách tri ân – chia sẻ quyền lợi minh bạch, hấp dẫn khi đồng hành lan tỏa ứng dụng.
+  + Ghi nhận dấu ấn đóng góp chuyên môn và ưu tiên phát triển tính năng theo đúng nhu cầu thực tế của nhà trường thầy cô.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Rất mong được đồng hành cùng Quý thầy cô để xây dựng một công cụ thực sự do người dạy GDTC góp sức, vì cộng đồng giáo viên GDTC Việt Nam!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Quý thầy cô quan tâm đăng ký trải nghiệm & tìm hiểu cộng tác tại:',
+    firstComment: 'Thầy cô muốn đăng ký làm cộng tác viên chuyên môn hoặc lan tỏa tại địa phương hãy bình luận "Cộng tác" để mình gửi thông tin chi tiết nhé!',
+  },
+  {
+    id: 'collab_03_department_benefits',
+    category: 'trial_and_collab',
+    title: 'Ưu đãi đặc biệt dành cho Tổ chuyên môn, Cụm trường & Thầy cô cộng tác phát triển học liệu',
+    angle: 'Nhắm tới nhóm Tổ chuyên môn GDTC đăng ký dùng chung & cộng tác đóng góp học liệu',
+    suggestedMedia: 'Ảnh tổ chuyên môn GDTC họp bàn cùng laptop & bộ học liệu đồng bộ trên Google Drive',
+    body: `Xin chào Quý thầy cô Tổ trưởng và thành viên Tổ Giáo dục thể chất!
+
+Khi cả tổ chuyên môn cùng sử dụng chung một chuẩn giáo án, cùng chia sẻ kho sơ đồ đội hình, kho hình ảnh 2K–4K và video thị phạm trên Google Drive, công việc sinh hoạt tổ và dự giờ trao đổi kinh nghiệm trở nên đồng bộ và nhẹ nhàng hơn rất nhiều.
+
+Hiện tại, #PeSmartPlan20 đang có chính sách ưu đãi rất tốt cho:
+- Đăng ký trải nghiệm miễn phí 120 ngày cho tất cả giáo viên trong tổ cùng dùng thử và đánh giá thực tế.
+- Ưu đãi cộng tác & đồng hành theo tổ/nhóm trường: Hỗ trợ hướng dẫn sử dụng trực tiếp, tặng thêm thời hạn sử dụng gói nâng cao và quyền ưu tiên tiếp cận các tính năng tạo học liệu số mới nhất.
+- Cộng tác đóng góp sáng kiến: Thầy cô chia sẻ mẫu sơ đồ đẹp, kịch bản trò chơi hay hoặc video hướng dẫn thực tế sẽ được tri ân nâng cấp tài khoản và vinh danh cùng cộng đồng.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"
+
+Cùng nhau kết nối để mỗi tổ chuyên môn GDTC đều có một kho học liệu số hiện đại, dùng bền vững nhiều năm học!`,
+    hashtags: CORE_HASHTAGS,
+    ctaText: 'Đăng ký trải nghiệm 120 ngày cho cả tổ chuyên môn tại:',
+  },
+  {
+    id: 'collab_04_why_try_today',
+    category: 'trial_and_collab',
+    title: 'Trải nghiệm miễn phí 120 ngày không mất gì — chỉ được thêm hàng chục ngày Chủ nhật thảnh thơi',
+    angle: 'Nhẹ nhàng, không ép buộc, khuyến khích thầy cô tự thử chỉ trong 15 phút cuối tuần này',
+    suggestedMedia: 'Poster ấm áp: ly cà phê sáng Chủ nhật bên chiếc laptop gọn nhẹ với chữ "120 ngày trải nghiệm miễn phí"',
+    body: `Xin chào Quý thầy cô!
+
+Cuối tuần này, thay vì tiếp tục vật lộn nhiều giờ với những trang Word lặp đi lặp lại, thầy cô thử dành đúng 15 phút mở #PeSmartPlan20 lên trải nghiệm nhé!
+
+Vì sao thầy cô nên thử ngay hôm nay?
+- Đăng ký miễn phí trải nghiệm trọn vẹn 120 ngày — không ràng buộc, không phải trả tiền mua bộ giáo án mẫu gần 1 triệu đồng trước khi biết có hợp tay hay không.
+- Chỉ cần chọn đúng khối lớp và tuần dạy tuần tới, tự tay xem bảng giáo án chuẩn Công văn 5512, thử kéo thả 1 sơ đồ đội hình và xuất thử file Word/PowerPoint.
+- Thử thu âm chính giọng nói của mình vào một đoạn video thị phạm ngắn để mang lên lớp chiếu cho học sinh tuần tới xem phản ứng hào hứng của các em ra sao!
+
+Nếu thấy hợp, thầy cô đã có ngay một người bạn đồng hành tin cậy suốt năm học — còn nếu muốn góp ý thêm tính năng, đội ngũ phát triển luôn sẵn sàng lắng nghe và nâng cấp cùng thầy cô.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoantudong2018', '#giaoanthongminh', '#thietkebaidaytudong', '#gdtc2018'],
+    ctaText: 'Bắt đầu 120 ngày trải nghiệm miễn phí ngay tại:',
+  },
+
+  // ===================== 10. DỰ ÁN VÙNG KHÓ & TRUYỀN CẢM HỨNG =====================
+  {
+    id: 'comm_01_equipment_donation',
+    category: 'community_project',
+    title: 'Dự án cộng đồng #Pesmartplan: Chung tay tặng thiết bị tập luyện cho các điểm trường vùng khó khăn',
+    angle: 'Sứ mệnh nhân văn gắn kết phát triển ứng dụng với sẻ chia cơ sở vật chất vùng khó',
+    suggestedMedia: 'Ảnh trẻ em vùng cao vui vẻ chơi bóng / nhảy dây trên sân trường đất nắng ấm kèm biểu trưng dự án cộng đồng PE SmartPlan',
+    body: `Xin chào Quý thầy cô!
+
+Bên cạnh mục tiêu giúp thầy cô soạn giảng nhàn hơn và sáng tạo hơn, #PeSmartPlan20 còn ấp ủ một dự án cộng đồng đầy ý nghĩa mà chúng mình rất mong được đồng hành lâu dài cùng Quý thầy cô trên cả nước:
+
+DỰ ÁN "TIẾP SỨC SÂN TẬP — TẶNG THIẾT BỊ TẬP LUYỆN CHO VÙNG KHÓ KHĂN"
+
+Ở nhiều điểm trường vùng cao, vùng sâu, vùng còn nhiều thiếu thốn về cơ sở vật chất, các thầy cô GDTC vẫn ngày ngày tận tụy lên lớp với những quả bóng đã cũ, dây nhảy tự buộc hay vạch sân kẻ bằng cành cây — nhưng ánh mắt hào hứng của học trò thì chưa bao giờ tắt.
+
+Chính từ sự đồng hành và cộng tác của Quý thầy cô cùng #PeSmartPlan20, chúng mình xây dựng quỹ dự án để:
+- Trích nguồn lực trao tặng các bộ thiết bị tập luyện thiết thực: bóng đá, bóng chuyền, dây nhảy, chóp nón, cầu đá, gậy tiếp sức, còi tập... gửi trực tiếp tới các trường còn khó khăn về cơ sở vật chất.
+- Kết nối các thầy cô trên cả nước cùng đề cử đúng điểm trường, đúng nhu cầu dụng cụ thực tế nhất.
+
+Mỗi lượt trải nghiệm, mỗi sự cộng tác và lan tỏa của Quý thầy cô không chỉ giúp công việc của chính mình nhẹ nhàng hơn, mà còn góp thêm một quả bóng, một sợi dây nhảy mang niềm vui vận động đến với học trò vùng khó!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#gdtc2018', '#pesmartapp', '#truyencamhungGDTC'],
+    ctaText: 'Đồng hành cùng cộng đồng PE SmartPlan tại:',
+    firstComment: 'Thầy cô biết điểm trường vùng sâu, vùng xa nào đang thiếu dụng cụ tập luyện GDTC hãy bình luận hoặc nhắn tin giới thiệu để dự án ghi nhận nhé!',
+  },
+  {
+    id: 'comm_02_inspire_photo_video',
+    category: 'community_project',
+    title: 'Phát động chia sẻ hình ảnh & video truyền cảm hứng: "Thiếu dụng cụ nhưng chưa bao giờ thiếu tâm huyết!"',
+    angle: 'Thúc đẩy giáo viên đăng ảnh/video thực tế trong điều kiện thiếu thốn để lan tỏa năng lượng & nhận hỗ trợ',
+    suggestedMedia: 'Poster kêu gọi gửi ảnh/video giờ học GDTC mộc mạc, rực rỡ nụ cười học trò ở các sân trường thiếu thốn',
+    openingQuestion: 'Thầy cô có tấm ảnh hay đoạn video ngắn nào ghi lại giờ học GDTC thật vui dù sân bãi, dụng cụ ở trường còn nhiều thiếu thốn không ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Có những thước phim không cần sân cỏ nhân tạo hiện đại hay nhà thi đấu khang trang vẫn khiến bất kỳ ai xem cũng phải xúc động — đó là hình ảnh thầy cô Giáo dục thể chất tận tâm tổ chức trò chơi cho học trò trên khoảng sân nhỏ còn nắng bụi, với những dụng cụ tự chế giản dị nhưng đầy ắp tiếng cười!
+
+#PeSmartPlan20 phát động góc chia sẻ HÌNH ẢNH & VIDEO TRUYỀN CẢM HỨNG DẠY HỌC GDTC TRONG ĐIỀU KIỆN THIẾU THỐN:
+- Mời Quý thầy cô mạnh dạn đăng tải hình ảnh hoặc đoạn video ngắn (15–60 giây) về một tiết học vận động đáng nhớ, một mẹo sáng tạo dụng cụ dạy học tự làm, hay nụ cười rạng rỡ của học trò trường mình.
+- Đừng ngại sân trường nhỏ hay thiết bị còn đơn sơ — chính sự sáng tạo và lòng yêu nghề của thầy cô trong hoàn cảnh khó khăn mới là ngọn lửa truyền cảm hứng đẹp nhất cho đồng nghiệp cả nước!
+- Những câu chuyện chân thực từ các điểm trường thiếu thốn cũng sẽ được ưu tiên kết nối trong dự án trao tặng thiết bị tập luyện của cộng đồng #Pesmartplan và nhận quà tri ân tài khoản nâng cao.
+
+Hãy cùng đăng ảnh/video hoặc gửi câu chuyện ngay dưới phần bình luận để lan tỏa năng lượng tích cực của nghề giáo GDTC thầy cô nhé!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#truyencamhungGDTC', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Cùng kết nối cộng đồng & trải nghiệm miễn phí 120 ngày tại:',
+    firstComment: 'Thầy cô thả ngay 1 bức ảnh hoặc clip ngắn giờ học đầy năng lượng của lớp mình kèm tên trường/tỉnh ở đây để mọi người cùng thả tim tiếp lửa nhé!',
+  },
+  {
+    id: 'comm_03_nominate_schools',
+    category: 'community_project',
+    title: 'Kêu gọi đề cử điểm trường vùng khó cần bổ sung dụng cụ tập luyện GDTC',
+    angle: 'Bài viết kêu gọi hành động cụ thể, tăng tương tác mạnh và xây dựng niềm tin cộng đồng',
+    suggestedMedia: 'Ảnh minh họa các bộ dụng cụ thể chất cơ bản (bóng, dây nhảy, chóp nón, cầu đá, gậy tiếp sức) sẵn sàng gửi tặng',
+    openingQuestion: 'Ở địa phương thầy cô công tác, có điểm trường nào học sinh rất ham vận động nhưng đang thiếu bóng, dây nhảy, chóp nón hay dụng cụ tập cơ bản không ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Trong hành trình xây dựng #PeSmartPlan20, chúng mình luôn tin rằng công nghệ chỉ thật sự có ý nghĩa khi mang lại giá trị ấm áp ngoài đời thực.
+
+Hôm nay, mình xin mở bài viết này để lắng nghe và ghi nhận đề cử từ chính Quý thầy cô trên khắp mọi miền:
+- Trường hoặc điểm trường lẻ nào đang còn thiếu thốn thiết bị tập luyện môn Giáo dục thể chất?
+- Các em học sinh ở đó đang cần thiết thực nhất những dụng cụ nào (bóng đá, bóng chuyền, dây nhảy thể dục, cầu đá, chóp nón, gậy chạy tiếp sức...)?
+- Thầy cô có thể đính kèm thêm 1–2 hình ảnh hoặc đoạn video ngắn ghi lại sân tập và giờ học của các em để lan tỏa câu chuyện tới cộng đồng.
+
+Mọi đề cử chân thực sẽ được tổng hợp vào danh sách Dự án tặng thiết bị tập luyện cho vùng khó khăn của cộng đồng #Pesmartplan để từng bước trao gửi đúng nơi, đúng nhu cầu nhất.
+
+Rất mong Quý thầy cô chia sẻ bài viết này để thông tin đến được với những ngôi trường thực sự cần tiếp sức!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#truyencamhungGDTC', '#gdtc2018'],
+    ctaText: 'Tìm hiểu thêm về ứng dụng & hành trình cộng đồng tại:',
+  },
+  {
+    id: 'comm_04_creative_with_less',
+    category: 'community_project',
+    title: 'Câu hỏi gợi mở: Khi cơ sở vật chất còn thiếu thốn, sáng kiến nào của thầy cô khiến học trò vẫn mê giờ Thể dục?',
+    angle: 'Tôn vinh trí tuệ và sự sáng tạo của giáo viên GDTC vùng khó, kéo bình luận chia sẻ kinh nghiệm quý',
+    suggestedMedia: 'Ảnh đồ dùng dạy học tự làm sáng tạo trên sân trường (chai nước làm chóp nón, vạch phấn tự kẻ, trò chơi dân gian)',
+    openingQuestion: 'Khi sân bãi còn chật hoặc thiếu dụng cụ tập luyện, thầy cô đã sáng tạo cách tổ chức hay làm đồ dùng dạy học nào khiến học trò vẫn hào hứng hết mình?',
+    body: `Xin chào Quý thầy cô!
+
+Dạy Giáo dục thể chất ở nơi có đủ sân bãi, đủ bóng, đủ xà đệm đã cần nhiều tâm huyết — dạy ở những nơi cơ sở vật chất còn thiếu thốn lại càng đòi hỏi sự sáng tạo phi thường của người thầy.
+
+Có thầy cô tận dụng chai nhựa làm cọc tiêu chạy zíc zắc, có thầy cô vẽ phấn tổ chức trò chơi dân gian cực kỳ sôi động, có thầy cô dùng điện thoại hoặc máy chiếu mở video thị phạm giúp học trò hiểu nhanh động tác ngay cả khi trời mưa không có nhà đa năng...
+
+Hôm nay, #Pesmartplan rất muốn mở một "góc chia sẻ sáng kiến sân tập":
+- Thầy cô hãy kể lại một sáng kiến dạy học hoặc đăng 1 tấm ảnh/video giờ học đáng nhớ trong điều kiện còn nhiều thiếu thốn ở trường mình nhé!
+- Mỗi chia sẻ của thầy cô vừa giúp hàng trăm đồng nghiệp vùng khó khác có thêm ý tưởng hay, vừa góp phần lan tỏa tình yêu nghề Giáo dục thể chất đến với xã hội.
+
+Và đừng quên, về phần hồ sơ giáo án, sơ đồ, học liệu số — hãy để #PeSmartPlan20 (miễn phí trải nghiệm 120 ngày) gánh bớt để thầy cô có thêm thời gian chăm chút cho học trò!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#truyencamhungGDTC', '#giaoanthongminh', '#gdtc2018'],
+    ctaText: 'Đăng ký miễn phí 120 ngày trải nghiệm bộ công cụ sáng tạo tại:',
+    firstComment: 'Mình rất mong được đọc những sáng kiến "tự chế dụng cụ" cực đỉnh của Quý thầy cô ở phần bình luận ạ!',
+  },
+
+  // ===================== 11. PHÂN TÍCH SẮC SẢO VỀ AI & CHUYỂN ĐỔI SỐ (KÈM ẢNH MINH HỌA) =====================
+  {
+    id: 'ai_01_world_changing_replacement',
+    category: 'ai_digital_analysis',
+    title: 'AI đang thay đổi toàn bộ thế giới & thay thế nhiều ngành nghề — Vị thế của người giáo viên nằm ở đâu?',
+    angle: 'Phân tích sắc sảo làn sóng AI toàn cầu: AI không thay thế người thầy, nhưng người biết dùng AI sẽ bỏ xa người đứng ngoài cuộc',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Giáo viên GDTC làm chủ thiết bị số giữa sân tập năng động cùng học trò',
+    illustrationUrl: imgAiTransformWorld,
+    illustrationCaption: 'Người thầy giữ trọn trái tim sư phạm trên sân tập, còn công nghệ AI đóng vai trò cánh tay đắc lực.',
+    openingQuestion: 'Khi AI đã có thể viết báo cáo, thiết kế đồ họa, dựng video chỉ trong vài giây, điều gì khiến vai trò của người giáo viên vẫn không thể thay thế?',
+    body: `Xin chào Quý thầy cô!
+
+Chưa bao giờ thế giới thay đổi chóng mặt như hai năm trở lại đây. Công nghệ AI không còn là câu chuyện viễn tưởng trên báo đài nữa — nó đang trực tiếp tái định hình hầu hết mọi lĩnh vực: từ kế toán, biên tập, thiết kế, lập trình cho đến phân tích dữ liệu. Những công việc lặp đi lặp lại theo khuôn mẫu cũ đang dần bị tự động hóa với tốc độ đáng kinh ngạc.
+
+Vậy trong giáo dục — đặc biệt là môn Giáo dục thể chất — AI có thay thế được con người không?
+
+Câu trả lời là KHÔNG, nhưng có một thực tế rất sắc lạnh mà mỗi chúng ta cần thẳng thắn đối diện:
+- AI không thể thay thế tiếng còi giòn giã trên sân trường, ánh mắt khích lệ học trò rụt rè hay bàn tay sửa tư thế kịp thời để đảm bảo an toàn cho các em.
+- Thế nhưng, một giáo viên biết làm chủ công nghệ AI sẽ hoàn thành giáo án, kế hoạch dạy học, sơ đồ đội hình và video học liệu nhanh gấp 5–10 lần, sáng tạo hơn và bài bản hơn rất nhiều so với cách làm thủ công truyền thống.
+- Nói cách khác: AI không thay thế giáo viên — nhưng giáo viên biết ứng dụng công nghệ sẽ nhanh chóng dẫn đầu, còn sự trì trệ sẽ khiến người đứng ngoài cuộc ngày càng kiệt sức.
+
+Đó là lý do #PeSmartPlan20 ra đời: để công nghệ đảm nhận toàn bộ phần kỹ thuật tốn thời gian (khởi tạo giáo án chuẩn Công văn 5512 trong 15 phút, vẽ sơ đồ đội hình, quét ảnh 2K–4K, dựng video học liệu có giọng thật của thầy cô), còn Quý thầy cô giữ trọn vai trò truyền cảm hứng cho học trò!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#chuyendoisogiaoduc', '#AItronggiaoduc', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Chủ động làm chủ công nghệ với 120 ngày trải nghiệm miễn phí tại:',
+    firstComment: 'Theo Quý thầy cô, phần việc nào trong nghề giáo nên giao cho AI hỗ trợ ngay, và phần việc nào mãi mãi phải thuộc về trái tim người thầy?',
+  },
+  {
+    id: 'ai_02_two_generations_gap',
+    category: 'ai_digital_analysis',
+    title: 'Hai thế hệ giáo viên trong kỷ nguyên số: Thầy cô lớn tuổi ngại đổi mới — Giáo viên trẻ nhanh công nghệ nhưng thiếu kinh nghiệm',
+    angle: 'Phân tích tâm lý sâu sắc hai thế hệ nhà giáo & cách công cụ chuyên biệt hóa giải khoảng cách này',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Thầy giáo giàu kinh nghiệm cùng cô giáo trẻ trao đổi chuyên môn bên laptop',
+    illustrationUrl: imgTwoGenerationsTeachers,
+    illustrationCaption: 'Khi kinh nghiệm sư phạm dày dặn gặp gỡ công cụ số tinh gọn, cả hai thế hệ giáo viên đều bứt phá.',
+    openingQuestion: 'Ở tổ chuyên môn của thầy cô hiện nay, sự kết hợp giữa kinh nghiệm của thầy cô lâu năm và sự nhạy bén công nghệ của thầy cô trẻ đang diễn ra như thế nào ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Quan sát thực tế ở nhiều nhà trường hiện nay, có một bức tranh hai chiều rất đáng suy ngẫm trong tiến trình chuyển đổi số:
+
+1. Với một bộ phận thầy cô lớn tuổi, nhiều năm đứng lớp:
+Thầy cô sở hữu "kho báu" vô giá về kinh nghiệm sư phạm, cách quản lý lớp học trên sân bãi và thấu hiểu tâm lý từng lứa tuổi học trò. Thế nhưng, không ít thầy cô lại mang tâm lý chậm thay đổi, e ngại phần mềm mới vì sợ thao tác rắc rối, sợ bấm nhầm mất hết dữ liệu, nên vẫn chấp nhận cặm cụi gõ tay và căn chỉnh từng bảng biểu suốt nhiều giờ.
+
+2. Với nhiều giáo viên trẻ mới ra trường:
+Các bạn trẻ thích ứng công nghệ rất nhanh, sử dụng máy tính, điện thoại và mạng xã hội thành thạo. Tuy nhiên, khi bắt tay vào xây dựng kế hoạch dạy học chuẩn Công văn 5512, phân bổ định lượng vận động phù hợp thể lực từng khối lớp hay tổ chức đội hình khoa học lại dễ lúng túng vì chưa tích lũy đủ kinh nghiệm thực chiến.
+
+Một ứng dụng giáo dục tốt không được phép bỏ rơi thế hệ nào! #PeSmartPlan20 được thiết kế như một chiếc cầu nối cho cả hai thế hệ:
+- Với thầy cô lớn tuổi: Thao tác cực kỳ đơn giản, chỉ cần chọn tuần là có ngay bộ giáo án chuẩn, tự động sao lưu, chạy offline ổn định — không còn nỗi lo mất bài hay phức tạp.
+- Với giáo viên trẻ: Tích hợp sẵn nền tảng chuẩn Công văn 5512, đồng bộ SGK – SGV 3 cấp học, kho sơ đồ đội hình và công cụ làm video học liệu — giúp rút ngắn hàng năm trời tự mò mẫm để tự tin sáng tạo ngay trên sân tập.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#chuyendoisogiaoduc', '#giaoanthechat', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trải nghiệm giao diện thân thiện cho mọi thế hệ thầy cô (miễn phí 120 ngày) tại:',
+    firstComment: 'Thầy cô thấy điều gì khiến các đồng nghiệp lớn tuổi dễ mở lòng nhất khi tiếp cận một phần mềm hỗ trợ giảng dạy mới?',
+  },
+  {
+    id: 'ai_03_speed_admin_and_plans',
+    category: 'ai_digital_analysis',
+    title: 'Áp lực đa nhiệm của giáo viên hiện đại: Văn bản hành chính, kế hoạch công tác, kế hoạch dạy học & sản phẩm số đòi hỏi tốc độ',
+    angle: 'Phân tích thực tế khối lượng công việc tăng gấp nhiều lần — giải pháp chuẩn hóa quy trình làm việc tốc độ cao',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Bàn làm việc chuyển hóa từ chồng hồ sơ dày cộp sang không gian số gọn nhẹ',
+    illustrationUrl: imgSmartWorkflowPlans,
+    illustrationCaption: 'Từ chồng giấy tờ chất cao đến quy trình số hóa tinh gọn — giải phóng thời gian cho chuyên môn và cuộc sống.',
+    openingQuestion: 'Ngoài giờ trực tiếp đứng lớp, đầu việc nào (kế hoạch dạy học, hồ sơ hành chính, kế hoạch công tác, làm slide/video...) đang chiếm nhiều thời gian của thầy cô nhất mỗi tuần?',
+    body: `Xin chào Quý thầy cô!
+
+Nghề giáo hôm nay đã khác xa 10 năm trước. Ngoài thời gian trực tiếp giảng dạy trên sân, mỗi thầy cô phải gánh vác cùng lúc rất nhiều đầu việc đòi hỏi vừa nhanh chóng, vừa chỉn chu, vừa đáp ứng đúng yêu cầu chuyên môn lẫn nhu cầu cá nhân:
+- Xây dựng kế hoạch dạy học hằng tuần cho nhiều khối lớp bám sát Công văn 5512.
+- Hoàn thiện văn bản hành chính, kế hoạch công tác tổ chuyên môn, sổ sách và báo cáo tiến độ.
+- Thiết kế các sản phẩm học liệu trực quan: sơ đồ sân bãi, hình ảnh minh họa động tác sắc nét, bài trình chiếu PowerPoint và video hướng dẫn cho tiết dạy thao giảng, dự giờ.
+
+Nếu tất cả những việc đó vẫn xử lý bằng cách gõ tay rời rạc, chắp vá từ file Word cũ năm này sang năm khác, thì dù thầy cô có chăm chỉ đến đâu cũng rất dễ rơi vào vòng xoáy quá tải, thiếu ngủ và không còn thời gian chăm sóc sức khỏe hay gia đình.
+
+Người làm việc thông minh trong thời đại số không cố làm nhanh hơn bằng cách thức khuya hơn — mà chọn đúng hệ thống tự động hóa để rút gọn 80% khâu lặp lại!
+Với #PeSmartPlan20:
+- Khởi tạo trọn bộ kế hoạch bài dạy 3 cấp học chuẩn 5512 trong 15 phút, toàn quyền chỉnh sửa bảng biểu theo thực tế nhà trường.
+- Thiết kế ngay sơ đồ đội hình chuyên nghiệp, quét ảnh 2K–4K, tạo video học liệu và xuất PowerPoint đồng bộ Google Drive chỉ trong một nền tảng duy nhất.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#kehoachdayhoc', '#chuyendoisogiaoduc', '#giaoantudong2018', '#thietkebaidaytudong', '#gdtc2018'],
+    ctaText: 'Rút gọn hàng giờ hồ sơ xuống còn 15 phút với 120 ngày dùng thử miễn phí tại:',
+  },
+  {
+    id: 'ai_04_social_media_paradox',
+    category: 'ai_digital_analysis',
+    title: 'Nghịch lý đáng suy ngẫm: Dành hàng giờ lướt mạng xã hội thiếu tư duy, nhưng lại ngại dành 15 phút đổi mới cách dạy học!',
+    angle: 'Góc nhìn sắc sảo, thẳng thắn nhưng đầy thiện chí — thức tỉnh thói quen sử dụng thời gian số của người làm nghề',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Sự đối lập giữa việc lướt điện thoại thụ động và chủ động sáng tạo bài giảng số',
+    illustrationUrl: imgSocialMediaVsGrowth,
+    illustrationCaption: 'Cùng là thời gian trước màn hình: một bên để thời gian trôi vô định, một bên biến công nghệ thành đòn bẩy nghề nghiệp.',
+    openingQuestion: 'Thầy cô có bao giờ giật mình khi kiểm tra mục "Thời gian sử dụng màn hình" trên điện thoại và thấy mình đã lướt mạng xã hội hàng giờ mỗi ngày chưa ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Hôm nay xin phép chia sẻ một góc nhìn hơi thẳng thắn một chút, nhưng có lẽ rất nhiều người trong chúng ta sẽ thấy thấp thoáng bóng dáng mình trong đó.
+
+Một nghịch lý rất phổ biến trong thời đại hiện nay là:
+- Nhiều người sẵn sàng dành 2 đến 3 tiếng mỗi tối để lướt hết video ngắn này sang bài đăng giải trí khác trên mạng xã hội — tiếp nhận hàng trăm thông tin vụn vặt, thiếu chiều sâu tư duy, để rồi khuya muộn lại mệt mỏi, trống rỗng và than "không có thời gian".
+- Thế nhưng, khi được gợi ý dành ra đúng 15 phút để làm quen một công cụ công nghệ mới phục vụ trực tiếp cho công việc giảng dạy, nâng cao tay nghề và tiết kiệm hàng trăm giờ lao động mỗi năm, không ít thầy cô lại chần chừ: "Thôi khó lắm", "Mình không rành máy tính đâu", "Cứ làm cách cũ cho lành"!
+
+Công nghệ không có lỗi — sự khác biệt nằm ở việc ta đang để công nghệ dẫn dắt mình một cách thụ động, hay ta đang chủ động biến công nghệ thành trợ thủ đắc lực cho sự nghiệp của mình!
+
+Chỉ cần đổi 15 phút lướt mạng vô định tối nay sang trải nghiệm #PeSmartPlan20 (đang mở miễn phí đăng ký trải nghiệm 120 ngày), thầy cô sẽ thấy mình hoàn toàn có thể làm chủ giáo án tự động, vẽ sơ đồ đội hình đẹp mắt và tự tay dựng những video bài giảng đầy tự hào mang chính giọng nói của mình.
+
+Đừng để sự quen thuộc của thói quen cũ giữ chân mình lại phía sau thời đại, Quý thầy cô nhé!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#tuduyso', '#chuyendoisogiaoduc', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Đổi 15 phút hôm nay để làm chủ công nghệ dạy học (miễn phí 120 ngày) tại:',
+    firstComment: 'Một thay đổi nhỏ trong thói quen dùng điện thoại, máy tính mỗi tối có thể tạo ra bước ngoặt rất lớn cho cả năm học. Thầy cô nghĩ sao về góc nhìn này ạ?',
+  },
+  {
+    id: 'ai_05_mindset_invest_tools',
+    category: 'ai_digital_analysis',
+    title: 'Ngại đầu tư công cụ hữu ích — cái giá vô hình của tư duy "tiết kiệm sai chỗ" trong thời đại chuyển đổi số',
+    angle: 'Phân tích sắc bén tâm lý ngại chi phí cho công cụ tốt nhưng lại mất gấp nhiều lần về thời gian, sức khỏe & chất lượng bài dạy',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Cây cầu số nối từ đảo hồ sơ giấy cũ kỹ sang ngôi trường thể chất hiện đại',
+    illustrationUrl: imgInvestInTools,
+    illustrationCaption: 'Đầu tư đúng công cụ không phải là chi phí mất đi — mà là cây cầu đưa người thầy sang một chuẩn mực nghề nghiệp mới.',
+    openingQuestion: 'Giữa việc bỏ tiền mua những tập giáo án mẫu rập khuôn giá ~1 triệu đồng và việc đầu tư tìm một bộ công cụ giúp mình tự do sáng tạo, thầy cô đánh giá lựa chọn nào bền vững hơn?',
+    body: `Xin chào Quý thầy cô!
+
+Có một rào cản tâm lý rất phổ biến khiến quá trình ứng dụng công nghệ trong giáo dục diễn ra chậm hơn kỳ vọng: nhiều thầy cô ngại đầu tư chi phí và công sức để tìm kiếm những công cụ thực sự hữu ích cho nghề nghiệp của mình.
+
+Chúng ta thường sẵn sàng chi tiền cho những thứ tiêu hao nhanh ngoài cuộc sống, hoặc mua vội những tập giáo án Word mẫu đơn điệu giá gần 1 triệu đồng chỉ để đối phó trước mắt — nhưng lại đắn đo rất lâu trước một công cụ chuyên sâu giúp nâng cấp năng lực bản thân lâu dài.
+
+Hãy thử nhìn vào "cái giá vô hình" khi từ chối công cụ tốt:
+- Mất hàng trăm giờ mỗi năm ngồi sửa tay bảng biểu, tìm ảnh mờ trên mạng, cắt ghép thủ công.
+- Đánh đổi sức khỏe, giấc ngủ và những ngày Chủ nhật trọn vẹn bên gia đình.
+- Giờ dạy dễ rơi vào lối mòn nhàm chán, thiếu tư liệu trực quan, khó tạo hứng thú cho thế hệ học sinh lớn lên cùng màn hình số.
+- Chậm nhịp so với xu hướng chuyển đổi số mạnh mẽ đang diễn ra tại các trường học trên cả nước.
+
+Hiểu rất rõ nỗi băn khoăn ban đầu đó của Quý thầy cô, #PeSmartPlan20 không yêu cầu thầy cô phải đặt niềm tin mù quáng:
+- Tặng ngay 120 ngày đăng ký trải nghiệm miễn phí trọn vẹn để thầy cô dùng thực tế trên chính giáo án trường mình.
+- Trao trọn bộ công cụ sáng tạo (giáo án chuẩn 5512, sơ đồ đội hình, ảnh 2K–4K, video giọng thật GV, PowerPoint, Google Drive, chạy offline) thay vì bán những trang chữ rập khuôn.
+
+Đầu tư cho công cụ đúng chính là khoản đầu tư khôn ngoan nhất cho thời gian, sức khỏe và giá trị của người thầy!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#dautucongcu', '#chuyendoisogiaoduc', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018'],
+    ctaText: 'Trải nghiệm không rủi ro suốt 120 ngày miễn phí tại:',
+  },
+  {
+    id: 'ai_06_real_digital_transformation',
+    category: 'ai_digital_analysis',
+    title: 'Chuyển đổi số giáo dục: Đừng để dừng ở khẩu hiệu — hãy đo bằng chất lượng từng giờ lên lớp!',
+    angle: 'Bài bình luận tầm nhìn nâng tầm chất lượng giáo dục nhờ chuyển đổi số thực chất trong bộ môn GDTC',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Giờ học GDTC hiện đại kết hợp màn hình trình chiếu sơ đồ đội hình trực quan trên sân tập',
+    illustrationUrl: imgDigitalTransformationEdu,
+    illustrationCaption: 'Chuyển đổi số thực chất là khi công nghệ giúp học trò hiểu nhanh hơn, hào hứng vận động hơn và người thầy nhẹ gánh hơn.',
+    openingQuestion: 'Theo Quý thầy cô, dấu hiệu rõ ràng nhất cho thấy việc chuyển đổi số ở một nhà trường đang đi vào thực chất chứ không chỉ là hình thức là gì ạ?',
+    body: `Xin chào Quý thầy cô!
+
+"Chuyển đổi số trong giáo dục" là cụm từ được nhắc đến rất nhiều trong mọi hội nghị, chuyên đề và kế hoạch năm học. Nhưng nếu thẳng thắn nhìn lại, chuyển đổi số sẽ mãi chỉ là khẩu hiệu nếu nó chỉ dừng ở việc đổi từ nộp giấy sang nộp file PDF, hay chụp vài tấm ảnh minh họa cho đẹp báo cáo.
+
+Chuyển đổi số thực chất phải tạo ra sự thay đổi đo đếm được trên hai thước đo cốt lõi của chất lượng giáo dục:
+
+Thứ nhất — Giải phóng sức lao động trí óc cho người thầy:
+Giáo viên không còn bị chôn vùi trong văn bản hành chính, kế hoạch dạy học lặp đi lặp lại hay chỉnh sửa định dạng thủ công. Công cụ số chuẩn hóa phần nền tảng trong vài phút để thầy cô dồn toàn bộ tư duy cho việc thiết kế hoạt động dạy học sáng tạo và quan tâm sát sao từng học sinh.
+
+Thứ hai — Nâng tầm trải nghiệm học tập của học sinh:
+Trong môn Giáo dục thể chất, thay vì chỉ nghe mô tả bằng lời khó hình dung, các em được quan sát sơ đồ đội hình trực quan, hình ảnh động tác chuẩn xác 2K–4K và xem video thị phạm mang chính giọng nói thân quen của thầy cô mình trước khi bước vào thực hành. Học trò hiểu nhanh hơn, tập đúng kỹ thuật hơn, an toàn hơn và hào hứng hơn gấp nhiều lần!
+
+Khi mỗi thầy cô mạnh dạn thay đổi từ chính chiếc laptop và bài giảng hằng tuần của mình cùng #PeSmartPlan20, chất lượng giáo dục sẽ chuyển mình một cách bền vững và đầy tự hào.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#chuyendoisogiaoduc', '#nangtamgiaoduc', '#giaoanthechat', '#videohoclieu', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Cùng kiến tạo giờ học GDTC hiện đại — đăng ký miễn phí 120 ngày tại:',
+    firstComment: 'Mỗi giờ học trực quan, tràn đầy năng lượng chính là minh chứng đẹp nhất cho chuyển đổi số giáo dục. Thầy cô hãy chia sẻ trải nghiệm ứng dụng công nghệ trong giờ dạy của mình nhé!',
+  },
+
+  // ===================== 12. TÂM HUYẾT TÁC GIẢ & GIÁ TRỊ CỐT LÕI (KÈM ẢNH MINH HỌA) =====================
+  {
+    id: 'story_01_thousand_iterations',
+    category: 'founder_story_value',
+    title: 'Đằng sau 15 phút thảnh thơi của thầy cô là hàng ngàn lần chỉnh sửa thầm lặng của tác giả PE SmartPlan',
+    angle: 'Câu chuyện chân thực về tâm huyết, công sức bền bỉ tạo nên ứng dụng — tạo niềm tin và sự đồng cảm sâu sắc',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Tác giả miệt mài bên bàn làm việc đêm khuya cùng bản vẽ sơ đồ sân tập và laptop',
+    illustrationUrl: imgFounderDedicationDesk,
+    illustrationCaption: 'Không phải vài ngày làm cho có — mỗi tính năng gọn gàng trên PE SmartPlan là kết tinh của hàng ngàn lần thử và sửa.',
+    openingQuestion: 'Có bao giờ thầy cô tò mò đằng sau một cú bấm chuột xuất xong bộ giáo án chuẩn 5512 là bao nhiêu đêm thức trắng và hàng ngàn lần chỉnh sửa không ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Nhiều người nhìn vào #PeSmartPlan20 và ngạc nhiên: "Sao thao tác đơn giản thế, chỉ chọn tuần là ra đủ giáo án, sơ đồ, ảnh 2K–4K và cả video học liệu?"
+
+Ít ai biết rằng, để làm ra được sự "đơn giản trong 15 phút" cho Quý thầy cô hôm nay, ứng dụng này hoàn toàn không phải sản phẩm làm vội trong vài ngày! Đằng sau mỗi nút bấm là một hành trình dài với hàng trăm đêm miệt mài và hàng ngàn lần chỉnh sửa, đập đi xây lại từng chi tiết nhỏ nhất:
+- Chỉnh từng cột, từng dòng bảng biểu để khi xuất sang Word giữ chuẩn Công văn 5512, không bị nhảy trang hay vỡ khung.
+- Thử đi thử lại hàng trăm lần tỷ lệ sân bãi, vị trí vạch chuẩn bị – vạch xuất phát, khoảng cách cự ly trong sơ đồ đội hình và video học liệu để bám đúng tinh thần Sách giáo viên.
+- Lắng nghe từng góp ý chân thành của đồng nghiệp để bổ sung chế độ chạy offline mượt mà, tự động sao lưu dữ liệu và tính năng thu âm chính giọng nói của thầy cô đưa vào video thị phạm.
+
+Giải pháp mà tác giả muốn gửi trọn tới Quý thầy cô rất giản dị: những gì khó nhất, phức tạp nhất, lặp đi lặp lại nhất — hãy để tác giả và công nghệ gánh hết. Còn Quý thầy cô chỉ cần 15 phút chọn lọc, sáng tạo theo học sinh trường mình và giữ trọn ngọn lửa nhiệt huyết mỗi giờ lên lớp!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#tamhuyetnghegiao', '#giaoanthechat', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trải nghiệm trọn vẹn thành quả tâm huyết này (miễn phí 120 ngày) tại:',
+    firstComment: 'Mỗi góp ý thực tế của Quý thầy cô đều là động lực để PE SmartPlan tiếp tục hoàn thiện tốt hơn từng ngày. Thầy cô muốn ứng dụng nâng cấp thêm tính năng nào nữa cứ bình luận nhé!',
+  },
+  {
+    id: 'story_02_sunday_coffee_recharge',
+    category: 'founder_story_value',
+    title: 'Giá trị lớn nhất của PE SmartPlan là ly cà phê sáng Chủ nhật thảnh thơi để thầy cô tái tạo năng lượng cho tuần mới',
+    angle: 'Chạm đúng cảm xúc sâu kín của giáo viên sau một tuần nắng gió trên sân tập — đưa giải pháp lấy lại cuối tuần',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Giáo viên thư thái thưởng thức ly cà phê sáng Chủ nhật dưới tán cây xanh nắng ấm',
+    illustrationUrl: imgSundayCoffeePeace,
+    illustrationCaption: 'Sáng Chủ nhật xứng đáng dành cho ly cà phê thơm và khoảng nghỉ tái tạo năng lượng — không phải những giờ gõ Word mệt nhoài.',
+    openingQuestion: 'Đã bao lâu rồi Quý thầy cô chưa có một sáng Chủ nhật thật sự thảnh thơi ngồi nhâm nhi ly cà phê mà không phải thấp thỏm nghĩ đến bộ giáo án tuần tới?',
+    body: `Xin chào Quý thầy cô!
+
+Cả tuần đứng sân dưới nắng gió, hô khẩu lệnh khàn cả giọng, thị phạm từng động tác và trông chừng an toàn cho hàng trăm học sinh — nghề Giáo dục thể chất tiêu hao sức lực nhiều hơn bất kỳ ai ngoài ngành có thể hình dung.
+
+Thế nhưng, ngày Chủ nhật đáng lẽ phải là lúc thầy cô được nghỉ ngơi, uống một ly cà phê sáng trong nắng sớm, đọc vài trang sách hay tập một buổi thể thao nhẹ để tái tạo năng lượng cho tuần dạy mới — thì nhiều thầy cô lại phải giam mình trước màn hình máy tính từ sáng đến chiều chỉ để cặm cụi gõ và chỉnh sửa giáo án!
+
+Đó chính là lý do slogan #Pesmartplan "trả lại ngày chủ nhật thảnh thơi" ra đời — không phải một câu khẩu hiệu cho hay, mà là GIÁ TRỊ LỚN NHẤT tác giả hướng tới:
+- Giải pháp rõ ràng cho cuối tuần của thầy cô: Chỉ cần 15 phút chọn tuần và khối lớp trên #PeSmartPlan20, hệ thống tự động hoàn thiện bộ giáo án chuẩn Công văn 5512, chèn sẵn sơ đồ đội hình và hình ảnh 2K–4K.
+- Thầy cô rà soát nhanh, điều chỉnh vài ý sáng tạo riêng cho lớp mình, xuất file Word/PPT đồng bộ Google Drive rồi gập máy lại.
+- Phần còn lại của ngày Chủ nhật thuộc trọn về thầy cô! Khi người thầy được nghỉ ngơi và nạp đầy năng lượng, chính các em học sinh sẽ là người được hưởng lợi nhiều nhất trong từng giờ học tuần mới.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#chunhatthanhthoi', '#giaoanthechat', '#giaoantudong2018', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Lấy lại sáng Chủ nhật thảnh thơi ngay tuần này (miễn phí trải nghiệm 120 ngày) tại:',
+    firstComment: 'Chủ nhật tuần này thầy cô dự định dành thời gian cho việc gì khi không còn phải thức khuya soạn giáo án nữa ạ?',
+  },
+  {
+    id: 'story_03_family_time_restored',
+    category: 'founder_story_value',
+    title: 'Công nghệ thực sự có ý nghĩa khi trả lại cho thầy cô những buổi tối ấm áp bên gia đình',
+    angle: 'Giá trị nhân văn gia đình — giải pháp chấm dứt cảnh tối về vẫn cặm cụi chỉnh sửa giáo án bên bàn máy tính',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Gia đình thầy giáo quây quần đọc sách, cười nói ấm áp bên mâm trái cây buổi tối',
+    illustrationUrl: imgTeacherFamilyEvening,
+    illustrationCaption: 'Chiếc laptop được gập gọn trên kệ — để buổi tối thuộc trọn về tiếng cười của vợ chồng và con trẻ.',
+    openingQuestion: 'Có bao nhiêu buổi tối thầy cô muốn ngồi chơi cùng con, trò chuyện cùng gia đình nhưng đành hẹn "để bố/mẹ sửa nốt cái giáo án đã"?',
+    body: `Xin chào Quý thầy cô!
+
+Một hình ảnh rất quen thuộc trong nhiều gia đình có bố hoặc mẹ làm giáo viên: cơm tối vừa xong, các con háo hức rủ bố mẹ đọc truyện hay chơi cùng, nhưng người thầy lại đành quay về bàn làm việc, dán mắt vào màn hình máy tính để sửa từng bảng biểu giáo án, cắt ghép ảnh minh họa đến tận khuya.
+
+Con cái lớn lên từng ngày, cha mẹ mỗi năm thêm tuổi — những buổi tối quây quần bên gia đình là thứ một khi trôi qua sẽ không bao giờ mua lại được!
+
+Tác giả xây dựng #PeSmartPlan20 với một niềm tin rất nhân văn: công nghệ không phải để con người làm việc nhiều hơn, mà để con người sống trọn vẹn hơn với những người thân yêu của mình.
+Giải pháp thực tế để thầy cô không phải mang việc về nhà mỗi tối:
+- Tận dụng ngay 15 phút trống tiết ở trường (ứng dụng chạy offline cực mượt, không cần Wi-Fi, tự động sao lưu) để khởi tạo và tinh chỉnh xong giáo án cả tuần.
+- Kho sơ đồ đội hình, ảnh sắc nét 2K–4K và học liệu video được quản lý gọn gàng, cần là chèn ngay, không tốn hàng giờ lục tìm trên mạng.
+- Khi bước chân về đến cửa nhà, công việc giáo án đã hoàn tất chỉn chu — để buổi tối chỉ còn tiếng cười đầm ấm bên mâm cơm và vòng tay gia đình!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giadinh', '#giaoanthechat', '#giaoanthongminh', '#ungdungsoangiaoan', '#gdtc2018'],
+    ctaText: 'Để công nghệ gánh bớt việc sổ sách — trải nghiệm miễn phí 120 ngày tại:',
+    firstComment: 'Gửi lời chúc tới Quý thầy cô luôn có thật nhiều buổi tối bình yên, trọn vẹn bên gia đình sau mỗi ngày cống hiến hết mình trên sân tập!',
+  },
+  {
+    id: 'story_04_cost_per_lesson_analysis',
+    category: 'founder_story_value',
+    title: 'Bài toán chi phí cho 1 giáo án tự làm hoàn chỉnh: Tự thuê rời rạc nhiều công cụ AI vs. Tích hợp trọn gói trên PE SmartPlan',
+    angle: 'Phân tích định lượng sắc sảo chi phí thực tế cho 1 giáo án tự làm (tiền thuê AI + ảnh + video + công sức) và giải pháp tất cả-trong-một',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: 5 mô-đun công nghệ (soạn thảo, ảnh 4K, video, thu âm, sơ đồ) hội tụ vào 1 nền tảng duy nhất',
+    illustrationUrl: imgAllInOneTechHub,
+    illustrationCaption: 'Thay vì trả phí và xoay xở giữa 4–5 công cụ AI rời rạc, mọi công nghệ mạnh mẽ nhất được hợp nhất trên một nền tảng duy nhất.',
+    openingQuestion: 'Thầy cô đã bao giờ thử tính chi phí thật sự (cả tiền thuê các phần mềm AI lẫn số giờ công sức) để tự làm trọn vẹn 1 giáo án hiện đại kèm ảnh 4K, sơ đồ và video thị phạm chưa ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Để làm ra một bộ giáo án chất lượng cao theo chuẩn mới hiện nay không còn chỉ là đánh vài trang chữ Word. Nếu thầy cô tự mày mò làm thủ công kết hợp thuê các công cụ AI rời rạc trên thị trường, hãy thử bóc tách bài toán chi phí cho từng tuần dạy:
+- Công cụ AI viết và chỉnh sửa nội dung giáo án: ~500.000đ/tháng (nhưng vẫn phải viết câu lệnh nhắc cấu trúc 5512 và chỉnh lại định lượng GDTC từng bài).
+- Công cụ thiết kế hình ảnh, nâng nét 2K–4K và vẽ sơ đồ đội hình: ~200.000đ – 350.000đ/tháng.
+- Công cụ tạo video AI & tách ghép âm thanh, lồng tiếng thuyết minh: ~500.000đ – 1.000.000đ/tháng (nhưng rất khó kiểm soát động tác chuẩn Sách giáo viên).
+- Chưa kể 4–6 giờ đồng hồ mỗi tuần tự copy qua lại giữa 4–5 ứng dụng, căn chỉnh Word, dựng slide PowerPoint!
+
+Tính ra chi phí cho mỗi bộ giáo án tự làm rời rạc vừa đắt đỏ về tiền bạc, vừa ngốn khổng lồ công sức!
+
+Giải pháp đột phá của #PeSmartPlan20 là tích hợp những công nghệ mạnh mẽ nhất vào CÙNG MỘT ỨNG DỤNG DUY NHẤT:
+- Tạo giáo án tự động 3 cấp học chuẩn 5512 và chỉnh sửa bảng biểu trực tiếp.
+- Quét & tái tạo ảnh 2K–4K, vẽ sơ đồ đội hình tự động & thủ công đầy đủ công cụ căn chỉnh.
+- Tự biên tập kịch bản từng phân cảnh, thu âm trực tiếp chính giọng thầy cô để dựng video học liệu dài sắc nét.
+- Xuất Word, trình chiếu PowerPoint, đồng bộ Google Drive và chạy offline mượt mà — đặc biệt tặng ngay 120 ngày đăng ký trải nghiệm miễn phí để thầy cô tự mình kiểm chứng hiệu quả kinh tế vượt trội!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#baitoanchiphi', '#congngheAI', '#giaoanthongminh', '#videohoclieu', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trải nghiệm trọn bộ công nghệ AI tích hợp (miễn phí 120 ngày) tại:',
+  },
+  {
+    id: 'story_05_built_for_pe_teachers',
+    category: 'founder_story_value',
+    title: 'Vì sao PE SmartPlan là giải pháp "đo ni đóng giày" dành riêng cho Giáo viên Giáo dục thể chất?',
+    angle: 'Khẳng định giá trị chuyên sâu cho đặc thù môn GDTC mà không một ứng dụng đại trà nào đáp ứng nổi',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Thầy giáo GDTC năng động cầm bảng sơ đồ đội hình cùng học sinh tập luyện trên sân nắng đẹp',
+    illustrationUrl: imgPeSpecialistField,
+    illustrationCaption: 'Môn Giáo dục thể chất có ngôn ngữ riêng: định lượng vận động, cự ly sân bãi, sơ đồ đội hình và nhịp khẩu lệnh.',
+    openingQuestion: 'Điều gì ở môn Giáo dục thể chất khiến các phần mềm soạn giáo án đại trà ngoài thị trường thường "bó tay" khi áp dụng thực tế ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Giáo viên Giáo dục thể chất có những đặc thù nghề nghiệp mà chỉ người đứng sân mới hiểu thấu:
+- Giáo án không chỉ có chữ mà phải chặt chẽ từng phút khởi động, cơ bản, hồi tĩnh; rõ số lần lặp lại, cự ly chạy, luật trò chơi và biện pháp đảm bảo an toàn.
+- Hình ảnh động tác phải rõ nét từng tư thế chân tay, sơ đồ đội hình phải phân rõ hướng di chuyển, cọc tiêu, vị trí giáo viên quan sát.
+- Dạy học chủ yếu ngoài sân bãi nắng gió, nhiều nơi không có mạng Wi-Fi ổn định, cần một công cụ mở lên là chạy offline mượt mà ngay lập tức.
+
+Các ứng dụng soạn giáo án chung chung trên thị trường chỉ giải quyết bề nổi phần văn bản, để mặc giáo viên GDTC tự xoay xở phần khó nhất là sơ đồ, hình ảnh kỹ thuật và video thị phạm.
+
+Đó là lý do #PeSmartPlan20 được tác giả đầu tư công sức xây dựng chuyên biệt ngay từ gốc dành riêng cho Giáo viên GDTC cả 3 cấp học:
+- Đồng bộ chuẩn chương trình GDPT 2018, SGK – SGV và tinh thần Công văn 5512.
+- Tích hợp trình tạo sơ đồ đội hình chuyên sâu (tự động từ ảnh + vẽ thủ công dóng hàng, xoay, nhóm, tô màu).
+- Kho ảnh 2K–4K và studio tạo video học liệu dài nhiều phân cảnh, cho phép lồng chính giọng hô khẩu lệnh thân quen của thầy cô.
+- Tự động sao lưu, chạy offline không cần mạng và kết nối Google Drive, trình chiếu PowerPoint gọn nhẹ.
+
+Khi công cụ hiểu đúng nghề của thầy cô, từng tiết dạy trên sân sẽ trở nên chuyên nghiệp và đầy hứng khởi hơn bao giờ hết!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#giaoanthechat', '#gdtc2018', '#thietkebaidaytudong', '#giaoanthongminh', '#pesmartapp'],
+    ctaText: 'Đăng ký trải nghiệm miễn phí 120 ngày giải pháp dành riêng cho GV GDTC tại:',
+  },
+  {
+    id: 'story_06_future_multi_subject_vision',
+    category: 'founder_story_value',
+    title: 'Khởi đầu trọn tâm huyết cho Giáo viên GDTC — và tầm nhìn mở rộng hệ sinh thái cho các bộ môn khác trong tương lai',
+    angle: 'Chia sẻ tầm nhìn dài hạn đầy tự hào: từ tiên phong ở môn đặc thù nhất là GDTC vươn tới hỗ trợ toàn diện giáo viên Việt Nam',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Ngôi trường tương lai rạng rỡ bình minh kết nối sân thể chất với các lớp học đa bộ môn',
+    illustrationUrl: imgFutureMultiSubjectCampus,
+    illustrationCaption: 'Bắt đầu từ nền móng vững chắc ở bộ môn GDTC, mở đường cho một hệ sinh thái trợ lý dạy học số toàn diện các bộ môn trong tương lai.',
+    openingQuestion: 'Nếu những tiện ích thông minh như trên PE SmartPlan trong tương lai được mở rộng cho cả các bộ môn khác trong nhà trường, thầy cô kỳ vọng sự thay đổi lớn nhất sẽ là gì ạ?',
+    body: `Xin chào Quý thầy cô!
+
+Khi bắt tay vào xây dựng #PeSmartPlan20, nhiều đồng nghiệp từng hỏi tác giả: "Tại sao lại chọn bắt đầu từ Giáo dục thể chất — bộ môn đòi hỏi nhiều sơ đồ đội hình, hình ảnh kỹ thuật và học liệu vận động phức tạp nhất?"
+
+Câu trả lời rất đơn giản: bởi vì nếu chúng ta giải quyết trọn vẹn và xuất sắc bài toán số hóa cho bộ môn đặc thù nhất là Giáo dục thể chất — từ giáo án chuẩn 5512 3 cấp học, vẽ sơ đồ trực quan, nâng nét ảnh 2K–4K, tạo video thị phạm lồng giọng thật giáo viên cho tới chạy offline mượt mà — thì đó sẽ là nền móng công nghệ vững chắc nhất!
+
+Giải pháp hôm nay và tầm nhìn ngày mai của hành trình SmartPlan:
+- Hiện tại: Tập trung 100% tâm huyết tối ưu hoàn hảo cho Quý thầy cô Giáo dục thể chất trên cả nước (mở miễn phí đăng ký trải nghiệm 120 ngày, ưu đãi cộng tác phát triển và dự án cộng đồng tặng thiết bị tập luyện cho vùng khó khăn).
+- Tương lai: Từng bước nhân rộng mô hình tích hợp đa công nghệ mạnh mẽ trên một nền tảng này sang các bộ môn khác trong nhà trường — để không chỉ giáo viên GDTC mà mọi thầy cô giáo Việt Nam đều có một bộ công cụ sáng tạo, tiết kiệm chi phí, tiết kiệm thời gian và được trả lại những ngày Chủ nhật thảnh thơi bên gia đình!
+
+Sự trải nghiệm, góp ý và đồng hành của Quý thầy cô GDTC hôm nay chính là những viên gạch đầu tiên vô cùng quý giá cho tầm nhìn giáo dục số ấy.
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi"`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#tamnhingiaoduc', '#chuyendoisogiaoduc', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
+    ctaText: 'Trở thành những thầy cô tiên phong đồng hành & trải nghiệm miễn phí 120 ngày tại:',
+    firstComment: 'Thầy cô có người thân hay đồng nghiệp dạy bộ môn khác cũng đang vất vả với giáo án và học liệu số không ạ? Chia sẻ bài viết này để cùng lan tỏa tầm nhìn chuyển đổi số thiết thực nhé!',
+  },
+];
+
+export function formatLibraryPostForCopy(
+  post: MarketingLibraryPost,
+  ctaLink: string,
+  includeHashtags = true,
+  includeLink = true
+): string {
+  const cleanLink = (ctaLink || DEFAULT_MARKETING_LINKS[0]).trim();
+  const blocks: string[] = [post.body.trim()];
+  if (includeHashtags && post.hashtags.length > 0) {
+    blocks.push(post.hashtags.join(' '));
+  }
+  if (includeLink && cleanLink) {
+    blocks.push(`${post.ctaText}\n${cleanLink}`);
+  }
+  return blocks.join('\n\n');
+}
