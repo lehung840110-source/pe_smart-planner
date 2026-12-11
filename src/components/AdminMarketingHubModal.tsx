@@ -807,6 +807,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     setIsPublishingFb(true);
     setStatusMessage(null);
     try {
+      if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+        const fbUser = await signInFirebaseAdminPopup();
+        if (isFirebaseAdminUser(fbUser)) {
+          setCloudConnected(true);
+        }
+      }
       const firstComment =
         mode === 'immediate' && autoFirstComment
           ? (targetPost ? targetPost.firstCommentCta : firstCommentCta).trim()
@@ -959,17 +965,77 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       const existingOccupied = posts
         .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0)
         .map((p) => p.scheduledAtMs);
+      const safeLink = sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app';
 
-      const items = await generateAutoWeeklyPlanWithAI(
-        {
-          count: autoPlanCount,
-          educationLevel,
-          week,
-          attachLink: sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app',
-          occupiedTimestampsMs: existingOccupied,
-        },
-        authToken
-      );
+      let items: Array<{
+        title: string;
+        topic: string;
+        educationLevel: MarketingEducationLevel;
+        week: number;
+        keywords: string[];
+        hashtags: string[];
+        fanpageContent: string;
+        firstCommentCta: string;
+        groupVariants: string[];
+        attachLink: string;
+        scheduledAtMs?: number;
+      }> = [];
+      let usedLibraryFallback = false;
+
+      try {
+        items = await generateAutoWeeklyPlanWithAI(
+          {
+            count: autoPlanCount,
+            educationLevel,
+            week,
+            attachLink: safeLink,
+            occupiedTimestampsMs: existingOccupied,
+          },
+          authToken
+        );
+      } catch {
+        // Resilient fallback: build a multi-topic golden-hour schedule from the curated 51-post library
+        usedLibraryFallback = true;
+        const existingTitles = new Set(posts.map((p) => p.title.trim().toLowerCase()));
+        const unused = MARKETING_POST_LIBRARY.filter(
+          (lp) => !existingTitles.has(lp.title.trim().toLowerCase())
+        );
+        const pool = unused.length >= autoPlanCount ? unused : [...MARKETING_POST_LIBRARY];
+
+        const pickedLibPosts: typeof MARKETING_POST_LIBRARY = [];
+        const usedCats = new Set<string>();
+        // Pass 1: maximize topic diversity (1 post per distinct category)
+        for (const lp of pool) {
+          if (pickedLibPosts.length >= autoPlanCount) break;
+          if (!usedCats.has(lp.category)) {
+            usedCats.add(lp.category);
+            pickedLibPosts.push(lp);
+          }
+        }
+        // Pass 2: fill any remaining slots
+        for (const lp of pool) {
+          if (pickedLibPosts.length >= autoPlanCount) break;
+          if (!pickedLibPosts.some((x) => x.id === lp.id)) {
+            pickedLibPosts.push(lp);
+          }
+        }
+
+        items = pickedLibPosts.map((lp) => {
+          const catMeta = getCategoryMetaById(lp.category);
+          return {
+            title: lp.title,
+            topic: `[${catMeta.shortLabel}] ${lp.title}`,
+            educationLevel,
+            week,
+            keywords: [catMeta.shortLabel, 'PE SmartPlan', 'GDTC'],
+            hashtags: lp.hashtags,
+            fanpageContent: formatLibraryPostForCopy(lp, safeLink, false, true),
+            firstCommentCta: lp.firstComment || `${lp.ctaText}\n${safeLink}`,
+            groupVariants: [],
+            attachLink: safeLink,
+          };
+        });
+      }
 
       const reservedTracker = [...existingOccupied];
       const savedList: AdminMarketingPost[] = [];
@@ -1022,7 +1088,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
       notify(
         'success',
-        `AI đã tự động soạn & xếp lịch ${savedList.length} bài ngắn gọn đa chủ đề, mỗi bài cách nhau ít nhất 18–24 giờ đúng khung giờ vàng giáo viên (06:45 / 11:50 / 20:00) — tất cả đang CHỜ ADMIN DUYỆT!`
+        usedLibraryFallback
+          ? `Đã tự động xếp lịch ${savedList.length} bài đa chủ đề từ Thư viện mẫu chuẩn (kèm ảnh minh họa sẵn, giãn cách 18–24h đúng khung giờ vàng 06:45 / 11:50 / 20:00) vào Hàng chờ Admin duyệt!`
+          : `AI đã tự động soạn & xếp lịch ${savedList.length} bài ngắn gọn đa chủ đề, mỗi bài cách nhau ít nhất 18–24 giờ đúng khung giờ vàng giáo viên (06:45 / 11:50 / 20:00) — tất cả đang CHỜ ADMIN DUYỆT!`
       );
     } catch (err: any) {
       notify('error', String(err?.message || 'Không thể tự động lập lịch chiến dịch.'));
@@ -1077,6 +1145,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
     setApprovingPostId(post.id);
     try {
+      if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+        const fbUser = await signInFirebaseAdminPopup();
+        if (isFirebaseAdminUser(fbUser)) {
+          setCloudConnected(true);
+        }
+      }
       const base = post.fanpageContent.trim();
       const tags = post.hashtags.length > 0 ? `\n\n${post.hashtags.join(' ')}` : '';
       const message = (post.hashtags.length > 0 && base.includes(post.hashtags[0]) ? base : `${base}${tags}`).slice(
@@ -1803,6 +1877,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     setStatusMessage(null);
     const chosenId = typeof overridePageId === 'string' ? overridePageId.trim() : sessionPageId.trim();
     try {
+      if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+        const fbUser = await signInFirebaseAdminPopup();
+        if (isFirebaseAdminUser(fbUser)) {
+          setCloudConnected(true);
+        }
+      }
       const res = await verifyFacebookFanpageConnection(
         {
           pageId: chosenId || undefined,
@@ -1930,7 +2010,10 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setStatusMessage(null);
+                }}
                 className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white shadow-xs'
