@@ -6,7 +6,8 @@ import { execFile } from 'child_process';
 import { GoogleGenAI, Modality } from '@google/genai';
 
 export type TeacherVoiceGender = 'none' | 'male' | 'female' | 'custom';
-export type PeBgmMood = 'none' | 'upbeat_primary' | 'energetic_sport';
+export type PeBgmMood = 'none' | 'featured_remix' | 'upbeat_primary' | 'energetic_sport' | 'custom_file';
+export type PePerformerType = 'hoc_sinh' | 'thay_giao' | 'co_giao' | 'ca_lop';
 export type PeContentCategory = 'technique' | 'game';
 export type PeCourtDistancePreset = 'auto' | 'compact' | 'standard_8m' | 'wide_12m';
 export type VideoSceneRole =
@@ -48,6 +49,9 @@ export interface VideoMasterOptions {
   aspectRatio: '16:9' | '9:16';
   teacherVoice: TeacherVoiceGender;
   bgmMood: PeBgmMood;
+  customBgmAudio?: CustomTeacherAudioInput | null;
+  bgmStartSec?: number;
+  bgmVolume?: number;
   educationLevel: string;
   applyWatermark: boolean;
   watermarkPath: string | null;
@@ -334,6 +338,7 @@ export function buildStrictPeVideoPrompt(params: {
   hasReferenceImage: boolean;
   isContinuationFromPrevScene?: boolean;
   subjectDesc: string;
+  performerType?: PePerformerType;
   sportTopic: string;
   userInstructions: string;
   motionPreset: string;
@@ -350,6 +355,7 @@ export function buildStrictPeVideoPrompt(params: {
     hasReferenceImage,
     isContinuationFromPrevScene = false,
     subjectDesc,
+    performerType = 'hoc_sinh',
     sportTopic,
     userInstructions,
     motionPreset,
@@ -385,9 +391,23 @@ export function buildStrictPeVideoPrompt(params: {
     ? `LOCKED SCHOOLYARD ENVIRONMENT (IDENTICAL ACROSS ALL SCENES): ${sceneBible.settingDescription}`
     : 'CLEAN VIETNAMESE SCHOOLYARD ENVIRONMENT: Open, clean sunlit concrete/asphalt Vietnamese school courtyard with plain classroom facades and shade trees softly in the far background. Keep the playing area completely uncluttered.';
 
-  const lockedFormationText = sceneBible?.charactersAndFormation
-    ? `LOCKED STUDENTS & FORMATION (IDENTICAL ACROSS ALL SCENES): ${sceneBible.charactersAndFormation}`
-    : `Subject: ${subjectDesc}.`;
+  let performerOverrideDirective = '';
+  if (performerType === 'thay_giao') {
+    performerOverrideDirective =
+      'MANDATORY DEMONSTRATOR IDENTITY (VIETNAMESE MALE PE TEACHER): Replace any textbook student figure with ONE athletic, friendly Vietnamese adult male PE teacher (age 28–38) wearing a neat sporty polo shirt, dark athletic track pants/shorts, white sneakers, and a sports whistle on a lanyard. He demonstrates the EXACT movement and equipment shown in the reference with crisp, authoritative, textbook-accurate form.';
+  } else if (performerType === 'co_giao') {
+    performerOverrideDirective =
+      'MANDATORY DEMONSTRATOR IDENTITY (VIETNAMESE FEMALE PE TEACHER): Replace any textbook student figure with ONE athletic, friendly Vietnamese adult female PE teacher (age 26–36, hair tied neatly in a ponytail) wearing a neat sporty polo shirt, athletic track pants/shorts, white sneakers, and a sports whistle on a lanyard. She demonstrates the EXACT movement and equipment shown in the reference with crisp, graceful, textbook-accurate form.';
+  } else if (performerType === 'ca_lop') {
+    performerOverrideDirective =
+      'MANDATORY FULL-CLASS SYNCHRONIZED FORMATION (WHOLE CLASS + PE TEACHER): Show a whole Vietnamese PE class (12–16 students in matching school PE uniforms arranged in 3 neat, evenly spaced horizontal rows facing the camera on a wide sunny school courtyard) with 1 Vietnamese PE teacher standing cleanly in front-center leading the rhythm. EVERY student and the teacher perform the EXACT exercise movement and equipment in crisp, unified, synchronized tempo together. Pull the wide-angle tripod camera back so the entire class formation is clearly visible head-to-toe.';
+  }
+
+  const lockedFormationText = performerOverrideDirective
+    ? `${performerOverrideDirective}\nSubject details: ${subjectDesc}.`
+    : sceneBible?.charactersAndFormation
+      ? `LOCKED STUDENTS & FORMATION (IDENTICAL ACROSS ALL SCENES): ${sceneBible.charactersAndFormation}`
+      : `Subject: ${subjectDesc}.`;
 
   const lockedPhysicsText = sceneBible?.physicsAndTempo
     ? `REAL-WORLD PHYSICS, SPACE & TEMPO RULES: ${sceneBible.physicsAndTempo}`
@@ -403,11 +423,13 @@ export function buildStrictPeVideoPrompt(params: {
   const effectiveDistance: Exclude<PeCourtDistancePreset, 'auto'> =
     courtDistance !== 'auto'
       ? courtDistance
-      : isRunningOrDistanceLesson
-        ? /12m|15m|20m|30m|chạy tốc độ|chạy cự ly ngắn|tiếp sức dài/i.test(combinedTextForSpace)
-          ? 'wide_12m'
-          : 'standard_8m'
-        : 'compact';
+      : performerType === 'ca_lop'
+        ? 'standard_8m'
+        : isRunningOrDistanceLesson
+          ? /12m|15m|20m|30m|chạy tốc độ|chạy cự ly ngắn|tiếp sức dài/i.test(combinedTextForSpace)
+            ? 'wide_12m'
+            : 'standard_8m'
+          : 'compact';
 
   let spatialScaleDirective = '';
   if (effectiveDistance === 'wide_12m') {
@@ -746,22 +768,111 @@ async function normalizeCustomTeacherAudioToWav(
 }
 
 const bgmGenerationLocks = new Map<string, Promise<string | null>>();
+let lyriaRateLimitCooldownUntil = 0;
 
 /**
- * Gets or generates a cached 30-second energetic PE instrumental background track
- * via Lyria (lyria-3-clip-preview), with a pleasant synthetic rhythmic fallback if Lyria is unavailable.
+ * Resolves the bundled featured energetic remix audio extracted from the user's demonstration video.
+ */
+export function resolveFeaturedPeBgmPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'public', 'audio', 'pe_bgm_featured_remix.mp3'),
+    path.resolve(process.cwd(), 'dist', 'audio', 'pe_bgm_featured_remix.mp3'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).size > 10000) {
+        return p;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Decodes a user-uploaded custom BGM audio file (MP3, WAV, M4A, OGG, WebM, AAC) into stereo 44.1kHz WAV.
+ */
+export async function normalizeCustomBgmAudioToWav(
+  input: CustomTeacherAudioInput,
+  outWavPath: string,
+  tmpDir: string
+): Promise<boolean> {
+  const rawStr = String(input?.data || '').trim();
+  if (!rawStr) return false;
+  let mime = String(input?.mimeType || 'audio/mpeg').toLowerCase();
+  let b64 = rawStr;
+  const dataUrlMatch = rawStr.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i);
+  if (dataUrlMatch) {
+    mime = dataUrlMatch[1].toLowerCase();
+    b64 = dataUrlMatch[2];
+  }
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length < 400) return false;
+
+  const ext = mime.includes('wav')
+    ? 'wav'
+    : mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')
+      ? 'm4a'
+      : mime.includes('ogg')
+        ? 'ogg'
+        : mime.includes('webm')
+          ? 'webm'
+          : mime.includes('flac')
+            ? 'flac'
+            : 'mp3';
+  const rawPath = path.join(tmpDir, `custom_bgm_in_${Date.now()}.${ext}`);
+  await fs.promises.writeFile(rawPath, buf);
+  try {
+    await runExecFile(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        rawPath,
+        '-vn',
+        '-ar',
+        '44100',
+        '-ac',
+        '2',
+        '-c:a',
+        'pcm_s16le',
+        outWavPath
+      ],
+      60000
+    );
+    return fs.existsSync(outWavPath) && fs.statSync(outWavPath).size > 2000;
+  } catch (err: any) {
+    console.warn('[hoc-lieu/bgm] custom bgm decode failed:', err?.message || err);
+    return false;
+  } finally {
+    fs.promises.unlink(rawPath).catch(() => {});
+  }
+}
+
+/**
+ * Gets or generates a cached instrumental PE background track via built-in featured audio or Lyria (on v1beta),
+ * with a clean cooldown on 429/404 and a royalty-free FFmpeg instrumental bed fallback.
  */
 export async function getOrGeneratePeBgmFile(
-  mood: 'upbeat_primary' | 'energetic_sport',
-  aiClient: GoogleGenAI | null,
+  mood: 'featured_remix' | 'upbeat_primary' | 'energetic_sport',
+  v1betaClient: GoogleGenAI | null,
   preferFullLength = false
 ): Promise<string | null> {
+  if (mood === 'featured_remix') {
+    const featured = resolveFeaturedPeBgmPath();
+    if (featured) return featured;
+  }
+  const effectiveMood: 'upbeat_primary' | 'energetic_sport' =
+    mood === 'energetic_sport' ? 'energetic_sport' : 'upbeat_primary';
   const tierKey = preferFullLength ? 'pro' : 'clip';
-  const cacheKey = `${mood}_${tierKey}`;
+  const cacheKey = `${effectiveMood}_${tierKey}`;
   const cachePath = path.join(os.tmpdir(), `pe_smartplan_bgm_v2_${cacheKey}.wav`);
+  const clipCachePath = path.join(os.tmpdir(), `pe_smartplan_bgm_v2_${effectiveMood}_clip.wav`);
   try {
     if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 20000) {
       return cachePath;
+    }
+    if (fs.existsSync(clipCachePath) && fs.statSync(clipCachePath).size > 20000) {
+      return clipCachePath;
     }
   } catch {}
 
@@ -769,8 +880,8 @@ export async function getOrGeneratePeBgmFile(
   if (existingPromise) return existingPromise;
 
   const task = (async (): Promise<string | null> => {
-    // 1. Primary: Lyria Pro (full-length track for long educational videos) or Lyria Clip (30s)
-    if (aiClient) {
+    // 1. Primary: Lyria on v1beta only (preview models are not available on v1)
+    if (v1betaClient && Date.now() >= lyriaRateLimitCooldownUntil) {
       const modelsToTry = preferFullLength
         ? ['lyria-3-pro-preview', 'lyria-3-clip-preview']
         : ['lyria-3-clip-preview'];
@@ -778,16 +889,13 @@ export async function getOrGeneratePeBgmFile(
         try {
           const durationDesc = lyriaModel === 'lyria-3-pro-preview' ? 'full-length' : '30-second';
           const prompt =
-            mood === 'upbeat_primary'
+            effectiveMood === 'upbeat_primary'
               ? `Generate a ${durationDesc} cheerful, upbeat, bright instrumental children school morning exercise and physical education background music track with playful marimba, light handclaps, bright acoustic guitar, positive uplifting 112 BPM rhythm, strictly instrumental with zero vocals or singing.`
               : `Generate a ${durationDesc} energetic, inspiring modern sports training and school physical education background music track with crisp rhythmic percussion, bright uplifting melody, steady 120 BPM motivational groove, strictly instrumental with zero vocals or singing.`;
 
-          const stream = await aiClient.models.generateContentStream({
+          const stream = await v1betaClient.models.generateContentStream({
             model: lyriaModel,
             contents: prompt,
-            config: {
-              responseModalities: [Modality.AUDIO]
-            }
           });
 
           const audioChunks: Buffer[] = [];
@@ -824,7 +932,20 @@ export async function getOrGeneratePeBgmFile(
             }
           }
         } catch (err: any) {
-          console.warn(`[hoc-lieu/bgm] ${lyriaModel} fallback:`, err?.message || err);
+          const msg = String(err?.message || err || '');
+          const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+          const isNotFound = msg.includes('404') || msg.includes('NOT_FOUND');
+          if (isRateLimit) {
+            // Respect project spending cap / rate limit cleanly for 30 minutes and use local instrumental bed
+            lyriaRateLimitCooldownUntil = Date.now() + 30 * 60 * 1000;
+            console.info(`[hoc-lieu/bgm] Lyria rate-limited (429); switching to built-in instrumental bed.`);
+            break;
+          }
+          if (isNotFound) {
+            console.info(`[hoc-lieu/bgm] ${lyriaModel} unavailable (404); trying next fallback.`);
+            continue;
+          }
+          console.info(`[hoc-lieu/bgm] ${lyriaModel} unavailable; switching to built-in instrumental bed.`);
         }
       }
     }
@@ -890,6 +1011,9 @@ export async function masterHocLieuVideoWithFfmpeg(
     aspectRatio,
     teacherVoice,
     bgmMood,
+    customBgmAudio = null,
+    bgmStartSec = 0,
+    bgmVolume,
     educationLevel,
     applyWatermark,
     watermarkPath,
@@ -972,17 +1096,23 @@ export async function masterHocLieuVideoWithFfmpeg(
     let bgmFilePath: string | null = null;
 
     const hasAnyCustomAudio = clips.some((c) => Boolean(c.customAudio?.data));
-    if (teacherVoice !== 'none' || hasAnyCustomAudio || bgmMood !== 'none') {
+    const wantsCustomBgmFile = bgmMood === 'custom_file' && Boolean(customBgmAudio?.data);
+    const wantsBgm = bgmMood !== 'none' && (bgmMood !== 'custom_file' || wantsCustomBgmFile);
+    if (teacherVoice !== 'none' || hasAnyCustomAudio || wantsBgm) {
       onProgress?.(
-        (teacherVoice !== 'none' || hasAnyCustomAudio) && bgmMood !== 'none'
-          ? hasAnyCustomAudio
-            ? 'Đang xử lý giọng thu âm của Thầy/Cô & soạn nhạc nền thể thao...'
-            : 'Đang thu âm giọng Giáo viên & soạn nhạc nền thể thao...'
+        (teacherVoice !== 'none' || hasAnyCustomAudio) && wantsBgm
+          ? wantsCustomBgmFile
+            ? 'Đang xử lý giọng GV & ghép file nhạc tải từ máy...'
+            : hasAnyCustomAudio
+              ? 'Đang xử lý giọng thu âm của Thầy/Cô & ghép nhạc nền...'
+              : 'Đang thu âm giọng Giáo viên & ghép nhạc nền thể thao...'
           : teacherVoice !== 'none' || hasAnyCustomAudio
             ? hasAnyCustomAudio
               ? 'Đang chuẩn hóa giọng thu âm của Thầy/Cô...'
               : 'Đang thu âm khẩu lệnh & thuyết minh giọng Giáo viên...'
-            : 'Đang soạn nhạc nền thể thao sôi nổi...'
+            : wantsCustomBgmFile
+              ? 'Đang xử lý & lồng file nhạc từ máy vào video...'
+              : 'Đang chuẩn bị nhạc nền sôi nổi...'
       );
     }
 
@@ -1025,10 +1155,22 @@ export async function masterHocLieuVideoWithFfmpeg(
       };
     });
 
-    const bgmTask =
-      bgmMood !== 'none'
-        ? getOrGeneratePeBgmFile(bgmMood, v1betaClient || defaultClient, baseVideoDuration > 24)
-        : Promise.resolve(null);
+    const bgmTask: Promise<string | null> = (async () => {
+      if (!wantsBgm) return null;
+      if (wantsCustomBgmFile && customBgmAudio) {
+        const customBgmWav = path.join(tmpDir, 'custom_bgm.wav');
+        const ok = await normalizeCustomBgmAudioToWav(customBgmAudio, customBgmWav, tmpDir);
+        return ok ? customBgmWav : null;
+      }
+      if (
+        bgmMood === 'featured_remix' ||
+        bgmMood === 'upbeat_primary' ||
+        bgmMood === 'energetic_sport'
+      ) {
+        return getOrGeneratePeBgmFile(bgmMood, v1betaClient, baseVideoDuration > 24);
+      }
+      return null;
+    })();
 
     const [resolvedVoices, resolvedBgm] = await Promise.all([Promise.all(voiceTasks), bgmTask]);
 
@@ -1155,12 +1297,28 @@ export async function masterHocLieuVideoWithFfmpeg(
         audioMixLabels.push(`[va${i}]`);
       }
 
-      // Energetic PE Background Music ducked cleanly beneath teacher voice
+      // Energetic PE Background Music / Custom Uploaded Audio Track (supports start offset + balanced ducking)
       if (hasBgm && bgmInputIdx >= 0) {
-        const bgmVol = hasVoiceover ? 0.15 : 0.28;
+        const defaultBgmVol =
+          bgmMood === 'featured_remix' || bgmMood === 'custom_file'
+            ? hasVoiceover
+              ? 0.2
+              : 0.72
+            : hasVoiceover
+              ? 0.15
+              : 0.32;
+        const bgmVol =
+          typeof bgmVolume === 'number' && Number.isFinite(bgmVolume)
+            ? Math.max(0.05, Math.min(0.95, bgmVolume))
+            : defaultBgmVol;
+        const safeStart = Math.max(0, Math.min(3600, Number(bgmStartSec) || 0));
+        const trimClause =
+          safeStart > 0
+            ? `atrim=start=${safeStart.toFixed(2)}:duration=${totalDuration.toFixed(3)}`
+            : `atrim=0:${totalDuration.toFixed(3)}`;
         const fadeOutStart = Math.max(0.5, totalDuration - 0.85);
         filterParts.push(
-          `[${bgmInputIdx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:${totalDuration.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bgmVol},afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=0.8[bgma]`
+          `[${bgmInputIdx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,${trimClause},asetpts=PTS-STARTPTS,volume=${bgmVol.toFixed(2)},afade=t=in:st=0:d=0.45,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=0.8[bgma]`
         );
         audioMixLabels.push('[bgma]');
       }

@@ -56,6 +56,14 @@ export interface TacticalMetricCard {
   label: string;
 }
 
+export interface TacticalGameAnalysis {
+  objective: string;
+  preparation: string;
+  rulesSummary: string;
+  safetyNote: string;
+  stepCues: string[];
+}
+
 export interface TacticalMotionDiagramSpec {
   id: string;
   name: string;
@@ -72,6 +80,9 @@ export interface TacticalMotionDiagramSpec {
   routes: TacticalRoute[];
   actors: TacticalActor[];
   metrics: [TacticalMetricCard, TacticalMetricCard, TacticalMetricCard, TacticalMetricCard];
+  gameAnalysis?: TacticalGameAnalysis;
+  narrationScript?: string;
+  showStepBanner?: boolean;
   isCustom?: boolean;
   updatedAtMs?: number;
 }
@@ -693,6 +704,378 @@ export function deleteCustomMotionDiagram(id: string): TacticalMotionDiagramSpec
     localStorage.setItem(CUSTOM_MOTION_DIAGRAMS_STORAGE_KEY, JSON.stringify(next));
   } catch {}
   return next;
+}
+
+export interface SamplePeGamePrompt {
+  id: string;
+  gameName: string;
+  educationLevel: 'primary' | 'thcs' | 'thpt';
+  instructions: string;
+}
+
+export const SAMPLE_PE_GAME_PROMPTS: SamplePeGamePrompt[] = [
+  {
+    id: 'sample_relay_slalom_ball',
+    gameName: 'Dẫn bóng luồn cọc tiếp sức',
+    educationLevel: 'primary',
+    instructions:
+      'Chia lớp thành 2 đội đứng thành 2 hàng dọc sau vạch xuất phát. Cách vạch xuất phát 15 mét đặt 2 cọc chuẩn, trên mỗi làn đặt 4 chóp nón cách nhau 2 mét. Khi có tiếng còi, bạn số 1 dẫn bóng bằng chân luồn qua các chóp nón, vòng qua cọc chuẩn rồi dẫn bóng về trao cho bạn số 2. Đội nào hoàn thành trước và không làm đổ cọc là thắng cuộc.',
+  },
+  {
+    id: 'sample_cat_mouse_circle',
+    gameName: 'Trò chơi Mèo đuổi Chuột (Vòng tròn)',
+    educationLevel: 'primary',
+    instructions:
+      'Cả lớp nắm tay nhau đứng thành vòng tròn rộng trên sân trường, giơ tay cao tạo thành các cửa hang. Chọn 1 bạn đóng vai Mèo và 1 bạn đóng vai Chuột đứng đối diện nhau trong vòng tròn. Khi có hiệu lệnh còi, Chuột chạy luồn lách qua các cửa hang, Mèo chạy đuổi theo đúng đường Chuột đã chạy. Nếu Mèo chạm được vào Chuột trong 30 giây thì Mèo thắng, sau đó đổi vai chơi tiếp.',
+  },
+  {
+    id: 'sample_hurdle_relay',
+    gameName: 'Vượt chướng ngại vật tiếp sức 20m',
+    educationLevel: 'thcs',
+    instructions:
+      'Chia học sinh thành 2 đội thi đấu trên 2 làn đường chạy song song dài 20 mét, mỗi làn bố trí 3 rào thấp cao 30cm cách đều nhau 4 mét. Khi có lệnh xuất phát, học sinh chạy nhanh bật nhảy vượt qua cả 3 rào, chạm tay vào cọc đích rồi chạy dọc biên quay về vỗ tay cho đồng đội tiếp theo. Không xô đẩy, chạm rào phải dựng lại.',
+  },
+  {
+    id: 'sample_diamond_pass',
+    gameName: 'Chuyền bóng rổ di chuyển hình Kim Cương',
+    educationLevel: 'thpt',
+    instructions:
+      'Bố trí 4 trạm tạo thành hình kim cương cạnh 10 mét trên sân gỗ nhà thi đấu. Học sinh chia đều ở 4 góc: trạm 1 chuyền bóng rổ hai tay trước ngực sang trạm 2 rồi chạy nhanh theo hướng bóng di chuyển tới xếp sau hàng trạm 2; tiếp tục chuyền sang trạm 3, trạm 4 và về trạm 1 liên tục trong 3 phút.',
+  },
+];
+
+export const PRESET_GAME_GUIDES: Record<
+  string,
+  { gameAnalysis: TacticalGameAnalysis; narrationScript: string }
+> = {
+  preset_aerobic_ball_circuit: {
+    gameAnalysis: {
+      objective: 'Phát triển sức bền ưa khí, kỹ năng dẫn bóng bằng mu bàn chân và kiểm soát tốc độ chuyển hướng.',
+      preparation: 'Sân 30m x 45m, 9 trạm đánh số, 3 cổng rào, dãy 8 chóp luồn lách và bóng đá cho từng nhóm.',
+      rulesSummary: 'Học sinh dẫn bóng theo đúng thứ tự mũi tên từ trạm 1 qua các cổng, luồn chóp zíc-zắc và hoàn thành vòng kín liên tục.',
+      safetyNote: 'Giữ khoảng cách tối thiểu 3 mét giữa các bạn, không tranh cướp bóng cắt ngang làn chạy.',
+      stepCues: [
+        'Chuẩn bị: Xếp hàng tại trạm 1, mỗi học sinh cầm hoặc đặt sẵn 1 quả bóng dưới chân.',
+        'Giai đoạn 1: Nghe còi, dẫn bóng chéo qua các trạm 1–2–3–4 và luồn qua 3 cổng rào.',
+        'Giai đoạn 2: Tăng tốc dọc biên phải tới trạm 5, chuyển sang dãy 8 chóp nón luồn lách zíc-zắc.',
+        'Hoàn thành: Dẫn bóng về trạm xuất phát, giữ nhịp thở đều và tiếp tục lượt kế tiếp.',
+      ],
+    },
+    narrationScript:
+      'Xin chào các em! Hôm nay chúng ta tập bài Vận động liên hoàn có bóng trên sân 30 mét. Các em xếp hàng tại trạm 1, khi nghe tiếng còi, lần lượt dẫn bóng theo mũi tên vàng qua các trạm và cổng rào, sau đó chạy dọc biên xuống trạm 5 rồi dẫn bóng luồn zíc-zắc qua 8 chóp nón để quay về. Chú ý giữ khoảng cách an toàn 3 mét và kiểm soát bóng sát chân nhé. Chuẩn bị, bắt đầu!',
+  },
+  preset_relay_baton_grade5: {
+    gameAnalysis: {
+      objective: 'Rèn luyện sức nhanh, khả năng phối hợp trao nhận gậy tiếp sức và tinh thần đồng đội lớp 4–5.',
+      preparation: 'Kẻ vạch chuẩn bị cách vạch xuất phát 1,5 mét; đặt 2 cọc đích cách vạch xuất phát 15 mét cho 2 đội.',
+      rulesSummary: 'Nghe lệnh còi, bạn số 1 cầm gậy chạy nhanh vòng qua cọc đích rồi chạy về trao gậy cho bạn số 2. Đội xong trước thắng.',
+      safetyNote: 'Chạy đúng làn quy định, vòng qua cọc từ trái sang phải, không ném gậy khi trao cho bạn.',
+      stepCues: [
+        'Chuẩn bị: Chia 2 đội xanh và cam đứng hàng dọc sau vạch chuẩn bị, bạn số 1 cầm gậy tại vạch xuất phát.',
+        'Xuất phát: Nghe tiếng còi, hai bạn số 1 bứt tốc chạy thẳng 15 mét hướng tới cọc đích.',
+        'Vòng cọc & Quay về: Vòng nhanh qua cọc nón, chạy hết tốc độ quay lại vạch xuất phát.',
+        'Trao gậy: Trao gậy tận tay cho bạn số 2 rồi về cuối hàng; đội nào hoàn thành trước sẽ chiến thắng!',
+      ],
+    },
+    narrationScript:
+      'Mời hai đội vào vị trí cho trò chơi Trao gậy tiếp sức 15 mét! Các em đứng thành 2 hàng dọc sau vạch chuẩn bị, bạn số 1 cầm gậy đứng sát vạch xuất phát. Khi nghe tiếng còi của giáo viên, bạn số 1 chạy thật nhanh 15 mét, vòng qua cọc đích rồi quay về trao gậy tận tay cho bạn số 2, sau đó di chuyển xuống cuối hàng. Nhớ chạy đúng làn và không ném gậy nhé. Sẵn sàng, bắt đầu!',
+  },
+  preset_slalom_shuttle_speed: {
+    gameAnalysis: {
+      objective: 'Phát triển sức nhanh, phản xạ đổi hướng đột ngột và giữ thăng bằng động cho học sinh THCS/THPT.',
+      preparation: 'Sân 10m x 20m gồm 4 trạm góc và 6 chóp nón thẳng hàng ở trục giữa cách nhau 2 mét.',
+      rulesSummary: 'Xuất phát từ vạch XP, chạy con thoi qua trạm 1–2–3 rồi luồn zíc-zắc tốc độ qua 6 chóp lên trạm 4 và về đích.',
+      safetyNote: 'Hạ thấp trọng tâm khi đổi hướng ở các góc và chóp nón để tránh trượt ngã.',
+      stepCues: [
+        'Chuẩn bị: Đứng tư thế xuất phát cao tại vạch XP, mắt quan sát hướng chạy tới trạm 1.',
+        'Chạy con thoi: Bứt tốc qua trạm 1, đổi hướng dọc lên trạm 2 và cắt ngang sang trạm 3.',
+        'Luồn cọc zíc-zắc: Hạ thấp trọng tâm, đảo chân nhanh luồn qua dãy 6 chóp nón trục giữa.',
+        'Về đích: Chạm trạm 4, thả lỏng chạy nhẹ theo biên trái về điểm xuất phát để hồi phục.',
+      ],
+    },
+    narrationScript:
+      'Các em chú ý quan sát sơ đồ bài Chạy con thoi và luồn cọc tốc độ! Từ vạch xuất phát, khi có hiệu lệnh, các em chạy hết tốc lực sang trạm 1, lên trạm 2 rồi cắt ngang qua trạm 3. Tiếp theo hạ thấp trọng tâm luồn zíc-zắc thật nhanh qua 6 chóp nón ở giữa sân lên trạm 4 và chạy nhẹ về điểm xuất phát. Lưu ý giảm tốc nhẹ khi vào cua để đảm bảo an toàn. Sẵn sàng, xuất phát!',
+  },
+};
+
+export function getSpecGameGuide(spec: TacticalMotionDiagramSpec): {
+  gameAnalysis: TacticalGameAnalysis;
+  narrationScript: string;
+} {
+  if (spec.gameAnalysis && spec.narrationScript) {
+    return {
+      gameAnalysis: spec.gameAnalysis,
+      narrationScript: spec.narrationScript,
+    };
+  }
+  const presetGuide = PRESET_GAME_GUIDES[spec.id];
+  if (presetGuide) {
+    return {
+      gameAnalysis: spec.gameAnalysis || presetGuide.gameAnalysis,
+      narrationScript: spec.narrationScript || presetGuide.narrationScript,
+    };
+  }
+  const fallbackSteps = [
+    `Chuẩn bị: Tổ chức đội hình theo đúng các trạm và vạch quy định của ${spec.title}.`,
+    `Thực hiện: Khi có hiệu lệnh còi, học sinh di chuyển đúng hướng mũi tên trên sân.`,
+    `Phối hợp: Giữ đúng cự ly, tốc độ và thực hiện trọn vẹn kỹ thuật/luật chơi.`,
+    `Kết thúc: Hoàn thành lượt di chuyển, về vị trí tập hợp an toàn và cổ vũ đồng đội.`,
+  ];
+  return {
+    gameAnalysis: spec.gameAnalysis || {
+      objective: spec.subtitle || 'Rèn luyện thể lực, sự nhanh nhẹn và tinh thần phối hợp đồng đội.',
+      preparation: `Sân tập có bố trí ${spec.markers.length} trạm/dụng cụ và ${spec.routes.length} tuyến di chuyển rõ ràng.`,
+      rulesSummary: 'Học sinh thực hiện đúng thứ tự di chuyển theo mũi tên trên sơ đồ khi có hiệu lệnh còi.',
+      safetyNote: 'Khởi động kỹ khớp cổ chân, đầu gối; chạy đúng làn và giữ khoảng cách an toàn.',
+      stepCues: fallbackSteps,
+    },
+    narrationScript:
+      spec.narrationScript ||
+      `Xin chào các em! Mời các em quan sát sơ đồ bài tập ${spec.title}. Khi nghe tiếng còi, các em xuất phát và di chuyển theo đúng hướng mũi tên trên sân, giữ khoảng cách an toàn và cổ vũ đồng đội thật nhiệt tình nhé. Chuẩn bị, bắt đầu!`,
+  };
+}
+
+/**
+ * Deterministic smart fallback analyzer so teachers can generate an accurate animated
+ * game diagram + analysis + Vietnamese voiceover script even when AI is offline/busy.
+ */
+export function buildGameMotionDiagramFallback(params: {
+  gameName: string;
+  instructions: string;
+  educationLevel: 'primary' | 'thcs' | 'thpt';
+  aspectRatio: TacticalAspectRatio;
+}): TacticalMotionDiagramSpec {
+  const cleanName = params.gameName.trim() || 'Trò chơi vận động tiếp sức';
+  const rawInst = params.instructions.trim();
+  const lower = `${cleanName} ${rawInst}`.toLowerCase();
+
+  // Detect surface
+  let surface: TacticalFieldSurface = 'schoolyard';
+  if (/bóng đá|sân cỏ|dẫn bóng|sút cầu môn/.test(lower)) surface = 'turf_pro';
+  else if (/bóng rổ|bóng chuyền|nhà thi đấu|sân gỗ|kim cương/.test(lower)) surface = 'wood_court';
+  else if (/rào|điền kinh|đường chạy|chạy cự ly|bứt tốc/.test(lower)) surface = 'track_pro';
+
+  // Detect prop
+  let prop: TacticalPropKind = 'none';
+  if (/bóng đá|dẫn bóng bằng chân|sút bóng/.test(lower)) prop = 'soccer_ball';
+  else if (/bóng rổ|bóng chuyền|chuyền bóng|ném bóng/.test(lower)) prop = 'basketball';
+  else if (/gậy|tiếp sức/.test(lower)) prop = 'baton_blue';
+
+  // Extract distance if written (e.g., "15m", "20 mét")
+  const distMatch = lower.match(/(\d{1,2})\s*(?:m|mét)/);
+  const distanceLabel = distMatch ? `${distMatch[1]} m` : '15 m';
+
+  const levelText =
+    params.educationLevel === 'thpt'
+      ? 'Lớp 10–12'
+      : params.educationLevel === 'thcs'
+        ? 'Lớp 6–9'
+        : 'Lớp 1–5';
+
+  const isCircleGame = /vòng tròn|mèo đuổi chuột|kết bạn|đổi chỗ|chạy vòng tròn/.test(lower);
+  const isDiamondGame = /kim cương|4 góc|hình vuông|4 trạm/.test(lower);
+  const isHurdleGame = /vượt rào|chướng ngại vật|bật nhảy|nhảy ô|nhảy bao bố/.test(lower);
+  const isSlalomGame = /luồn cọc|zíc-zắc|zic zac|chóp nón/.test(lower);
+
+  let markers: TacticalMarker[] = [];
+  let measurements: TacticalMeasurement[] = [];
+  let routes: TacticalRoute[] = [];
+  let actors: TacticalActor[] = [];
+
+  if (isCircleGame) {
+    // Circular ring game layout (e.g., Mèo đuổi Chuột / Kết bạn)
+    const cx = 50;
+    const cy = 52;
+    const rx = params.aspectRatio === '9:16' ? 34 : 26;
+    const ry = params.aspectRatio === '9:16' ? 28 : 34;
+    const ringPts: TacticalPoint[] = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const x = Number((cx + Math.cos(a) * rx).toFixed(1));
+      const y = Number((cy + Math.sin(a) * ry).toFixed(1));
+      ringPts.push({ x, y });
+      markers.push({ id: `ring_${i}`, kind: 'station', x, y, label: String(i + 1) });
+    }
+    markers.push({ id: 'gv_c', kind: 'line_label', x: 50, y: 12, label: 'GV ĐIỀU KHIỂN' });
+    measurements = [{ id: 'm_dia', x1: cx - rx, y1: 90, x2: cx + rx, y2: 90, label: `Đường kính ${distanceLabel}` }];
+    routes = [
+      {
+        id: 'route_chase_outer',
+        name: 'Tuyến chạy đuổi vòng tròn',
+        color: '#f59e0b',
+        style: 'solid',
+        closed: true,
+        showArrows: true,
+        width: 3.5,
+        points: [
+          { x: cx + rx * 0.72, y: cy - ry * 0.35 },
+          { x: cx + rx * 1.08, y: cy + ry * 0.15 },
+          { x: cx + rx * 0.45, y: cy + ry * 0.85 },
+          { x: cx - rx * 0.55, y: cy + ry * 0.72 },
+          { x: cx - rx * 1.08, y: cy },
+          { x: cx - rx * 0.55, y: cy - ry * 0.78 },
+          { x: cx + rx * 0.35, y: cy - ry * 0.88 },
+        ],
+      },
+    ];
+    actors = [
+      { id: 'ac_1', label: 'A', routeId: 'route_chase_outer', color: '#0284c7', phaseOffset: 0.0, speedCyclesPerMin: 4.5, prop, showTrail: true },
+      { id: 'ac_2', label: 'B', routeId: 'route_chase_outer', color: '#ef4444', phaseOffset: 0.84, speedCyclesPerMin: 4.5, prop: 'none', showTrail: true },
+    ];
+  } else if (isDiamondGame) {
+    markers = [
+      { id: 'd_1', kind: 'station', x: 50, y: 16, label: '1' },
+      { id: 'd_2', kind: 'station', x: 82, y: 50, label: '2' },
+      { id: 'd_3', kind: 'station', x: 50, y: 84, label: '3' },
+      { id: 'd_4', kind: 'station', x: 18, y: 50, label: '4' },
+      { id: 'd_gv', kind: 'line_label', x: 16, y: 14, label: 'GV' },
+    ];
+    measurements = [
+      { id: 'md_1', x1: 50, y1: 16, x2: 82, y2: 50, label: distanceLabel },
+      { id: 'md_2', x1: 18, y1: 92, x2: 82, y2: 92, label: distanceLabel },
+    ];
+    routes = [
+      {
+        id: 'route_diamond',
+        name: 'Tuyến chuyền & di chuyển hình Kim cương',
+        color: '#38bdf8',
+        style: 'solid',
+        closed: true,
+        showArrows: true,
+        width: 3.5,
+        points: [
+          { x: 50, y: 16 },
+          { x: 82, y: 50 },
+          { x: 50, y: 84 },
+          { x: 18, y: 50 },
+        ],
+      },
+    ];
+    actors = [
+      { id: 'da_1', label: '1', routeId: 'route_diamond', color: '#0284c7', phaseOffset: 0.0, speedCyclesPerMin: 4.0, prop: prop === 'none' ? 'basketball' : prop, showTrail: true },
+      { id: 'da_2', label: '2', routeId: 'route_diamond', color: '#f59e0b', phaseOffset: 0.25, speedCyclesPerMin: 4.0, prop: 'none', showTrail: true },
+      { id: 'da_3', label: '3', routeId: 'route_diamond', color: '#10b981', phaseOffset: 0.5, speedCyclesPerMin: 4.0, prop: 'none', showTrail: true },
+      { id: 'da_4', label: '4', routeId: 'route_diamond', color: '#ef4444', phaseOffset: 0.75, speedCyclesPerMin: 4.0, prop: 'none', showTrail: true },
+    ];
+  } else {
+    // Default 2-team relay / slalom / hurdle game layout
+    markers = [
+      { id: 'lb_cb', kind: 'line_label', x: 14, y: 12, label: 'VẠCH CB' },
+      { id: 'lb_xp', kind: 'line_label', x: 24, y: 12, label: 'VẠCH XP' },
+      { id: 'lb_gv', kind: 'station', x: 54, y: 12, label: 'GV' },
+      { id: 'st_t1', kind: 'station', x: 16, y: 36, label: 'Đ1' },
+      { id: 'st_t2', kind: 'station', x: 16, y: 68, label: 'Đ2' },
+      { id: 'cone_e1', kind: 'cone', x: 86, y: 36 },
+      { id: 'cone_e2', kind: 'cone', x: 86, y: 68 },
+    ];
+    if (isHurdleGame) {
+      [40, 56, 72].forEach((gx, idx) => {
+        markers.push({ id: `g1_${idx}`, kind: 'gate', x: gx, y: 36, orientation: 'v' });
+        markers.push({ id: `g2_${idx}`, kind: 'gate', x: gx, y: 68, orientation: 'v' });
+      });
+    } else if (isSlalomGame) {
+      [38, 52, 66, 78].forEach((cx, idx) => {
+        markers.push({ id: `c1_${idx}`, kind: 'cone', x: cx, y: 36 });
+        markers.push({ id: `c2_${idx}`, kind: 'cone', x: cx, y: 68 });
+      });
+    }
+    measurements = [
+      { id: 'mr_1', x1: 24, y1: 88, x2: 86, y2: 88, label: distanceLabel },
+      { id: 'mr_2', x1: 93, y1: 36, x2: 93, y2: 68, label: '3 m' },
+    ];
+
+    const lane1Pts: TacticalPoint[] = isSlalomGame
+      ? [
+          { x: 24, y: 36 },
+          { x: 38, y: 29 },
+          { x: 52, y: 42 },
+          { x: 66, y: 29 },
+          { x: 78, y: 42 },
+          { x: 89, y: 36 },
+          { x: 86, y: 44 },
+          { x: 24, y: 44 },
+        ]
+      : [
+          { x: 24, y: 32 },
+          { x: 86, y: 32 },
+          { x: 90, y: 36 },
+          { x: 86, y: 41 },
+          { x: 24, y: 41 },
+          { x: 20, y: 36 },
+        ];
+    const lane2Pts: TacticalPoint[] = lane1Pts.map((p) => ({ x: p.x, y: Number((p.y + 32).toFixed(1)) }));
+
+    routes = [
+      {
+        id: 'route_team_a',
+        name: 'Làn thi đấu Đội 1 (Xanh)',
+        color: '#38bdf8',
+        style: 'solid',
+        closed: true,
+        showArrows: true,
+        width: 3.5,
+        points: lane1Pts,
+      },
+      {
+        id: 'route_team_b',
+        name: 'Làn thi đấu Đội 2 (Cam)',
+        color: '#f97316',
+        style: 'solid',
+        closed: true,
+        showArrows: true,
+        width: 3.5,
+        points: lane2Pts,
+      },
+    ];
+    actors = [
+      { id: 'fa_1', label: '1', routeId: 'route_team_a', color: '#0284c7', phaseOffset: 0.0, speedCyclesPerMin: 5.0, prop, showTrail: true },
+      { id: 'fa_2', label: '1', routeId: 'route_team_b', color: '#ea580c', phaseOffset: 0.05, speedCyclesPerMin: 4.8, prop: prop === 'baton_blue' ? 'baton_orange' : prop, showTrail: true },
+    ];
+  }
+
+  const stepCues = [
+    `Chuẩn bị: Tập hợp đội hình theo đúng vạch xuất phát và trạm sân của trò chơi ${cleanName}.`,
+    `Khởi chạy: Khi có tiếng còi, học sinh di chuyển theo mũi tên và vượt qua các điểm quy định.`,
+    `Luật chơi: Thực hiện đúng kỹ thuật, không phạm vạch và phối hợp nhịp nhàng cùng đồng đội.`,
+    `Kết thúc: Hoàn thành lượt chơi an toàn, cổ vũ đồng đội và tổng kết đội chiến thắng!`,
+  ];
+
+  const shortInst = rawInst ? rawInst.slice(0, 170) : `di chuyển đúng tuyến mũi tên trên sơ đồ cự ly ${distanceLabel}`;
+  const narrationScript = `Xin chào các em! Hôm nay chúng ta cùng chơi trò chơi ${cleanName}. Các em quan sát đội hình trên sân: ${shortInst}. Nhớ giữ khoảng cách an toàn, thực hiện đúng luật và cổ vũ đồng đội thật sôi nổi nhé. Chuẩn bị, bắt đầu!`;
+
+  return {
+    id: `game_ai_${Date.now()}`,
+    name: cleanName,
+    title: cleanName.toUpperCase(),
+    subtitle: `Trò chơi vận động GDTC (${levelText}) · Nhanh nhẹn & Đồng đội`,
+    surface,
+    aspectRatio: params.aspectRatio,
+    durationSec: 15,
+    intensityPct: 86,
+    intensityZone: 3,
+    brandLabel: 'PE SMARTPLAN 2.0',
+    markers,
+    measurements,
+    routes,
+    actors,
+    metrics: [
+      { id: 'gm1', value: '2–3 lượt', label: 'SỐ LƯỢT CHƠI' },
+      { id: 'gm2', value: distanceLabel, label: 'CỰ LY SÂN' },
+      { id: 'gm3', value: '1–2 phút', label: 'HỒI PHỤC' },
+      { id: 'gm4', value: levelText, label: 'ĐỐI TƯỢNG' },
+    ],
+    gameAnalysis: {
+      objective: `Phát triển tốc độ, sự khéo léo và tinh thần đoàn kết qua trò chơi "${cleanName}".`,
+      preparation: `Bố trí sân cự ly ${distanceLabel}, đầy đủ trạm, vạch chuẩn bị/xuất phát và dụng cụ cần thiết.`,
+      rulesSummary: rawInst || 'Nghe còi xuất phát, di chuyển đúng hướng mũi tên trên sơ đồ và phối hợp nhịp nhàng theo lượt.',
+      safetyNote: 'Chạy đúng làn quy định, không xô đẩy bạn, hạ thấp trọng tâm khi chuyển hướng.',
+      stepCues,
+    },
+    narrationScript,
+    showStepBanner: true,
+    isCustom: true,
+    updatedAtMs: Date.now(),
+  };
 }
 
 export function getCanvasResolution(aspectRatio: TacticalAspectRatio, preview = false): {
@@ -1325,6 +1708,50 @@ export function renderTacticalMotionFrame(
     drawActorProp(ctx, actor.prop, cx, cy, pos.angle, r);
   }
 
+  // 7.5. Optional Broadcast Live Step Subtitle Banner (bottom of pitch, synced with elapsedSec)
+  const guide = getSpecGameGuide(spec);
+  const stepCues = guide.gameAnalysis.stepCues;
+  if (spec.showStepBanner !== false && stepCues.length > 0) {
+    const dur = Math.max(6, Number(spec.durationSec) || 15);
+    const stepIdx = Math.min(stepCues.length - 1, Math.floor(((elapsedSec % dur) / dur) * stepCues.length));
+    const cueText = stepCues[stepIdx];
+    const bannerH = Math.round((spec.aspectRatio === '9:16' ? 30 : 32) * scale);
+    const bannerW = pitch.w - Math.round(16 * scale);
+    const bannerX = pitch.x + Math.round(8 * scale);
+    const bannerY = pitch.y + pitch.h - bannerH - Math.round(6 * scale);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 12, 8, 0.84)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.2 * scale;
+    drawRoundedRect(ctx, bannerX, bannerY, bannerW, bannerH, 8 * scale);
+    ctx.fill();
+    ctx.stroke();
+
+    // Step pill badge
+    const stepLabel = `BƯỚC ${stepIdx + 1}/${stepCues.length}`;
+    ctx.font = `900 ${Math.round((spec.aspectRatio === '9:16' ? 8.5 : 9.5) * scale)}px system-ui, sans-serif`;
+    const pillW = ctx.measureText(stepLabel).width + 12 * scale;
+    const pillH = bannerH - 10 * scale;
+    ctx.fillStyle = '#0ea5e9';
+    drawRoundedRect(ctx, bannerX + 6 * scale, bannerY + 5 * scale, pillW, pillH, 5 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#020617';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stepLabel, bannerX + 6 * scale + pillW / 2, bannerY + bannerH / 2 + 0.5 * scale);
+
+    // Step cue text
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `700 ${Math.round((spec.aspectRatio === '9:16' ? 9.5 : 11.5) * scale)}px system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const textX = bannerX + 12 * scale + pillW;
+    const maxTextW = bannerW - pillW - 20 * scale;
+    ctx.fillText(cueText, textX, bannerY + bannerH / 2 + 0.5 * scale, maxTextW);
+    ctx.restore();
+  }
+
   // 8. Bottom 4-Card Coaching Metrics HUD
   const footerY = height - pitch.bottomHudH + Math.round(4 * scale);
   const footerH = pitch.bottomHudH - Math.round(14 * scale);
@@ -1373,9 +1800,10 @@ export interface RenderedTacticalVideo {
 export async function renderTacticalMotionVideoBlob(
   spec: TacticalMotionDiagramSpec,
   options?: {
-    audioMode?: 'pulse' | 'custom' | 'none';
+    audioMode?: 'ai_voice' | 'pulse' | 'custom' | 'none';
     customAudioBase64?: string;
     customAudioMimeType?: string;
+    mixSportsBed?: boolean;
     onProgress?: (pct: number) => void;
   }
 ): Promise<RenderedTacticalVideo> {
@@ -1390,10 +1818,11 @@ export async function renderTacticalMotionVideoBlob(
   const fps = 30;
   const canvasStream = canvas.captureStream(fps);
 
-  // Optional Audio Track (Custom Teacher Voice/Music OR Built-in Clean Sports Tempo Pulse)
+  // Optional Audio Track (AI Teacher Guidance Voice / Custom Teacher Voice / Sports Tempo Pulse + Whistle)
   let audioCtx: AudioContext | null = null;
   let audioCleanup: (() => void) | null = null;
   const audioMode = options?.audioMode ?? 'pulse';
+  const mixSportsBed = Boolean(options?.mixSportsBed);
 
   try {
     const AudioCtor =
@@ -1401,31 +1830,14 @@ export async function renderTacticalMotionVideoBlob(
     if (AudioCtor && audioMode !== 'none') {
       audioCtx = new AudioCtor();
       const dest = audioCtx.createMediaStreamDestination();
+      const cleanups: Array<() => void> = [];
 
-      if (audioMode === 'custom' && options?.customAudioBase64) {
-        const binary = atob(options.customAudioBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const decoded = await audioCtx.decodeAudioData(bytes.buffer.slice(0));
-        const source = audioCtx.createBufferSource();
-        source.buffer = decoded;
-        source.loop = true;
-        const gain = audioCtx.createGain();
-        gain.gain.value = 0.95;
-        source.connect(gain);
-        gain.connect(dest);
-        source.start(0);
-        audioCleanup = () => {
-          try {
-            source.stop();
-          } catch {}
-        };
-      } else if (audioMode === 'pulse') {
-        // Subtle motivational sports tempo pulse (116 BPM)
+      const scheduleSportsPulse = (volume: number, includeWhistle: boolean) => {
+        if (!audioCtx) return;
         const bpm = 116;
         const beatSec = 60 / bpm;
         const master = audioCtx.createGain();
-        master.gain.value = 0.22;
+        master.gain.value = volume;
         master.connect(dest);
 
         const totalBeats = Math.ceil(durationSec / beatSec) + 2;
@@ -1445,8 +1857,61 @@ export async function renderTacticalMotionVideoBlob(
           osc.start(t);
           osc.stop(t + 0.2);
         }
+
+        if (includeWhistle) {
+          // Crisp short PE referee whistle cue at 0.12s
+          const wStart = now + 0.08;
+          const wOsc = audioCtx.createOscillator();
+          const wLfo = audioCtx.createOscillator();
+          const wLfoGain = audioCtx.createGain();
+          const wGain = audioCtx.createGain();
+          wOsc.type = 'sine';
+          wOsc.frequency.setValueAtTime(2850, wStart);
+          wLfo.frequency.setValueAtTime(36, wStart);
+          wLfoGain.gain.setValueAtTime(110, wStart);
+          wLfo.connect(wLfoGain);
+          wLfoGain.connect(wOsc.frequency);
+          wGain.gain.setValueAtTime(0.001, wStart);
+          wGain.gain.linearRampToValueAtTime(0.14, wStart + 0.03);
+          wGain.gain.setValueAtTime(0.14, wStart + 0.22);
+          wGain.gain.exponentialRampToValueAtTime(0.001, wStart + 0.3);
+          wOsc.connect(wGain);
+          wGain.connect(dest);
+          wOsc.start(wStart);
+          wLfo.start(wStart);
+          wOsc.stop(wStart + 0.32);
+          wLfo.stop(wStart + 0.32);
+        }
+      };
+
+      if ((audioMode === 'ai_voice' || audioMode === 'custom') && options?.customAudioBase64) {
+        const binary = atob(options.customAudioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const decoded = await audioCtx.decodeAudioData(bytes.buffer.slice(0));
+        const source = audioCtx.createBufferSource();
+        source.buffer = decoded;
+        source.loop = audioMode === 'custom' && decoded.duration < durationSec * 0.65;
+        const gain = audioCtx.createGain();
+        gain.gain.value = 1.0;
+        source.connect(gain);
+        gain.connect(dest);
+        source.start(audioCtx.currentTime + (mixSportsBed ? 0.35 : 0.05));
+        cleanups.push(() => {
+          try {
+            source.stop();
+          } catch {}
+        });
+        if (mixSportsBed) {
+          scheduleSportsPulse(0.09, true);
+        }
+      } else if (audioMode === 'pulse') {
+        scheduleSportsPulse(0.22, true);
       }
 
+      audioCleanup = () => {
+        cleanups.forEach((fn) => fn());
+      };
       dest.stream.getAudioTracks().forEach((tr) => canvasStream.addTrack(tr));
     }
   } catch {

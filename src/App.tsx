@@ -5667,6 +5667,7 @@ export default function App() {
             authUser={authUser}
             authToken={authToken}
             currentWeek={week}
+            libraryImages={images}
             showToast={showToast}
             initialTab={adminMarketingInitialTab}
             onPendingCountChange={setPendingMarketingApprovalCount}

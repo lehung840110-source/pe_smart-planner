@@ -9,6 +9,8 @@ export type PosterLayoutStyleId =
   | 'positive_energy'
   | 'warm_quote_card'
   | 'ai_edu_modern'
+  | 'sports_impact'
+  | 'editorial_poster'
   | 'app_showcase';
 
 export type PosterThemeId =
@@ -62,36 +64,50 @@ export const POSTER_LAYOUT_STYLE_META: Record<
   }
 > = {
   story_editorial: {
-    label: 'Ảnh Kể Chuyện Sân Tập',
-    shortDesc: 'Ảnh tràn khung nắng vàng, chữ tạp chí cảm xúc — không dính giao diện app',
+    label: 'Bìa Tạp Chí Điện Ảnh',
+    shortDesc: 'Minh họa tràn khung cao cấp, chữ tạp chí có thanh nhấn & hộp điểm sáng kính mờ',
     defaultTheme: 'golden_sunlight',
     defaultMotif: 'sunny_playground',
     isAppStyle: false,
   },
   positive_energy: {
-    label: 'Năng Lượng · Cùng Học Cùng Chơi',
-    shortDesc: 'Nền sáng rực rỡ, khung ảnh thầy trò vui vẻ đầy năng lượng tích cực',
+    label: 'Chia Đôi Nghệ Thuật Sáng',
+    shortDesc: 'Bố cục sáng hiện đại, khung tranh nổi bật kèm thẻ điểm nhấn đánh số 01–03',
     defaultTheme: 'energy_orange',
     defaultMotif: 'play_together',
     isAppStyle: false,
   },
-  warm_quote_card: {
-    label: 'Tâm Sự Nghề · Đồng Cảm',
-    shortDesc: 'Thẻ trích dẫn ấm áp hoàng hôn, sẻ chia vất vả nghề giáo viên',
-    defaultTheme: 'warm_twilight',
-    defaultMotif: 'evening_desk',
-    isAppStyle: false,
-  },
   ai_edu_modern: {
-    label: 'Giải Pháp AI Dạy Học',
-    shortDesc: 'Phong cách giáo dục hiện đại, ảnh lớp học kèm 3 mẹo ứng dụng AI thực tế',
+    label: 'Infographic So Sánh & Giá Trị',
+    shortDesc: 'Thiết kế sáng tạo cho bài phân tích chi phí, giải pháp AI & 3 điểm đắt giá',
     defaultTheme: 'tech_indigo',
     defaultMotif: 'ai_classroom',
     isAppStyle: false,
   },
+  sports_impact: {
+    label: 'Thể Thao Bùng Nổ (Nike/ESPN)',
+    shortDesc: 'Đường cắt năng lượng chéo kịch tính, tiêu đề cực lớn đậm chất thể thao chuyên nghiệp',
+    defaultTheme: 'energy_orange',
+    defaultMotif: 'play_together',
+    isAppStyle: false,
+  },
+  editorial_poster: {
+    label: 'Poster Triển Lãm Nghệ Thuật',
+    shortDesc: 'Khung tranh nghệ thuật chuẩn phòng tranh châu Âu, chữ tối giản đẳng cấp',
+    defaultTheme: 'campus_emerald',
+    defaultMotif: 'sunny_playground',
+    isAppStyle: false,
+  },
+  warm_quote_card: {
+    label: 'Thẻ Trích Dẫn Cảm Xúc',
+    shortDesc: 'Nền ảnh mờ chiều sâu nghệ thuật, thẻ trích dẫn giấy ngà sang trọng chạm cảm xúc',
+    defaultTheme: 'warm_twilight',
+    defaultMotif: 'evening_desk',
+    isAppStyle: false,
+  },
   app_showcase: {
-    label: 'Giao Diện & Mẹo Dùng App',
-    shortDesc: 'Chỉ dùng khi giới thiệu PE SmartPlan 2.0, mẹo truy cập & tặng mẫu giáo án',
+    label: 'Giao Diện App (Cũ)',
+    shortDesc: 'Mẫu cũ hiển thị bảng giao diện phần mềm',
     defaultTheme: 'athletic_navy',
     defaultMotif: 'lesson_table',
     isAppStyle: true,
@@ -402,14 +418,14 @@ function drawCoverImage(
 }
 
 function getFallbackSceneForStyle(style: PosterLayoutStyleId): PosterSceneMotifId {
-  if (style === 'positive_energy') return 'play_together';
+  if (style === 'positive_energy' || style === 'sports_impact') return 'play_together';
   if (style === 'warm_quote_card') return 'evening_desk';
   if (style === 'ai_edu_modern') return 'ai_classroom';
   return 'sunny_playground';
 }
 
 // ============================================================================
-// STYLE 1: STORY EDITORIAL — Full-bleed sunlit photo + warm magazine typography
+// STYLE 1: MAGAZINE COVER CINEMATIC — Full-bleed artwork + luxury magazine masthead + glass takeaways
 // ============================================================================
 function renderStoryEditorialPoster(
   ctx: CanvasRenderingContext2D,
@@ -422,66 +438,74 @@ function renderStoryEditorialPoster(
   const { w, h } = dims;
   const isLandscape = config.aspectRatio === '16:9';
   const isSquare = config.aspectRatio === '1:1';
-  const pad = isLandscape ? 54 : 62;
+  const pad = isLandscape ? 52 : 58;
 
-  // Full-bleed sunlit scene background
   if (photo) {
     drawCoverImage(ctx, photo, 0, 0, w, h, isLandscape ? Math.max(0.24, focalY - 0.08) : focalY);
   } else {
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, theme.bgStart);
+    grad.addColorStop(0.5, theme.bgMid);
     grad.addColorStop(1, theme.bgEnd);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
 
-  // Subtle top vignette for kicker legibility (keeps middle sky/faces completely clear)
+  // Editorial top masthead gradient
   const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.24);
-  topGrad.addColorStop(0, `rgba(${theme.scrimRgb}, 0.56)`);
+  topGrad.addColorStop(0, `rgba(${theme.scrimRgb}, 0.72)`);
   topGrad.addColorStop(1, `rgba(${theme.scrimRgb}, 0)`);
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, w, h * 0.26);
+  ctx.fillRect(0, 0, w, h * 0.25);
 
   if (isLandscape) {
-    // Left cinematic editorial scrim leaving right side of photo sunlit and vivid
-    const sideGrad = ctx.createLinearGradient(0, 0, w * 0.72, 0);
-    sideGrad.addColorStop(0, `rgba(${theme.scrimRgb}, 0.88)`);
-    sideGrad.addColorStop(0.62, `rgba(${theme.scrimRgb}, 0.68)`);
+    const sideGrad = ctx.createLinearGradient(0, 0, w * 0.76, 0);
+    sideGrad.addColorStop(0, `rgba(${theme.scrimRgb}, 0.92)`);
+    sideGrad.addColorStop(0.58, `rgba(${theme.scrimRgb}, 0.74)`);
     sideGrad.addColorStop(1, `rgba(${theme.scrimRgb}, 0)`);
     ctx.fillStyle = sideGrad;
     ctx.fillRect(0, 0, w, h);
   } else {
-    // Bottom cinematic gradient scrim (top 48% remains bright, natural, sunny!)
-    const botGrad = ctx.createLinearGradient(0, h * 0.42, 0, h);
+    const botGrad = ctx.createLinearGradient(0, h * 0.34, 0, h);
     botGrad.addColorStop(0, `rgba(${theme.scrimRgb}, 0)`);
-    botGrad.addColorStop(0.32, `rgba(${theme.scrimRgb}, 0.48)`);
-    botGrad.addColorStop(0.68, `rgba(${theme.scrimRgb}, 0.84)`);
-    botGrad.addColorStop(1, `rgba(${theme.scrimRgb}, 0.95)`);
+    botGrad.addColorStop(0.28, `rgba(${theme.scrimRgb}, 0.44)`);
+    botGrad.addColorStop(0.62, `rgba(${theme.scrimRgb}, 0.86)`);
+    botGrad.addColorStop(1, `rgba(${theme.scrimRgb}, 0.96)`);
     ctx.fillStyle = botGrad;
-    ctx.fillRect(0, h * 0.40, w, h * 0.60);
+    ctx.fillRect(0, h * 0.34, w, h * 0.66);
   }
 
-  // Refined editorial hairline inner frame
+  // Subtle architectural gallery frame + corner accents
   ctx.save();
-  drawRoundedRect(ctx, 26, 26, w - 52, h - 52, 20);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+  drawRoundedRect(ctx, 24, 24, w - 48, h - 48, 22);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
 
-  // Top quiet editorial kicker (no app box, no sales banner)
+  // Top editorial badge pill + masthead right label
   const kickerText = (config.badge || 'CHUYỆN NGHỀ GIÁO VIÊN GDTC').toUpperCase();
-  ctx.font = `800 ${isLandscape ? 15 : 17}px ${FONT_STACK}`;
-  ctx.fillStyle = '#FDE68A';
+  ctx.font = `800 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  const pillW = Math.min(w * 0.64, ctx.measureText(kickerText).width + 34);
+  const pillH = isLandscape ? 32 : 36;
+  drawRoundedRect(ctx, pad, pad - 6, pillW, pillH, 10);
+  ctx.fillStyle = theme.accent === '#EA580C' || theme.accent === '#2563EB' || theme.accent === '#059669' ? theme.accent : '#F59E0B';
+  ctx.fill();
+  ctx.fillStyle = theme.accent === '#FBBF24' || theme.accent === '#FACC15' || theme.accent === '#F59E0B' ? '#111827' : '#FFFFFF';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(kickerText, pad, pad - 4);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(kickerText, pad + 16, pad - 6 + pillH / 2 + 1, pillW - 30);
 
-  // Thin warm rule under top kicker
-  ctx.fillStyle = 'rgba(253, 230, 138, 0.75)';
-  ctx.fillRect(pad, pad + (isLandscape ? 22 : 26), 68, 3);
+  // Subtle edition tag on top right
+  ctx.font = `700 ${isLandscape ? 13 : 14}px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText((config.brandName || 'GDTC SÁNG TẠO').toUpperCase(), w - pad, pad - 6 + pillH / 2 + 1);
 
-  const textW = isLandscape ? w * 0.50 : w - pad * 2;
+  const textW = isLandscape ? w * 0.52 : w - pad * 2;
+  const highlights = (config.highlights || []).filter((s) => s.trim()).slice(0, isLandscape ? 2 : isSquare ? 2 : 3);
+
   const headSize = isLandscape
     ? config.headline.length > 42
       ? 38
@@ -497,59 +521,85 @@ function renderStoryEditorialPoster(
   ctx.font = `900 ${headSize}px ${FONT_STACK}`;
   const headLines = wrapTextLines(ctx, config.headline, textW, 3);
 
-  const subSize = isLandscape ? 20 : isSquare ? 22 : 24;
+  const subSize = isLandscape ? 19 : isSquare ? 21 : 22;
   ctx.font = `500 ${subSize}px ${FONT_STACK}`;
-  const subLines = wrapTextLines(ctx, config.subheadline, textW, 3);
+  const subLines = wrapTextLines(ctx, config.subheadline, textW, 2);
 
-  const headBlockH = headLines.length * headSize * 1.18;
-  const subBlockH = subLines.length * subSize * 1.44;
+  const headBlockH = headLines.length * headSize * 1.16;
+  const subBlockH = subLines.length * subSize * 1.4;
+  const chipsBlockH = highlights.length > 0 ? highlights.length * 42 + 16 : 0;
   const footerLineH = 44;
-  const totalBottomH = headBlockH + 22 + subBlockH + 28 + footerLineH;
+  const totalBottomH = headBlockH + 20 + subBlockH + chipsBlockH + 22 + footerLineH;
 
-  let cursorY = isLandscape ? Math.max(pad + 64, (h - totalBottomH) * 0.54) : h - pad - totalBottomH;
+  let cursorY = isLandscape ? Math.max(pad + 60, (h - totalBottomH) * 0.54) : h - pad - totalBottomH;
 
-  // Headline with subtle depth shadow
+  // Bold magazine headline with warm glow shadow
   ctx.save();
   ctx.font = `900 ${headSize}px ${FONT_STACK}`;
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 16;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 18;
   ctx.shadowOffsetY = 4;
   headLines.forEach((line) => {
     ctx.fillText(line, pad, cursorY);
-    cursorY += headSize * 1.18;
+    cursorY += headSize * 1.16;
   });
   ctx.restore();
 
-  // Warm sunlight accent bar
-  drawRoundedRect(ctx, pad, cursorY + 4, 96, 5, 3);
+  // Accent bar
+  drawRoundedRect(ctx, pad, cursorY + 4, 108, 6, 3);
   ctx.fillStyle = '#FBBF24';
   ctx.fill();
-  cursorY += 24;
+  cursorY += 22;
 
-  // Subheadline / Emotional quote
+  // Subheadline
   ctx.font = `500 ${subSize}px ${FONT_STACK}`;
   ctx.fillStyle = 'rgba(255, 251, 235, 0.94)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   subLines.forEach((line) => {
     ctx.fillText(line, pad, cursorY);
-    cursorY += subSize * 1.44;
+    cursorY += subSize * 1.4;
   });
 
-  // Bottom warm community closing line (clean hairline divider + human message)
-  const footY = h - pad - 24;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+  // Frosted glass takeaway strips
+  if (highlights.length > 0) {
+    cursorY += 14;
+    highlights.forEach((item, idx) => {
+      if (cursorY + 38 > h - pad - 48) return;
+      drawRoundedRect(ctx, pad, cursorY, textW, 36, 10);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.font = `900 13px ${FONT_STACK}`;
+      ctx.fillStyle = '#FDE047';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`0${idx + 1}`, pad + 14, cursorY + 18);
+
+      ctx.font = `600 ${isLandscape ? 14 : 16}px ${FONT_STACK}`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(item, pad + 44, cursorY + 18, textW - 58);
+      cursorY += 42;
+    });
+  }
+
+  // Bottom closing signature
+  const footY = h - pad - 18;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(pad, footY - 18);
   ctx.lineTo(pad + textW, footY - 18);
   ctx.stroke();
 
-  const closingText = config.cta?.trim() || 'Cộng đồng Giáo viên GDTC · Chia sẻ kỷ niệm nghề ở bình luận nhé!';
-  ctx.font = `700 ${isLandscape ? 16 : 18}px ${FONT_STACK}`;
+  const closingText = config.cta?.trim() || 'Cộng đồng Giáo viên GDTC · Chia sẻ cùng đồng nghiệp nhé!';
+  ctx.font = `700 ${isLandscape ? 15 : 17}px ${FONT_STACK}`;
   ctx.fillStyle = '#FDE68A';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -1890,6 +1940,439 @@ function renderAppShowcasePoster(
   ctx.fillText(websiteLabel, dims.w - padX - domPillW / 2 - 12, footerY + footerH / 2 + 1);
 }
 
+// ============================================================================
+// STYLE 5: SPORTS IMPACT — High-energy Nike/ESPN kinetic editorial poster
+// ============================================================================
+function renderSportsImpactPoster(
+  ctx: CanvasRenderingContext2D,
+  dims: { w: number; h: number },
+  config: MarketingPosterConfig,
+  theme: (typeof POSTER_THEME_META)[PosterThemeId],
+  photo: HTMLImageElement | null,
+  focalY: number
+) {
+  const { w, h } = dims;
+  const isLandscape = config.aspectRatio === '16:9';
+  const isSquare = config.aspectRatio === '1:1';
+  const pad = isLandscape ? 50 : 56;
+
+  // Deep kinetic sports backdrop
+  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+  bgGrad.addColorStop(0, '#070B14');
+  bgGrad.addColorStop(0.55, theme.bgStart);
+  bgGrad.addColorStop(1, '#050810');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Full-bleed artwork with dramatic spotlight mask
+  if (photo) {
+    ctx.save();
+    drawCoverImage(ctx, photo, 0, 0, w, h, focalY);
+    ctx.restore();
+  }
+
+  // Kinetic diagonal overlay panel for hyper-crisp legibility
+  const electricAccent =
+    theme.accent === '#EA580C'
+      ? '#FB923C'
+      : theme.accent === '#059669'
+        ? '#34D399'
+        : theme.accent === '#2563EB'
+          ? '#38BDF8'
+          : '#FACC15';
+
+  if (isLandscape) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w * 0.62, 0);
+    ctx.lineTo(w * 0.50, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    const panelGrad = ctx.createLinearGradient(0, 0, w * 0.62, h);
+    panelGrad.addColorStop(0, 'rgba(7, 11, 20, 0.94)');
+    panelGrad.addColorStop(1, 'rgba(15, 23, 42, 0.86)');
+    ctx.fillStyle = panelGrad;
+    ctx.fill();
+
+    // Electric diagonal kinetic slash
+    ctx.strokeStyle = electricAccent;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.62, 0);
+    ctx.lineTo(w * 0.50, h);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    const scrim = ctx.createLinearGradient(0, h * 0.32, 0, h);
+    scrim.addColorStop(0, 'rgba(7, 11, 20, 0)');
+    scrim.addColorStop(0.32, 'rgba(7, 11, 20, 0.62)');
+    scrim.addColorStop(0.64, 'rgba(7, 11, 20, 0.92)');
+    scrim.addColorStop(1, 'rgba(7, 11, 20, 0.98)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, h * 0.30, w, h * 0.70);
+
+    // Subtle slanted top & bottom athletic speed bars
+    ctx.save();
+    ctx.fillStyle = electricAccent;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w * 0.42, 0);
+    ctx.lineTo(w * 0.37, 14);
+    ctx.lineTo(0, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const textW = isLandscape ? w * 0.46 : w - pad * 2;
+  const badgeText = (config.badge || 'NĂNG LƯỢNG THỂ THAO · GDTC').toUpperCase();
+
+  // Slanted athletic tag
+  ctx.font = `900 ${isLandscape ? 14 : 15}px ${FONT_STACK}`;
+  const tagW = Math.min(textW, ctx.measureText(badgeText).width + 36);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pad + 8, pad);
+  ctx.lineTo(pad + tagW + 8, pad);
+  ctx.lineTo(pad + tagW, pad + 34);
+  ctx.lineTo(pad, pad + 34);
+  ctx.closePath();
+  ctx.fillStyle = electricAccent;
+  ctx.fill();
+  ctx.fillStyle = '#0F172A';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badgeText, pad + 18, pad + 18, tagW - 22);
+  ctx.restore();
+
+  const highlights = (config.highlights || []).filter((s) => s.trim()).slice(0, isLandscape ? 2 : 3);
+  const headSize = isLandscape
+    ? config.headline.length > 38
+      ? 40
+      : 48
+    : isSquare
+      ? config.headline.length > 38
+        ? 46
+        : 54
+      : config.headline.length > 38
+        ? 50
+        : 58;
+  ctx.font = `900 ${headSize}px ${FONT_STACK}`;
+  const headLines = wrapTextLines(ctx, config.headline.toUpperCase(), textW, 3);
+
+  const subSize = isLandscape ? 18 : 21;
+  ctx.font = `500 ${subSize}px ${FONT_STACK}`;
+  const subLines = wrapTextLines(ctx, config.subheadline, textW, 2);
+
+  const totalH =
+    headLines.length * headSize * 1.12 +
+    24 +
+    subLines.length * subSize * 1.38 +
+    (highlights.length > 0 ? highlights.length * 46 + 18 : 0) +
+    64;
+
+  let y = isLandscape ? Math.max(pad + 58, (h - totalH) * 0.56) : h - pad - totalH;
+
+  // Giant bold uppercase sports headline
+  ctx.save();
+  ctx.font = `900 ${headSize}px ${FONT_STACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 14;
+  headLines.forEach((line, i) => {
+    ctx.fillStyle = i === headLines.length - 1 && headLines.length > 1 ? electricAccent : '#FFFFFF';
+    ctx.fillText(line, pad, y);
+    y += headSize * 1.12;
+  });
+  ctx.restore();
+
+  // Kinetic triple speed ticks
+  ctx.fillStyle = electricAccent;
+  ctx.fillRect(pad, y + 6, 86, 6);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fillRect(pad + 96, y + 6, 26, 6);
+  ctx.fillRect(pad + 130, y + 6, 12, 6);
+  y += 24;
+
+  ctx.font = `500 ${subSize}px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.94)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  subLines.forEach((line) => {
+    ctx.fillText(line, pad, y);
+    y += subSize * 1.38;
+  });
+
+  if (highlights.length > 0) {
+    y += 14;
+    highlights.forEach((item, idx) => {
+      if (y + 42 > h - pad - 60) return;
+      drawRoundedRect(ctx, pad, y, textW, 40, 10);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.fill();
+      ctx.fillStyle = electricAccent;
+      ctx.fillRect(pad, y + 6, 5, 28);
+
+      ctx.font = `900 14px ${FONT_STACK}`;
+      ctx.fillStyle = electricAccent;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`0${idx + 1}`, pad + 18, y + 20);
+
+      ctx.font = `700 ${isLandscape ? 15 : 17}px ${FONT_STACK}`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(item, pad + 48, y + 20, textW - 60);
+      y += 46;
+    });
+  }
+
+  // Heroic bottom CTA strip
+  const ctaY = h - pad - 50;
+  drawRoundedRect(ctx, pad, ctaY, textW, 48, 12);
+  ctx.fillStyle = electricAccent;
+  ctx.fill();
+  ctx.font = `900 ${isLandscape ? 15 : 17}px ${FONT_STACK}`;
+  ctx.fillStyle = '#0F172A';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    (config.cta || 'BỨT PHÁ NĂNG LƯỢNG · TRUYỀN LỬA ĐAM MÊ VẬN ĐỘNG').toUpperCase(),
+    pad + textW / 2,
+    ctaY + 25,
+    textW - 28
+  );
+}
+
+// ============================================================================
+// STYLE 6: EDITORIAL GALLERY POSTER — Swiss museum print mat + centered fine art
+// ============================================================================
+function renderEditorialPoster(
+  ctx: CanvasRenderingContext2D,
+  dims: { w: number; h: number },
+  config: MarketingPosterConfig,
+  theme: (typeof POSTER_THEME_META)[PosterThemeId],
+  photo: HTMLImageElement | null,
+  focalY: number
+) {
+  const { w, h } = dims;
+  const isLandscape = config.aspectRatio === '16:9';
+  const isSquare = config.aspectRatio === '1:1';
+  const pad = isLandscape ? 44 : 52;
+
+  // Warm fine-art paper mat canvas
+  const matBg =
+    theme.lightCanvas === '#F8FAFC'
+      ? '#F6F4EE'
+      : theme.lightCanvas === '#F1F5F9'
+        ? '#F4F1EA'
+        : theme.lightCanvas;
+  ctx.fillStyle = matBg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Refined double museum border
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, 20, w - 40, h - 40);
+
+  const inkDark = theme.inkDark || '#18181B';
+  const inkMuted = theme.inkMuted || '#52525B';
+  const accent =
+    theme.accent === '#FACC15' || theme.accent === '#FBBF24' ? '#B45309' : theme.accent;
+
+  // Top Swiss metadata header bar
+  ctx.font = `800 14px ${FONT_STACK}`;
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText((config.badge || 'GÓC NHÌN GIÁO DỤC THỂ CHẤT').toUpperCase(), pad, pad + 8, w * 0.56);
+
+  ctx.font = `700 13px ${FONT_STACK}`;
+  ctx.fillStyle = inkMuted;
+  ctx.textAlign = 'right';
+  ctx.fillText((config.brandName || 'BỘ SƯU TẬP SÁNG TẠO').toUpperCase(), w - pad, pad + 8);
+
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(pad, pad + 26);
+  ctx.lineTo(w - pad, pad + 26);
+  ctx.stroke();
+
+  const highlights = (config.highlights || []).filter((s) => s.trim()).slice(0, isLandscape ? 3 : 2);
+
+  if (isLandscape) {
+    const artW = Math.round((w - pad * 2) * 0.48);
+    const artY = pad + 44;
+    const artH = h - artY - pad;
+
+    // Gallery-framed artwork on left
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.16)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(pad, artY, artW, artH);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    ctx.beginPath();
+    ctx.rect(pad + 12, artY + 12, artW - 24, artH - 24);
+    ctx.clip();
+    if (photo) {
+      drawCoverImage(ctx, photo, pad + 12, artY + 12, artW - 24, artH - 24, focalY);
+    }
+    ctx.restore();
+
+    // Right Swiss editorial typography
+    const colX = pad + artW + 36;
+    const colW = w - colX - pad;
+    let y = artY + 10;
+    const headSize = config.headline.length > 42 ? 36 : 42;
+    ctx.font = `900 ${headSize}px ${FONT_STACK}`;
+    ctx.fillStyle = inkDark;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const headLines = wrapTextLines(ctx, config.headline, colW, 3);
+    headLines.forEach((line) => {
+      ctx.fillText(line, colX, y);
+      y += headSize * 1.16;
+    });
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(colX, y + 8, 72, 4);
+    y += 28;
+
+    ctx.font = `500 18px ${FONT_STACK}`;
+    ctx.fillStyle = inkMuted;
+    const subLines = wrapTextLines(ctx, config.subheadline, colW, 3);
+    subLines.forEach((line) => {
+      ctx.fillText(line, colX, y);
+      y += 27;
+    });
+
+    y += 16;
+    highlights.forEach((item, idx) => {
+      if (y + 38 > h - pad - 54) return;
+      ctx.font = `900 14px ${FONT_STACK}`;
+      ctx.fillStyle = accent;
+      ctx.fillText(`0${idx + 1}`, colX, y + 4);
+      ctx.font = `600 15px ${FONT_STACK}`;
+      ctx.fillStyle = inkDark;
+      ctx.fillText(item, colX + 32, y + 4, colW - 34);
+      y += 34;
+    });
+
+    // Crisp bottom signature line
+    const footY = h - pad - 14;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+    ctx.beginPath();
+    ctx.moveTo(colX, footY - 18);
+    ctx.lineTo(w - pad, footY - 18);
+    ctx.stroke();
+    ctx.font = `800 14px ${FONT_STACK}`;
+    ctx.fillStyle = accent;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      (config.cta || 'Gửi tặng quý thầy cô luôn tận tâm trên sân tập').toUpperCase(),
+      colX,
+      footY,
+      colW
+    );
+    return;
+  }
+
+  // 4:5 & 1:1 Gallery Print Poster
+  const contentW = w - pad * 2;
+  const artY = pad + 44;
+  const artH = isSquare ? Math.round(h * 0.50) : Math.round(h * 0.52);
+
+  // Framed art print with museum white mat
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.16)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, artY, contentW, artH);
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  ctx.beginPath();
+  ctx.rect(pad + 14, artY + 14, contentW - 28, artH - 28);
+  ctx.clip();
+  if (photo) {
+    drawCoverImage(ctx, photo, pad + 14, artY + 14, contentW - 28, artH - 28, focalY);
+  }
+  ctx.restore();
+
+  // Headline + subheadline below artwork
+  let y = artY + artH + (isSquare ? 28 : 34);
+  const headSize = isSquare
+    ? config.headline.length > 42
+      ? 38
+      : 44
+    : config.headline.length > 42
+      ? 42
+      : 48;
+  ctx.font = `900 ${headSize}px ${FONT_STACK}`;
+  ctx.fillStyle = inkDark;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const headLines = wrapTextLines(ctx, config.headline, contentW, 2);
+  headLines.forEach((line) => {
+    ctx.fillText(line, pad, y);
+    y += headSize * 1.16;
+  });
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(pad, y + 8, 86, 5);
+  y += 26;
+
+  const subSize = isSquare ? 19 : 21;
+  ctx.font = `500 ${subSize}px ${FONT_STACK}`;
+  ctx.fillStyle = inkMuted;
+  const subLines = wrapTextLines(ctx, config.subheadline, contentW, 2);
+  subLines.forEach((line) => {
+    ctx.fillText(line, pad, y);
+    y += subSize * 1.42;
+  });
+
+  const footY = h - pad - 16;
+  if (highlights.length > 0 && y + 44 < footY - 34) {
+    y += 12;
+    highlights.forEach((item, idx) => {
+      if (y + 34 > footY - 28) return;
+      ctx.font = `900 15px ${FONT_STACK}`;
+      ctx.fillStyle = accent;
+      ctx.fillText(`0${idx + 1}.`, pad, y);
+      ctx.font = `600 ${isSquare ? 17 : 18}px ${FONT_STACK}`;
+      ctx.fillStyle = inkDark;
+      ctx.fillText(item, pad + 38, y, contentW - 42);
+      y += 34;
+    });
+  }
+
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(pad, footY - 20);
+  ctx.lineTo(w - pad, footY - 20);
+  ctx.stroke();
+
+  ctx.font = `800 ${isSquare ? 15 : 16}px ${FONT_STACK}`;
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    (config.cta || 'Gửi tặng quý thầy cô luôn tận tâm trên sân tập').toUpperCase(),
+    pad,
+    footY + 2,
+    contentW
+  );
+}
+
 export async function renderMarketingPosterDataUrl(config: MarketingPosterConfig): Promise<string> {
   if (typeof document === 'undefined') return '';
   try {
@@ -1945,11 +2428,14 @@ export async function renderMarketingPosterDataUrl(config: MarketingPosterConfig
     renderWarmQuoteCardPoster(ctx, dims, config, theme, photo, focalY);
   } else if (layoutStyle === 'ai_edu_modern') {
     renderAiEduModernPoster(ctx, dims, config, theme, photo, focalY);
+  } else if (layoutStyle === 'sports_impact') {
+    renderSportsImpactPoster(ctx, dims, config, theme, photo, focalY);
+  } else if (layoutStyle === 'editorial_poster') {
+    renderEditorialPoster(ctx, dims, config, theme, photo, focalY);
   } else {
     renderAppShowcasePoster(ctx, dims, config, theme, photo, isCustomUpload);
   }
 
-  // Export crisp JPEG/PNG (JPEG 0.92 for photographic posters keeps Facebook upload fast & under 1.2MB)
   if (layoutStyle !== 'app_showcase' || isCustomUpload) {
     return canvas.toDataURL('image/jpeg', 0.92);
   }
@@ -1982,14 +2468,13 @@ export function derivePosterDraftFromContent(params: {
 
   const contentLines = params.fanpageContent
     .split(/\n+/)
-    .map((l) => l.replace(/^[\s\-•🔹✅⭐👉📌🔸✨💬☀️🌟]+/, '').trim())
+    .map((l) => l.replace(/^[\s\-•🔹✅⭐👉📌🔸✨💬☀️🌟🔥💡🎯]+/, '').trim())
     .filter((l) => l.length >= 16 && l.length <= 150 && !l.startsWith('#'));
 
   const goalLower = (params.goal || '').toLowerCase();
   const titleTopicLower = `${params.title} ${params.topic}`.toLowerCase();
   const textLower = `${goalLower} ${titleTopicLower} ${params.fanpageContent}`.toLowerCase();
 
-  // Infer explicit pillar from either goal OR auto-plan bracket tag in topic (e.g. "[Kể chuyện nghề giáo · ...]")
   const isStoryPillar =
     goalLower === 'ke_chuyen_nghe' ||
     goalLower === 'hoi_tham_tuong_tac' ||
@@ -1999,11 +2484,16 @@ export function derivePosterDraftFromContent(params: {
 
   const isEmpathyFatigue =
     goalLower === 'kho_khan_met_moi' ||
-    /\[đồng cảm|mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|khó khăn|đồng cảm|chạnh lòng/.test(
+    /\[đồng cảm|mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|khó khăn|đồng cảm|chạnh lòng|thu nhập|kinh doanh|tâm huyết/.test(
       titleTopicLower
     ) ||
     (!isStoryPillar &&
       /mệt mỏi|vất vả|áp lực|thức khuya|khản tiếng|còng lưng|nỗi lòng|chạnh lòng/.test(textLower));
+
+  const isSportsAction =
+    /chạy tiếp sức|hội khỏe|thi đấu|bóng đá|bóng chuyền|cầu lông|bật nhảy|thể lực|bứt phá|sân vận động/.test(
+      titleTopicLower
+    );
 
   const isPositiveEnergy =
     goalLower === 'tich_cuc_truyen_cam_hung' ||
@@ -2015,103 +2505,85 @@ export function derivePosterDraftFromContent(params: {
 
   const isRainyTopic = /trời mưa|ngày mưa|trong lớp|nhà đa năng/.test(textLower);
 
-  const isAiSolution =
+  const isCostOrAiSolution =
     goalLower === 'giai_phap_ai' ||
     goalLower === 'giai_phap_ngay_mua' ||
-    /\[giải pháp ứng dụng ai|\[xử lý tình huống trời mưa|ứng dụng ai|trí tuệ nhân tạo|giải pháp ai|công nghệ dạy học|giáo viên ảo/.test(
-      titleTopicLower
-    );
-
-  // Strictly detect whether the post is genuinely an App Showcase / Giveaway (NOT a human teacher story)
-  const isPureHumanStory = isStoryPillar || isEmpathyFatigue || isPositiveEnergy;
-  const isAppShowcaseGoal =
     goalLower === 'gioi_thieu_tinh_nang' ||
     goalLower === 'tang_giao_an_tuan' ||
-    /\[tặng mẫu|pe smartplan|smartplan|giaoan2018|giao diện ứng dụng|mẹo truy cập|dùng thử ứng dụng|tải phần mềm|tặng mẫu giáo án/.test(
+    /chi phí|so sánh|bài toán|trọn gói|ứng dụng ai|trí tuệ nhân tạo|giải pháp ai|công nghệ dạy học|giáo viên ảo|pe smartplan|smartplan|tặng mẫu|soạn giáo án/.test(
       titleTopicLower
     );
 
-  const mentionsAppStronglyInBody =
-    !isPureHumanStory &&
-    /pe smartplan|smartplan 2\.0|giaoan2018|giao diện ứng dụng|mẹo truy cập|dùng thử miễn phí/.test(textLower);
-
-  // 1) App Showcase ONLY when the post is genuinely about the app / giveaway / interface tips (NEVER for story posts!)
-  if (isAppShowcaseGoal || mentionsAppStronglyInBody) {
-    let visualMotif: PosterAppMotifId = 'lesson_table';
-    if (isRainyTopic || /giáo viên ảo|tv/.test(textLower)) {
-      visualMotif = 'rainy_day_tv';
-    } else if (/sơ đồ|đội hình/.test(titleTopicLower)) {
-      visualMotif = 'formation_diagram';
-    } else if (/5 khối|35 tuần|1 phút|tốc độ/.test(textLower)) {
-      visualMotif = 'multi_grade_rocket';
-    }
-
-    const highlights = contentLines.slice(0, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
-    return {
-      layoutStyle: 'app_showcase',
-      badge: params.week > 0 ? `MẸO DÙNG APP · TUẦN ${params.week}` : `PE SMARTPLAN 2.0 · ${levelTag}`,
-      headline,
-      subheadline: 'Mẹo truy cập & sử dụng công cụ hỗ trợ soạn kế hoạch bài dạy GDTC chuẩn GDPT 2018.',
-      highlights:
-        highlights.length >= 2
-          ? highlights
-          : [
-              'Soạn nhanh 5 khối chuẩn Công văn 2345 & 5512',
-              'Tự động gộp bảng & kèm sơ đồ đội hình sắc nét',
-              'Xuất file Word sạch đẹp, chỉnh sửa trực tiếp dễ dàng',
-            ],
-      cta: 'DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1',
-      theme: visualMotif === 'formation_diagram' ? 'campus_emerald' : visualMotif === 'rainy_day_tv' ? 'tech_indigo' : 'athletic_navy',
-      visualMotif,
-    };
-  }
-
-  // 2) Warm Quote Card for difficulties / fatigue / empathy
-  if (isEmpathyFatigue && goalLower !== 'tich_cuc_truyen_cam_hung') {
-    const subheadline =
-      contentLines[0]?.slice(0, 108) ||
-      'Đằng sau tiếng còi vang trên sân là bao đêm thức khuya lặng lẽ vì từng trang giáo án.';
-    const highlights = contentLines.slice(1, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
-    return {
-      layoutStyle: 'warm_quote_card',
-      badge: 'TÂM SỰ NGHỀ GIÁO · ĐỒNG CẢM & SẺ CHIA',
-      headline,
-      subheadline,
-      highlights:
-        highlights.length > 0
-          ? highlights
-          : ['Giữ giọng nói, giữ sức khỏe để đi đường dài cùng học trò', 'Chia sẻ nỗi lòng để thấy mình không đơn độc'],
-      cta: 'Gửi thầy cô một cái ôm thật ấm · Bạn không đơn độc',
-      theme: 'warm_twilight',
-      visualMotif: 'evening_desk',
-    };
-  }
-
-  // 3) AI Solution Modern EdTech Layout (real classroom photo + 3 practical tips)
-  if (isAiSolution) {
+  // 1) Cost comparison / AI Solution / Value Infographic (NEVER forces boring app_showcase UI tables!)
+  if (isCostOrAiSolution) {
     const highlights = contentLines.slice(0, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
     return {
       layoutStyle: 'ai_edu_modern',
-      badge: isRainyTopic ? 'GIẢI PHÁP DẠY HỌC NGÀY MƯA' : 'GIẢI PHÁP ỨNG DỤNG AI TRONG DẠY HỌC',
+      badge: isRainyTopic
+        ? 'GIẢI PHÁP DẠY HỌC NGÀY MƯA'
+        : /chi phí|so sánh|trọn gói/.test(titleTopicLower)
+          ? 'GÓC NHÌN CHI PHÍ & HIỆU QUẢ'
+          : `GIẢI PHÁP SÁNG TẠO · ${levelTag}`,
       headline,
       subheadline:
         contentLines[0]?.slice(0, 102) ||
-        'Ứng dụng công nghệ thông minh giúp thầy cô giảm tải hồ sơ để dành trọn năng lượng cho học sinh.',
+        'Tối ưu thời gian và chi phí soạn bài để thầy cô dành trọn năng lượng cho học sinh trên sân tập.',
       highlights:
         highlights.length >= 2
           ? highlights
           : [
-              'Gợi ý ý tưởng bài tập & trò chơi vận động sinh động theo độ tuổi',
-              'Chuẩn hóa kế hoạch bài dạy và sơ đồ trực quan nhanh gọn',
-              'Linh hoạt xử lý tình huống dạy trong lớp những ngày thời tiết xấu',
+              'Tích hợp trọn bộ công cụ soạn giáo án, sơ đồ & học liệu',
+              'Tiết kiệm hàng giờ mỗi tuần, giảm hẳn áp lực sổ sách',
+              'Dễ dùng, đồng bộ chuẩn chương trình GDPT 2018',
             ],
-      cta: 'LƯU LẠI ĐỂ ÁP DỤNG NGAY CHO TUẦN DẠY HỌC NHẸ NHÀNG HƠN',
+      cta: 'LƯU LẠI ĐỂ THAM KHẢO & CHIA SẺ CÙNG ĐỒNG NGHIỆP',
       theme: 'tech_indigo',
       visualMotif: isRainyTopic ? 'rainy_classroom' : 'ai_classroom',
     };
   }
 
-  // 4) Positive Energy Sunlit Magazine Layout (joyful play together)
+  // 2) High-energy Sports Impact Poster
+  if (isSportsAction) {
+    const highlights = contentLines.slice(1, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
+    return {
+      layoutStyle: 'sports_impact',
+      badge: `THỂ THAO HỌC ĐƯỜNG · ${levelTag}`,
+      headline,
+      subheadline:
+        contentLines[0]?.slice(0, 102) ||
+        'Bứt phá năng lượng, khơi dậy tinh thần đồng đội và đam mê vận động trong từng giờ học.',
+      highlights:
+        highlights.length > 0
+          ? highlights
+          : ['Kỹ thuật chuẩn xác · An toàn & hào hứng', 'Lan tỏa tinh thần thể thao tích cực cho học trò'],
+      cta: 'BỨT PHÁ NĂNG LƯỢNG · TRUYỀN LỬA ĐAM MÊ VẬN ĐỘNG',
+      theme: 'energy_orange',
+      visualMotif: 'play_together',
+    };
+  }
+
+  // 3) Warm Quote Card for empathy / career reflections / income & passion
+  if (isEmpathyFatigue && goalLower !== 'tich_cuc_truyen_cam_hung') {
+    const subheadline =
+      contentLines[0]?.slice(0, 108) ||
+      'Đằng sau tiếng còi vang trên sân là bao tâm huyết thầm lặng dành cho từng thế hệ học trò.';
+    const highlights = contentLines.slice(1, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
+    return {
+      layoutStyle: 'warm_quote_card',
+      badge: 'TÂM SỰ NGHỀ GIÁO · SẺ CHIA & ĐỒNG HÀNH',
+      headline,
+      subheadline,
+      highlights:
+        highlights.length > 0
+          ? highlights
+          : ['Giữ vững ngọn lửa nghề và sự chủ động trong cuộc sống', 'Chia sẻ để tiếp thêm động lực cho đồng nghiệp'],
+      cta: 'Chúc quý thầy cô nhiều sức khỏe & vững bước với nghề',
+      theme: 'warm_twilight',
+      visualMotif: 'evening_desk',
+    };
+  }
+
+  // 4) Positive Energy Sunlit Magazine Layout
   if (isPositiveEnergy) {
     const highlights = contentLines.slice(1, 3).map((l) => (l.length > 56 ? `${l.slice(0, 54).trim()}…` : l));
     return {
@@ -2134,7 +2606,7 @@ export function derivePosterDraftFromContent(params: {
     };
   }
 
-  // 5) Default: Story Editorial — Full-bleed golden sunlit schoolyard photo
+  // 5) Default: Cinematic Magazine Cover
   return {
     layoutStyle: 'story_editorial',
     badge: `CHUYỆN NGHỀ GIÁO VIÊN GDTC · ${levelTag}`,

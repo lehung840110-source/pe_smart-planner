@@ -24,7 +24,8 @@ export type MarketingLibraryCategoryId =
   | 'discussion_questions'
   | 'cost_and_comparison'
   | 'trial_and_collab'
-  | 'community_project';
+  | 'community_project'
+  | 'teacher_life_business';
 
 export interface MarketingLibraryPost {
   id: string;
@@ -124,6 +125,12 @@ export const MARKETING_LIBRARY_CATEGORIES: Array<{
     label: 'Dự án vùng khó & Lan tỏa cảm hứng',
     shortLabel: 'Dự án vùng khó',
     badgeClass: 'bg-pink-50 text-pink-800 border-pink-200',
+  },
+  {
+    id: 'teacher_life_business',
+    label: 'Chuyện đời · Chuyện nghề & Kinh tế GV',
+    shortLabel: 'Chuyện đời & Kinh tế GV',
+    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-300',
   },
 ];
 
@@ -1382,6 +1389,133 @@ Sự trải nghiệm, góp ý và đồng hành của Quý thầy cô GDTC hôm 
     hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#tamnhingiaoduc', '#chuyendoisogiaoduc', '#giaoanthongminh', '#gdtc2018', '#pesmartapp'],
     ctaText: 'Trở thành những thầy cô tiên phong đồng hành & trải nghiệm miễn phí 120 ngày tại:',
     firstComment: 'Thầy cô có người thân hay đồng nghiệp dạy bộ môn khác cũng đang vất vả với giáo án và học liệu số không ạ? Chia sẻ bài viết này để cùng lan tỏa tầm nhìn chuyển đổi số thiết thực nhé!',
+  },
+  {
+    id: 'life_01_passion_needs_stable_income',
+    category: 'teacher_life_business',
+    title: 'Thật tâm mà nói: chỉ có tâm huyết với nghề thôi là chưa đủ — thầy cô cũng cần kinh tế vững vàng!',
+    angle: 'Chạm đúng tâm tư thật của giáo viên GDTC: ủng hộ thầy cô vừa cống hiến nghề giáo, vừa xây kênh & kinh doanh ổn định đời sống',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Ly cà phê cuối tuần yên bình bên cửa sổ đầy nắng — tiếp năng lượng cho hành trình nghề & đời',
+    illustrationUrl: imgSundayCoffeePeace,
+    illustrationCaption: 'Có thực mới vực được đạo — đời sống kinh tế vững vàng chính là điểm tựa để ngọn lửa yêu nghề cháy thật lâu.',
+    openingQuestion: 'Thầy cô nào ngoài giờ lên sân đang bền bỉ xây kênh chia sẻ hoặc kinh doanh thêm để chăm lo cho gia đình không ạ?',
+    body: `Thật tâm mà nói, để đi đường dài với nghề giáo, chỉ có tâm huyết thôi là chưa đủ.
+
+Sau những giờ đứng sân nắng gió, cất chiếc còi vào túi, quý thầy cô cũng là những người trụ cột gia đình — cũng cần có thu nhập tốt, có kinh tế vững vàng để yên tâm sống trọn với nghề.
+
+Vì vậy, thật sự rất trân trọng và ủng hộ những thầy cô dám bước ra khỏi vùng an toàn: vừa dạy học hết mình, vừa bền bỉ xây kênh chia sẻ giá trị, vừa kinh doanh thêm để chăm lo cho gia đình đủ đầy hơn. Có thực mới vực được đạo, đời sống ổn định thì ngọn lửa yêu nghề mới cháy được thật lâu!
+
+Chúc quý thầy cô luôn thật nhiều sức khỏe để tiếp tục cống hiến trên sân tập — và chúc các thầy cô đang xây kênh, khởi nghiệp hay kinh doanh thêm ngày càng thuận lợi, hồng phát! ❤️
+
+👇 Thầy cô nào đang có kênh chia sẻ hay trang cá nhân khởi nghiệp, cứ mạnh dạn thả nhẹ một lời chào bên dưới để anh chị em đồng nghiệp ghé thăm, thả tim và tiếp sức cho nhau nhé!`,
+    hashtags: ['#GVGDTCChuyenDoiChuyenNghe', '#GiaoVienTheDuc', '#TamSuNgheGiao', '#ThayCoKhoiNghiep', '#DongNghiepGanKet', '#YeuNgheYeuDoi'],
+    ctaText: 'Cùng kết nối và giảm tải việc soạn giáo án để có thêm thời gian cho gia đình & phát triển bản thân tại:',
+    firstComment: 'Chúc các thầy cô luôn giữ vững sức khỏe và kinh doanh hồng phát! Thầy cô cần công cụ hỗ trợ soạn giáo án GDTC nhanh gọn (đang tặng 120 ngày miễn phí) để có thêm thời gian xây kênh thì ghé trải nghiệm tại: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'life_02_building_channel_and_side_business',
+    category: 'teacher_life_business',
+    title: 'Giáo viên thời đại mới: Vừa giữ trọn nhiệt huyết trên sân, vừa tự tin xây kênh chia sẻ giá trị',
+    angle: 'Khích lệ giáo viên GDTC tận dụng mạng xã hội và công nghệ để mở rộng cơ hội nghề nghiệp và nguồn thu nhập chính đáng',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: So sánh thời gian lướt mạng thụ động với thời gian dùng công nghệ để phát triển bản thân & xây kênh',
+    illustrationUrl: imgSocialMediaVsGrowth,
+    illustrationCaption: 'Vừa đứng lớp tận tâm, vừa làm chủ công nghệ để xây dựng thương hiệu cá nhân và nguồn thu nhập bền vững.',
+    openingQuestion: 'Theo thầy cô, giáo viên GDTC có lợi thế gì rất riêng khi bắt đầu xây kênh chia sẻ thể thao, sức khỏe hay kinh doanh online ạ?',
+    body: `Thật lòng mà nói, yêu nghề và tâm huyết là điều đáng quý nhất, nhưng để giữ lửa nghề được lâu dài thì quý thầy cô cũng rất cần một nền kinh tế vững vàng.
+
+Giáo viên Giáo dục thể chất chúng ta thực ra có rất nhiều lợi thế tuyệt vời mà ít ai để ý: năng lượng tích cực, giọng nói khỏe khoắn, hiểu sâu về rèn luyện sức khỏe, dinh dưỡng vận động và quen giao tiếp gần gũi trước đám đông.
+
+Vừa hết mình với từng tiết dạy trên sân, vừa nỗ lực xây kênh chia sẻ kiến thức rèn luyện hoặc kinh doanh thêm những sản phẩm tử tế để đảm bảo đời sống — đó là bản lĩnh rất đáng trân trọng của giáo viên thời đại mới!
+
+Kính chúc quý thầy cô thật nhiều sức khỏe để tiếp tục cống hiến cho học trò, và chúc công việc kinh doanh, xây kênh của thầy cô ngày càng rực rỡ, thành công! 🌱✨`,
+    hashtags: ['#GVGDTC', '#ChuyenDoiChuyenNghe', '#GiaoVienHienDai', '#XayKenhGiaoVien', '#TiepLuaNgheGiao', '#ChucThayCoThanhCong'],
+    ctaText: 'Giảm gánh nặng giấy tờ giáo án (miễn phí 120 ngày) để dành thời gian xây kênh & chăm lo đời sống tại:',
+    firstComment: 'Thầy cô nào đang ấp ủ làm kênh chia sẻ thể thao hoặc kinh doanh thêm cùng thả ❤️ động viên nhau nhé! Cần giảm thời gian soạn giáo án chuẩn CV 2345/5512 thì thử bộ công cụ miễn phí 120 ngày ở đây ạ: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'life_03_authentic_group_welcome',
+    category: 'teacher_life_business',
+    title: 'Ở đây chỉ có tình yêu mộc mạc và chân tình — Ngôi nhà chung "GV GDTC chuyện đời - chuyện nghề"',
+    angle: 'Bài ghim chào mừng & lời mời ấm áp quy tụ những thầy cô GDTC thật cùng tần số, không spam bán hàng làm loãng cộng đồng',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Thầy giáo GDTC cười rạng rỡ cùng học sinh trên sân trường nắng đẹp',
+    illustrationUrl: imgPeSpecialistField,
+    illustrationCaption: 'Một cộng đồng sạch sẽ, chân tình — nơi thầy cô GDTC trên mọi miền Tổ quốc sẻ chia chuyện đời, chuyện nghề và tiếp sức cho nhau.',
+    openingQuestion: 'Thầy cô đang công tác tại tỉnh/thành nào và dạy cấp học nào ạ? Cùng gửi một lời chào làm quen dưới bài viết nhé!',
+    body: `Xin chào quý thầy cô trên mọi miền Tổ quốc!
+
+Có bao giờ thầy cô vào một hội nhóm rất đông nhưng lướt mãi chỉ thấy bài quảng cáo, còn chuyện thật của anh chị em đứng sân thì trôi mất đâu hết không?
+
+Đó là lý do chúng ta cần một góc nhỏ thật sạch và ấm áp — nơi chỉ có tình yêu mộc mạc và chân tình:
+- Chia sẻ chuyện đời, chuyện nghề, những khoảnh khắc dễ thương bên học trò.
+- Trao đổi chuyên môn GDTC thực tế, hỗ trợ nhau khi cần thiết và cập nhật các giải pháp công nghệ giúp nhẹ bớt gánh nặng sổ sách.
+- Chung tay lan tỏa những chương trình, dự án nhỏ ý nghĩa cho học sinh và tiếp thêm thật nhiều năng lượng cho mỗi giờ lên lớp.
+- Để giữ bảng tin luôn sạch sẽ, nhóm không đăng bài bán hàng trực tiếp — nhưng với quý thầy cô thật đang khởi nghiệp, kinh doanh thêm, anh chị em sẽ luôn nhiệt tình ghé trang cá nhân tương tác và ủng hộ nhau hết mình!
+
+Rất vui được chào đón quý thầy cô cùng tâm huyết và chung tần số chia sẻ! 🤝❤️`,
+    hashtags: ['#GVGDTCChuyenDoiChuyenNghe', '#GiaoVienGDTC', '#TinhYeuMocMacChanTinh', '#CongDongGiaoVien', '#DongNghiepYeuNghe'],
+    ctaText: 'Cùng khám phá bộ trợ lý soạn giáo án & học liệu GDTC dành riêng cho cộng đồng thầy cô tại:',
+    firstComment: 'Cảm ơn quý thầy cô đã ghé đọc! Hãy để lại tên + cấp học đang giảng dạy bên dưới để anh chị em đồng nghiệp trên cả nước cùng kết nối nhé ạ 🙏',
+  },
+  {
+    id: 'life_04_health_after_sun_and_whistle',
+    category: 'teacher_life_business',
+    title: 'Sau những giờ đứng nắng khản giọng: sức khỏe và bình yên gia đình của thầy cô mới là gốc của nghề',
+    angle: 'Đồng cảm sâu sắc với vất vả đặc thù của GV GDTC và nhắc nhở giữ gìn sức khỏe, giảm áp lực giấy tờ buổi tối',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Bữa cơm và buổi tối ấm áp bên gia đình của thầy cô giáo sau giờ làm việc',
+    illustrationUrl: imgTeacherFamilyEvening,
+    illustrationCaption: 'Thầy cô có khỏe, gia đình có ấm êm thì từng tiết học ngoài sân mới tràn đầy sinh khí cho học trò.',
+    openingQuestion: 'Sau một ngày dạy 4–5 tiết ngoài sân nắng gió, điều đầu tiên giúp thầy cô hồi lại năng lượng vào buổi tối là gì ạ?',
+    body: `Người ngoài nhìn vào thường nghĩ dạy Thể dục nhàn lắm — chỉ ra sân thổi còi cho học sinh chạy nhảy.
+
+Chỉ những ai khoác trên mình bộ đồ thể thao đứng giữa sân nắng trưa tháng 5 hay gió lạnh đầu đông mới hiểu: về tới nhà là khản đặc cổ họng, rã rời đôi chân, vậy mà tối đến vẫn còn cả xấp kế hoạch bài dạy, bảng biểu, hình minh họa chờ chỉnh sửa.
+
+Thật tâm mong quý thầy cô luôn biết thương lấy sức khỏe của chính mình: uống đủ nước, giữ ấm cổ họng, tận dụng công nghệ để giảm bớt việc thủ công mỗi tối và dành trọn thời gian nghỉ ngơi bên người thân.
+
+Vì thầy cô có khỏe mạnh, tinh thần có an vui, kinh tế gia đình có ổn định thì mới đủ sức bền để đồng hành cùng bao thế hệ học trò trên sân tập! Chúc quý thầy cô một buổi tối thật nhẹ nhàng và bình an! 🌿`,
+    hashtags: ['#GVGDTCChuyenDoiChuyenNghe', '#SucKhoeGiaoVien', '#TamSuGiaoVienTheDuc', '#GiaDinhLaDiemTua', '#TraLaiNgayChuNhatThanhThoi'],
+    ctaText: 'Giảm bớt 80% thời gian chỉnh sửa giáo án buổi tối (dùng thử miễn phí 120 ngày) tại:',
+    firstComment: 'Gửi ngàn lời chúc sức khỏe tới quý thầy cô GDTC trên mọi miền đất nước! Thầy cô nào muốn trải nghiệm trợ lý soạn giáo án xuất Word không vỡ bảng để tối được nghỉ sớm thì xem tại: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'life_05_quality_over_quantity_community',
+    category: 'teacher_life_business',
+    title: 'Ít mà chất: Vì sao 100 thầy cô cùng tâm huyết quý hơn cả chục nghìn thành viên im lặng?',
+    angle: 'Chia sẻ triết lý xây dựng cộng đồng đồng nghiệp chất lượng, tương tác thật, giúp nhau cùng tiến bộ trong nghề và cuộc sống',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Hai thế hệ giáo viên cùng trao đổi chuyên môn thân tình và ứng dụng công nghệ mới',
+    illustrationUrl: imgTwoGenerationsTeachers,
+    illustrationCaption: 'Chất lượng kết nối không nằm ở con số đông đúc, mà ở việc khi một thầy cô cần giúp, luôn có đồng nghiệp thật lòng lên tiếng.',
+    openingQuestion: 'Khi tham gia một nhóm giáo viên, điều gì khiến thầy cô muốn ở lại và tương tác mỗi ngày nhất ạ?',
+    body: `Nhiều người hay hỏi: xây một cộng đồng giáo viên thì cần bao nhiêu nghìn thành viên mới gọi là thành công?
+
+Nhưng làm nghề lâu năm mới thấm một điều rất giản dị: một nhóm chỉ cần vài chục đến vài trăm thầy cô thật sự đang đứng lớp, cùng tâm huyết, cùng tần số chia sẻ — khi ai đó hỏi một mẹo dạy ngày mưa, một sơ đồ đội hình hay kể một niềm vui nhỏ với học trò đều nhận lại những lời góp ý ấm áp, chân thành — thì giá trị hơn gấp trăm lần một nhóm cả chục nghìn người nhưng toàn tin rao vặt và sự im lặng.
+
+Ít mà chất, chậm mà chắc, chân tình mà bền lâu. Cảm ơn những người đồng nghiệp luôn giữ trọn sự tử tế, sẵn sàng thả một trái tim, để lại một lời cảm ơn và tiếp thêm động lực cho nhau mỗi ngày! ❤️`,
+    hashtags: ['#GVGDTCChuyenDoiChuyenNghe', '#CongDongChatLuong', '#DongNghiepChanTinh', '#GiaoVienGDTC', '#KetNoiGiaoVien'],
+    ctaText: 'Trải nghiệm bộ công cụ hỗ trợ chuyên môn được xây từ tâm huyết cộng đồng GV GDTC tại:',
+    firstComment: 'Cảm ơn quý thầy cô luôn giữ lửa tương tác chân thành! Nếu thấy bài viết đúng tâm trạng, thầy cô thả nhẹ 1 ❤️ để lan tỏa tới nhiều đồng nghiệp cùng tần số nhé!',
+  },
+  {
+    id: 'life_06_free_time_to_grow_economy',
+    category: 'teacher_life_business',
+    title: 'Tiết kiệm 5 giờ soạn giáo án mỗi tuần để làm gì? Để chăm sức khỏe, gần gia đình và mở thêm nguồn thu nhập!',
+    angle: 'Kết nối tự nhiên giữa công cụ AI tiết kiệm thời gian và mục tiêu rất thật của giáo viên: có thêm quỹ thời gian xây kênh, kinh doanh và sống khỏe',
+    suggestedMedia: 'Ảnh minh họa sẵn có bên trên: Quy trình soạn giáo án thông minh gọn nhẹ giúp giải phóng quỹ thời gian cuối tuần của giáo viên',
+    illustrationUrl: imgSmartWorkflowPlans,
+    illustrationCaption: 'Công nghệ không thay thế người thầy — công nghệ trả lại quỹ thời gian quý giá để thầy cô chăm lo sức khỏe, gia đình và kinh tế.',
+    openingQuestion: 'Nếu mỗi tuần thầy cô có thêm trọn vẹn 5 giờ thảnh thơi không phải thức khuya kẻ bảng giáo án, thầy cô sẽ ưu tiên dành thời gian đó cho việc gì nhất ạ?',
+    body: `Thầy cô có từng tính thử: mỗi tuần chúng ta mất bao nhiêu tiếng đồng hồ chỉ để căn chỉnh lại từng đường kẻ bảng Word, tìm ảnh động tác SGK bị mờ rồi vẽ tay từng mũi tên đội hình?
+
+Ít nhất là 4 đến 6 tiếng mỗi tuần — đúng vào buổi tối mệt nhoài hoặc ngày Chủ nhật quý giá nhất!
+
+Công nghệ sinh ra không phải để làm màu, mà để giải phóng những công việc lặp đi lặp lại ấy. Khi việc soạn Kế hoạch bài dạy chuẩn CV 2345/5512, chèn ảnh nét và dựng sơ đồ đội hình chỉ còn tốn vài phút với #PeSmartPlan20, thầy cô sẽ lấy lại được hàng giờ mỗi tuần để:
+- Chơi thể thao, ngủ sớm và giữ gìn sức khỏe cho những tiết đứng sân.
+- Ăn bữa cơm trọn vẹn, đưa con đi chơi ngày cuối tuần.
+- Có thêm thời gian quay video xây kênh, học kỹ năng mới hoặc chăm chút công việc kinh doanh thêm để nâng cao thu nhập gia đình!
+
+#Pesmartplan "trả lại ngày chủ nhật thảnh thơi" — tặng sẵn 120 ngày trải nghiệm miễn phí để thầy cô tự mình cảm nhận sự nhẹ nhõm này nhé!`,
+    hashtags: ['#PeSmartPlan20', '#Pesmartplan', '#GVGDTCChuyenDoiChuyenNghe', '#ThayCoKhoiNghiep', '#TietKiemThoiGian', '#TraLaiNgayChuNhatThanhThoi'],
+    ctaText: 'Nhận ngay 120 ngày trải nghiệm miễn phí để giải phóng thời gian mỗi tuần tại:',
+    firstComment: 'Thời gian là tài sản quý nhất của thầy cô! Bấm dùng thử miễn phí 120 ngày không cần thẻ, không thu phí ẩn tại: https://pe-smart-planner.vercel.app/',
   },
 ];
 

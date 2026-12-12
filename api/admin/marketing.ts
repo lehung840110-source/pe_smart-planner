@@ -30,6 +30,39 @@ function getAiClient(): GoogleGenAI | null {
   });
 }
 
+function getVideoAiClient(): { client: GoogleGenAI; apiKey: string } | null {
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  return {
+    apiKey,
+    client: new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    }),
+  };
+}
+
+function extractVideoFromInteraction(interaction: any): { data?: string; uri?: string; mime_type?: string } | null {
+  if (interaction?.output_video?.data || interaction?.output_video?.uri) {
+    return interaction.output_video;
+  }
+  for (const step of interaction?.steps ?? []) {
+    if (step?.type === 'model_output') {
+      for (const block of step?.content ?? []) {
+        if (block?.type === 'video' && (block?.data || block?.uri)) {
+          return block;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function getFirebaseWebApiKey(): string {
   const envKey = String(process.env.FIREBASE_WEB_API_KEY || '').trim();
   if (envKey) return envKey;
@@ -694,7 +727,7 @@ async function handleAnalyzePoster(body: any, aiClient: GoogleGenAI): Promise<Re
   try {
     const response = await aiClient.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: `Phân tích bài viết Facebook sau cho giáo viên GDTC và đề xuất cấu hình Poster phù hợp (layoutStyle, badge, headline, subheadline, highlights 2-3 dòng ngắn, cta, theme, visualMotif):\nTiêu đề: ${title}\nChủ đề: ${topic}\nNội dung:\n${fanpageContent}`,
+      contents: `Phân tích bài viết Facebook sau cho giáo viên GDTC và đề xuất cấu hình Poster sáng tạo, chuyên nghiệp (KHÔNG dùng app_showcase hay giao diện app cũ; chỉ chọn layoutStyle trong: story_editorial, positive_energy, warm_quote_card, ai_edu_modern, sports_impact, editorial_poster; kèm badge, headline, subheadline, highlights 2-3 dòng ngắn, cta, theme, visualMotif):\nTiêu đề: ${title}\nChủ đề: ${topic}\nNội dung:\n${fanpageContent}`,
       config: {
         responseMimeType: 'application/json',
         responseSchema: {
@@ -722,10 +755,238 @@ async function handleAnalyzePoster(body: any, aiClient: GoogleGenAI): Promise<Re
       },
     });
     const parsed = JSON.parse((response.text || '{}').trim());
+    if (parsed?.poster?.layoutStyle === 'app_showcase') {
+      parsed.poster.layoutStyle = 'ai_edu_modern';
+    }
     return jsonResponse({ success: true, result: parsed });
   } catch (err: any) {
     return jsonResponse(
       { success: false, error: `Không thể phân tích Poster: ${String(err?.message || 'Lỗi AI').slice(0, 200)}` },
+      isQuotaExhaustedError(err) ? 429 : 500
+    );
+  }
+}
+
+async function handleGeneratePosterArt(body: any, aiClient: GoogleGenAI): Promise<Response> {
+  const title = String(body?.title || '').trim().slice(0, 200);
+  const topic = String(body?.topic || '').trim().slice(0, 300);
+  const fanpageContent = String(body?.fanpageContent || '').trim().slice(0, 8000);
+  const goal = String(body?.goal || '').trim().slice(0, 80);
+  const educationLevel = String(body?.educationLevel || 'all').trim().slice(0, 30);
+  const requestedArtStyle = String(body?.artStyle || 'auto').trim().slice(0, 40);
+  const requestedLayout = String(body?.layoutStyle || 'auto').trim().slice(0, 40);
+  const aspectRatioRaw = String(body?.aspectRatio || '4:5').trim();
+  const aspectRatio: '4:5' | '1:1' | '16:9' =
+    aspectRatioRaw === '1:1' || aspectRatioRaw === '16:9' ? aspectRatioRaw : '4:5';
+  const variationSeed = Math.max(1, Math.floor(Number(body?.variationSeed) || Date.now() % 10000));
+  const customArtNote = String(body?.customArtNote || '').trim().slice(0, 300);
+
+  if (!fanpageContent && !title && !topic) {
+    return jsonResponse(
+      { success: false, error: 'Vui lòng nhập hoặc chọn bài viết trước khi vẽ minh họa Poster mới.' },
+      400
+    );
+  }
+
+  const ART_STYLE_DIRECTIVES: Record<string, { labelVi: string; promptDirective: string }> = {
+    cinematic_photo: {
+      labelVi: 'Nhiếp ảnh điện ảnh 35mm',
+      promptDirective:
+        'Award-winning 35mm documentary editorial photography, authentic Vietnamese school & physical education atmosphere, golden-hour sunlit bokeh, shallow depth of field, Kodak Portra 400 film grain, magazine-cover composition.',
+    },
+    editorial_vector: {
+      labelVi: 'Minh họa tạp chí hiện đại',
+      promptDirective:
+        'High-craft modern editorial vector illustration in the style of The New Yorker & Monocle magazine, bold expressive silhouettes, warm harmonious color blocking, subtle risograph paper texture, imaginative storytelling scene.',
+    },
+    pixar_3d: {
+      labelVi: 'Đồ họa 3D sáng tạo (Pixar / Clay)',
+      promptDirective:
+        'Charming stylized 3D miniature diorama art (Pixar meets tactile handcrafted claymorphism), soft global illumination, volumetric warm sunbeams, expressive character & sports/teaching props, ultra-clean studio finish.',
+    },
+    watercolor_ink: {
+      labelVi: 'Màu nước & nét mực nghệ thuật',
+      promptDirective:
+        'Poetic contemporary Vietnamese watercolor and fine sepia ink illustration on textured cold-press cotton paper, luminous amber sunlight washes, delicate schoolyard foliage, lyrical warmth.',
+    },
+    visual_metaphor: {
+      labelVi: 'Ẩn dụ & So sánh sáng tạo',
+      promptDirective:
+        'Clever conceptual studio visual metaphor (inspired by Harvard Business Review & Pentagram posters): symbolic sculptural objects telling the exact core insight of the article, dramatic sculptural lighting, ultra-memorable single focal idea.',
+    },
+    sports_editorial: {
+      labelVi: 'Thể thao tạp chí bùng nổ',
+      promptDirective:
+        'Dynamic high-energy Nike/ESPN editorial sports photography & graphic motion art, dramatic golden-cyan rim lighting, crisp athletic action freeze-frame, subtle luminous kinetic motion arcs, heroic low-angle perspective.',
+    },
+    retro_vietnam: {
+      labelVi: 'Tranh cổ động VN hiện đại',
+      promptDirective:
+        'Contemporary Neo-Vintage Vietnamese fine-art silkscreen poster illustration, bold optimistic geometric composition, rich vermilion red, sunlit ochre gold, deep emerald teal and warm ivory palette, museum print quality (strictly NO text).',
+    },
+    minimal_glass_3d: {
+      labelVi: 'Công nghệ ánh sáng 3D tối giản',
+      promptDirective:
+        'Sleek futuristic abstract 3D translucent glass & brushed-gold sculptural art with warm aurora light beams, floating crystal spheres and athletic track curves. Luxury minimalism, strictly NO screens, NO UI, NO text.',
+    },
+  };
+
+  const CREATIVE_ANGLE_SEEDS = [
+    'Use an unexpected low-angle heroic perspective with luminous rim light and clean negative space.',
+    'Use an artistic overhead / isometric storytelling composition with rich depth and warm highlights.',
+    'Use a poetic symbolic close-up focal object paired with a softly glowing atmospheric background.',
+    'Use a dynamic diagonal visual rhythm leading the eye gracefully across the frame.',
+    'Use an intimate golden-hour silhouette and warm atmospheric rays for deep emotional resonance.',
+    'Use a playful bold color-contrast spotlight framing one unforgettable creative visual metaphor.',
+  ];
+  const angleHint = CREATIVE_ANGLE_SEEDS[variationSeed % CREATIVE_ANGLE_SEEDS.length];
+  const validArtStyleIds = Object.keys(ART_STYLE_DIRECTIVES);
+  const isSpecificStyle = validArtStyleIds.includes(requestedArtStyle);
+
+  try {
+    const dirResponse = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [
+        `Tiêu đề: ${title || '(chưa đặt)'}`,
+        `Chủ đề: ${topic || '(chưa đặt)'} · Mục tiêu: ${goal || 'auto'} · Cấp học: ${educationLevel}`,
+        `Tỷ lệ: ${aspectRatio} · Biến thể #${variationSeed}: ${angleHint}`,
+        isSpecificStyle
+          ? `BẮT BUỘC dùng phong cách: ${requestedArtStyle} (${ART_STYLE_DIRECTIVES[requestedArtStyle].promptDirective})`
+          : `Chọn 1 trong 8 phong cách sáng tạo nhất: ${validArtStyleIds.join(', ')}`,
+        customArtNote ? `Yêu cầu thêm: ${customArtNote}` : '',
+        `Nội dung bài viết:\n${fanpageContent || title || topic}`,
+        'Trả JSON gồm chosenArtStyle, artConceptVi, imagePromptEn (tiếng Anh 70-120 từ, TUYỆT ĐỐI KHÔNG chữ viết, KHÔNG số, KHÔNG logo, KHÔNG màn hình/giao diện phần mềm), layoutStyle (story_editorial | positive_energy | warm_quote_card | ai_edu_modern | sports_impact | editorial_poster), theme, badge, headline, subheadline, highlights (3 ý ngắn), cta.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            chosenArtStyle: { type: Type.STRING },
+            artConceptVi: { type: Type.STRING },
+            imagePromptEn: { type: Type.STRING },
+            layoutStyle: { type: Type.STRING },
+            theme: { type: Type.STRING },
+            badge: { type: Type.STRING },
+            headline: { type: Type.STRING },
+            subheadline: { type: Type.STRING },
+            highlights: { type: Type.ARRAY, items: { type: Type.STRING } },
+            cta: { type: Type.STRING },
+          },
+          required: [
+            'chosenArtStyle',
+            'artConceptVi',
+            'imagePromptEn',
+            'layoutStyle',
+            'theme',
+            'badge',
+            'headline',
+            'subheadline',
+            'highlights',
+            'cta',
+          ],
+        },
+      },
+    });
+
+    const dir = JSON.parse((dirResponse.text || '{}').trim());
+    const resolvedArtStyle = isSpecificStyle
+      ? requestedArtStyle
+      : validArtStyleIds.includes(String(dir.chosenArtStyle || ''))
+        ? String(dir.chosenArtStyle)
+        : 'editorial_vector';
+    const styleSpec = ART_STYLE_DIRECTIVES[resolvedArtStyle] || ART_STYLE_DIRECTIVES.editorial_vector;
+    const validLayouts = [
+      'story_editorial',
+      'positive_energy',
+      'warm_quote_card',
+      'ai_edu_modern',
+      'sports_impact',
+      'editorial_poster',
+    ];
+    const resolvedLayout =
+      requestedLayout !== 'auto' && validLayouts.includes(requestedLayout)
+        ? requestedLayout
+        : validLayouts.includes(String(dir.layoutStyle || ''))
+          ? String(dir.layoutStyle)
+          : 'story_editorial';
+    const validThemes = [
+      'golden_sunlight',
+      'energy_orange',
+      'warm_twilight',
+      'campus_emerald',
+      'tech_indigo',
+      'athletic_navy',
+    ];
+    const resolvedTheme = validThemes.includes(String(dir.theme || '')) ? String(dir.theme) : 'golden_sunlight';
+
+    const baseImagePrompt = String(dir.imagePromptEn || '').trim();
+    const finalImagePrompt = [
+      baseImagePrompt,
+      `Art direction style: ${styleSpec.promptDirective}`,
+      `Composition note: ${angleHint}`,
+      'CRITICAL CONSTRAINTS: Strictly NO text, NO letters, NO words, NO numbers, NO captions, NO watermarks, NO logos, NO software UI, NO spreadsheets, NO computer/phone screens. Pure visual art illustration with crisp editorial composition and breathing room for typography overlay.',
+    ].join(' ');
+
+    const imgResponse = await aiClient.models.generateContent({
+      model: 'gemini-3.1-flash-lite-image',
+      contents: finalImagePrompt,
+      config: {
+        imageConfig: { aspectRatio },
+      },
+    });
+
+    const parts = imgResponse.candidates?.[0]?.content?.parts || [];
+    let generatedBase64 = '';
+    let generatedMime = 'image/png';
+    for (const part of parts) {
+      if ((part as any).thought) continue;
+      if (part.inlineData?.data) {
+        generatedBase64 = part.inlineData.data;
+        generatedMime = part.inlineData.mimeType || 'image/png';
+        break;
+      }
+    }
+
+    if (!generatedBase64) {
+      return jsonResponse(
+        { success: false, error: 'AI chưa tạo được hình minh họa ở lượt này. Vui lòng thử lại.' },
+        502
+      );
+    }
+
+    const posterHighlights = Array.isArray(dir.highlights)
+      ? dir.highlights.map((h: unknown) => String(h || '').trim().slice(0, 58)).filter(Boolean).slice(0, 3)
+      : [];
+
+    return jsonResponse({
+      success: true,
+      result: {
+        imageDataUrl: `data:${generatedMime};base64,${generatedBase64}`,
+        artStyle: resolvedArtStyle,
+        artStyleLabel: styleSpec.labelVi,
+        artConceptVi: String(dir.artConceptVi || 'Đã vẽ minh họa độc bản hoàn toàn mới dành riêng cho bài viết này.')
+          .trim()
+          .slice(0, 320),
+        imagePromptEn: baseImagePrompt.slice(0, 600),
+        poster: {
+          layoutStyle: resolvedLayout,
+          theme: resolvedTheme,
+          badge: String(dir.badge || 'SÁNG TẠO GDTC').trim().slice(0, 44),
+          headline: String(dir.headline || title || topic || 'GIỜ HỌC SÁNG TẠO ĐẦY CẢM HỨNG').trim().slice(0, 68),
+          subheadline: String(dir.subheadline || 'Lan tỏa giá trị thiết thực và năng lượng tích cực tới cộng đồng thầy cô GDTC.')
+            .trim()
+            .slice(0, 110),
+          highlights: posterHighlights,
+          cta: String(dir.cta || 'Lưu lại & chia sẻ cùng đồng nghiệp GDTC nhé!').trim().slice(0, 56),
+        },
+      },
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      { success: false, error: `Không thể tạo minh họa AI cho Poster: ${String(err?.message || 'Lỗi AI').slice(0, 220)}` },
       isQuotaExhaustedError(err) ? 429 : 500
     );
   }
@@ -851,23 +1112,59 @@ async function handleFacebookPublish(body: any): Promise<Response> {
 
   const firstComment = String(body?.firstComment || '').trim().slice(0, 2000);
   const videoTitle = String(body?.videoTitle || '').trim().slice(0, 160);
+  const marketingVideoJobId = typeof body?.marketingVideoJobId === 'string' ? body.marketingVideoJobId.trim() : '';
   const rawVideoDataUrl = typeof body?.videoBase64 === 'string' ? body.videoBase64.trim() : '';
   let videoBuffer: Buffer | null = null;
-  let videoMimeType: 'video/mp4' | 'video/webm' = 'video/webm';
+  let videoMimeType: 'video/mp4' | 'video/webm' = 'video/mp4';
 
-  if (rawVideoDataUrl) {
-    const vidMatch = rawVideoDataUrl.match(/^data:(video\/(?:mp4|webm))(?:;[^,]+)?;base64,([A-Za-z0-9+/=\s]+)$/);
-    if (!vidMatch) {
+  if (marketingVideoJobId) {
+    const videoCtx = getVideoAiClient();
+    if (!videoCtx) {
+      return jsonResponse({ success: false, error: 'Chưa cấu hình GEMINI_API_KEY để tải phim AI.' }, 503);
+    }
+    try {
+      const interaction: any = await videoCtx.client.interactions.get(marketingVideoJobId);
+      const videoPart = extractVideoFromInteraction(interaction);
+      if (videoPart?.data && typeof videoPart.data === 'string') {
+        videoBuffer = Buffer.from(videoPart.data, 'base64');
+        videoMimeType = 'video/mp4';
+      } else if (videoPart?.uri && typeof videoPart.uri === 'string') {
+        const fetchHeaders: Record<string, string> = {};
+        if (videoPart.uri.startsWith('https://generativelanguage.googleapis.com/')) {
+          fetchHeaders['x-goog-api-key'] = videoCtx.apiKey;
+        }
+        const upstream = await fetch(videoPart.uri, { headers: fetchHeaders });
+        if (!upstream.ok) {
+          return jsonResponse({ success: false, error: 'Không tải được phim AI để đăng lên Fanpage.' }, 502);
+        }
+        videoBuffer = Buffer.from(await upstream.arrayBuffer());
+        videoMimeType = 'video/mp4';
+      } else {
+        return jsonResponse({ success: false, error: 'Phim AI chưa hoàn tất hoặc đã hết hạn lưu trữ.' }, 404);
+      }
+    } catch (err: any) {
+      return jsonResponse(
+        { success: false, error: `Không thể lấy phim AI để đăng Fanpage: ${String(err?.message || 'Lỗi')}` },
+        502
+      );
+    }
+  } else if (rawVideoDataUrl) {
+    // Robust data-URL parser handling MediaRecorder codecs with commas (e.g. data:video/mp4;codecs=avc1.42E01E,mp4a.40.2;base64,...)
+    const base64Marker = ';base64,';
+    const markerIdx = rawVideoDataUrl.indexOf(base64Marker);
+    const headerPart = markerIdx > 0 ? rawVideoDataUrl.slice(0, markerIdx).toLowerCase() : '';
+    const mimeMatch = headerPart.match(/^data:(video\/(?:mp4|webm|quicktime|x-matroska))(?:;.*)?$/);
+    if (!mimeMatch || markerIdx < 0) {
       return jsonResponse(
         { success: false, error: 'Video đính kèm không đúng định dạng (chỉ hỗ trợ MP4 hoặc WebM).' },
         400
       );
     }
-    videoMimeType = vidMatch[1] === 'video/mp4' ? 'video/mp4' : 'video/webm';
-    const b64Clean = vidMatch[2].replace(/\s+/g, '');
+    videoMimeType = mimeMatch[1] === 'video/webm' ? 'video/webm' : 'video/mp4';
+    const b64Clean = rawVideoDataUrl.slice(markerIdx + base64Marker.length).replace(/\s+/g, '');
     videoBuffer = Buffer.from(b64Clean, 'base64');
-    if (videoBuffer.byteLength < 1000 || videoBuffer.byteLength > 16 * 1024 * 1024) {
-      return jsonResponse({ success: false, error: 'File Video không hợp lệ hoặc vượt quá 16MB.' }, 400);
+    if (videoBuffer.byteLength < 1000 || videoBuffer.byteLength > 24 * 1024 * 1024) {
+      return jsonResponse({ success: false, error: 'File Video không hợp lệ hoặc vượt quá 24MB.' }, 400);
     }
   }
 
@@ -1424,7 +1721,252 @@ async function handleAnalyzeGroupFeed(body: any, aiClient: GoogleGenAI): Promise
   }
 }
 
+async function handleAnalyzeCinematicVideo(body: any, aiClient: GoogleGenAI): Promise<Response> {
+  const fanpageContent = String(body?.fanpageContent || '').trim().slice(0, 8000);
+  const title = String(body?.title || '').trim().slice(0, 200);
+  const topic = String(body?.topic || '').trim().slice(0, 300);
+  const goal = String(body?.goal || '').trim().slice(0, 80);
+  const educationLevel = String(body?.educationLevel || 'primary').trim().slice(0, 30);
+  const aspectRatio: '9:16' | '16:9' = body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+  const durationSec = [10, 12, 15].includes(Number(body?.durationSec)) ? Number(body?.durationSec) : 15;
+
+  if (!fanpageContent && !title && !topic) {
+    return jsonResponse(
+      { success: false, error: 'Hãy tạo hoặc nhập nội dung bài viết trước khi AI đạo diễn kịch bản phim điện ảnh.' },
+      400
+    );
+  }
+
+  const systemInstruction = [
+    'Bạn là Đạo diễn Phim Ngắn Điện Ảnh & Chuyên gia Truyền thông Giáo dục Việt Nam (Facebook Reels / TikTok cho Giáo viên GDTC).',
+    `Chuyển thể bài viết thành MỘT KỊCH BẢN PHIM NGẮN ĐIỆN ẢNH LIỀN MẠCH DÀI ĐÚNG ${durationSec} GIÂY (${aspectRatio}) có câu chuyện cảm xúc, chuyển động máy quay steadicam/dolly mượt mà — TUYỆT ĐỐI KHÔNG phải ảnh ghép rời rạc.`,
+    'Trả về JSON gồm: storyTitle, directorConcept, cameraMovement, beats (3 nhịp: timeRange, visualAction, cameraMove), cinematicPromptEn (120–185 từ tiếng Anh điện ảnh 35mm, smooth continuous gimbal/steadicam tracking, realistic Vietnamese PE teacher & students, ZERO slideshow frames, ZERO on-screen text/watermarks), voiceoverScriptVi (36–48 từ tiếng Việt truyền cảm vừa khít thời lượng), recommendedVoice ("female"|"male"), recommendedMusicMood ("upbeat_primary"|"energetic_sport"|"none").',
+  ].join('\n');
+
+  const prompt = [
+    `Tiêu đề: ${title || '(chưa đặt)'}`,
+    `Chủ đề: ${topic || '(chưa đặt)'}`,
+    `Mục tiêu: ${goal || '(tự nhận diện)'} · Cấp học: ${educationLevel} · ${aspectRatio} · ${durationSec}s`,
+    '--- BÀI VIẾT GỐC ---',
+    fanpageContent || title || topic,
+  ].join('\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            storyTitle: { type: Type.STRING },
+            directorConcept: { type: Type.STRING },
+            cameraMovement: { type: Type.STRING },
+            beats: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  timeRange: { type: Type.STRING },
+                  visualAction: { type: Type.STRING },
+                  cameraMove: { type: Type.STRING },
+                },
+                required: ['timeRange', 'visualAction', 'cameraMove'],
+              },
+            },
+            cinematicPromptEn: { type: Type.STRING },
+            voiceoverScriptVi: { type: Type.STRING },
+            recommendedVoice: { type: Type.STRING },
+            recommendedMusicMood: { type: Type.STRING },
+          },
+          required: [
+            'storyTitle',
+            'directorConcept',
+            'cameraMovement',
+            'beats',
+            'cinematicPromptEn',
+            'voiceoverScriptVi',
+            'recommendedVoice',
+            'recommendedMusicMood',
+          ],
+        },
+      },
+    });
+    const parsed = JSON.parse((response.text || '{}').trim());
+    return jsonResponse({
+      success: true,
+      result: {
+        storyTitle: String(parsed?.storyTitle || title || 'Câu chuyện sân tập GDTC').trim().slice(0, 100),
+        directorConcept: String(parsed?.directorConcept || '').trim().slice(0, 400),
+        cameraMovement: String(parsed?.cameraMovement || '').trim().slice(0, 300),
+        beats: Array.isArray(parsed?.beats) ? parsed.beats.slice(0, 4) : [],
+        cinematicPromptEn: String(parsed?.cinematicPromptEn || '').trim().slice(0, 2200),
+        voiceoverScriptVi: String(parsed?.voiceoverScriptVi || '').trim().slice(0, 800),
+        recommendedVoice: parsed?.recommendedVoice === 'male' ? 'male' : 'female',
+        recommendedMusicMood:
+          parsed?.recommendedMusicMood === 'energetic_sport'
+            ? 'energetic_sport'
+            : parsed?.recommendedMusicMood === 'none'
+              ? 'none'
+              : 'upbeat_primary',
+        durationSec,
+      },
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      { success: false, error: `Không thể viết kịch bản phim AI: ${String(err?.message || 'Lỗi AI').slice(0, 220)}` },
+      isQuotaExhaustedError(err) ? 429 : 500
+    );
+  }
+}
+
+async function handleGenerateCinematicVideo(body: any): Promise<Response> {
+  const videoCtx = getVideoAiClient();
+  if (!videoCtx) {
+    return jsonResponse({ success: false, error: 'Chưa cấu hình GEMINI_API_KEY để dựng phim AI.' }, 503);
+  }
+  const cinematicPromptEn = String(body?.cinematicPromptEn || '').trim().slice(0, 2400);
+  if (!cinematicPromptEn) {
+    return jsonResponse({ success: false, error: 'Vui lòng tạo kịch bản phim điện ảnh trước khi dựng video.' }, 400);
+  }
+  const aspectRatio: '9:16' | '16:9' = body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+  const resolution: '720p' | '1080p' = body?.resolution === '1080p' ? '1080p' : '720p';
+  const durationNum = [10, 12, 15].includes(Number(body?.durationSec)) ? Number(body?.durationSec) : 15;
+  const enhancedPrompt = [
+    cinematicPromptEn,
+    'CINEMATOGRAPHY QUALITY MANDATES: Authentic real-life cinematic live-action film shot on 35mm cinema camera, smooth continuous steadicam/gimbal camera movement, natural 24fps filmic motion blur, realistic Vietnamese people and Vietnamese school environment. ZERO slideshow still frames, ZERO abrupt photo cuts, ZERO embedded text/watermarks.',
+  ].join('\n\n');
+
+  try {
+    const interaction: any = await videoCtx.client.interactions.create({
+      model: 'gemini-omni-1.2-flash',
+      input: enhancedPrompt,
+      background: true,
+      store: true,
+      stream: false,
+      response_format: {
+        type: 'video',
+        aspect_ratio: aspectRatio,
+        duration: `${durationNum}s`,
+        resolution,
+      },
+    } as any);
+
+    const jobId = String(interaction?.id || '').trim();
+    if (!jobId) {
+      return jsonResponse({ success: false, error: 'Không nhận được mã tác vụ phim AI từ máy chủ.' }, 502);
+    }
+    return jsonResponse({
+      success: true,
+      jobId,
+      status: 'running',
+      durationSec: durationNum,
+      resolution,
+    }, 202);
+  } catch (err: any) {
+    return jsonResponse(
+      { success: false, error: `Không thể khởi tạo phim AI 15s: ${String(err?.message || 'Lỗi AI').slice(0, 240)}` },
+      isQuotaExhaustedError(err) ? 429 : 500
+    );
+  }
+}
+
+async function handleCinematicVideoJobStatus(jobId: string): Promise<Response> {
+  const videoCtx = getVideoAiClient();
+  if (!videoCtx) return jsonResponse({ success: false, error: 'Chưa cấu hình GEMINI_API_KEY.' }, 503);
+  try {
+    const interaction: any = await videoCtx.client.interactions.get(jobId);
+    const statusRaw = String(interaction?.status || '').toLowerCase();
+    const videoPart = extractVideoFromInteraction(interaction);
+    if (statusRaw === 'failed' || statusRaw === 'cancelled' || statusRaw === 'error') {
+      return jsonResponse({
+        success: false,
+        status: 'failed',
+        jobId,
+        error: String(interaction?.error?.message || 'Dựng phim AI thất bại. Vui lòng thử lại.'),
+      });
+    }
+    if (videoPart && (videoPart.data || videoPart.uri)) {
+      return jsonResponse({
+        success: true,
+        status: 'completed',
+        jobId,
+        durationSec: 15,
+        resolution: '720p',
+        aspectRatio: '9:16',
+        sizeBytes: 0,
+        hasVoiceover: false,
+        hasBgm: false,
+        progressLabel: 'Đã hoàn tất phim điện ảnh AI!',
+        videoUrl: `/api/admin/marketing/video-file/${encodeURIComponent(jobId)}`,
+      });
+    }
+    return jsonResponse({
+      success: true,
+      status: 'running',
+      jobId,
+      progressLabel: 'Đang quay phim AI điện ảnh với chuyển động máy quay mượt mà...',
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      { success: false, status: 'failed', error: String(err?.message || 'Lỗi kiểm tra tiến độ phim AI.') },
+      502
+    );
+  }
+}
+
+async function handleCinematicVideoFile(jobId: string): Promise<Response> {
+  const videoCtx = getVideoAiClient();
+  if (!videoCtx) return jsonResponse({ error: 'Chưa cấu hình GEMINI_API_KEY.' }, 503);
+  try {
+    const interaction: any = await videoCtx.client.interactions.get(jobId);
+    const videoPart = extractVideoFromInteraction(interaction);
+    if (videoPart?.uri && typeof videoPart.uri === 'string') {
+      const fetchHeaders: Record<string, string> = {};
+      if (videoPart.uri.startsWith('https://generativelanguage.googleapis.com/')) {
+        fetchHeaders['x-goog-api-key'] = videoCtx.apiKey;
+      }
+      const upstream = await fetch(videoPart.uri, { headers: fetchHeaders });
+      if (!upstream.ok || !upstream.body) {
+        return jsonResponse({ error: 'Không tải được luồng video.' }, 502);
+      }
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          'Content-Type': upstream.headers.get('content-type') || 'video/mp4',
+          'Cache-Control': 'private, max-age=1800',
+        },
+      });
+    }
+    if (videoPart?.data && typeof videoPart.data === 'string') {
+      const buf = Buffer.from(videoPart.data, 'base64');
+      return new Response(new Uint8Array(buf), {
+        status: 200,
+        headers: {
+          'Content-Type': 'video/mp4',
+          'Content-Length': String(buf.byteLength),
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+    return jsonResponse({ error: 'Không tìm thấy dữ liệu phim AI.' }, 404);
+  } catch (err: any) {
+    return jsonResponse({ error: String(err?.message || 'Lỗi phát video AI.') }, 502);
+  }
+}
+
 async function handleRequest(request: Request): Promise<Response> {
+  const route = resolveRoutePath(request);
+  const method = request.method.toUpperCase();
+
+  // Video streaming element (<video src="...">) does not attach Bearer headers
+  if (method === 'GET' && route.startsWith('video-file/')) {
+    const jobId = decodeURIComponent(route.slice('video-file/'.length));
+    return handleCinematicVideoFile(jobId);
+  }
+
   const adminCheck = await verifyAdminRequest(request);
   if (!adminCheck.ok) {
     return jsonResponse(
@@ -1436,9 +1978,6 @@ async function handleRequest(request: Request): Promise<Response> {
     );
   }
 
-  const route = resolveRoutePath(request);
-  const method = request.method.toUpperCase();
-
   if (method === 'GET' && route === 'facebook/status') {
     const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
     const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
@@ -1448,6 +1987,11 @@ async function handleRequest(request: Request): Promise<Response> {
       maskedPageId: envPageId ? maskPageId(envPageId) : '',
       hasAiClient: Boolean(getAiClient()),
     });
+  }
+
+  if (method === 'GET' && route.startsWith('video-job/')) {
+    const jobId = decodeURIComponent(route.slice('video-job/'.length));
+    return handleCinematicVideoJobStatus(jobId);
   }
 
   if (method !== 'POST') {
@@ -1495,8 +2039,17 @@ async function handleRequest(request: Request): Promise<Response> {
   if (route === 'analyze-poster') {
     return handleAnalyzePoster(body, aiClient);
   }
+  if (route === 'generate-poster-art') {
+    return handleGeneratePosterArt(body, aiClient);
+  }
   if (route === 'analyze-video') {
     return handleAnalyzeVideo(body, aiClient);
+  }
+  if (route === 'analyze-cinematic-video') {
+    return handleAnalyzeCinematicVideo(body, aiClient);
+  }
+  if (route === 'generate-cinematic-video') {
+    return handleGenerateCinematicVideo(body);
   }
 
   return jsonResponse({ success: false, error: `Đường dẫn API không tồn tại (${method} /api/admin/marketing/${route}).` }, 404);

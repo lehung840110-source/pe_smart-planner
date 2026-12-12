@@ -361,6 +361,193 @@ export async function analyzePostAndBuildVideoStoryboardWithAI(
   return data.result as AnalyzedVideoStoryboardResult;
 }
 
+export interface GeneratedPosterArtResult {
+  imageDataUrl: string;
+  artStyle:
+    | 'cinematic_photo'
+    | 'editorial_vector'
+    | 'pixar_3d'
+    | 'watercolor_ink'
+    | 'visual_metaphor'
+    | 'sports_editorial'
+    | 'retro_vietnam'
+    | 'minimal_glass_3d';
+  artStyleLabel: string;
+  artConceptVi: string;
+  imagePromptEn: string;
+  poster: {
+    layoutStyle:
+      | 'story_editorial'
+      | 'positive_energy'
+      | 'warm_quote_card'
+      | 'ai_edu_modern'
+      | 'sports_impact'
+      | 'editorial_poster';
+    theme:
+      | 'golden_sunlight'
+      | 'energy_orange'
+      | 'warm_twilight'
+      | 'campus_emerald'
+      | 'tech_indigo'
+      | 'athletic_navy';
+    badge: string;
+    headline: string;
+    subheadline: string;
+    highlights: string[];
+    cta: string;
+  };
+}
+
+export async function generateFreshPosterArtWithAI(
+  params: {
+    title: string;
+    topic: string;
+    fanpageContent: string;
+    goal?: string;
+    educationLevel?: MarketingEducationLevel;
+    artStyle?: string;
+    layoutStyle?: string;
+    aspectRatio?: '4:5' | '1:1' | '16:9';
+    variationSeed?: number;
+    customArtNote?: string;
+  },
+  authToken?: string | null
+): Promise<GeneratedPosterArtResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/generate-poster-art', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result?.imageDataUrl) {
+    throw new Error(data?.error || 'Không thể vẽ minh họa AI mới cho Poster lúc này.');
+  }
+  return data.result as GeneratedPosterArtResult;
+}
+
+export interface CinematicVideoBeat {
+  timeRange: string;
+  visualAction: string;
+  cameraMove: string;
+}
+
+export interface CinematicVideoScriptResult {
+  storyTitle: string;
+  directorConcept: string;
+  cameraMovement: string;
+  beats: CinematicVideoBeat[];
+  cinematicPromptEn: string;
+  voiceoverScriptVi: string;
+  recommendedVoice: 'female' | 'male';
+  recommendedMusicMood: 'upbeat_primary' | 'energetic_sport' | 'none';
+  durationSec: number;
+}
+
+export interface CinematicVideoJobStatusResult {
+  status: 'running' | 'completed' | 'failed';
+  jobId: string;
+  elapsedSec?: number;
+  durationSec?: number;
+  resolution?: '720p' | '1080p';
+  aspectRatio?: '9:16' | '16:9';
+  sizeBytes?: number;
+  hasVoiceover?: boolean;
+  hasBgm?: boolean;
+  progressLabel?: string;
+  videoUrl?: string;
+  error?: string;
+}
+
+export async function analyzePostForCinematicVideoWithAI(
+  params: {
+    title: string;
+    topic: string;
+    fanpageContent: string;
+    goal: string;
+    educationLevel: MarketingEducationLevel;
+    aspectRatio: '9:16' | '16:9';
+    durationSec: 10 | 12 | 15;
+  },
+  authToken?: string | null
+): Promise<CinematicVideoScriptResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/analyze-cinematic-video', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result) {
+    throw new Error(data?.error || 'Không thể đạo diễn kịch bản phim điện ảnh lúc này.');
+  }
+  return data.result as CinematicVideoScriptResult;
+}
+
+export async function startCinematicMarketingVideoWithAI(
+  params: {
+    cinematicPromptEn: string;
+    voiceoverScriptVi?: string;
+    aspectRatio: '9:16' | '16:9';
+    resolution: '720p' | '1080p';
+    durationSec: 10 | 12 | 15;
+    teacherVoice: 'female' | 'male' | 'none';
+    bgmMood: 'upbeat_primary' | 'energetic_sport' | 'none';
+    educationLevel: MarketingEducationLevel;
+  },
+  authToken?: string | null
+): Promise<{ jobId: string; status: 'running'; durationSec: number; resolution: string }> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/generate-cinematic-video', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.jobId) {
+    throw new Error(data?.error || 'Không thể khởi tạo tác vụ dựng phim AI điện ảnh.');
+  }
+  return {
+    jobId: String(data.jobId),
+    status: 'running',
+    durationSec: Number(data.durationSec) || params.durationSec,
+    resolution: String(data.resolution || params.resolution),
+  };
+}
+
+export async function pollCinematicMarketingVideoJob(
+  jobId: string,
+  authToken?: string | null
+): Promise<CinematicVideoJobStatusResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/video-job/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && data?.status !== 'failed') {
+    throw new Error(data?.error || 'Lỗi kiểm tra tiến độ phim AI.');
+  }
+  return {
+    status: data?.status === 'completed' ? 'completed' : data?.status === 'failed' ? 'failed' : 'running',
+    jobId: String(data?.jobId || jobId),
+    elapsedSec: Number(data?.elapsedSec) || 0,
+    durationSec: Number(data?.durationSec) || 15,
+    resolution: data?.resolution === '1080p' ? '1080p' : '720p',
+    aspectRatio: data?.aspectRatio === '16:9' ? '16:9' : '9:16',
+    sizeBytes: Number(data?.sizeBytes) || 0,
+    hasVoiceover: Boolean(data?.hasVoiceover),
+    hasBgm: Boolean(data?.hasBgm),
+    progressLabel: String(data?.progressLabel || ''),
+    videoUrl: data?.videoUrl ? String(data.videoUrl) : undefined,
+    error: data?.error ? String(data.error) : undefined,
+  };
+}
+
 export async function generateAutoWeeklyPlanWithAI(
   params: {
     count: number;
@@ -677,6 +864,8 @@ export async function publishToFacebookFanpage(
     scheduledAtMs?: number;
     imageBase64?: string;
     videoBase64?: string;
+    marketingVideoJobId?: string;
+    tutorialVideoUrl?: string;
     videoTitle?: string;
   },
   authToken?: string | null
@@ -1089,3 +1278,244 @@ export async function deleteAdminTeacherGroup(groupId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }
 }
+
+// ============================================================================
+// PE SMARTPLAN TUTORIAL MEDIA LIBRARY (Images, Walkthrough Videos & AI Dubbing)
+// ============================================================================
+
+export type TutorialFeatureCategory =
+  | 'tong_quan'
+  | 'soan_giao_an'
+  | 'kho_anh_sgk'
+  | 'so_do_doi_hinh'
+  | 'hoc_lieu_ai'
+  | 'xuat_word'
+  | 'truyen_thong';
+
+export interface TutorialOperationStep {
+  timeRange: string;
+  startSec: number;
+  endSec: number;
+  stepTitle: string;
+  actionDetail: string;
+  narrationVi: string;
+}
+
+export interface TutorialMediaLibraryItem {
+  id: string;
+  mediaType: 'video' | 'image';
+  title: string;
+  description: string;
+  featureCategory: TutorialFeatureCategory;
+  originalUrl: string;
+  dubbedVideoUrl?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  hasVoiceover?: boolean;
+  hasBgm?: boolean;
+  voiceGender?: 'female' | 'male' | 'custom';
+  bgmMood?: 'featured_remix' | 'upbeat_primary' | 'energetic_sport' | 'custom_file' | 'none';
+  steps?: TutorialOperationStep[];
+  fullVoiceoverScriptVi?: string;
+  suggestedFacebookPost?: string;
+  suggestedHighlights?: string[];
+  analyzedAt?: number;
+  dubbedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TutorialDubJobStatusResult {
+  jobId: string;
+  itemId: string;
+  status: 'running' | 'completed' | 'failed';
+  progressPct: number;
+  progressLabel: string;
+  dubbedVideoUrl?: string;
+  durationSec?: number;
+  sizeBytes?: number;
+  hasVoiceover?: boolean;
+  hasBgm?: boolean;
+  item?: TutorialMediaLibraryItem;
+  error?: string;
+}
+
+export async function fetchTutorialMediaLibrary(
+  authToken?: string | null
+): Promise<TutorialMediaLibraryItem[]> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/tutorial-media', {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không thể tải Thư viện tư liệu PE SmartPlan.');
+  }
+  return Array.isArray(data.items) ? (data.items as TutorialMediaLibraryItem[]) : [];
+}
+
+export async function uploadTutorialMediaFile(
+  params: {
+    file: File;
+    title?: string;
+    description?: string;
+    featureCategory?: TutorialFeatureCategory;
+  },
+  authToken?: string | null
+): Promise<TutorialMediaLibraryItem> {
+  const baseHeaders = await buildAdminRequestHeaders(authToken);
+  const headers: Record<string, string> = {
+    ...baseHeaders,
+    'Content-Type': params.file.type || 'application/octet-stream',
+    'x-file-name': encodeURIComponent(params.file.name || 'tutorial_media'),
+    'x-category': encodeURIComponent(params.featureCategory || 'tong_quan'),
+  };
+  if (params.title) headers['x-title'] = encodeURIComponent(params.title);
+  if (params.description) headers['x-description'] = encodeURIComponent(params.description);
+
+  const res = await fetch('/api/admin/marketing/tutorial-media/upload', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: params.file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.item) {
+    throw new Error(data?.error || 'Không thể tải tệp lên Thư viện tư liệu.');
+  }
+  return data.item as TutorialMediaLibraryItem;
+}
+
+export async function updateTutorialMediaMeta(
+  id: string,
+  patch: Partial<
+    Pick<
+      TutorialMediaLibraryItem,
+      | 'title'
+      | 'description'
+      | 'featureCategory'
+      | 'steps'
+      | 'fullVoiceoverScriptVi'
+      | 'suggestedFacebookPost'
+      | 'suggestedHighlights'
+    >
+  >,
+  authToken?: string | null
+): Promise<TutorialMediaLibraryItem> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/tutorial-media/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(patch),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.item) {
+    throw new Error(data?.error || 'Không thể lưu chỉnh sửa tư liệu.');
+  }
+  return data.item as TutorialMediaLibraryItem;
+}
+
+export async function deleteTutorialMediaItemApi(
+  id: string,
+  authToken?: string | null
+): Promise<void> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/tutorial-media/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không thể xóa mục tư liệu này.');
+  }
+}
+
+export async function analyzeTutorialMediaItemWithAI(
+  id: string,
+  userNote?: string,
+  authToken?: string | null
+): Promise<TutorialMediaLibraryItem> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/tutorial-media/${encodeURIComponent(id)}/analyze`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ userNote: userNote || '' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.item) {
+    throw new Error(data?.error || 'Không thể phân tích tư liệu bằng AI lúc này.');
+  }
+  return data.item as TutorialMediaLibraryItem;
+}
+
+export async function startTutorialVideoDubJob(
+  id: string,
+  params: {
+    syncMode: 'synced_steps' | 'continuous';
+    voiceGender: 'female' | 'male' | 'custom' | 'none';
+    voiceoverScriptVi?: string;
+    steps?: TutorialOperationStep[];
+    customAudioDataUrl?: string;
+    bgmMood: 'featured_remix' | 'upbeat_primary' | 'energetic_sport' | 'custom_file' | 'none';
+    customBgmDataUrl?: string;
+    bgmVolume?: number;
+    keepOriginalAudio?: boolean;
+  },
+  authToken?: string | null
+): Promise<{ jobId: string; status: 'running' }> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/tutorial-media/${encodeURIComponent(id)}/dub-video`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.jobId) {
+    throw new Error(data?.error || 'Không thể khởi tạo tác vụ lồng tiếng vào video.');
+  }
+  return {
+    jobId: String(data.jobId),
+    status: 'running',
+  };
+}
+
+export async function pollTutorialVideoDubJob(
+  jobId: string,
+  authToken?: string | null
+): Promise<TutorialDubJobStatusResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch(`/api/admin/marketing/tutorial-media/dub-job/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && data?.status !== 'failed') {
+    throw new Error(data?.error || 'Lỗi kiểm tra tiến độ lồng tiếng video.');
+  }
+  return {
+    jobId: String(data?.jobId || jobId),
+    itemId: String(data?.itemId || ''),
+    status: data?.status === 'completed' ? 'completed' : data?.status === 'failed' ? 'failed' : 'running',
+    progressPct: Number(data?.progressPct) || 0,
+    progressLabel: String(data?.progressLabel || ''),
+    dubbedVideoUrl: data?.dubbedVideoUrl ? String(data.dubbedVideoUrl) : undefined,
+    durationSec: Number(data?.durationSec) || undefined,
+    sizeBytes: Number(data?.sizeBytes) || undefined,
+    hasVoiceover: Boolean(data?.hasVoiceover),
+    hasBgm: Boolean(data?.hasBgm),
+    item: data?.item ? (data.item as TutorialMediaLibraryItem) : undefined,
+    error: data?.error ? String(data.error) : undefined,
+  };
+}
+

@@ -47,6 +47,7 @@ import {
   Minimize2,
   ZoomIn,
   ZoomOut,
+  Layers,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -64,6 +65,7 @@ import {
   deleteAdminTeacherGroup,
   fetchFacebookServerStatus,
   generateAutoWeeklyPlanWithAI,
+  generateFreshPosterArtWithAI,
   generateMarketingPackWithAI,
   getQuickTeacherGoldenSlots,
   isTeacherGoldenHourVn,
@@ -78,23 +80,32 @@ import {
   saveAdminMarketingPost,
   saveAdminTeacherGroup,
   verifyFacebookFanpageConnection,
+  fetchTutorialMediaLibrary,
+  type TutorialMediaLibraryItem,
 } from '../services/adminMarketingService';
+import type { SgkImageItem } from '../types/gdtc';
 import {
   MarketingPosterConfig,
-  POSTER_APP_MOTIF_LABELS,
   POSTER_LAYOUT_STYLE_META,
   POSTER_SCENE_ASSETS,
-  POSTER_THEME_META,
-  PosterAppMotifId,
-  PosterAspectRatio,
   PosterLayoutStyleId,
   PosterMotifId,
   PosterSceneMotifId,
   PosterThemeId,
   derivePosterDraftFromContent,
-  isSceneMotif,
   renderMarketingPosterDataUrl,
 } from '../utils/marketingPosterRenderer';
+import {
+  AppLibraryImageOption,
+  PosterArtStyleId,
+  SavedMarketingArtworkItem,
+  deleteMarketingArtworkFromGallery,
+  loadAppLibraryImagesForPoster,
+  loadMarketingArtGallery,
+  resolveLibraryImageToDataUrl,
+  saveMarketingArtworkToGallery,
+} from '../utils/marketingPosterArtLibrary';
+import { MarketingPosterArtStudioControls } from './MarketingPosterArtStudioControls';
 import {
   MarketingVideoConfig,
   RenderedMarketingVideo,
@@ -113,9 +124,14 @@ import {
   formatLibraryPostForCopy,
 } from '../data/marketingPostLibrary';
 import { MarketingPostLibraryPanel } from './MarketingPostLibraryPanel';
+import {
+  MarketingCinematicVideoPanel,
+  type ReadyCinematicMarketingVideo,
+} from './MarketingCinematicVideoPanel';
 import { Marketing30DayPlanPanel } from './Marketing30DayPlanPanel';
 import { MarketingExtendedCommentsPanel } from './MarketingExtendedCommentsPanel';
 import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
+import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -152,12 +168,13 @@ interface AdminMarketingHubModalProps {
   authUser: AuthUser | null;
   authToken?: string | null;
   currentWeek: number;
+  libraryImages?: SgkImageItem[];
   showToast?: (msg: string) => void;
   initialTab?: MarketingTabId;
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'library' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -272,6 +289,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   authUser,
   authToken,
   currentWeek,
+  libraryImages = [],
   showToast,
   initialTab,
   onPendingCountChange,
@@ -380,11 +398,56 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>('');
   const [isRenderingPoster, setIsRenderingPoster] = useState<boolean>(false);
   const [isAnalyzingPoster, setIsAnalyzingPoster] = useState<boolean>(false);
+  const [isGeneratingPosterArt, setIsGeneratingPosterArt] = useState<boolean>(false);
+  const [selectedArtStyle, setSelectedArtStyle] = useState<PosterArtStyleId>('auto');
+  const [customArtNote, setCustomArtNote] = useState<string>('');
+  const [artVariationCounter, setArtVariationCounter] = useState<number>(1);
+  const [appLibraryImages, setAppLibraryImages] = useState<AppLibraryImageOption[]>([]);
+  const [aiArtGallery, setAiArtGallery] = useState<SavedMarketingArtworkItem[]>([]);
+  const [tutorialMediaItems, setTutorialMediaItems] = useState<TutorialMediaLibraryItem[]>([]);
   const [posterNeedsAnalysis, setPosterNeedsAnalysis] = useState<boolean>(false);
   const [posterAnalysisNote, setPosterAnalysisNote] = useState<string>('');
   const posterStudioRef = useRef<HTMLDivElement | null>(null);
   const [attachPosterToFb, setAttachPosterToFb] = useState<boolean>(true);
   const [showPosterTextEditor, setShowPosterTextEditor] = useState<boolean>(false);
+
+  // Load real images from Kho Học Liệu & SGK GDTC + persistent AI Poster Art Gallery + PE SmartPlan Tutorial Library
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    loadAppLibraryImagesForPoster(libraryImages)
+      .then((list) => {
+        if (!cancelled) setAppLibraryImages(list);
+      })
+      .catch(() => {});
+    loadMarketingArtGallery()
+      .then((gallery) => {
+        if (!cancelled) setAiArtGallery(gallery);
+      })
+      .catch(() => {});
+    fetchTutorialMediaLibrary(authToken)
+      .then((list) => {
+        if (!cancelled) setTutorialMediaItems(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, libraryImages, authToken]);
+
+  const combinedPosterLibraryImages = useMemo<AppLibraryImageOption[]>(() => {
+    const tutorialImgs: AppLibraryImageOption[] = tutorialMediaItems
+      .filter((item) => item.mediaType === 'image')
+      .map((item) => ({
+        id: `tut_img_${item.id}`,
+        title: item.title,
+        subtitle: item.description ? item.description.slice(0, 70) : 'Ảnh tính năng PE SmartPlan',
+        imageUrl: item.originalUrl,
+        source: 'tutorial_library',
+        createdAt: item.updatedAt || item.createdAt || Date.now(),
+      }));
+    return [...tutorialImgs, ...appLibraryImages];
+  }, [tutorialMediaItems, appLibraryImages]);
 
   // 0-VND Video Reels & Fanpage Studio State
   const [mediaStudioMode, setMediaStudioMode] = useState<'poster' | 'video'>('poster');
@@ -402,9 +465,26 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [videoRenderProgress, setVideoRenderProgress] = useState<number>(0);
   const [videoRenderLabel, setVideoRenderLabel] = useState<string>('');
   const [renderedVideo, setRenderedVideo] = useState<RenderedMarketingVideo | null>(null);
+  const [videoEngineMode, setVideoEngineMode] = useState<'cinematic_ai' | 'slides_0d' | 'tutorial_lib'>('cinematic_ai');
+  const [cinematicVideo, setCinematicVideo] = useState<ReadyCinematicMarketingVideo | null>(null);
+  const [attachedTutorialVideo, setAttachedTutorialVideo] = useState<{
+    itemId: string;
+    title: string;
+    videoUrl: string;
+    durationSec?: number;
+    hasVoiceover?: boolean;
+  } | null>(null);
   const [attachVideoToFb, setAttachVideoToFb] = useState<boolean>(false);
   const videoAbortRef = useRef<AbortController | null>(null);
   const renderedVideoUrlRef = useRef<string>('');
+
+  const hasReadyVideo = Boolean(
+    videoEngineMode === 'tutorial_lib'
+      ? attachedTutorialVideo
+      : videoEngineMode === 'cinematic_ai'
+        ? cinematicVideo
+        : renderedVideo
+  );
 
   const totalVideoDurationSec = useMemo(
     () => videoConfig.scenes.reduce((sum, s) => sum + (Number(s.durationSec) || 4), 0),
@@ -867,17 +947,40 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           ? (targetPost ? targetPost.firstCommentCta : firstCommentCta).trim()
           : '';
       const linkVal = sanitizeAttachLink(targetPost ? targetPost.attachLink : attachLink);
-      const shouldAttachVideo =
-        !targetPost && mediaStudioMode === 'video' && attachVideoToFb && Boolean(renderedVideo);
+      const useTutorialVideo =
+        !targetPost &&
+        mediaStudioMode === 'video' &&
+        videoEngineMode === 'tutorial_lib' &&
+        attachVideoToFb &&
+        Boolean(attachedTutorialVideo);
+      const useCinematicAiVideo =
+        !targetPost &&
+        mediaStudioMode === 'video' &&
+        videoEngineMode === 'cinematic_ai' &&
+        attachVideoToFb &&
+        Boolean(cinematicVideo);
+      const useSlideVideo =
+        !targetPost &&
+        mediaStudioMode === 'video' &&
+        videoEngineMode === 'slides_0d' &&
+        attachVideoToFb &&
+        Boolean(renderedVideo);
+      const shouldAttachVideo = useTutorialVideo || useCinematicAiVideo || useSlideVideo;
       const shouldAttachPhoto =
         !targetPost && !shouldAttachVideo && attachPosterToFb && Boolean(posterPreviewUrl);
 
       let videoBase64: string | undefined;
-      if (shouldAttachVideo && renderedVideo) {
-        if (renderedVideo.sizeBytes > 15.5 * 1024 * 1024) {
+      let marketingVideoJobId: string | undefined;
+      let tutorialVideoUrl: string | undefined;
+      if (useTutorialVideo && attachedTutorialVideo) {
+        tutorialVideoUrl = attachedTutorialVideo.videoUrl;
+      } else if (useCinematicAiVideo && cinematicVideo) {
+        marketingVideoJobId = cinematicVideo.jobId;
+      } else if (useSlideVideo && renderedVideo) {
+        if (renderedVideo.sizeBytes > 23 * 1024 * 1024) {
           notify(
             'error',
-            'Video vượt quá giới hạn 15.5MB để đẩy trực tiếp. Hãy rút ngắn bớt thời lượng mỗi cảnh hoặc tải về máy để đăng thủ công.'
+            'Video vượt quá giới hạn 23MB để đẩy trực tiếp. Hãy rút ngắn bớt thời lượng mỗi cảnh hoặc tải về máy để đăng thủ công.'
           );
           setIsPublishingFb(false);
           return;
@@ -896,6 +999,8 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           scheduledAtMs,
           imageBase64: shouldAttachPhoto ? posterPreviewUrl : undefined,
           videoBase64,
+          marketingVideoJobId,
+          tutorialVideoUrl,
           videoTitle: shouldAttachVideo ? (title || topic || 'Video GDTC').trim().slice(0, 140) : undefined,
         },
         authToken
@@ -1389,7 +1494,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setMediaStudioMode('poster');
       notify(
         'success',
-        `AI đã phân tích bài viết và tạo ảnh theo phong cách "${POSTER_LAYOUT_STYLE_META[resolvedStyle].label}"!`
+        `AI đã phân tích bài viết và tạo bố cục theo phong cách "${POSTER_LAYOUT_STYLE_META[resolvedStyle].label}"!`
       );
       if (scrollToPoster && posterStudioRef.current) {
         posterStudioRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1399,6 +1504,93 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     } finally {
       setIsAnalyzingPoster(false);
     }
+  };
+
+  const handleGenerateFreshPosterArt = async (forceNewVariation = false, scrollToPoster = false) => {
+    const contentToAnalyze = fanpageContent.trim();
+    if (!contentToAnalyze && !title.trim() && !topic.trim()) {
+      notify('error', 'Vui lòng nhập hoặc chọn bài viết trước khi yêu cầu AI vẽ minh họa Poster mới.');
+      return;
+    }
+    const nextSeed = forceNewVariation
+      ? artVariationCounter + Math.floor(Math.random() * 900) + 7
+      : artVariationCounter + 1;
+    setArtVariationCounter(nextSeed);
+    setIsGeneratingPosterArt(true);
+    setStatusMessage(null);
+    setMediaStudioMode('poster');
+    if (scrollToPoster && posterStudioRef.current) {
+      posterStudioRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    try {
+      const generated = await generateFreshPosterArtWithAI(
+        {
+          title: title.trim(),
+          topic: topic.trim(),
+          fanpageContent: contentToAnalyze,
+          goal,
+          educationLevel,
+          artStyle: selectedArtStyle,
+          layoutStyle: 'auto',
+          aspectRatio: posterConfig.aspectRatio,
+          variationSeed: nextSeed,
+          customArtNote: customArtNote.trim() || undefined,
+        },
+        authToken
+      );
+
+      setPosterConfig((prev) => ({
+        ...prev,
+        layoutStyle: generated.poster.layoutStyle,
+        theme: generated.poster.theme,
+        badge: generated.poster.badge || prev.badge,
+        headline: generated.poster.headline || prev.headline,
+        subheadline: generated.poster.subheadline || prev.subheadline,
+        highlights: generated.poster.highlights.length > 0 ? generated.poster.highlights : prev.highlights,
+        cta: generated.poster.cta || prev.cta,
+        customImageDataUrl: generated.imageDataUrl,
+      }));
+      setPosterAnalysisNote(`[${generated.artStyleLabel}] ${generated.artConceptVi}`);
+      setPosterNeedsAnalysis(false);
+      setAttachPosterToFb(true);
+
+      const updatedGallery = await saveMarketingArtworkToGallery({
+        title: title.trim() || topic.trim() || 'Minh họa Poster AI',
+        artStyle: generated.artStyle,
+        artStyleLabel: generated.artStyleLabel,
+        artConceptVi: generated.artConceptVi,
+        imageDataUrl: generated.imageDataUrl,
+      });
+      setAiArtGallery(updatedGallery);
+
+      notify(
+        'success',
+        `AI đã vẽ xong minh họa độc bản mới (${generated.artStyleLabel}) và dựng Poster hoàn chỉnh!`
+      );
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể vẽ minh họa AI mới lúc này.'));
+    } finally {
+      setIsGeneratingPosterArt(false);
+    }
+  };
+
+  const handleApplyLibraryImageToPoster = async (imageUrl: string, label: string) => {
+    const safeDataUrl = await resolveLibraryImageToDataUrl(imageUrl);
+    if (!safeDataUrl) return;
+    setPosterConfig((prev) => ({
+      ...prev,
+      customImageDataUrl: safeDataUrl,
+      layoutStyle: prev.layoutStyle === 'app_showcase' ? 'story_editorial' : prev.layoutStyle,
+    }));
+    setPosterNeedsAnalysis(false);
+    setPosterAnalysisNote(`Đang dùng ảnh từ thư viện: "${label}" kết hợp bố cục Poster chuyên nghiệp.`);
+    setAttachPosterToFb(true);
+    if (showToast) showToast(`Đã lồng ảnh "${label}" vào Poster!`);
+  };
+
+  const handleDeleteGalleryArtwork = async (id: string) => {
+    const next = await deleteMarketingArtworkFromGallery(id);
+    setAiArtGallery(next);
   };
 
   const handleDownloadPosterPng = () => {
@@ -1614,7 +1806,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       week: post.week,
       educationLevel: post.educationLevel,
     });
-    setPosterConfig((prev) => ({ ...prev, ...derived }));
+    setPosterConfig((prev) => ({ ...prev, ...derived, customImageDataUrl: '' }));
+    setPosterNeedsAnalysis(true);
+    setPosterAnalysisNote('');
     setVideoConfig((prev) => ({
       ...deriveVideoStoryboardFromContent({
         title: post.title,
@@ -1658,7 +1852,13 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       week,
       educationLevel: 'all',
     });
-    setPosterConfig((prev) => ({ ...prev, ...derived }));
+    setPosterConfig((prev) => ({
+      ...prev,
+      ...derived,
+      customImageDataUrl: '',
+    }));
+    setPosterNeedsAnalysis(true);
+    setPosterAnalysisNote('');
     setVideoConfig((prev) => ({
       ...deriveVideoStoryboardFromContent({
         title: libPost.title,
@@ -1669,7 +1869,100 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     }));
     setVideoAnalysisNote('');
     setActiveTab('composer');
-    notify('success', `Đã nạp bài "${libPost.title}" vào Trình soạn để chỉnh sửa hoặc tạo Poster/Video!`);
+    notify(
+      'success',
+      `Đã nạp bài "${libPost.title}" vào Trình soạn — bấm "Vẽ Minh Họa Mới & Dựng Poster" để AI tạo tranh độc bản cho bài này!`
+    );
+  };
+
+  const handleUseTutorialInComposer = async (
+    item: TutorialMediaLibraryItem,
+    preferDubbed: boolean
+  ) => {
+    const stepSummary =
+      Array.isArray(item.steps) && item.steps.length > 0
+        ? item.steps
+            .slice(0, 5)
+            .map((s, idx) => `✅ Bước ${idx + 1}: ${s.stepTitle}${s.actionDetail ? ` — ${s.actionDetail}` : ''}`)
+            .join('\n')
+        : '';
+
+    const generatedPost =
+      item.suggestedFacebookPost?.trim() ||
+      [
+        `🎯 HƯỚNG DẪN TÍNH NĂNG PE SMARTPLAN: ${item.title}`,
+        '',
+        item.description || 'Thao tác thực tế giúp quý thầy cô GDTC tiết kiệm hàng giờ soạn giáo án mỗi tuần.',
+        stepSummary ? `\n${stepSummary}` : '',
+        '',
+        '👇 Quý thầy cô xem chi tiết hướng dẫn ngay bên dưới và trải nghiệm miễn phí PE SmartPlan 2.0 tại bình luận đầu tiên nhé!',
+        '#PESmartPlan #GiaoDucTheChat #SoanGiaoAnAI #GVGDTC #ChuyenDoiSoGiaoDuc',
+      ]
+        .filter((line) => line !== undefined)
+        .join('\n');
+
+    setEditingPostId(null);
+    setTitle(item.title);
+    setTopic(item.title);
+    setEducationLevel('all');
+    setFanpageContent(generatedPost);
+    if (!firstCommentCta.trim()) {
+      setFirstCommentCta(
+        `👉 Thầy cô trải nghiệm miễn phí PE SmartPlan 2.0 ngay tại đây:\n${attachLink || 'https://pesmartplan.com'}`
+      );
+    }
+
+    if (item.mediaType === 'video') {
+      const targetUrl = preferDubbed && item.dubbedVideoUrl ? item.dubbedVideoUrl : item.originalUrl;
+      setAttachedTutorialVideo({
+        itemId: item.id,
+        title: item.title,
+        videoUrl: targetUrl,
+        durationSec: item.durationSec,
+        hasVoiceover: Boolean(preferDubbed && item.dubbedVideoUrl && item.hasVoiceover),
+      });
+      setMediaStudioMode('video');
+      setVideoEngineMode('tutorial_lib');
+      setAttachVideoToFb(true);
+      setActiveTab('composer');
+      notify(
+        'success',
+        preferDubbed && item.dubbedVideoUrl
+          ? `Đã đưa Video đã lồng tiếng AI "${item.title}" và bài giới thiệu sang Trình soạn Fanpage!`
+          : `Đã đưa Video hướng dẫn "${item.title}" và bài giới thiệu sang Trình soạn Fanpage!`
+      );
+    } else {
+      let dataUrl = '';
+      try {
+        dataUrl = await resolveLibraryImageToDataUrl(item.originalUrl);
+      } catch {
+        dataUrl = '';
+      }
+      const derived = derivePosterDraftFromContent({
+        title: item.title,
+        topic: item.title,
+        fanpageContent: generatedPost,
+        week,
+        educationLevel: 'all',
+      });
+      setPosterConfig((prev) => ({
+        ...prev,
+        ...derived,
+        headline: item.title.slice(0, 70),
+        highlights:
+          Array.isArray(item.suggestedHighlights) && item.suggestedHighlights.length >= 2
+            ? item.suggestedHighlights.slice(0, 3)
+            : derived.highlights,
+        customImageDataUrl: dataUrl || prev.customImageDataUrl,
+      }));
+      setMediaStudioMode('poster');
+      setAttachPosterToFb(true);
+      setActiveTab('composer');
+      notify(
+        'success',
+        `Đã đưa ảnh giao diện "${item.title}" vào Poster Studio & nạp sẵn bài giới thiệu tính năng!`
+      );
+    }
   };
 
   const handlePush30DaySlotsToApprovalQueue = async (
@@ -2090,6 +2383,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               badge: 0,
             },
             {
+              id: 'tutorials' as const,
+              label: `Thư viện PE SmartPlan (${tutorialMediaItems.length})`,
+              icon: Layers,
+              badge: 0,
+            },
+            {
               id: 'plan30' as const,
               label: 'Kế hoạch 30 Ngày (90 bài)',
               icon: Bell,
@@ -2436,27 +2735,27 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-extrabold text-slate-900">
                           {posterNeedsAnalysis && fanpageContent.trim()
-                            ? 'Bước tiếp theo: Phân tích bài viết để tạo Ảnh Poster hoặc Video Reels'
-                            : 'Tạo Ảnh Poster hoặc Video Reels khớp nội dung bài viết'}
+                            ? 'Bước tiếp theo: AI Vẽ Minh Họa Độc Bản Mới hoặc Dựng Phim AI cho bài này'
+                            : 'Sáng tạo Poster Minh Họa Độc Bản hoặc Video Reels cho bài viết'}
                         </p>
                         <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                          AI đọc toàn bộ câu chuyện để tự chọn cảnh sân tập nắng vàng, tâm sự nghề, AI dạy học hay ứng dụng đúng ngữ cảnh (0đ).
+                          AI tự đọc bài viết và vẽ tranh minh họa mới 100% theo 8 phong cách sáng tạo (không lặp ảnh cũ, không dùng giao diện app).
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => handleAnalyzePostAndBuildPoster(true)}
-                          disabled={isAnalyzingPoster || !fanpageContent.trim()}
+                          onClick={() => handleGenerateFreshPosterArt(false, true)}
+                          disabled={isGeneratingPosterArt || !fanpageContent.trim()}
                           className="min-h-[38px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-45 transition"
                         >
-                          {isAnalyzingPoster ? (
+                          {isGeneratingPosterArt ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
                           ) : (
                             <Wand2 className="w-4 h-4" />
                           )}
                           <span>
-                            {isAnalyzingPoster ? 'Đang tạo ảnh...' : 'Phân tích tạo Ảnh Poster'}
+                            {isGeneratingPosterArt ? 'AI đang vẽ tranh mới...' : 'AI Vẽ Minh Họa & Dựng Poster Mới'}
                           </span>
                         </button>
                         <button
@@ -2669,12 +2968,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     <div className="min-w-0">
                       <h3 className="text-sm font-extrabold text-slate-900">
                         {mediaStudioMode === 'video'
-                          ? 'Studio Dựng Video Reels & Fanpage HD (0đ · Không bản quyền)'
+                          ? 'Studio Phim AI Điện Ảnh 15s & Video Reels Fanpage'
                           : 'Ảnh Minh Họa & Poster Bài Viết (Phân tích AI · 0đ)'}
                       </h3>
                       <p className="text-[11px] text-slate-600">
                         {mediaStudioMode === 'video'
-                          ? 'AI chia 4 phân cảnh · Chuyển động điện ảnh Ken Burns 30fps · Chữ động tiếng Việt · Nhạc nền 0đ · Tải về hoặc đăng thẳng Fanpage.'
+                          ? 'Tự sinh kịch bản điện ảnh 15s chuyển động máy quay mượt mà có câu chuyện + giọng bình tiếng Việt, xuất chuẩn MP4 đăng thẳng Fanpage.'
                           : 'Đọc nội dung bài viết để chọn đúng phong cách ảnh · Đính kèm đăng thẳng & hẹn giờ lên Fanpage hoặc tải về đăng Hội nhóm.'}
                       </p>
                     </div>
@@ -2703,11 +3002,11 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       }`}
                     >
                       <Film className="w-3.5 h-3.5" />
-                      <span>Video Reels (0đ)</span>
-                      {renderedVideo && (
+                      <span>Video Reels & Phim AI</span>
+                      {(cinematicVideo || renderedVideo) && (
                         <span
                           className="w-2 h-2 rounded-full bg-emerald-500"
-                          title="Đã xuất xong Video HD"
+                          title="Đã sẵn sàng Video MP4 chuẩn Facebook"
                         />
                       )}
                     </button>
@@ -2720,20 +3019,16 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAnalyzePostAndBuildPoster(false)}
-                    disabled={isAnalyzingPoster || (!fanpageContent.trim() && !title.trim())}
-                    className="min-h-[34px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-2xs"
-                    title="AI đọc kỹ nội dung bài viết hiện tại để chọn phong cách Poster và hình ảnh khớp hoàn toàn"
+                    disabled={isAnalyzingPoster || isGeneratingPosterArt || (!fanpageContent.trim() && !title.trim())}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    title="Chỉ phân tích lại tiêu đề, ý chính và bố cục chữ cho Poster (không vẽ lại ảnh)"
                   >
                     {isAnalyzingPoster ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <Wand2 className="w-3.5 h-3.5" />
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                     )}
-                    <span>
-                      {isAnalyzingPoster
-                        ? 'Đang phân tích...'
-                        : 'Phân tích bài viết để tạo ảnh phù hợp'}
-                    </span>
+                    <span>{isAnalyzingPoster ? 'Đang tóm tắt chữ...' : 'Chỉ phân tích lại chữ Poster'}</span>
                   </button>
                   <button
                     type="button"
@@ -2746,18 +3041,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   </button>
                 </div>
 
-                {/* AI Visual Analysis Explanation or Prompt Banner */}
-                {posterNeedsAnalysis && fanpageContent.trim() && !isAnalyzingPoster && (
+                {/* Fresh Artwork Prompt Banner for Newly Loaded Posts */}
+                {posterNeedsAnalysis && fanpageContent.trim() && !isGeneratingPosterArt && !isAnalyzingPoster && (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-amber-950">
-                      Bài viết mới chưa được phân tích ảnh — hãy nhấn nút <strong>Phân tích bài viết để tạo ảnh phù hợp</strong> để AI đọc câu chuyện và dựng ảnh đúng nội dung.
+                      Bài viết mới chưa có hình minh họa độc bản — bấm <strong>Vẽ Minh Họa Mới &amp; Dựng Poster</strong> để AI sáng tác ảnh hoàn toàn mới (hoặc chọn ảnh từ Kho Thư Viện bên dưới).
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleAnalyzePostAndBuildPoster(false)}
+                      onClick={() => handleGenerateFreshPosterArt(false, false)}
                       className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] cursor-pointer shrink-0"
                     >
-                      Phân tích &amp; Tạo ảnh ngay
+                      Vẽ Minh Họa Độc Bản Ngay
                     </button>
                   </div>
                 )}
@@ -2766,7 +3061,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-950 flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <div className="leading-relaxed">
-                      <span className="font-extrabold">Kết quả phân tích AI: </span>
+                      <span className="font-extrabold">Ý tưởng Mỹ thuật Poster: </span>
                       <span>{posterAnalysisNote}</span>
                     </div>
                   </div>
@@ -2775,7 +3070,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                   {/* Live Poster Preview */}
                   <div className="lg:col-span-5 flex flex-col items-center gap-2">
-                    <div className="w-full max-w-[340px] rounded-2xl border border-slate-200 bg-slate-900/5 p-2 shadow-sm relative overflow-hidden">
+                    <div className="w-full max-w-[350px] rounded-2xl border border-slate-200 bg-slate-900/5 p-2 shadow-sm relative overflow-hidden">
                       {posterPreviewUrl ? (
                         <img
                           src={posterPreviewUrl}
@@ -2788,11 +3083,15 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                           Đang dựng Poster...
                         </div>
                       )}
-                      {(isRenderingPoster || isAnalyzingPoster) && (
-                        <div className="absolute inset-0 bg-slate-900/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 rounded-2xl text-white">
-                          <Loader2 className="w-6 h-6 animate-spin" />
-                          <span className="text-xs font-bold">
-                            {isAnalyzingPoster ? 'AI đang đọc bài viết & chọn ảnh...' : 'Đang dựng ảnh Poster...'}
+                      {(isRenderingPoster || isAnalyzingPoster || isGeneratingPosterArt) && (
+                        <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 rounded-2xl text-white px-4 text-center">
+                          <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
+                          <span className="text-xs font-extrabold">
+                            {isGeneratingPosterArt
+                              ? 'AI đang sáng tác minh họa độc bản & thiết kế Poster mới...'
+                              : isAnalyzingPoster
+                                ? 'AI đang tóm tắt tiêu đề & bố cục Poster...'
+                                : 'Đang dựng ảnh Poster sắc nét...'}
                           </span>
                         </div>
                       )}
@@ -2808,247 +3107,26 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     </label>
                   </div>
 
-                  {/* Poster Controls */}
+                  {/* Upgraded Pro Art Director & App Library Controls */}
                   <div className="lg:col-span-7 space-y-3">
-                    {/* 5 Distinct Editorial & App Poster Layout Styles */}
-                    <div>
-                      <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 mb-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                        Phong cách thiết kế Poster (tự đổi theo câu chuyện / ứng dụng)
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-1.5">
-                        {(Object.keys(POSTER_LAYOUT_STYLE_META) as PosterLayoutStyleId[]).map((sid) => {
-                          const meta = POSTER_LAYOUT_STYLE_META[sid];
-                          const active = posterConfig.layoutStyle === sid;
-                          return (
-                            <button
-                              key={sid}
-                              type="button"
-                              onClick={() =>
-                                setPosterConfig((prev) => {
-                                  const keepMotif =
-                                    meta.isAppStyle
-                                      ? !isSceneMotif(prev.visualMotif)
-                                      : isSceneMotif(prev.visualMotif);
-                                  return {
-                                    ...prev,
-                                    layoutStyle: sid,
-                                    theme: meta.defaultTheme,
-                                    visualMotif: keepMotif ? prev.visualMotif : meta.defaultMotif,
-                                    cta:
-                                      sid === 'app_showcase' && !/dùng thử|bình luận #1/i.test(prev.cta)
-                                        ? 'DÙNG THỬ MIỄN PHÍ · LINK Ở BÌNH LUẬN #1'
-                                        : sid === 'story_editorial' && /dùng thử|bình luận #1/i.test(prev.cta)
-                                          ? 'Chia sẻ kỷ niệm sân tập của thầy cô ở bình luận nhé!'
-                                          : sid === 'positive_energy' && /dùng thử|bình luận #1/i.test(prev.cta)
-                                            ? 'Mỗi tiết học khỏe mạnh · Một ngày vui đến trường'
-                                            : sid === 'warm_quote_card' && /dùng thử|bình luận #1/i.test(prev.cta)
-                                              ? 'Gửi thầy cô một cái ôm thật ấm · Bạn không đơn độc'
-                                              : sid === 'ai_edu_modern' && /dùng thử|bình luận #1/i.test(prev.cta)
-                                                ? 'Lưu lại để áp dụng ngay cho tuần dạy học nhẹ nhàng hơn'
-                                                : prev.cta,
-                                  };
-                                })
-                              }
-                              className={`p-2 rounded-xl border text-left cursor-pointer transition ${
-                                active
-                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-200'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="text-[11.5px] font-extrabold leading-tight truncate">
-                                {meta.label}
-                              </div>
-                              <div className="text-[10px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
-                                {meta.shortDesc}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Quick Real-Life PE Scene Photo Strip */}
-                    <div>
-                      <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
-                        Ảnh thực tế sân tập &amp; nghề giáo (bấm 1 chạm để đổi ảnh trong Poster)
-                      </span>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {(Object.keys(POSTER_SCENE_ASSETS) as PosterSceneMotifId[]).map((sceneId) => {
-                          const scene = POSTER_SCENE_ASSETS[sceneId];
-                          const active = !posterConfig.customImageDataUrl && posterConfig.visualMotif === sceneId;
-                          return (
-                            <button
-                              key={sceneId}
-                              type="button"
-                              onClick={() =>
-                                setPosterConfig((prev) => ({
-                                  ...prev,
-                                  visualMotif: sceneId,
-                                  customImageDataUrl: '',
-                                  layoutStyle:
-                                    prev.layoutStyle === 'app_showcase' ? 'story_editorial' : prev.layoutStyle,
-                                }))
-                              }
-                              className={`group rounded-xl overflow-hidden border text-left cursor-pointer transition ${
-                                active
-                                  ? 'border-amber-500 ring-2 ring-amber-200 bg-amber-50'
-                                  : 'border-slate-200 bg-white hover:border-slate-300'
-                              }`}
-                              title={scene.label}
-                            >
-                              <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                                <img
-                                  src={scene.src}
-                                  alt={scene.shortLabel}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform"
-                                />
-                              </div>
-                              <div className="px-1 py-1 text-[9.5px] font-bold text-slate-700 truncate text-center">
-                                {scene.shortLabel}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Theme swatches */}
-                    <div>
-                      <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 mb-1.5">
-                        <Palette className="w-3.5 h-3.5 text-indigo-600" />
-                        Tông màu Poster
-                      </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {(Object.keys(POSTER_THEME_META) as PosterThemeId[]).map((tid) => {
-                          const meta = POSTER_THEME_META[tid];
-                          const active = posterConfig.theme === tid;
-                          return (
-                            <button
-                              key={tid}
-                              type="button"
-                              onClick={() => setPosterConfig((prev) => ({ ...prev, theme: tid }))}
-                              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition ${
-                                active
-                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-200'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                              }`}
-                            >
-                              <span
-                                className="w-4 h-4 rounded-full shrink-0 border border-black/15"
-                                style={{ background: meta.swatch }}
-                              />
-                              <span className="truncate">{meta.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Aspect Ratio & Visual Motif Selector */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <span className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
-                          Tỷ lệ khung chuẩn Facebook
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {(
-                            [
-                              { id: '4:5', label: '4:5 Dọc' },
-                              { id: '1:1', label: '1:1 Vuông' },
-                              { id: '16:9', label: '16:9 Ngang' },
-                            ] as { id: PosterAspectRatio; label: string }[]
-                          ).map((ar) => (
-                            <button
-                              key={ar.id}
-                              type="button"
-                              onClick={() => setPosterConfig((prev) => ({ ...prev, aspectRatio: ar.id }))}
-                              className={`min-h-[34px] rounded-xl text-xs font-extrabold border cursor-pointer transition ${
-                                posterConfig.aspectRatio === ar.id
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                              }`}
-                            >
-                              {ar.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
-                          Chọn ảnh cảnh hoặc giao diện ứng dụng
-                        </label>
-                        <select
-                          value={posterConfig.visualMotif}
-                          onChange={(e) => {
-                            const nextMotif = e.target.value as PosterMotifId;
-                            setPosterConfig((prev) => ({
-                              ...prev,
-                              visualMotif: nextMotif,
-                              customImageDataUrl: '',
-                              layoutStyle: isSceneMotif(nextMotif)
-                                ? prev.layoutStyle === 'app_showcase'
-                                  ? 'story_editorial'
-                                  : prev.layoutStyle
-                                : 'app_showcase',
-                            }));
-                          }}
-                          className="w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
-                        >
-                          <optgroup label="Ảnh thực tế sân tập & nghề giáo (kể chuyện / tích cực / AI)">
-                            {(Object.keys(POSTER_SCENE_ASSETS) as PosterSceneMotifId[]).map((mid) => (
-                              <option key={mid} value={mid}>
-                                {POSTER_SCENE_ASSETS[mid].label}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="Đồ họa giao diện ứng dụng (khi bài nói về PE SmartPlan)">
-                            {(Object.keys(POSTER_APP_MOTIF_LABELS) as PosterAppMotifId[]).map((mid) => (
-                              <option key={mid} value={mid}>
-                                {POSTER_APP_MOTIF_LABELS[mid]}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Upload Custom Photo + Toggle Text Editor */}
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>
-                          {posterConfig.customImageDataUrl ? 'Đổi ảnh riêng lồng vào Poster' : 'Tải ảnh thật của trường / giao diện app'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={handleUploadCustomPosterImage}
-                          className="hidden"
-                        />
-                      </label>
-
-                      {posterConfig.customImageDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }))}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer"
-                        >
-                          Dùng lại ảnh có sẵn
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setShowPosterTextEditor((v) => !v)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Sliders className="w-3.5 h-3.5" />
-                        <span>{showPosterTextEditor ? 'Thu gọn chữ Poster' : 'Sửa chữ trên Poster'}</span>
-                      </button>
-                    </div>
+                    <MarketingPosterArtStudioControls
+                      posterConfig={posterConfig}
+                      onChangePosterConfig={setPosterConfig}
+                      selectedArtStyle={selectedArtStyle}
+                      onSelectArtStyle={setSelectedArtStyle}
+                      customArtNote={customArtNote}
+                      onChangeCustomArtNote={setCustomArtNote}
+                      isGeneratingArt={isGeneratingPosterArt}
+                      canGenerate={Boolean(fanpageContent.trim() || title.trim() || topic.trim())}
+                      onGenerateFreshArt={(forceNew) => handleGenerateFreshPosterArt(forceNew, false)}
+                      appLibraryImages={combinedPosterLibraryImages}
+                      aiArtGallery={aiArtGallery}
+                      onApplyLibraryImage={handleApplyLibraryImageToPoster}
+                      onDeleteGalleryArtwork={handleDeleteGalleryArtwork}
+                      onUploadCustomImage={handleUploadCustomPosterImage}
+                      showPosterTextEditor={showPosterTextEditor}
+                      onTogglePosterTextEditor={() => setShowPosterTextEditor((v) => !v)}
+                    />
 
                     {/* Quick Poster Copy Editor */}
                     {showPosterTextEditor && (
@@ -3123,9 +3201,167 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 </div>
                   </>
                 ) : (
-                  /* ===================== 0-VND VIDEO REELS & FANPAGE STUDIO ===================== */
+                  /* ===================== VIDEO REELS STUDIO: CINEMATIC 15S AI FILM + 0-VND SLIDES ===================== */
                   <div className="space-y-3.5">
-                    {/* Top Action Toolbar */}
+                    {/* Video Engine Mode Switcher */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                      <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-1 gap-1 border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setVideoEngineMode('cinematic_ai')}
+                          className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                            videoEngineMode === 'cinematic_ai'
+                              ? 'bg-gradient-to-r from-indigo-600 to-rose-600 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-950'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Phim AI Điện Ảnh 15s (Chuyển động thật)</span>
+                          {cinematicVideo && <span className="w-2 h-2 rounded-full bg-emerald-300" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoEngineMode('slides_0d')}
+                          className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                            videoEngineMode === 'slides_0d'
+                              ? 'bg-slate-900 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-950'
+                          }`}
+                        >
+                          <Film className="w-3.5 h-3.5" />
+                          <span>Slide 4 Cảnh Nhanh (0đ)</span>
+                          {renderedVideo && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoEngineMode('tutorial_lib')}
+                          className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                            videoEngineMode === 'tutorial_lib'
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-950'
+                          }`}
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          <span>Video Hướng Dẫn PE SmartPlan</span>
+                          {attachedTutorialVideo && <span className="w-2 h-2 rounded-full bg-amber-300" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {videoEngineMode === 'tutorial_lib' ? (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-extrabold text-emerald-950">
+                              Video Hướng Dẫn Sử Dụng Từ Thư Viện PE SmartPlan
+                            </div>
+                            <p className="text-[11px] text-slate-600">
+                              Chọn trực tiếp video hướng dẫn đã lồng tiếng AI hoặc video gốc từ Thư viện PE SmartPlan để đăng thẳng lên Fanpage.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('tutorials')}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            Mở Thư Viện & Lồng Tiếng AI
+                          </button>
+                        </div>
+
+                        {tutorialMediaItems.filter((t) => t.mediaType === 'video').length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            {tutorialMediaItems
+                              .filter((t) => t.mediaType === 'video')
+                              .map((vid) => {
+                                const bestUrl = vid.dubbedVideoUrl || vid.originalUrl;
+                                const isSelected = attachedTutorialVideo?.itemId === vid.id;
+                                return (
+                                  <button
+                                    key={vid.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setAttachedTutorialVideo({
+                                        itemId: vid.id,
+                                        title: vid.title,
+                                        videoUrl: bestUrl,
+                                        durationSec: vid.durationSec,
+                                        hasVoiceover: Boolean(vid.dubbedVideoUrl && vid.hasVoiceover),
+                                      });
+                                      setAttachVideoToFb(true);
+                                    }}
+                                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold text-left transition cursor-pointer ${
+                                      isSelected
+                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-400'
+                                    }`}
+                                  >
+                                    <span>{vid.title}</span>
+                                    {vid.dubbedVideoUrl ? (
+                                      <span className="ml-1.5 text-[10px] opacity-90">(Đã lồng tiếng AI)</span>
+                                    ) : null}
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        ) : null}
+
+                        {attachedTutorialVideo ? (
+                          <div className="space-y-2.5">
+                            <div className="rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center">
+                              <video
+                                key={attachedTutorialVideo.videoUrl}
+                                src={attachedTutorialVideo.videoUrl}
+                                controls
+                                playsInline
+                                className="w-full max-h-[300px]"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={attachVideoToFb}
+                                  onChange={(e) => setAttachVideoToFb(e.target.checked)}
+                                  className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                Đính kèm Video hướng dẫn "{attachedTutorialVideo.title}" khi Đăng / Hẹn giờ Fanpage
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAttachedTutorialVideo(null);
+                                  setAttachVideoToFb(false);
+                                }}
+                                className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Gỡ Video đính kèm
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-emerald-300 bg-white p-4 text-center text-xs text-slate-500">
+                            Chưa chọn Video hướng dẫn nào. Hãy bấm chọn một video ở trên hoặc mở tab <strong>Thư viện PE SmartPlan</strong> để tải lên & lồng tiếng AI.
+                          </div>
+                        )}
+                      </div>
+                    ) : videoEngineMode === 'cinematic_ai' ? (
+                      <MarketingCinematicVideoPanel
+                        title={title}
+                        topic={topic}
+                        fanpageContent={fanpageContent}
+                        goal={goal}
+                        educationLevel={educationLevel}
+                        authToken={authToken}
+                        activeVideo={cinematicVideo}
+                        attachVideoToFb={attachVideoToFb}
+                        onAttachVideoChange={setAttachVideoToFb}
+                        onVideoReady={(vid) => setCinematicVideo(vid)}
+                        onNotify={notify}
+                      />
+                    ) : (
+                    <>
+                    {/* Top Action Toolbar (0-VND 4-Scene Slide Mode) */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -3598,6 +3834,8 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                         </div>
                       </div>
                     </div>
+                    </>
+                    )}
                   </div>
                 )}
               </div>
@@ -3665,7 +3903,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     >
                       {isPublishingFb ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarClock className="w-3.5 h-3.5" />}
                       <span>
-                        {mediaStudioMode === 'video' && attachVideoToFb && renderedVideo
+                        {mediaStudioMode === 'video' && attachVideoToFb && hasReadyVideo
                           ? 'Hẹn giờ kèm Video'
                           : attachPosterToFb && posterPreviewUrl
                             ? 'Hẹn giờ kèm Poster'
@@ -3682,7 +3920,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   >
                     {isPublishingFb ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                     <span>
-                      {mediaStudioMode === 'video' && attachVideoToFb && renderedVideo
+                      {mediaStudioMode === 'video' && attachVideoToFb && hasReadyVideo
                         ? 'Đăng kèm Video lên Fanpage ngay'
                         : attachPosterToFb && posterPreviewUrl
                           ? 'Đăng kèm Poster lên Fanpage ngay'
@@ -3699,6 +3937,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             <MarketingPostLibraryPanel
               onLoadIntoComposer={handleLoadLibraryPostIntoComposer}
               onNotify={notify}
+            />
+          )}
+
+          {/* ===================== TAB 1.6: PE SMARTPLAN TUTORIAL MEDIA LIBRARY ===================== */}
+          {activeTab === 'tutorials' && (
+            <MarketingTutorialLibraryPanel
+              authToken={authToken}
+              items={tutorialMediaItems}
+              onItemsChange={setTutorialMediaItems}
+              onUseTutorialInComposer={handleUseTutorialInComposer}
+              onNotify={(msg) => notify('success', msg)}
+              onError={(err) => notify('error', err)}
             />
           )}
 
@@ -4125,7 +4375,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   week,
                   educationLevel: 'all',
                 });
-                setPosterConfig((prev) => ({ ...prev, ...derived }));
+                setPosterConfig((prev) => ({ ...prev, ...derived, customImageDataUrl: '' }));
+                setPosterNeedsAnalysis(true);
+                setPosterAnalysisNote('');
                 setVideoConfig((prev) => ({
                   ...deriveVideoStoryboardFromContent({
                     title: payload.title,

@@ -719,6 +719,532 @@ async function handleVideoFile(jobId: string, client: GoogleGenAI, apiKey: strin
   }
 }
 
+function wrapPcm16ToWavBuffer(pcmData: Buffer, sampleRate = 24000, channels = 1): Buffer {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * channels * 2;
+  const blockAlign = channels * 2;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmData.length, 40);
+  return Buffer.concat([header, pcmData]);
+}
+
+function ensureWavAudioBuffer(rawBuf: Buffer, mimeType?: string): Buffer {
+  if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return rawBuf;
+  }
+  const mime = String(mimeType || '').toLowerCase();
+  const rateMatch = mime.match(/rate=(\d+)/);
+  const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+  return wrapPcm16ToWavBuffer(rawBuf, sampleRate, 1);
+}
+
+async function handlePreviewVoice(request: Request, v1betaClient: GoogleGenAI): Promise<Response> {
+  try {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const cleanText = String(body.text || '').trim().slice(0, 1200);
+    if (!cleanText) {
+      return jsonResponse({ error: 'Vui lòng nhập lời khẩu lệnh / hướng dẫn để nghe thử.' }, 400);
+    }
+    const voiceGender: 'male' | 'female' = body.teacherVoice === 'male' ? 'male' : 'female';
+    const educationLevel = String(body.educationLevel || 'primary');
+    const isFemale = voiceGender === 'female';
+    const voiceName = isFemale ? 'Kore' : 'Puck';
+    const levelHint =
+      educationLevel === 'thpt'
+        ? 'high school students'
+        : educationLevel === 'thcs'
+          ? 'middle school students'
+          : 'primary school children';
+
+    const stylePrompt = isFemale
+      ? `Clear, warm, bright, energetic Vietnamese FEMALE Physical Education teacher (Cô giáo GDTC) speaking briskly and clearly to ${levelHint} on a school sports yard. Crisp natural Vietnamese pronunciation, confident PE command cadence.`
+      : `Clear, resonant, confident, energetic Vietnamese MALE Physical Education teacher (Thầy giáo GDTC) speaking briskly and clearly to ${levelHint} on a school sports yard. Crisp natural Vietnamese pronunciation, authoritative yet encouraging PE command cadence.`;
+
+    let wavBuf: Buffer | null = null;
+
+    // 1. Primary: v1beta Interactions API
+    try {
+      const interaction: any = await v1betaClient.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: cleanText,
+            annotations: [{ type: 'speech_metadata', style: stylePrompt }],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ language: 'vi-VN', voice: voiceName }],
+        },
+      } as any);
+
+      const candidates: Array<{ data?: string; mime_type?: string; mimeType?: string }> = [];
+      if (interaction?.output_audio?.data) candidates.push(interaction.output_audio);
+      for (const out of interaction?.outputs ?? []) {
+        if (out?.type === 'audio' && out?.data) candidates.push(out);
+      }
+      for (const step of interaction?.steps ?? []) {
+        for (const block of step?.content ?? []) {
+          if (block?.type === 'audio' && block?.data) candidates.push(block);
+        }
+      }
+      if (candidates[0]?.data) {
+        const raw = Buffer.from(candidates[0].data, 'base64');
+        if (raw.length > 100) {
+          wavBuf = ensureWavAudioBuffer(raw, candidates[0].mime_type || candidates[0].mimeType);
+        }
+      }
+    } catch {
+      // Fall through to generateContent fallback
+    }
+
+    // 2. Fallback: generateContent with AUDIO modality
+    if (!wavBuf) {
+      const resp: any = await v1betaClient.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: cleanText, speechMetadata: { style: stylePrompt } }],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      } as any);
+      const parts = resp?.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        if (part?.inlineData?.data) {
+          const raw = Buffer.from(part.inlineData.data, 'base64');
+          if (raw.length > 100) {
+            wavBuf = ensureWavAudioBuffer(raw, part.inlineData.mimeType);
+            break;
+          }
+        }
+      }
+    }
+
+    if (!wavBuf) {
+      return jsonResponse({ error: 'Không thể tạo giọng đọc AI lúc này. Vui lòng thử lại sau vài giây.' }, 502);
+    }
+
+    return jsonResponse({
+      success: true,
+      audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`,
+    });
+  } catch (err: any) {
+    const formatted = formatGeminiErrorForClient(err);
+    return jsonResponse({ error: formatted.message }, formatted.status);
+  }
+}
+
+async function handleAnalyzeGameDiagram(request: Request, client: GoogleGenAI): Promise<Response> {
+  try {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const cleanGameName = String(body.gameName || '').trim().slice(0, 200);
+    const cleanInstructions = String(body.instructions || '').trim().slice(0, 3000);
+    if (!cleanGameName && !cleanInstructions) {
+      return jsonResponse(
+        { error: 'Vui lòng nhập tên trò chơi hoặc mô tả cách chơi để AI phân tích và dựng sơ đồ.' },
+        400
+      );
+    }
+
+    const safeLevel: 'primary' | 'thcs' | 'thpt' =
+      body.educationLevel === 'thpt' ? 'thpt' : body.educationLevel === 'thcs' ? 'thcs' : 'primary';
+    const safeRatio: '9:16' | '16:9' = body.aspectRatio === '16:9' ? '16:9' : '9:16';
+    const levelLabel =
+      safeLevel === 'thpt'
+        ? 'THPT (lớp 10–12)'
+        : safeLevel === 'thcs'
+          ? 'THCS (lớp 6–9)'
+          : 'Tiểu học (lớp 1–5)';
+
+    const prompt = [
+      'Bạn là chuyên gia Giáo dục thể chất (GDTC) Việt Nam và đạo diễn đồ họa sơ đồ chiến thuật Broadcast 2D.',
+      `Hãy phân tích trò chơi vận động sau cho cấp học ${levelLabel} và thiết kế sơ đồ chuyển động 2D tỷ lệ ${safeRatio}:`,
+      `Tên trò chơi: ${cleanGameName || '(Tự đặt tên phù hợp theo hướng dẫn)'}`,
+      `Hướng dẫn / Luật chơi giáo viên cung cấp:\n${cleanInstructions || 'Thiết kế theo chuẩn GDTC phổ thông Việt Nam.'}`,
+      '',
+      'Yêu cầu bắt buộc:',
+      '1. Phân tích sư phạm đầy đủ bằng tiếng Việt: objective, preparation, rulesSummary, safetyNote, và stepCues (đúng 4 bước ngắn gọn <= 85 ký tự/bước để hiển thị phụ đề trực tiếp trên video).',
+      '2. Viết narrationScript (lời thoại tiếng Việt tự nhiên, hào hứng, 75–125 từ) như giáo viên GDTC hướng dẫn học sinh ngoài sân và kết thúc bằng khẩu lệnh "Chuẩn bị... Bắt đầu!".',
+      '3. Thiết kế bố cục sân 2D rõ ràng trong tọa độ chuẩn hóa x: 8..92, y: 10..90: surface ("turf_pro"|"schoolyard"|"wood_court"|"track_pro"), markers (5–16 điểm), measurements (1–3 đo cự ly), routes (1–3 tuyến di chuyển >= 2 điểm), actors (2–6 học sinh gắn đúng routeId), metrics (đúng 4 thẻ định lượng), durationSec (15|20|25).',
+    ].join('\n');
+
+    const response = await client.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            subtitle: { type: Type.STRING },
+            surface: { type: Type.STRING },
+            durationSec: { type: Type.INTEGER },
+            intensityPct: { type: Type.INTEGER },
+            intensityZone: { type: Type.INTEGER },
+            gameAnalysis: {
+              type: Type.OBJECT,
+              properties: {
+                objective: { type: Type.STRING },
+                preparation: { type: Type.STRING },
+                rulesSummary: { type: Type.STRING },
+                safetyNote: { type: Type.STRING },
+                stepCues: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ['objective', 'preparation', 'rulesSummary', 'safetyNote', 'stepCues'],
+            },
+            narrationScript: { type: Type.STRING },
+            markers: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  kind: { type: Type.STRING },
+                  x: { type: Type.NUMBER },
+                  y: { type: Type.NUMBER },
+                  label: { type: Type.STRING },
+                  orientation: { type: Type.STRING },
+                },
+                required: ['id', 'kind', 'x', 'y'],
+              },
+            },
+            measurements: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  x1: { type: Type.NUMBER },
+                  y1: { type: Type.NUMBER },
+                  x2: { type: Type.NUMBER },
+                  y2: { type: Type.NUMBER },
+                  label: { type: Type.STRING },
+                },
+                required: ['id', 'x1', 'y1', 'x2', 'y2', 'label'],
+              },
+            },
+            routes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  name: { type: Type.STRING },
+                  color: { type: Type.STRING },
+                  style: { type: Type.STRING },
+                  closed: { type: Type.BOOLEAN },
+                  showArrows: { type: Type.BOOLEAN },
+                  width: { type: Type.NUMBER },
+                  points: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        x: { type: Type.NUMBER },
+                        y: { type: Type.NUMBER },
+                      },
+                      required: ['x', 'y'],
+                    },
+                  },
+                },
+                required: ['id', 'name', 'color', 'style', 'points'],
+              },
+            },
+            actors: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  label: { type: Type.STRING },
+                  routeId: { type: Type.STRING },
+                  color: { type: Type.STRING },
+                  phaseOffset: { type: Type.NUMBER },
+                  speedCyclesPerMin: { type: Type.NUMBER },
+                  prop: { type: Type.STRING },
+                  showTrail: { type: Type.BOOLEAN },
+                },
+                required: ['id', 'label', 'routeId', 'color', 'phaseOffset', 'speedCyclesPerMin', 'prop'],
+              },
+            },
+            metrics: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  value: { type: Type.STRING },
+                  label: { type: Type.STRING },
+                },
+                required: ['id', 'value', 'label'],
+              },
+            },
+          },
+          required: [
+            'title',
+            'subtitle',
+            'surface',
+            'durationSec',
+            'intensityPct',
+            'intensityZone',
+            'gameAnalysis',
+            'narrationScript',
+            'markers',
+            'measurements',
+            'routes',
+            'actors',
+            'metrics',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const clampCoord = (v: unknown, fallback = 50): number => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return fallback;
+      return Number(Math.max(6, Math.min(94, n)).toFixed(1));
+    };
+
+    const allowedSurfaces = new Set(['turf_pro', 'schoolyard', 'wood_court', 'track_pro']);
+    const allowedKinds = new Set(['station', 'cone', 'gate', 'flag', 'line_label']);
+    const allowedStyles = new Set(['solid', 'dashed', 'dotted']);
+    const allowedProps = new Set(['none', 'soccer_ball', 'basketball', 'baton_blue', 'baton_orange']);
+
+    const safeSurface = allowedSurfaces.has(parsed?.surface) ? parsed.surface : 'schoolyard';
+    const rawDuration = Number(parsed?.durationSec);
+    const safeDuration = Number.isFinite(rawDuration) ? Math.max(10, Math.min(35, Math.round(rawDuration))) : 20;
+    const rawIntensity = Number(parsed?.intensityPct);
+    const safeIntensity = Number.isFinite(rawIntensity) ? Math.max(65, Math.min(96, Math.round(rawIntensity))) : 86;
+    const rawZone = Number(parsed?.intensityZone);
+    const safeZone = (Number.isFinite(rawZone) ? Math.max(1, Math.min(5, Math.round(rawZone))) : 4) as
+      | 1
+      | 2
+      | 3
+      | 4
+      | 5;
+
+    const markers = Array.isArray(parsed?.markers)
+      ? parsed.markers.slice(0, 24).map((m: any, idx: number) => ({
+          id: String(m?.id || `mk_${idx + 1}`),
+          kind: allowedKinds.has(m?.kind) ? m.kind : 'station',
+          x: clampCoord(m?.x, 50),
+          y: clampCoord(m?.y, 50),
+          label: m?.label ? String(m.label).trim().slice(0, 14) : undefined,
+          orientation: m?.orientation === 'v' ? 'v' : 'h',
+        }))
+      : [];
+
+    const measurements = Array.isArray(parsed?.measurements)
+      ? parsed.measurements.slice(0, 4).map((m: any, idx: number) => ({
+          id: String(m?.id || `ms_${idx + 1}`),
+          x1: clampCoord(m?.x1, 15),
+          y1: clampCoord(m?.y1, 88),
+          x2: clampCoord(m?.x2, 85),
+          y2: clampCoord(m?.y2, 88),
+          label: String(m?.label || '15 m').trim().slice(0, 20),
+        }))
+      : [];
+
+    let routes = Array.isArray(parsed?.routes)
+      ? parsed.routes
+          .slice(0, 4)
+          .map((r: any, idx: number) => ({
+            id: String(r?.id || `route_${idx + 1}`),
+            name: String(r?.name || `Tuyến ${idx + 1}`).trim().slice(0, 60),
+            color: typeof r?.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(r.color) ? r.color : '#38bdf8',
+            style: allowedStyles.has(r?.style) ? r.style : 'solid',
+            closed: Boolean(r?.closed),
+            showArrows: r?.showArrows !== false,
+            width: Number.isFinite(Number(r?.width)) ? Math.max(2, Math.min(5, Number(r.width))) : 3.2,
+            points: Array.isArray(r?.points)
+              ? r.points.slice(0, 20).map((p: any) => ({
+                  x: clampCoord(p?.x, 50),
+                  y: clampCoord(p?.y, 50),
+                }))
+              : [],
+          }))
+          .filter((r: any) => r.points.length >= 2)
+      : [];
+
+    if (routes.length === 0) {
+      routes = [
+        {
+          id: 'route_main',
+          name: 'Tuyến di chuyển chính',
+          color: '#38bdf8',
+          style: 'solid',
+          closed: true,
+          showArrows: true,
+          width: 3.4,
+          points: [
+            { x: 25, y: 80 },
+            { x: 25, y: 20 },
+            { x: 75, y: 20 },
+            { x: 75, y: 80 },
+          ],
+        },
+      ];
+    }
+
+    const validRouteIds = new Set(routes.map((r: any) => r.id));
+    const fallbackRouteId = routes[0].id;
+    const defaultColors = ['#0284c7', '#ef4444', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899'];
+
+    let actors = Array.isArray(parsed?.actors)
+      ? parsed.actors.slice(0, 8).map((a: any, idx: number) => {
+          const phase = Number(a?.phaseOffset);
+          const speed = Number(a?.speedCyclesPerMin);
+          return {
+            id: String(a?.id || `actor_${idx + 1}`),
+            label: String(a?.label || idx + 1).trim().slice(0, 3) || String(idx + 1),
+            routeId: validRouteIds.has(a?.routeId) ? a.routeId : fallbackRouteId,
+            color:
+              typeof a?.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(a.color)
+                ? a.color
+                : defaultColors[idx % defaultColors.length],
+            phaseOffset: Number.isFinite(phase)
+              ? Number((((phase % 1) + 1) % 1).toFixed(2))
+              : Number(((idx * 0.22) % 1).toFixed(2)),
+            speedCyclesPerMin: Number.isFinite(speed) ? Number(Math.max(1.5, Math.min(8, speed)).toFixed(1)) : 3.8,
+            prop: allowedProps.has(a?.prop) ? a.prop : 'none',
+            showTrail: a?.showTrail !== false,
+          };
+        })
+      : [];
+
+    if (actors.length === 0) {
+      actors = [
+        {
+          id: 'actor_1',
+          label: '1',
+          routeId: fallbackRouteId,
+          color: '#0284c7',
+          phaseOffset: 0,
+          speedCyclesPerMin: 3.8,
+          prop: 'none',
+          showTrail: true,
+        },
+        {
+          id: 'actor_2',
+          label: '2',
+          routeId: fallbackRouteId,
+          color: '#ef4444',
+          phaseOffset: 0.5,
+          speedCyclesPerMin: 3.8,
+          prop: 'none',
+          showTrail: true,
+        },
+      ];
+    }
+
+    const rawMetrics = Array.isArray(parsed?.metrics) ? parsed.metrics : [];
+    const defaultMetrics = [
+      { id: 'm1', value: '15 m', label: 'Cự ly' },
+      { id: 'm2', value: '2 ĐỘI', label: 'Đội hình' },
+      { id: 'm3', value: '8–10 P', label: 'Thời lượng' },
+      {
+        id: 'm4',
+        value: safeLevel === 'thpt' ? 'LỚP 10–12' : safeLevel === 'thcs' ? 'LỚP 6–9' : 'LỚP 1–5',
+        label: 'Đối tượng',
+      },
+    ];
+    const metrics = [0, 1, 2, 3].map((i) => ({
+      id: String(rawMetrics[i]?.id || defaultMetrics[i].id),
+      value: String(rawMetrics[i]?.value || defaultMetrics[i].value).trim().slice(0, 14),
+      label: String(rawMetrics[i]?.label || defaultMetrics[i].label).trim().slice(0, 16),
+    }));
+
+    const rawCues = Array.isArray(parsed?.gameAnalysis?.stepCues)
+      ? parsed.gameAnalysis.stepCues
+          .map((c: unknown) => String(c || '').trim().slice(0, 110))
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
+    const stepCues =
+      rawCues.length >= 2
+        ? rawCues
+        : [
+            'Chuẩn bị: Chia đội và đứng đúng vị trí vạch xuất phát trên sân.',
+            'Xuất phát: Nghe tiếng còi giáo viên, thực hiện di chuyển theo mũi tên.',
+            'Phối hợp: Hoàn thành nhiệm vụ kỹ thuật và vòng về trao lượt cho đồng đội.',
+            'Kết thúc: Tập hợp an toàn, tính điểm và tuyên dương đội hoàn thành tốt.',
+          ];
+
+    const finalTitle = String(parsed?.title || cleanGameName || 'TRÒ CHƠI VẬN ĐỘNG GDTC')
+      .trim()
+      .toUpperCase()
+      .slice(0, 80);
+
+    return jsonResponse({
+      success: true,
+      spec: {
+        id: `ai_game_${Date.now()}`,
+        name: cleanGameName || finalTitle,
+        title: finalTitle,
+        subtitle: String(parsed?.subtitle || `Trò chơi vận động ${levelLabel}`).trim().slice(0, 110),
+        surface: safeSurface,
+        aspectRatio: safeRatio,
+        durationSec: safeDuration,
+        intensityPct: safeIntensity,
+        intensityZone: safeZone,
+        brandLabel: 'PE SMARTPLAN 2.0',
+        markers,
+        measurements,
+        routes,
+        actors,
+        metrics,
+        gameAnalysis: {
+          objective:
+            String(parsed?.gameAnalysis?.objective || '').trim() ||
+            'Phát triển thể lực, sự nhanh nhẹn và tinh thần đồng đội.',
+          preparation:
+            String(parsed?.gameAnalysis?.preparation || '').trim() ||
+            'Sân tập bằng phẳng, chóp nón, còi điều khiển và dụng cụ theo sơ đồ.',
+          rulesSummary:
+            String(parsed?.gameAnalysis?.rulesSummary || '').trim() ||
+            'Học sinh nghe còi xuất phát và di chuyển theo đúng hướng mũi tên.',
+          safetyNote:
+            String(parsed?.gameAnalysis?.safetyNote || '').trim() ||
+            'Khởi động kỹ trước khi chơi, chạy đúng làn và giữ khoảng cách an toàn.',
+          stepCues,
+        },
+        narrationScript:
+          String(parsed?.narrationScript || '').trim().slice(0, 1200) ||
+          `Xin chào các em! Hôm nay chúng ta cùng chơi trò chơi ${cleanGameName || finalTitle}. Khi nghe tiếng còi, các em di chuyển theo đúng mũi tên trên sơ đồ và cổ vũ đồng đội nhé. Chuẩn bị, bắt đầu!`,
+        showStepBanner: true,
+        isCustom: true,
+        updatedAtMs: Date.now(),
+      },
+    });
+  } catch (err: any) {
+    const formatted = formatGeminiErrorForClient(err);
+    return jsonResponse({ error: formatted.message }, formatted.status);
+  }
+}
+
 async function handleRequest(request: Request): Promise<Response> {
   const client = getAiClient();
   if (!client) {
@@ -736,6 +1262,14 @@ async function handleRequest(request: Request): Promise<Response> {
 
   if (method === 'POST' && route === 'analyze-reference') {
     return handleAnalyzeReference(request, client);
+  }
+  if (method === 'POST' && route === 'analyze-game-diagram') {
+    return handleAnalyzeGameDiagram(request, client);
+  }
+  if (method === 'POST' && route === 'preview-voice') {
+    const videoCtx = getVideoAiClient();
+    if (!videoCtx) return jsonResponse({ error: 'Chưa cấu hình GEMINI_API_KEY.' }, 503);
+    return handlePreviewVoice(request, videoCtx.client);
   }
   if (method === 'POST' && route === 'generate-image') {
     return handleGenerateImage(request, client);

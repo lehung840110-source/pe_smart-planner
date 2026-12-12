@@ -39,6 +39,8 @@ import {
   Mic,
   Scissors,
   Activity,
+  Square,
+  Users,
 } from 'lucide-react';
 import { GradeLevel, ImageCategory, SgkImageItem, SubFolderType } from '../types/gdtc';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
@@ -76,10 +78,54 @@ type VideoDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s' | '20s' | '25s' 
 type SceneDuration = '5s' | '6s' | '8s' | '10s' | '12s' | '15s';
 type VideoResolution = '720p' | '1080p' | '4k';
 type TeacherVoiceGender = 'female' | 'male' | 'custom' | 'none';
-type PeBgmMood = 'upbeat_primary' | 'energetic_sport' | 'none';
+type PePerformerType = 'hoc_sinh' | 'thay_giao' | 'co_giao' | 'ca_lop';
+type PeBgmMood = 'featured_remix' | 'upbeat_primary' | 'energetic_sport' | 'custom_file' | 'none';
 type VideoWorkflowMode = 'single' | 'storyboard';
 type PeContentCategory = 'technique' | 'game';
 type PeCourtDistancePreset = 'auto' | 'compact' | 'standard_8m' | 'wide_12m';
+
+interface UploadedBgmTrack {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  durationSec?: number;
+  dataUrl: string;
+  mimeType: string;
+}
+
+const FEATURED_PE_BGM_URL = '/audio/pe_bgm_featured_remix.mp3';
+
+const PERFORMER_OPTIONS: Array<{
+  id: PePerformerType;
+  label: string;
+  badge: string;
+  desc: string;
+}> = [
+  {
+    id: 'hoc_sinh',
+    label: 'Học sinh',
+    badge: '',
+    desc: '1 học sinh làm mẫu chuẩn đồng phục GDTC theo cấp học đã chọn.',
+  },
+  {
+    id: 'thay_giao',
+    label: 'Thầy giáo',
+    badge: 'Thầy giáo thị phạm',
+    desc: 'Thầy giáo GDTC Việt Nam mặc đồ thể thao, còi đeo cổ trực tiếp thị phạm chuẩn kỹ thuật.',
+  },
+  {
+    id: 'co_giao',
+    label: 'Cô giáo',
+    badge: 'Cô giáo thị phạm',
+    desc: 'Cô giáo GDTC Việt Nam trang phục thể thao gọn gàng trực tiếp làm mẫu trên sân trường.',
+  },
+  {
+    id: 'ca_lop',
+    label: 'Tập cả lớp',
+    badge: 'Tập cả lớp',
+    desc: 'Góc quay rộng toàn đội hình 3 hàng ngang (12–16 học sinh) cùng thầy/cô hô nhịp tập đồng loạt.',
+  },
+];
 type VideoSceneRole =
   | 'slow_breakdown'
   | 'realtime_flow'
@@ -721,9 +767,16 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   const [videoContentCategory, setVideoContentCategory] = useState<PeContentCategory>('technique');
   const [lockedSceneBible, setLockedSceneBible] = useState<PeSceneBible | null>(null);
   const [chainSceneContinuity, setChainSceneContinuity] = useState<boolean>(true);
+  const [performerType, setPerformerType] = useState<PePerformerType>('hoc_sinh');
   const [videoWorkflowMode, setVideoWorkflowMode] = useState<VideoWorkflowMode>('single');
   const [teacherVoice, setTeacherVoice] = useState<TeacherVoiceGender>('female');
-  const [bgmMood, setBgmMood] = useState<PeBgmMood>('upbeat_primary');
+  const [bgmMood, setBgmMood] = useState<PeBgmMood>('featured_remix');
+  const [uploadedBgmTracks, setUploadedBgmTracks] = useState<UploadedBgmTrack[]>([]);
+  const [selectedBgmTrackId, setSelectedBgmTrackId] = useState<string>('');
+  const [bgmStartSec, setBgmStartSec] = useState<number>(0);
+  const [bgmVolumePct, setBgmVolumePct] = useState<number>(50);
+  const [playingBgmPreviewId, setPlayingBgmPreviewId] = useState<string | null>(null);
+  const bgmUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [teacherScript, setTeacherScript] = useState<string>('');
   const [singleCustomAudio, setSingleCustomAudio] = useState<TeacherCustomAudioClip | null>(null);
   const [isRemasteringAudio, setIsRemasteringAudio] = useState<boolean>(false);
@@ -738,6 +791,136 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
   const [isDownloadingVideo, setIsDownloadingVideo] = useState<boolean>(false);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const selectedBgmTrack = useMemo(
+    () =>
+      uploadedBgmTracks.find((t) => t.id === selectedBgmTrackId) ||
+      uploadedBgmTracks[0] ||
+      null,
+    [uploadedBgmTracks, selectedBgmTrackId]
+  );
+
+  const getActiveBgmPayload = useCallback(() => {
+    const effectiveMood: PeBgmMood =
+      bgmMood === 'custom_file' && !selectedBgmTrack ? 'featured_remix' : bgmMood;
+    const rawVol = Math.max(0.08, Math.min(0.95, bgmVolumePct / 100));
+    const effectiveVolume =
+      teacherVoice === 'none'
+        ? rawVol
+        : Math.max(0.08, Math.min(0.45, rawVol * 0.45));
+    return {
+      bgmMood: effectiveMood,
+      customBgmAudio:
+        effectiveMood === 'custom_file' && selectedBgmTrack
+          ? {
+              dataUrl: selectedBgmTrack.dataUrl,
+              mimeType: selectedBgmTrack.mimeType,
+              fileName: selectedBgmTrack.name,
+            }
+          : null,
+      bgmStartSec: Math.max(0, Number(bgmStartSec) || 0),
+      bgmVolume: Number(effectiveVolume.toFixed(2)),
+    };
+  }, [bgmMood, selectedBgmTrack, bgmStartSec, bgmVolumePct, teacherVoice]);
+
+  const handleTogglePreviewBgm = useCallback(
+    (trackId: string, srcUrl: string) => {
+      if (playingBgmPreviewId === trackId && previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        setPlayingBgmPreviewId(null);
+        return;
+      }
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      const audio = new Audio(srcUrl);
+      const startOffset = Math.max(0, Number(bgmStartSec) || 0);
+      audio.onloadedmetadata = () => {
+        if (startOffset > 0 && Number.isFinite(audio.duration) && startOffset < audio.duration - 1) {
+          audio.currentTime = startOffset;
+        }
+      };
+      audio.onended = () => setPlayingBgmPreviewId(null);
+      audio.onerror = () => {
+        setPlayingBgmPreviewId(null);
+        setAiError('Không thể phát thử tệp âm thanh này trên trình duyệt.');
+      };
+      previewAudioRef.current = audio;
+      setPlayingBgmPreviewId(trackId);
+      audio.play().catch(() => {
+        setPlayingBgmPreviewId(null);
+      });
+    },
+    [playingBgmPreviewId, bgmStartSec]
+  );
+
+  const handleUploadBgmFiles = useCallback(
+    async (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const files = Array.from(fileList);
+      const added: UploadedBgmTrack[] = [];
+      for (const file of files) {
+        if (file.size > 25 * 1024 * 1024) {
+          setAiError(`Tệp âm thanh "${file.name}" vượt quá 25MB. Vui lòng chọn tệp gọn hơn.`);
+          continue;
+        }
+        const dataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+        if (!dataUrl.startsWith('data:')) continue;
+        const durationSec = await new Promise<number | undefined>((resolve) => {
+          const probe = new Audio(dataUrl);
+          probe.onloadedmetadata = () =>
+            resolve(Number.isFinite(probe.duration) ? Math.round(probe.duration) : undefined);
+          probe.onerror = () => resolve(undefined);
+        });
+        added.push({
+          id: `bgm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name,
+          sizeBytes: file.size,
+          durationSec,
+          dataUrl,
+          mimeType: file.type || 'audio/mpeg',
+        });
+      }
+      if (added.length > 0) {
+        setUploadedBgmTracks((prev) => [...added, ...prev].slice(0, 12));
+        setSelectedBgmTrackId(added[0].id);
+        setBgmMood('custom_file');
+        setAiError(null);
+        showToast?.(
+          added.length === 1
+            ? `Đã thêm file nhạc "${added[0].name}" để lồng vào video!`
+            : `Đã thêm ${added.length} file âm thanh từ máy tính vào danh sách lồng nhạc!`
+        );
+      }
+      if (bgmUploadInputRef.current) bgmUploadInputRef.current.value = '';
+    },
+    [showToast]
+  );
+
+  const handleRemoveBgmTrack = useCallback(
+    (trackId: string) => {
+      if (playingBgmPreviewId === trackId && previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        setPlayingBgmPreviewId(null);
+      }
+      setUploadedBgmTracks((prev) => {
+        const next = prev.filter((t) => t.id !== trackId);
+        if (selectedBgmTrackId === trackId) {
+          setSelectedBgmTrackId(next[0]?.id || '');
+          if (next.length === 0 && bgmMood === 'custom_file') {
+            setBgmMood('featured_remix');
+          }
+        }
+        return next;
+      });
+    },
+    [playingBgmPreviewId, selectedBgmTrackId, bgmMood]
+  );
 
   const handleSelectTeacherVoice = (nextVoice: TeacherVoiceGender) => {
     setTeacherVoice(nextVoice);
@@ -1210,6 +1393,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           prompt: finalPrompt,
           stylePreset: imageStyle,
           educationLevel: aiLevel,
+          performerType,
           sportTopic,
           aspectRatio: imageAspectRatio,
           imageSize: imageResolution,
@@ -1245,7 +1429,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         : null;
 
       const generatedLibId = `hoclieu_ai_${now}_${Math.random().toString(36).slice(2, 7)}`;
-      const assetTitle = aiTitle.trim() || `Học liệu GDTC ${sportTopic}`;
+      const performerMeta = PERFORMER_OPTIONS.find((p) => p.id === performerType);
+      const baseAssetTitle = aiTitle.trim() || `Học liệu GDTC ${sportTopic}`;
+      const assetTitle =
+        performerMeta && performerMeta.badge && !baseAssetTitle.includes(performerMeta.badge)
+          ? `${baseAssetTitle} (${performerMeta.badge})`
+          : baseAssetTitle;
 
       const asset: GeneratedImageAsset = {
         id: `img_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1412,6 +1601,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
               teacherVoice
             );
 
+      const bgmPayload = getActiveBgmPayload();
       const startResp = await fetch('/api/hoc-lieu/generate-video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1420,6 +1610,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           prompt: finalPrompt,
           motionPreset: videoMotion,
           educationLevel: aiLevel,
+          performerType,
           sportTopic,
           aspectRatio: videoAspectRatio,
           duration: videoDuration,
@@ -1429,7 +1620,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           teacherScript: effectiveTeacherScript,
           customVoiceAudio:
             teacherVoice !== 'none' && singleCustomAudio ? singleCustomAudio.dataUrl : null,
-          bgmMood,
+          ...bgmPayload,
           sceneRole: 'single',
           contentCategory: effectiveCategory,
           sceneBible: lockedSceneBible,
@@ -1442,7 +1633,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       }
 
       const jobId: string = startData.jobId;
-      const requestedTitle = aiTitle.trim() || `Video thị phạm ${sportTopic}`;
+      const performerMeta = PERFORMER_OPTIONS.find((p) => p.id === performerType);
+      const baseVidTitle = aiTitle.trim() || `Video thị phạm ${sportTopic}`;
+      const requestedTitle =
+        performerMeta && performerMeta.badge && !baseVidTitle.includes(performerMeta.badge)
+          ? `${baseVidTitle} (${performerMeta.badge})`
+          : baseVidTitle;
       const requestedRes = videoResolution;
       const requestedRatio = videoAspectRatio;
       const requestedDur = videoDuration;
@@ -1520,7 +1716,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           continuationPrompt: extendPromptText.trim(),
           teacherScript: syncTeacherPronounInText(extendTeacherText.trim(), teacherVoice),
           teacherVoice,
-          bgmMood,
+          ...getActiveBgmPayload(),
           educationLevel: aiLevel,
         }),
       });
@@ -1607,6 +1803,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           prompt: scene.visualPrompt.trim() || videoPrompt.trim() || aiTitle.trim(),
           motionPreset: videoMotion,
           educationLevel: aiLevel,
+          performerType,
           sportTopic,
           aspectRatio: videoAspectRatio,
           duration: scene.duration,
@@ -1754,7 +1951,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           sceneScripts,
           sceneCustomAudios,
           teacherVoice,
-          bgmMood,
+          ...getActiveBgmPayload(),
           educationLevel: aiLevel,
           aspectRatio: videoAspectRatio,
           resolution: videoResolution,
@@ -1833,10 +2030,14 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       setAiError('Thầy/cô hãy bấm "Thu âm giọng GV" hoặc "Tải file âm thanh" ở bảng bên trái trước khi lồng lại âm thanh nhé.');
       return;
     }
+    if (bgmMood === 'custom_file' && !selectedBgmTrack) {
+      setAiError('Thầy/cô hãy bấm "Tải file âm thanh từ máy" để chọn bài nhạc trước khi lồng vào video nhé.');
+      return;
+    }
     setAiError(null);
     setIsRemasteringAudio(true);
     setIsGeneratingVideo(true);
-    setVideoProgressLabel('Đang lồng lại giọng Thầy/Cô & nhạc nền vào video (không cần tạo lại hình ảnh)...');
+    setVideoProgressLabel('Đang lồng lại giọng Thầy/Cô & ghép nhạc mới vào video (không cần tạo lại hình ảnh)...');
     try {
       const resp = await fetch('/api/hoc-lieu/remaster-audio', {
         method: 'POST',
@@ -1847,7 +2048,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           teacherScript: syncTeacherPronounInText(teacherScript.trim(), teacherVoice),
           customVoiceAudio:
             teacherVoice !== 'none' && singleCustomAudio ? singleCustomAudio.dataUrl : null,
-          bgmMood,
+          ...getActiveBgmPayload(),
           educationLevel: aiLevel,
         }),
       });
@@ -2624,6 +2825,35 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       </button>
                     ))}
                   </div>
+
+                  {/* Đối tượng thị phạm: Học sinh / Thầy giáo / Cô giáo / Tập cả lớp */}
+                  <div className="pt-1.5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Phiên bản thị phạm (Ảnh &amp; Video):</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {PERFORMER_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPerformerType(opt.id)}
+                          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            performerType === opt.id
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400 hover:text-indigo-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 leading-snug">
+                      {PERFORMER_OPTIONS.find((p) => p.id === performerType)?.desc}
+                    </p>
+                  </div>
                 </section>
 
                 {/* 3. Generation Mode */}
@@ -2897,20 +3127,190 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10.5px] font-bold text-slate-700 flex items-center gap-1 shrink-0">
-                            <Music className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Nhạc nền:</span>
-                          </span>
-                          <select
-                            value={bgmMood}
-                            onChange={(e) => setBgmMood(e.target.value as PeBgmMood)}
-                            className="flex-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[10.5px] font-bold text-slate-800"
-                          >
-                            <option value="upbeat_primary">Sôi nổi, vui tươi (Tiểu học)</option>
-                            <option value="energetic_sport">Năng động thể thao (THCS/THPT)</option>
-                            <option value="none">Không lồng nhạc nền</option>
-                          </select>
+                        <div className="space-y-2 pt-1.5 border-t border-slate-100">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10.5px] font-extrabold text-slate-800 flex items-center gap-1 shrink-0">
+                              <Music className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Nhạc nền &amp; File âm thanh:</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => bgmUploadInputRef.current?.click()}
+                              className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+                              title="Tải một hoặc nhiều file nhạc MP3, WAV, M4A từ máy tính để lồng vào video"
+                            >
+                              <Upload className="w-3 h-3" />
+                              <span>Tải nhạc từ máy</span>
+                            </button>
+                            <input
+                              ref={bgmUploadInputRef}
+                              type="file"
+                              accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.webm"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => handleUploadBgmFiles(e.target.files)}
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={bgmMood}
+                              onChange={(e) => {
+                                const nextMood = e.target.value as PeBgmMood;
+                                setBgmMood(nextMood);
+                                if (nextMood === 'custom_file' && uploadedBgmTracks.length === 0) {
+                                  bgmUploadInputRef.current?.click();
+                                }
+                              }}
+                              className="flex-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[10.5px] font-bold text-slate-800"
+                            >
+                              <option value="featured_remix">
+                                Nhạc mẫu sôi động (Tích hợp sẵn từ video)
+                              </option>
+                              <option value="custom_file">
+                                {selectedBgmTrack
+                                  ? `File từ máy: ${selectedBgmTrack.name}`
+                                  : 'File âm thanh tải từ máy tính (MP3/WAV)...'}
+                              </option>
+                              <option value="upbeat_primary">Sôi nổi, vui tươi (Tiểu học)</option>
+                              <option value="energetic_sport">Năng động thể thao (THCS/THPT)</option>
+                              <option value="none">Không lồng nhạc nền</option>
+                            </select>
+
+                            {bgmMood === 'featured_remix' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleTogglePreviewBgm('featured_remix', FEATURED_PE_BGM_URL)
+                                }
+                                className={`px-2 py-1 rounded-md border text-[10px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                                  playingBgmPreviewId === 'featured_remix'
+                                    ? 'bg-rose-50 border-rose-300 text-rose-700'
+                                    : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+                                }`}
+                                title="Nghe thử đoạn nhạc mẫu tích hợp sẵn"
+                              >
+                                {playingBgmPreviewId === 'featured_remix' ? (
+                                  <>
+                                    <Square className="w-2.5 h-2.5 fill-current" />
+                                    <span>Dừng</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="w-2.5 h-2.5 fill-current" />
+                                    <span>Nghe thử</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Danh sách file âm thanh đã tải từ máy tính */}
+                          {uploadedBgmTracks.length > 0 && (
+                            <div className="space-y-1 rounded-lg bg-emerald-50/60 border border-emerald-200/80 p-1.5">
+                              <div className="text-[10px] font-bold text-emerald-900 px-1 flex items-center justify-between">
+                                <span>Kho nhạc từ máy tính ({uploadedBgmTracks.length} file):</span>
+                                <span className="font-normal text-emerald-700">Bấm chọn để lồng</span>
+                              </div>
+                              <div className="space-y-1 max-h-28 overflow-y-auto">
+                                {uploadedBgmTracks.map((track) => {
+                                  const isSelected =
+                                    bgmMood === 'custom_file' &&
+                                    selectedBgmTrack?.id === track.id;
+                                  const isPlaying = playingBgmPreviewId === track.id;
+                                  return (
+                                    <div
+                                      key={track.id}
+                                      onClick={() => {
+                                        setSelectedBgmTrackId(track.id);
+                                        setBgmMood('custom_file');
+                                      }}
+                                      className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-md border text-[10.5px] cursor-pointer transition ${
+                                        isSelected
+                                          ? 'bg-white border-emerald-500 text-emerald-950 font-bold shadow-2xs'
+                                          : 'bg-white/70 border-slate-200 text-slate-700 hover:border-emerald-300'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleTogglePreviewBgm(track.id, track.dataUrl);
+                                          }}
+                                          className={`p-1 rounded shrink-0 ${
+                                            isPlaying
+                                              ? 'bg-rose-100 text-rose-700'
+                                              : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                                          }`}
+                                          title={isPlaying ? 'Dừng nghe thử' : 'Nghe thử bài nhạc này'}
+                                        >
+                                          {isPlaying ? (
+                                            <Square className="w-2.5 h-2.5 fill-current" />
+                                          ) : (
+                                            <Play className="w-2.5 h-2.5 fill-current" />
+                                          )}
+                                        </button>
+                                        <span className="truncate">{track.name}</span>
+                                        {track.durationSec ? (
+                                          <span className="text-[9.5px] text-slate-400 shrink-0">
+                                            ({track.durationSec}s)
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRemoveBgmTrack(track.id);
+                                        }}
+                                        className="p-0.5 text-slate-400 hover:text-rose-600 shrink-0"
+                                        title="Xóa file nhạc này"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Cắt đoạn bắt đầu & Âm lượng nhạc nền */}
+                          {bgmMood !== 'none' && (
+                            <div className="flex items-center gap-2 text-[10px] text-slate-600 bg-slate-50 rounded-md px-2 py-1 border border-slate-200/80">
+                              <label className="flex items-center gap-1 shrink-0 font-semibold">
+                                <span>Từ giây:</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={300}
+                                  step={1}
+                                  value={bgmStartSec}
+                                  onChange={(e) =>
+                                    setBgmStartSec(Math.max(0, Number(e.target.value) || 0))
+                                  }
+                                  className="w-12 bg-white border border-slate-300 rounded px-1 py-0.5 text-[10px] font-bold text-slate-800 text-center"
+                                  title="Chọn giây bắt đầu cắt nhạc cho khớp nhịp tập"
+                                />
+                                <span>s</span>
+                              </label>
+                              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                <span className="font-semibold shrink-0">
+                                  Âm lượng: <strong>{bgmVolumePct}%</strong>
+                                </span>
+                                <input
+                                  type="range"
+                                  min={15}
+                                  max={90}
+                                  step={5}
+                                  value={bgmVolumePct}
+                                  onChange={(e) => setBgmVolumePct(Number(e.target.value))}
+                                  className="flex-1 accent-emerald-600 min-w-[60px]"
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {teacherVoice !== 'none' && videoWorkflowMode === 'single' && (
@@ -4264,22 +4664,20 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                 {activeVideo.hasBgm ? ' · Có nhạc nền thể thao' : ''} · Sẵn sàng chiếu TV hoặc PowerPoint.
                               </span>
                               <div className="flex flex-wrap items-center gap-2">
-                                {activeVideo.jobId &&
-                                  (activeVideo.sceneCount || 1) === 1 &&
-                                  !isGeneratingVideo && (
+                                {activeVideo.jobId && !isGeneratingVideo && (
                                     <button
                                       type="button"
                                       disabled={isRemasteringAudio || isGeneratingVideo}
                                       onClick={() => handleRemasterActiveVideoAudio(activeVideo)}
                                       className="py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 disabled:opacity-60 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                                      title="Cập nhật lại giọng thu âm / lời thoại mới ở bảng bên trái vào video này mà không cần tạo lại hình ảnh"
+                                      title="Cập nhật lại giọng thu âm, lời thoại hoặc file nhạc mới ở bảng bên trái vào video này mà không cần tạo lại hình ảnh"
                                     >
                                       {isRemasteringAudio ? (
                                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                       ) : (
-                                        <Mic className="w-3.5 h-3.5" />
+                                        <Music className="w-3.5 h-3.5" />
                                       )}
-                                      <span>Lồng lại giọng GV mới</span>
+                                      <span>Lồng giọng &amp; Ghép nhạc mới</span>
                                     </button>
                                   )}
                                 <button

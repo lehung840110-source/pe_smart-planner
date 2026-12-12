@@ -64,8 +64,8 @@ export const DEFAULT_DAILY_SHIFTS: DailyShiftConfig[] = [
     label: 'Ca Sáng · Năng lượng & Giá trị',
     shortLabel: 'Ca Sáng',
     timeHHmm: '06:45',
-    themeLabel: 'Tâm huyết · Cảm hứng · Giới thiệu · Cộng đồng',
-    preferredCategories: ['founder_story_value', 'intro', 'highlights', 'community_project'],
+    themeLabel: 'Chuyện đời · Tâm huyết · Cảm hứng · Cộng đồng',
+    preferredCategories: ['teacher_life_business', 'founder_story_value', 'intro', 'highlights', 'community_project'],
     badgeClass: 'bg-amber-50 text-amber-900 border-amber-300',
   },
   {
@@ -79,16 +79,18 @@ export const DEFAULT_DAILY_SHIFTS: DailyShiftConfig[] = [
   },
   {
     id: 'evening',
-    label: 'Ca Tối · Phân tích AI & Thảo luận',
+    label: 'Ca Tối · Chuyện nghề · AI & Thảo luận',
     shortLabel: 'Ca Tối',
     timeHHmm: '20:00',
-    themeLabel: 'Phân tích AI · CĐS · Nỗi khó GV · Gợi mở',
-    preferredCategories: ['ai_digital_analysis', 'digital_era', 'teacher_pain_points', 'discussion_questions'],
+    themeLabel: 'Chuyện đời & Kinh tế GV · Phân tích AI · Gợi mở',
+    preferredCategories: ['teacher_life_business', 'ai_digital_analysis', 'digital_era', 'teacher_pain_points', 'discussion_questions'],
     badgeClass: 'bg-violet-50 text-violet-900 border-violet-300',
   },
 ];
 
 const SUNDAY_MORNING_PRIORITY_IDS = [
+  'life_01_passion_needs_stable_income',
+  'life_03_authentic_group_welcome',
   'story_02_sunday_coffee_recharge',
   'story_03_family_time_restored',
   'comm_01_equipment_donation',
