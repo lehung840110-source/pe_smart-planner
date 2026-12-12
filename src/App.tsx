@@ -4883,6 +4883,7 @@ export default function App() {
             }
             isGuest={isAccessLocked}
             onRequireAuth={(feature) => requireAuth(feature)}
+            onOpenRelaxLounge={handleOpenRelaxLounge}
           />
         )}
 
@@ -4989,6 +4990,7 @@ export default function App() {
             onNavigateToTemplateLab={() => handleTabChange('tab-template-lab')}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
             onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
+            onOpenRelaxLounge={handleOpenRelaxLounge}
             semesterBundleTrigger={semesterBundleTrigger}
           />
         )}

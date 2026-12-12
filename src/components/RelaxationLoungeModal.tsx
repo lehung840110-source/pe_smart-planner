@@ -335,7 +335,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
               }`}
             >
               <Music2 className="w-4 h-4" />
-              <span>Âm Thanh &amp; Nhạc Nền (5)</span>
+              <span>Âm Thanh &amp; Nhạc Nền ({SOUND_TRACKS.length})</span>
             </button>
 
             <button
@@ -455,7 +455,11 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                   const isPlaying = activeSoundTrack === track.id;
                   const seasonMatch = SEASON_THEMES.find((t) => t.id === track.seasonTag);
                   const TrackIcon =
-                    track.seasonTag === 'all' ? Activity : SEASON_ICONS[track.seasonTag];
+                    track.audioUrl
+                      ? Music2
+                      : track.seasonTag === 'all'
+                        ? Activity
+                        : SEASON_ICONS[track.seasonTag];
                   return (
                     <button
                       key={track.id}

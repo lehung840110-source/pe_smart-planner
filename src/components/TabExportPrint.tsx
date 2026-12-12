@@ -252,6 +252,7 @@ import {
   resolvePpctPeriodForWeek
 } from '../utils/batchGradeUtils';
 import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
+import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 
 interface TabExportPrintProps {
   week: number;
@@ -310,6 +311,7 @@ interface TabExportPrintProps {
   onNavigateToTemplateLab?: () => void;
   onOpenWeeklyLibrary?: () => void;
   onOpenOerPlatformSearch?: () => void;
+  onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
   semesterBundleTrigger?: { grade: GradeLevel; scope: SemesterExportScope; nonce: number } | null;
 }
 
@@ -355,6 +357,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   onNavigateToTemplateLab,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
+  onOpenRelaxLounge,
   semesterBundleTrigger = null
 }) => {
   const { user: authUser, consumeWeekDownload, recordDownloadActivity } = useAuth();
@@ -4122,6 +4125,13 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         onChangeImageHeight={setImageHeight}
         showImageCaptions={showImageCaptions}
         onChangeShowImageCaptions={setShowImageCaptions}
+      />
+
+      {/* Inline Relaxation Music Strip while Reviewing & Printing Lesson Plans (Tab 6) */}
+      <RelaxMusicInlineBar
+        variant="workspace"
+        contextLabel="Thư giãn khi xem, rà soát & xuất giáo án (Tab 6) · Tự ẩn khi in A4"
+        onOpenRelaxLounge={onOpenRelaxLounge}
       />
 
       {/* 1. COMPACT TOP CONTROL BAR + COLLAPSIBLE STRIP */}

@@ -1,4 +1,5 @@
 export type SoundTrackId =
+  | 'pe_featured_chill'
   | 'dong_piano'
   | 'thu_rain'
   | 'xuan_flute'
@@ -6,15 +7,26 @@ export type SoundTrackId =
   | 'pe_rhythm'
   | 'custom_file';
 
+export const FEATURED_RELAX_TRACK_ID: Exclude<SoundTrackId, 'custom_file'> = 'pe_featured_chill';
+
 export interface SoundTrackMeta {
   id: Exclude<SoundTrackId, 'custom_file'>;
   title: string;
   subtitle: string;
   seasonTag: 'xuan' | 'ha' | 'thu' | 'dong' | 'all';
   moodLabel: string;
+  audioUrl?: string;
 }
 
 export const SOUND_TRACKS: SoundTrackMeta[] = [
+  {
+    id: 'pe_featured_chill',
+    title: 'Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)',
+    subtitle: 'Giai điệu tươi vui, êm ái trích từ video mẫu — phát lặp nhẹ nhàng giúp thầy cô thư giãn khi soạn & xem giáo án',
+    seasonTag: 'all',
+    moodLabel: 'Nổi bật · Nhạc Mẫu Chính Thức',
+    audioUrl: '/audio/pe_bgm_featured_remix.mp3',
+  },
   {
     id: 'dong_piano',
     title: 'Lập Đông (Piano Không Lời)',
@@ -72,10 +84,12 @@ class AmbientSoundEngine {
   private currentTrack: SoundTrackId | null = null;
   private volume = 0.4;
 
-  // Optional local MP3/Audio playback
+  // Optional local MP3/Audio playback & bundled MP3 playback
   private customAudioEl: HTMLAudioElement | null = null;
   private customObjectUrl: string | null = null;
   private customTitle: string | null = null;
+  private bundledAudioEl: HTMLAudioElement | null = null;
+  private bundledAudioUrl: string | null = null;
 
   private createSoftImpulseResponse(ctx: AudioContext, durationSec = 2.4, decay = 2.8): AudioBuffer {
     const sampleRate = ctx.sampleRate;
@@ -150,6 +164,9 @@ class AmbientSoundEngine {
     if (this.customAudioEl) {
       this.customAudioEl.volume = this.volume;
     }
+    if (this.bundledAudioEl) {
+      this.bundledAudioEl.volume = this.volume;
+    }
   }
 
   public getVolume(): number {
@@ -174,6 +191,14 @@ class AmbientSoundEngine {
       try {
         this.customAudioEl.pause();
         this.customAudioEl.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
+    if (this.bundledAudioEl) {
+      try {
+        this.bundledAudioEl.pause();
+        this.bundledAudioEl.currentTime = 0;
       } catch {
         // Ignore
       }
@@ -324,8 +349,24 @@ class AmbientSoundEngine {
       if (this.customAudioEl) {
         this.stop();
         this.currentTrack = 'custom_file';
+        this.customAudioEl.volume = this.volume;
         this.customAudioEl.play().catch(() => {});
       }
+      return;
+    }
+
+    const trackMeta = SOUND_TRACKS.find((t) => t.id === track);
+    if (trackMeta?.audioUrl) {
+      this.stop();
+      if (typeof window === 'undefined') return;
+      if (!this.bundledAudioEl || this.bundledAudioUrl !== trackMeta.audioUrl) {
+        this.bundledAudioEl = new Audio(trackMeta.audioUrl);
+        this.bundledAudioEl.loop = true;
+        this.bundledAudioUrl = trackMeta.audioUrl;
+      }
+      this.bundledAudioEl.volume = this.volume;
+      this.currentTrack = track;
+      this.bundledAudioEl.play().catch(() => {});
       return;
     }
 

@@ -53,6 +53,7 @@ import { DonationSupportCard } from './DonationSupportCard';
 import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuideSection';
 import { IntroAudioGuidePlayer, IntroAudioGuidePlayerHandle } from './IntroAudioGuidePlayer';
+import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -693,6 +694,13 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 1R. Relaxation & Entertainment Music Bar (Bundled Featured Track + Ambient Lounge) */}
+      <RelaxMusicInlineBar
+        variant="intro"
+        contextLabel="Bật nhẹ giai điệu thư giãn mẫu khi xem trang giới thiệu hoặc tiếp tục nghe xuyên suốt khi soạn bài ở Tab 5 & Tab 6."
+        onOpenRelaxLounge={onOpenRelaxLounge}
+      />
 
       {/* 1A. AI Vietnamese Audio Guide Player (Female / Male 25–30 & Dual-Speaker Podcast) */}
       <IntroAudioGuidePlayer

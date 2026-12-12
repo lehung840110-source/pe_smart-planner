@@ -136,6 +136,7 @@ import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
 import { useResizableTableColumns } from '../utils/tableColumnWidths';
 import { ColumnResizeHandle, ColumnWidthToolbar } from './ResizableColumnControls';
 import { LvdDualInput } from './LvdDualInput';
+import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 
 interface TabGeneratorProps {
   week: number;
@@ -182,6 +183,7 @@ interface TabGeneratorProps {
   versionRefreshNonce?: number;
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
+  onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
   showToast: (msg: string) => void;
 }
 
@@ -224,6 +226,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   versionRefreshNonce = 0,
   isGuest = false,
   onRequireAuth,
+  onOpenRelaxLounge,
   showToast,
 }) => {
   const [isAiGenerating, setIsAiGenerating] = useState<boolean>(false);
@@ -1611,6 +1614,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           </button>
         </div>
       </div>
+
+      {/* Inline Relaxation Music Strip while Preparing Lesson Plans (Tab 5) */}
+      <RelaxMusicInlineBar
+        variant="workspace"
+        contextLabel="Thư giãn khi soạn giáo án (Tab 5) · Nhạc phát nhẹ liên tục khi chuyển sang Tab 6"
+        onOpenRelaxLounge={onOpenRelaxLounge}
+      />
 
       {/* Collapsible Master Template Source Banner */}
       {isOverviewExpanded && (
