@@ -5864,6 +5864,311 @@ app.put('/api/admin/app-config', (req: Request, res: Response) => {
   });
 });
 
+// ============================================================================
+// INTRO HERO DECORATIVE 10s VIDEO SHOWCASE & AUTHOR CARD VISIBILITY CONFIG
+// ============================================================================
+const HERO_DECOR_CONFIG_FILE = path.join(DATA_DIR, 'hero-decor-config.json');
+const HERO_DECOR_PUBLIC_DIR = path.join(__dirname, 'public', 'assets', 'hero-decor');
+
+interface CustomHeroDecorVideo {
+  id: string;
+  title: string;
+  badge: string;
+  subtitle: string;
+  videoUrl: string;
+  durationSec: number;
+  hasAudio: boolean;
+  createdAt: number;
+}
+
+type HeroDecorBlendMode = 'normal' | 'lighten' | 'screen' | 'soft-light';
+
+interface StoredHeroDecorConfig {
+  showAuthorCardOnIntro: boolean;
+  activeVideoId: string;
+  blendMode: HeroDecorBlendMode;
+  videoOpacity: number;
+  customVideos: CustomHeroDecorVideo[];
+  updatedAt: number;
+}
+
+const DEFAULT_HERO_DECOR_CONFIG: StoredHeroDecorConfig = {
+  showAuthorCardOnIntro: false,
+  activeVideoId: 'vietnam_flag',
+  blendMode: 'lighten',
+  videoOpacity: 78,
+  customVideos: [],
+  updatedAt: 0,
+};
+
+let heroDecorConfigCache: StoredHeroDecorConfig | null = null;
+
+function sanitizeHeroDecorConfig(raw: any): StoredHeroDecorConfig {
+  const customVideos: CustomHeroDecorVideo[] = Array.isArray(raw?.customVideos)
+    ? raw.customVideos
+        .filter((v: any) => v && typeof v.id === 'string' && typeof v.videoUrl === 'string')
+        .slice(0, 12)
+        .map((v: any) => ({
+          id: String(v.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+          title: cleanTextField(v.title, 'Video trang trí định kỳ', 80) || 'Video trang trí định kỳ',
+          badge: cleanTextField(v.badge, 'Chủ đề định kỳ', 32) || 'Chủ đề định kỳ',
+          subtitle: cleanTextField(v.subtitle, 'Điểm nhấn hiện đại trên banner trang giới thiệu', 160),
+          videoUrl: String(v.videoUrl).startsWith('/assets/hero-decor/')
+            ? String(v.videoUrl).slice(0, 200)
+            : '',
+          durationSec: clampInt(v.durationSec, 10, 4, 20),
+          hasAudio: Boolean(v.hasAudio),
+          createdAt: Number.isFinite(Number(v.createdAt)) ? Number(v.createdAt) : Date.now(),
+        }))
+        .filter((v: CustomHeroDecorVideo) => Boolean(v.id && v.videoUrl))
+    : [];
+
+  const allowedBlendModes: HeroDecorBlendMode[] = ['normal', 'lighten', 'screen', 'soft-light'];
+  const rawBlend = String(raw?.blendMode || '').trim() as HeroDecorBlendMode;
+  const blendMode: HeroDecorBlendMode = allowedBlendModes.includes(rawBlend)
+    ? rawBlend
+    : DEFAULT_HERO_DECOR_CONFIG.blendMode;
+
+  return {
+    showAuthorCardOnIntro:
+      typeof raw?.showAuthorCardOnIntro === 'boolean'
+        ? raw.showAuthorCardOnIntro
+        : DEFAULT_HERO_DECOR_CONFIG.showAuthorCardOnIntro,
+    activeVideoId:
+      cleanTextField(raw?.activeVideoId, DEFAULT_HERO_DECOR_CONFIG.activeVideoId, 60) ||
+      DEFAULT_HERO_DECOR_CONFIG.activeVideoId,
+    blendMode,
+    videoOpacity: clampInt(raw?.videoOpacity, DEFAULT_HERO_DECOR_CONFIG.videoOpacity, 30, 95),
+    customVideos,
+    updatedAt: Number.isFinite(Number(raw?.updatedAt)) ? Number(raw.updatedAt) : Date.now(),
+  };
+}
+
+function readHeroDecorConfig(): StoredHeroDecorConfig {
+  if (heroDecorConfigCache) return heroDecorConfigCache;
+  ensureAuthStorage();
+  try {
+    if (fs.existsSync(HERO_DECOR_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(HERO_DECOR_CONFIG_FILE, 'utf8'));
+      heroDecorConfigCache = sanitizeHeroDecorConfig(parsed);
+      return heroDecorConfigCache;
+    }
+  } catch {
+    // ignore corrupt file
+  }
+  heroDecorConfigCache = { ...DEFAULT_HERO_DECOR_CONFIG };
+  return heroDecorConfigCache;
+}
+
+function writeHeroDecorConfig(patch: Partial<StoredHeroDecorConfig>): StoredHeroDecorConfig {
+  ensureAuthStorage();
+  const merged = { ...readHeroDecorConfig(), ...patch, updatedAt: Date.now() };
+  const clean = sanitizeHeroDecorConfig(merged);
+  heroDecorConfigCache = clean;
+  try {
+    const tmpFile = `${HERO_DECOR_CONFIG_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(clean, null, 2), 'utf8');
+    fs.renameSync(tmpFile, HERO_DECOR_CONFIG_FILE);
+  } catch (err) {
+    console.warn('Could not persist hero decor config:', err);
+  }
+  return clean;
+}
+
+function runFfmpegAsync(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile('ffmpeg', args, { timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, (err, _stdout, stderr) => {
+      if (err) {
+        reject(new Error(stderr ? String(stderr).slice(-400) : err.message));
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+// Public read for intro hero decorative video & author card visibility
+app.get('/api/hero-decor', (_req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    config: readHeroDecorConfig(),
+  });
+});
+
+// Admin-only update for active decorative video, author card default visibility, or removing custom videos
+app.put('/api/admin/hero-decor', async (req: Request, res: Response) => {
+  const authUser = authenticateRequest(req);
+  const sessionAdmin = Boolean(
+    authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+  );
+  const adminCheck = sessionAdmin ? { ok: true } : await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({
+      success: false,
+      error: 'Chỉ quản trị viên mới có quyền đổi video trang trí hoặc cấu hình hiển thị tác giả toàn hệ thống.',
+    });
+  }
+
+  const curr = readHeroDecorConfig();
+  const body = req.body || {};
+  let nextCustomVideos = curr.customVideos;
+  if (typeof body.deleteCustomVideoId === 'string' && body.deleteCustomVideoId.trim()) {
+    const delId = body.deleteCustomVideoId.trim();
+    const target = curr.customVideos.find((v) => v.id === delId);
+    if (target && target.videoUrl.startsWith('/assets/hero-decor/custom_')) {
+      const targetPath = path.join(HERO_DECOR_PUBLIC_DIR, path.basename(target.videoUrl));
+      try {
+        if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+      } catch {
+        // ignore
+      }
+    }
+    nextCustomVideos = curr.customVideos.filter((v) => v.id !== delId);
+  }
+
+  const nextActiveId =
+    typeof body.activeVideoId === 'string' && body.activeVideoId.trim()
+      ? body.activeVideoId.trim()
+      : curr.activeVideoId === body.deleteCustomVideoId
+        ? 'vietnam_flag'
+        : curr.activeVideoId;
+
+  const saved = writeHeroDecorConfig({
+    showAuthorCardOnIntro:
+      typeof body.showAuthorCardOnIntro === 'boolean'
+        ? body.showAuthorCardOnIntro
+        : curr.showAuthorCardOnIntro,
+    activeVideoId: nextActiveId,
+    blendMode: typeof body.blendMode === 'string' ? (body.blendMode as HeroDecorBlendMode) : curr.blendMode,
+    videoOpacity:
+      body.videoOpacity !== undefined ? clampInt(body.videoOpacity, curr.videoOpacity, 30, 95) : curr.videoOpacity,
+    customVideos: nextCustomVideos,
+  });
+
+  return res.json({
+    success: true,
+    config: saved,
+  });
+});
+
+// Admin-only upload of a new periodic decorative video (auto-trimmed to ~10s and optimized for fast hero playback)
+app.post(
+  '/api/admin/hero-decor/upload',
+  express.raw({ type: '*/*', limit: '45mb' }),
+  async (req: Request, res: Response) => {
+    const authUser = authenticateRequest(req);
+    const sessionAdmin = Boolean(
+      authUser && (authUser.role === 'admin' || authUser.email === ADMIN_NOTIFICATION_EMAIL)
+    );
+    const adminCheck = sessionAdmin ? { ok: true } : await verifyAdminMarketingRequest(req);
+    if (!adminCheck.ok) {
+      return res.status(403).json({
+        success: false,
+        error: 'Chỉ quản trị viên mới có quyền tải video trang trí định kỳ lên banner.',
+      });
+    }
+
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (rawBuf.length < 1024) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tệp video tải lên không hợp lệ hoặc quá nhỏ.',
+      });
+    }
+
+    const decodeHeader = (val: unknown, fallback: string) => {
+      try {
+        const s = decodeURIComponent(String(val || '')).trim();
+        return s || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const rawFileName = decodeHeader(req.headers['x-file-name'], 'video_trang_tri.mp4');
+    const title = decodeHeader(req.headers['x-title'], rawFileName.replace(/\.[^.]+$/, '')).slice(0, 80);
+    const badge = decodeHeader(req.headers['x-badge'], 'Điểm nhấn định kỳ').slice(0, 32);
+    const subtitle = decodeHeader(
+      req.headers['x-subtitle'],
+      'Video trang trí ngắn 10 giây làm điểm nhấn sinh động cho trang giới thiệu'
+    ).slice(0, 160);
+    const clipDuration = clampInt(req.headers['x-duration-sec'], 10, 5, 15);
+
+    const ext = path.extname(rawFileName).toLowerCase().replace(/[^a-z0-9.]/g, '') || '.mp4';
+    const id = `custom_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const tmpInput = path.join(os.tmpdir(), `hero_in_${id}${ext}`);
+    const outFileName = `${id}.mp4`;
+    const outPath = path.join(HERO_DECOR_PUBLIC_DIR, outFileName);
+
+    try {
+      fs.mkdirSync(HERO_DECOR_PUBLIC_DIR, { recursive: true });
+      fs.writeFileSync(tmpInput, rawBuf);
+
+      // Trim to clipDuration (default 10s), crisp 854x480 H.264 + AAC with smooth audio fade & faststart
+      await runFfmpegAsync([
+        '-y',
+        '-ss',
+        '0',
+        '-t',
+        String(clipDuration),
+        '-i',
+        tmpInput,
+        '-vf',
+        'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'fast',
+        '-crf',
+        '24',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ]);
+
+      const actualDur = Math.min(clipDuration, Math.max(4, Math.round(await probeBufferDurationSec(fs.readFileSync(outPath)) || clipDuration)));
+      const newItem: CustomHeroDecorVideo = {
+        id,
+        title,
+        badge,
+        subtitle,
+        videoUrl: `/assets/hero-decor/${outFileName}`,
+        durationSec: actualDur,
+        hasAudio: true,
+        createdAt: Date.now(),
+      };
+
+      const curr = readHeroDecorConfig();
+      const saved = writeHeroDecorConfig({
+        activeVideoId: newItem.id,
+        customVideos: [newItem, ...curr.customVideos].slice(0, 10),
+      });
+
+      return res.json({
+        success: true,
+        video: newItem,
+        config: saved,
+      });
+    } catch (err: any) {
+      console.error('[hero-decor/upload] failed:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Không thể xử lý tệp video tải lên. Vui lòng chọn video định dạng MP4 hoặc WebM.',
+      });
+    } finally {
+      try {
+        if (fs.existsSync(tmpInput)) fs.unlinkSync(tmpInput);
+      } catch {
+        // ignore
+      }
+    }
+  }
+);
+
 // User submits uploaded bank transfer screenshot for admin verification
 app.post('/api/payment-requests', (req: Request, res: Response) => {
   const authUser = authenticateRequest(req);

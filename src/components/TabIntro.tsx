@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useRef, useState } from 'react';
 import {
   Activity,
-  Award,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -54,6 +53,7 @@ import { Vnies6CHandbookPanel } from './Vnies6CHandbookPanel';
 import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuideSection';
 import { IntroAudioGuidePlayer, IntroAudioGuidePlayerHandle } from './IntroAudioGuidePlayer';
 import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
+import { IntroHeroBanner } from './IntroHeroShowcaseCard';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -537,40 +537,39 @@ export const TabIntro: React.FC<TabIntroProps> = ({
         )}
       </FloatingToolsDrawer>
 
-      {/* 1. Hero & Author Spotlight */}
-      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl p-5 sm:p-8 shadow-sm border border-blue-900/60">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-3xl">
-            <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1 rounded-full text-[11px] font-semibold text-sky-200">
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Chuẩn tinh thần GDPT 2018 · Chiến lược 6C · Lấy học sinh làm trung tâm</span>
+      {/* 1. Full-Banner Blended Video Hero & Toggleable Author Spotlight */}
+      <IntroHeroBanner showToast={showToast}>
+        <div className="space-y-3.5 max-w-3xl">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-200/95">
+            <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Chuẩn tinh thần GDPT 2018 · Chiến lược 6C · Lấy học sinh làm trung tâm</span>
+          </div>
+
+          <h2 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm text-balance">
+            PE SmartPlan 2.0 — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
+          </h2>
+
+          <p className="text-xs sm:text-sm text-slate-100/95 leading-relaxed drop-shadow-xs">
+            Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan 2.0 tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (Tiểu học Kết nối tri thức và mở rộng THCS/THPT qua Tab 7). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>{imageCountLabel} ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong>, <strong>Thư viện 35 tuần</strong> và xuất Word/PDF A4 gọn đẹp.
+          </p>
+
+          {/* Key Value Stats Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
+              <div className="text-base sm:text-lg font-extrabold text-emerald-300">Phân Tích Năng Lực</div>
+              <div className="text-[11px] text-slate-100/90">Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT</div>
             </div>
-
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-snug">
-              PE SmartPlan 2.0 — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
-            </h2>
-
-            <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
-              Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan 2.0 tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (Tiểu học Kết nối tri thức và mở rộng THCS/THPT qua Tab 7). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>{imageCountLabel} ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong>, <strong>Thư viện 35 tuần</strong> và xuất Word/PDF A4 gọn đẹp.
-            </p>
-
-            {/* Key Value Stats Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-              <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-emerald-300">Phân Tích Năng Lực</div>
-                <div className="text-[11px] text-blue-100/85">Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT</div>
+            <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
+              <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">
+                Đồng Bộ 5 Khối · {imageCountLabel} Ảnh
               </div>
-              <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">
-                  Đồng Bộ 5 Khối · {imageCountLabel} Ảnh
-                </div>
-                <div className="text-[11px] text-blue-100/85">85 bài SGV · Studio Sơ đồ &amp; Ảnh AI · Thư viện 35 tuần</div>
-              </div>
-              <div className="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5">
-                <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; Offline</div>
-                <div className="text-[11px] text-blue-100/85">Chiến lược 6C · Tích hợp đúng địa chỉ · Xuất A4</div>
-              </div>
+              <div className="text-[11px] text-slate-100/90">85 bài SGV · Studio Sơ đồ &amp; Ảnh AI · Thư viện 35 tuần</div>
             </div>
+            <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
+              <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; Offline</div>
+              <div className="text-[11px] text-slate-100/90">Chiến lược 6C · Tích hợp đúng địa chỉ · Xuất A4</div>
+            </div>
+          </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <button
@@ -628,72 +627,9 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                 <Wrench className="w-4 h-4 shrink-0" />
                 <span>{isIntroDrawerOpen ? 'Ẩn Menu Công cụ' : 'Menu Công cụ & Điều hướng'}</span>
               </button>
-            </div>
-          </div>
-
-          {/* Author Info Card */}
-          <div className="bg-white text-slate-900 rounded-2xl p-5 shadow-md border border-blue-200/80 lg:w-80 shrink-0 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-extrabold text-base shadow-xs shrink-0">
-                LQH
-              </div>
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
-                  <Award className="w-3 h-3" /> Thông Tin Tác Giả
-                </span>
-                <h3 className="text-base font-extrabold text-slate-900 mt-1 truncate">
-                  Lê Quốc Hưng
-                </h3>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-3 space-y-2 text-xs text-slate-700">
-              <div className="flex items-start gap-2">
-                <School className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Chức danh &amp; Đơn vị:</strong> Giáo viên Trường TH&amp;THCS Nghĩa Hiệp
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <Layers className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Chuyên môn:</strong> Bộ môn Giáo dục Thể chất (Khối 1–5 &amp; mở rộng THCS/THPT)
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Sứ mệnh:</strong> Tiết kiệm tối đa thời gian soạn giảng, nâng cao chất lượng dạy học động tác GDTC.
-                </span>
-              </div>
-              <div className="flex items-start gap-2 pt-1.5 border-t border-slate-100">
-                <Mail className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span className="break-all">
-                  <strong>Email:</strong>{' '}
-                  <a
-                    href="mailto:lehung840110@gmail.com"
-                    className="text-blue-700 hover:underline font-semibold"
-                  >
-                    lehung840110@gmail.com
-                  </a>
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <Phone className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span className="tabular-nums">
-                  <strong>Điện thoại / Zalo:</strong>{' '}
-                  <a
-                    href="tel:0915900112"
-                    className="text-blue-700 hover:underline font-semibold"
-                  >
-                    0915900112
-                  </a>
-                </span>
-              </div>
-            </div>
           </div>
         </div>
-      </section>
+      </IntroHeroBanner>
 
       {/* 1R. Relaxation & Entertainment Music Bar (Bundled Featured Track + Ambient Lounge) */}
       <RelaxMusicInlineBar
