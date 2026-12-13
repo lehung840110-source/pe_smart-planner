@@ -75,33 +75,159 @@ function applyLocalGlossaryHint(text: string): string {
 
 const clientCache = new Map<string, string>();
 
+function detectLangLocal(text: string, from: 'auto' | 'en' | 'vi'): 'en' | 'vi' {
+  if (from === 'en' || from === 'vi') return from;
+  return VI_DIACRITIC_RE.test(text) ? 'vi' : 'en';
+}
+
+function splitLineIntoChunks(line: string, maxLen = 390): string[] {
+  const trimmed = line.trim();
+  if (trimmed.length <= maxLen) return [trimmed];
+  const parts: string[] = [];
+  const sentences = trimmed.split(/(?<=[.!?;])\s+/);
+  let bucket = '';
+  for (const s of sentences) {
+    if (!bucket) bucket = s;
+    else if (bucket.length + 1 + s.length <= maxLen) bucket += ' ' + s;
+    else {
+      parts.push(bucket);
+      bucket = s;
+    }
+  }
+  if (bucket) parts.push(bucket);
+  const out: string[] = [];
+  for (const p of parts) {
+    if (p.length <= maxLen) out.push(p);
+    else {
+      for (let i = 0; i < p.length; i += maxLen) out.push(p.slice(i, i + maxLen));
+    }
+  }
+  return out;
+}
+
+/** Direct browser Google Translate public GTX (works fast with full CORS on residential IPs like Vercel users) */
+async function tryDirectGoogleGtx(text: string, src: 'en' | 'vi', dst: 'en' | 'vi'): Promise<string | null> {
+  try {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 5000);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${src}&tl=${dst}&dt=t&q=${encodeURIComponent(text)}`;
+    const resp = await fetch(url, { signal: ctrl.signal });
+    window.clearTimeout(timer);
+    if (!resp.ok) return null;
+    const parsed = await resp.json().catch(() => null);
+    if (Array.isArray(parsed?.[0])) {
+      const joined = parsed[0]
+        .map((seg: any) => (Array.isArray(seg) ? String(seg[0] || '') : ''))
+        .join('')
+        .trim();
+      if (joined) return joined;
+    }
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
+/** Direct browser MyMemory free API (verified Access-Control-Allow-Origin: * on all hosts) */
+async function tryDirectMyMemoryChunk(chunk: string, src: 'en' | 'vi', dst: 'en' | 'vi'): Promise<string | null> {
+  if (!chunk.trim()) return chunk;
+  const cacheKey = `${src}|${dst}|${chunk}`;
+  const hit = clientCache.get(cacheKey);
+  if (hit) return hit;
+
+  try {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 5500);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=${src}|${dst}`;
+    const resp = await fetch(url, { signal: ctrl.signal });
+    window.clearTimeout(timer);
+    if (!resp.ok) return null;
+    const json: any = await resp.json().catch(() => null);
+    const translated = String(json?.responseData?.translatedText || '').trim();
+    const status = Number(json?.responseStatus || 200);
+    if (translated && status === 200 && !translated.toUpperCase().includes('MYMEMORY WARNING')) {
+      clientCache.set(cacheKey, translated);
+      return translated;
+    }
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
+async function tryDirectMyMemoryBlock(text: string, src: 'en' | 'vi', dst: 'en' | 'vi'): Promise<string | null> {
+  const lines = text.split('\n');
+  let anyTranslated = false;
+  const outLines = await Promise.all(
+    lines.map(async (line) => {
+      if (!line.trim()) return '';
+      const prefixMatch = line.match(/^(\s*(?:[•\-–—*]|\d+[.)])\s*)/);
+      const prefix = prefixMatch ? prefixMatch[1] : '';
+      const body = line.slice(prefix.length);
+      if (!body.trim()) return line;
+      const chunks = splitLineIntoChunks(body, 390);
+      const translatedChunks = await Promise.all(
+        chunks.map(async (c) => {
+          const res = await tryDirectMyMemoryChunk(c, src, dst);
+          if (res && res.trim() !== c.trim()) anyTranslated = true;
+          return res || c;
+        })
+      );
+      return `${prefix}${translatedChunks.join(' ')}`;
+    })
+  );
+  return anyTranslated ? outLines.join('\n') : null;
+}
+
 async function fetchQuickTranslation(
   text: string,
   from: 'auto' | 'en' | 'vi',
   to: 'vi' | 'en'
 ): Promise<{ translatedText: string; detectedSource: 'en' | 'vi' }> {
   const cleaned = text.trim().slice(0, 2400);
-  const key = `${from}|${to}|${cleaned}`;
-  const hit = clientCache.get(key);
-  if (hit) {
-    return { translatedText: hit, detectedSource: from === 'vi' ? 'vi' : 'en' };
+  const src = detectLangLocal(cleaned, from);
+  if (src === to) {
+    return { translatedText: cleaned, detectedSource: src };
   }
 
-  const resp = await fetch('/api/translate-quick', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: cleaned, from, to }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data?.success || !data?.translatedText) {
-    throw new Error(data?.error || 'Không thể dịch nhanh lúc này.');
+  const key = `${src}|${to}|${cleaned}`;
+  const hit = clientCache.get(key);
+  if (hit) {
+    return { translatedText: hit, detectedSource: src };
   }
-  const translatedText = String(data.translatedText);
-  clientCache.set(key, translatedText);
-  return {
-    translatedText,
-    detectedSource: data.detectedSource === 'vi' ? 'vi' : 'en',
-  };
+
+  // Layer 1: Direct browser Google Translate GTX (crisp natural Vietnamese, handles full paragraphs)
+  const gtx = await tryDirectGoogleGtx(cleaned, src, to);
+  if (gtx) {
+    clientCache.set(key, gtx);
+    return { translatedText: gtx, detectedSource: src };
+  }
+
+  // Layer 2: Direct browser MyMemory (100% CORS-enabled free fallback — works everywhere including Vercel)
+  const mm = await tryDirectMyMemoryBlock(cleaned, src, to);
+  if (mm) {
+    clientCache.set(key, mm);
+    return { translatedText: mm, detectedSource: src };
+  }
+
+  // Layer 3: Backend proxy (/api/translate-quick on AI Studio or Vercel serverless)
+  try {
+    const resp = await fetch('/api/translate-quick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleaned, from: src, to }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.success && data?.translatedText) {
+      const translatedText = String(data.translatedText);
+      clientCache.set(key, translatedText);
+      return { translatedText, detectedSource: src };
+    }
+  } catch {
+    // fall through
+  }
+
+  throw new Error('Không kết nối được dịch vụ dịch nhanh. Vui lòng kiểm tra mạng và thử lại.');
 }
 
 async function fetchBatchTranslationsEnToVi(texts: string[]): Promise<string[]> {
@@ -123,19 +249,28 @@ async function fetchBatchTranslationsEnToVi(texts: string[]): Promise<string[]> 
 
   if (uncachedTexts.length === 0) return results;
 
-  const resp = await fetch('/api/translate-quick-batch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: uncachedTexts, from: 'en', to: 'vi' }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data?.success || !Array.isArray(data?.translations)) {
-    throw new Error(data?.error || 'Không thể dịch tự động màn hình lúc này.');
+  // Deduplicate & translate cleanly in parallel batches directly from the browser (works on Vercel & AI Studio!)
+  const uniqueList = Array.from(new Set(uncachedTexts));
+  const translatedMap = new Map<string, string>();
+  const CONCURRENCY = 5;
+
+  for (let i = 0; i < uniqueList.length; i += CONCURRENCY) {
+    const slice = uniqueList.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      slice.map(async (item) => {
+        try {
+          const res = await fetchQuickTranslation(item, 'en', 'vi');
+          translatedMap.set(item, res.translatedText);
+        } catch {
+          translatedMap.set(item, applyLocalGlossaryHint(item));
+        }
+      })
+    );
   }
 
   uncachedIndices.forEach((origIdx, i) => {
-    const translated = String(data.translations[i] || uncachedTexts[i]);
-    clientCache.set(`en|vi|${uncachedTexts[i]}`, translated);
+    const srcText = uncachedTexts[i];
+    const translated = translatedMap.get(srcText) || srcText;
     results[origIdx] = translated;
   });
 
