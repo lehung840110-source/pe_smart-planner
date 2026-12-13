@@ -359,12 +359,24 @@ export const ENGLISH_PE_SCENARIOS: EnglishPeScenario[] = [
 
 function findMatchingVisual(images: SgkImageItem[], keywords: string[], fallbackIndex: number): SgkImageItem | undefined {
   if (!images || images.length === 0) return undefined;
+  // Never pull Vietnamese SGK textbook illustrations into English/International lessons;
+  // only match visuals explicitly uploaded by the teacher.
+  const userUploaded = images.filter((img) => {
+    const id = String(img.id || '');
+    const url = String(img.imgUrl || '');
+    const isVnDefault =
+      id.startsWith('img_sgk_') ||
+      url.includes('/assets/sgk_chuan/') ||
+      url.includes('/sgk-library/');
+    return !isVnDefault && Boolean(url);
+  });
+  if (userUploaded.length === 0) return undefined;
   const loweredKeywords = keywords.map((k) => k.toLowerCase());
-  const match = images.find((img) => {
+  const match = userUploaded.find((img) => {
     const hay = `${img.title || ''} ${img.lessonTitle || ''} ${img.folder || ''} ${img.category || ''} ${img.caption || ''}`.toLowerCase();
     return loweredKeywords.some((kw) => hay.includes(kw));
   });
-  return match || images[fallbackIndex % images.length];
+  return match || userUploaded[fallbackIndex % userUploaded.length];
 }
 
 export function buildEnglishPrimaryLesson(

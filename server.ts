@@ -12826,6 +12826,166 @@ app.get('/sitemap.xml', (req, res) => {
     .send(xml);
 });
 
+// ============================================================================
+// FREE ZERO-QUOTA QUICK TRANSLATION PROXY (EN <-> VI) FOR FLOATING HINT POPOVER
+// ============================================================================
+const quickTranslateCache = new Map<string, string>();
+const QUICK_TRANSLATE_CACHE_MAX = 500;
+const VIETNAMESE_DIACRITIC_RE =
+  /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+function splitTextForQuickTranslate(line: string, maxLen = 400): string[] {
+  const trimmed = line.trim();
+  if (trimmed.length <= maxLen) return [trimmed];
+  const parts: string[] = [];
+  const sentences = trimmed.split(/(?<=[.!?;])\s+/);
+  let bucket = '';
+  for (const s of sentences) {
+    if (!bucket) {
+      bucket = s;
+    } else if (bucket.length + 1 + s.length <= maxLen) {
+      bucket += ' ' + s;
+    } else {
+      parts.push(bucket);
+      bucket = s;
+    }
+  }
+  if (bucket) parts.push(bucket);
+  const finalParts: string[] = [];
+  for (const p of parts) {
+    if (p.length <= maxLen) {
+      finalParts.push(p);
+    } else {
+      for (let i = 0; i < p.length; i += maxLen) {
+        finalParts.push(p.slice(i, i + maxLen));
+      }
+    }
+  }
+  return finalParts;
+}
+
+async function translateChunkFree(chunk: string, src: 'en' | 'vi', dst: 'en' | 'vi'): Promise<string> {
+  if (!chunk.trim() || src === dst) return chunk;
+  const cacheKey = `${src}|${dst}|${chunk}`;
+  const cached = quickTranslateCache.get(cacheKey);
+  if (cached) return cached;
+
+  // 1. Primary: MyMemory free translation API (zero Gemini quota, fast, crisp EN <-> VI)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=${src}|${dst}`;
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'PESmartPlan/2.0' },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const json: any = await resp.json().catch(() => null);
+      const translated = String(json?.responseData?.translatedText || '').trim();
+      const status = Number(json?.responseStatus || 200);
+      if (translated && status === 200 && !translated.toUpperCase().includes('MYMEMORY WARNING')) {
+        if (quickTranslateCache.size >= QUICK_TRANSLATE_CACHE_MAX) {
+          const oldestKey = quickTranslateCache.keys().next().value;
+          if (oldestKey) quickTranslateCache.delete(oldestKey);
+        }
+        quickTranslateCache.set(cacheKey, translated);
+        return translated;
+      }
+    }
+  } catch {
+    // fall through to secondary
+  }
+
+  // 2. Secondary fallback: Google Translate public GTX endpoint
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${src}&tl=${dst}&dt=t&q=${encodeURIComponent(chunk)}`;
+    const resp = await fetch(gtxUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const textBody = await resp.text();
+      if (textBody.trim().startsWith('[')) {
+        const parsed = JSON.parse(textBody);
+        if (Array.isArray(parsed?.[0])) {
+          const translated = parsed[0]
+            .map((seg: any) => (Array.isArray(seg) ? String(seg[0] || '') : ''))
+            .join('')
+            .trim();
+          if (translated) {
+            quickTranslateCache.set(cacheKey, translated);
+            return translated;
+          }
+        }
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  return chunk;
+}
+
+app.post('/api/translate-quick', async (req: Request, res: Response) => {
+  const rawText = String(req.body?.text || '').trim().slice(0, 2500);
+  if (!rawText) {
+    return res.status(400).json({ success: false, error: 'Vui lòng chọn hoặc nhập nội dung cần dịch.' });
+  }
+
+  const rawFrom = String(req.body?.from || 'auto').trim().toLowerCase();
+  const rawTo = String(req.body?.to || 'vi').trim().toLowerCase();
+  const dst: 'en' | 'vi' = rawTo === 'en' ? 'en' : 'vi';
+  let src: 'en' | 'vi';
+  if (rawFrom === 'en' || rawFrom === 'vi') {
+    src = rawFrom;
+  } else {
+    src = VIETNAMESE_DIACRITIC_RE.test(rawText) ? 'vi' : 'en';
+  }
+
+  if (src === dst) {
+    return res.json({
+      success: true,
+      translatedText: rawText,
+      detectedSource: src,
+      targetLang: dst,
+    });
+  }
+
+  try {
+    const lines = rawText.split('\n');
+    const translatedLines = await Promise.all(
+      lines.map(async (line) => {
+        if (!line.trim()) return '';
+        const prefixMatch = line.match(/^(\s*(?:[•\-–—*]|\d+[.)])\s*)/);
+        const prefix = prefixMatch ? prefixMatch[1] : '';
+        const body = line.slice(prefix.length);
+        if (!body.trim()) return line;
+        const chunks = splitTextForQuickTranslate(body, 400);
+        const translatedChunks = await Promise.all(
+          chunks.map((c) => translateChunkFree(c, src, dst))
+        );
+        return `${prefix}${translatedChunks.join(' ')}`;
+      })
+    );
+
+    return res.json({
+      success: true,
+      translatedText: translatedLines.join('\n'),
+      detectedSource: src,
+      targetLang: dst,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Tạm thời chưa kết nối được dịch nhanh: ${String(err?.message || 'Lỗi mạng').slice(0, 140)}`,
+    });
+  }
+});
+
 // Setup Vite middleware in dev or static files in production
 async function startServer() {
   const distIndex = path.resolve(__dirname, 'dist', 'index.html');

@@ -5,6 +5,7 @@ import { TabGenerator } from './components/TabGenerator';
 import type { VisionAnalysisResult } from './components/VisionAnalysisModal';
 import { LockedFeatureGate } from './components/LockedFeatureGate';
 import { GlobalFloatingTextCaseBar } from './components/TextCaseToolbar';
+import { EnglishQuickTranslatePopover } from './components/EnglishQuickTranslatePopover';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
@@ -6508,6 +6509,8 @@ export default function App() {
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />
+      {/* Floating EN -> VI quick translator & Vietnamese reading hints in English mode */}
+      <EnglishQuickTranslatePopover />
       <OfflineIndicator />
       <FloatingMiniAudioBar
         onOpenLounge={() => setRelaxLoungeState({ isOpen: true, tab: 'audio' })}
