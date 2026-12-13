@@ -27,8 +27,10 @@ import {
 } from './data/formationDiagrams';
 import { ParsedLessonFileResult, customTemplateToMasterPlan } from './utils/documentParser';
 import type { Marketing30DaySlot } from './utils/marketing30DayPlan';
+import type { PartnerTargetItem } from './utils/partnerOutreachPlan';
 
 const MARKETING_30DAY_UPDATED_EVENT_NAME = 'gdtc:marketing-30day-plan-updated';
+const PARTNER_OUTREACH_UPDATED_EVENT_NAME = 'gdtc:partner-outreach-updated';
 
 function formatVnTimeHHmmLocal(tsMs: number): string {
   try {
@@ -470,12 +472,15 @@ export default function App() {
   const [due30DayReviewSlots, setDue30DayReviewSlots] = useState<Marketing30DaySlot[]>([]);
   const [dismissedMarketingApprovalBar, setDismissedMarketingApprovalBar] =
     useState<boolean>(false);
+  const [duePartnerOutreachList, setDuePartnerOutreachList] = useState<PartnerTargetItem[]>([]);
+  const [dismissedPartnerReminderBar, setDismissedPartnerReminderBar] = useState<boolean>(false);
   const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
 
   useEffect(() => {
     if (!isAdminOwner) {
       setPendingMarketingApprovalCount(0);
       setDue30DayReviewSlots([]);
+      setDuePartnerOutreachList([]);
       return;
     }
     setPendingMarketingApprovalCount(getCachedPendingMarketingApprovalCount());
@@ -530,14 +535,61 @@ export default function App() {
         .catch(() => {});
     };
 
-    const initialCheckTimer = window.setTimeout(check30DayDueReviews, 1200);
+    // Background daily Partner Outreach reminder watcher (dynamically loaded only for Admin, 0đ localStorage)
+    const checkDuePartnerOutreach = () => {
+      import('./utils/partnerOutreachPlan')
+        .then((mod) => {
+          if (cancelled) return;
+          try {
+            const st = mod.loadPartnerOutreachState();
+            if (!st.profile.remindersEnabled) {
+              setDuePartnerOutreachList([]);
+              return;
+            }
+            const summary = mod.getDuePartnerReminders(st);
+            setDuePartnerOutreachList(summary.dueTodayOrOverdue);
+
+            if (
+              summary.dueTodayOrOverdue.length > 0 &&
+              st.lastDailyNotifiedDate !== summary.todayKey
+            ) {
+              setDismissedPartnerReminderBar(false);
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                const first = summary.dueTodayOrOverdue[0];
+                try {
+                  new Notification(
+                    `PE SmartPlan · Nhắc lịch gửi đối tác hôm nay (${summary.dueTodayOrOverdue.length} đối tác)`,
+                    {
+                      body:
+                        summary.dueTodayOrOverdue.length === 1
+                          ? `Gửi cho ${first.name} (${first.scheduledTime || '20:00'})`
+                          : `${first.name} và ${summary.dueTodayOrOverdue.length - 1} đối tác khác đến lịch gửi hôm nay.`,
+                    }
+                  );
+                } catch {}
+              }
+              mod.markPartnerRemindersNotifiedToday();
+            }
+          } catch {}
+        })
+        .catch(() => {});
+    };
+
+    const runChecks = () => {
+      check30DayDueReviews();
+      checkDuePartnerOutreach();
+    };
+
+    const initialCheckTimer = window.setTimeout(runChecks, 1200);
     window.addEventListener(MARKETING_30DAY_UPDATED_EVENT_NAME, check30DayDueReviews);
-    const intervalId = window.setInterval(check30DayDueReviews, 60000);
+    window.addEventListener(PARTNER_OUTREACH_UPDATED_EVENT_NAME, checkDuePartnerOutreach);
+    const intervalId = window.setInterval(runChecks, 60000);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initialCheckTimer);
       window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT_NAME, check30DayDueReviews);
+      window.removeEventListener(PARTNER_OUTREACH_UPDATED_EVENT_NAME, checkDuePartnerOutreach);
       window.clearInterval(intervalId);
     };
   }, [isAdminOwner, authUser]);
@@ -4658,6 +4710,43 @@ export default function App() {
             </div>
           </div>
         )}
+
+      {/* Admin-only Daily Partner Outreach Reminder Bar (Group 1 & Group 2) */}
+      {isAdminOwner && duePartnerOutreachList.length > 0 && !dismissedPartnerReminderBar && (
+        <div className="bg-emerald-50 text-emerald-950 border-b border-emerald-300 no-print">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span>
+              Nhắc lịch gửi đối tác hôm nay: Có{' '}
+              <strong>{duePartnerOutreachList.length} đối tác</strong> đến hạn gửi (
+              {duePartnerOutreachList
+                .slice(0, 2)
+                .map((p) => p.name)
+                .join(' · ')}
+              {duePartnerOutreachList.length > 2
+                ? ` và ${duePartnerOutreachList.length - 2} đối tác khác`
+                : ''}
+              ).
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenAdminMarketing('partners')}
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] cursor-pointer transition"
+              >
+                Mở lịch gửi đối tác ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedPartnerReminderBar(true)}
+                className="px-2 py-1 rounded-lg border border-emerald-300 bg-white/80 hover:bg-white text-emerald-900 font-bold text-[11px] cursor-pointer"
+                aria-label="Ẩn thông báo nhắc gửi đối tác"
+              >
+                Ẩn
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {appConfig.maintenanceMode && !isAdminOwner && (
         <div className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 no-print">

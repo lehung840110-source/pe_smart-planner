@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.ts';
 import {
+  type AudioGuideLang,
   getChapterScriptVersion,
   getIntroAudioChapter,
   INTRO_AUDIO_SCRIPT_VERSION,
@@ -374,27 +375,49 @@ function saveCachedIntroWav(cacheKey: string, wav: Buffer): void {
   }
 }
 
+function getServerIntroCacheKey(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): string {
+  const version = getChapterScriptVersion(chapterId);
+  return lang === 'en'
+    ? `${version}_en_${chapterId}_${voiceMode}`
+    : `${version}_${chapterId}_${voiceMode}`;
+}
+
 function buildIntroTtsRequest(
   chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
   voiceMode: IntroVoiceMode,
-  modelOverride?: string
+  modelOverride?: string,
+  lang: AudioGuideLang = 'vi'
 ) {
+  const isEn = lang === 'en';
   if (voiceMode === 'dialogue') {
+    const femaleSpeaker = isEn ? 'Claire' : 'MinhAnh';
+    const maleSpeaker = isEn ? 'Daniel' : 'QuocBao';
     return {
       model: modelOverride || 'gemini-3.8-flash-tts',
       contents: [
         {
           role: 'user',
-          parts: chapter.dialogueTurns.map((turn) => ({
-            text: `${turn.speaker}: ${turn.text}`,
-            speechMetadata: {
-              speaker: turn.speaker,
-              style:
-                turn.speaker === 'MinhAnh'
-                  ? 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
-                  : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
-            }
-          }))
+          parts: chapter.dialogueTurns.map((turn) => {
+            const speakerName = turn.speaker === 'MinhAnh' ? femaleSpeaker : maleSpeaker;
+            return {
+              text: `${speakerName}: ${turn.text}`,
+              speechMetadata: {
+                speaker: speakerName,
+                style:
+                  turn.speaker === 'MinhAnh'
+                    ? isEn
+                      ? 'Bright, warm, friendly 28-year-old international female PE educator speaking natural American English in an engaging podcast co-host tone'
+                      : 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
+                    : isEn
+                      ? 'Warm, confident, articulate 30-year-old international male PE coach speaking natural American English in a calm, friendly podcast host tone'
+                      : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
+              }
+            };
+          })
         }
       ],
       config: {
@@ -403,13 +426,13 @@ function buildIntroTtsRequest(
           multiSpeakerVoiceConfig: {
             speakerVoiceConfigs: [
               {
-                speaker: 'MinhAnh',
+                speaker: femaleSpeaker,
                 voiceConfig: {
                   prebuiltVoiceConfig: { voiceName: 'Kore' }
                 }
               },
               {
-                speaker: 'QuocBao',
+                speaker: maleSpeaker,
                 voiceConfig: {
                   prebuiltVoiceConfig: { voiceName: 'Puck' }
                 }
@@ -432,8 +455,12 @@ function buildIntroTtsRequest(
             text: chapter.monologueText,
             speechMetadata: {
               style: isFemale
-                ? 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
-                : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
+                ? isEn
+                  ? 'Warm, bright, clear 28-year-old international female PE educator speaking natural American English with friendly studio narration pace'
+                  : 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
+                : isEn
+                  ? 'Warm, confident, articulate 30-year-old international male PE coach speaking natural American English with calm, engaging studio narration pace'
+                  : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
             }
           }
         ]
@@ -454,9 +481,10 @@ function buildIntroTtsRequest(
 
 async function getOrGenerateIntroWav(
   chapter: NonNullable<ReturnType<typeof getIntroAudioChapter>>,
-  voiceMode: IntroVoiceMode
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
 ): Promise<{ wav: Buffer; cached: boolean }> {
-  const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
+  const cacheKey = getServerIntroCacheKey(chapter.id, voiceMode, lang);
   const cachedWav = readCachedIntroWav(cacheKey);
   if (cachedWav) {
     return { wav: cachedWav, cached: true };
@@ -470,7 +498,9 @@ async function getOrGenerateIntroWav(
 
   if (!ttsAi) {
     const err: any = new Error(
-      'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
+      lang === 'en'
+        ? 'GEMINI_API_KEY is not configured on the server for AI audio generation.'
+        : 'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
     );
     err.status = 503;
     throw err;
@@ -489,7 +519,7 @@ async function getOrGenerateIntroWav(
     for (const modelName of candidates) {
       try {
         const response: any = await ttsAi!.models.generateContent(
-          buildIntroTtsRequest(chapter, voiceMode, modelName) as any
+          buildIntroTtsRequest(chapter, voiceMode, modelName, lang) as any
         );
         const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
         const base64Audio = inlinePart?.data;
@@ -538,17 +568,18 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
   try {
     const chapterId = String(req.body?.chapterId || 'overview');
     const voiceMode = String(req.body?.voiceMode || 'female') as IntroVoiceMode;
+    const lang: AudioGuideLang = String(req.body?.lang || 'vi').toLowerCase() === 'en' ? 'en' : 'vi';
 
     if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
-      return res.status(400).json({ error: 'Chế độ giọng đọc không hợp lệ.' });
+      return res.status(400).json({ error: lang === 'en' ? 'Invalid voice mode.' : 'Chế độ giọng đọc không hợp lệ.' });
     }
 
-    const chapter = getIntroAudioChapter(chapterId);
+    const chapter = getIntroAudioChapter(chapterId, lang);
     if (!chapter) {
-      return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
+      return res.status(404).json({ error: lang === 'en' ? 'Audio guide chapter not found.' : 'Không tìm thấy mục nội dung cần đọc.' });
     }
 
-    const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
+    const cacheKey = getServerIntroCacheKey(chapter.id, voiceMode, lang);
     const cachedWav = readCachedIntroWav(cacheKey);
     if (cachedWav) {
       res.setHeader('Content-Type', 'application/octet-stream');
@@ -561,7 +592,10 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
 
     if (!ttsAi) {
       return res.status(503).json({
-        error: 'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
+        error:
+          lang === 'en'
+            ? 'GEMINI_API_KEY is not configured on the server for AI audio generation.'
+            : 'Chưa cấu hình khóa Gemini API (GEMINI_API_KEY) trên máy chủ để tạo giọng đọc AI.'
       });
     }
 
@@ -580,7 +614,7 @@ app.post(['/api/tts/intro-stream', '/api/tts/intro/stream'], async (req: Request
       try {
         activeModel = modelName;
         stream = await ttsAi.models.generateContentStream(
-          buildIntroTtsRequest(chapter, voiceMode, modelName) as any
+          buildIntroTtsRequest(chapter, voiceMode, modelName, lang) as any
         );
         break;
       } catch (err: any) {
@@ -696,20 +730,23 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
   try {
     const chapterId = String(req.body?.chapterId || req.query?.chapterId || 'overview');
     const voiceMode = String(req.body?.voiceMode || req.query?.voiceMode || 'female') as IntroVoiceMode;
+    const lang: AudioGuideLang =
+      String(req.body?.lang || req.query?.lang || 'vi').toLowerCase() === 'en' ? 'en' : 'vi';
     const cacheOnly =
       req.body?.cacheOnly === true || String(req.query?.cacheOnly || '').toLowerCase() === 'true';
 
     if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
-      return res.status(400).json({ error: 'Chế độ giọng đọc không hợp lệ.' });
+      return res.status(400).json({ error: lang === 'en' ? 'Invalid voice mode.' : 'Chế độ giọng đọc không hợp lệ.' });
     }
 
-    const chapter = getIntroAudioChapter(chapterId);
+    const chapter = getIntroAudioChapter(chapterId, lang);
     if (!chapter) {
-      return res.status(404).json({ error: 'Không tìm thấy mục nội dung cần đọc.' });
+      return res.status(404).json({ error: lang === 'en' ? 'Audio guide chapter not found.' : 'Không tìm thấy mục nội dung cần đọc.' });
     }
+
+    const cacheKey = getServerIntroCacheKey(chapter.id, voiceMode, lang);
 
     if (cacheOnly) {
-      const cacheKey = `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`;
       const cachedAudio = readCachedIntroAudio(cacheKey);
       if (!cachedAudio) {
         return res.status(204).end();
@@ -721,9 +758,7 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
       return res.status(200).send(cachedAudio.buf);
     }
 
-    const existingCached = readCachedIntroAudio(
-      `${getChapterScriptVersion(chapter.id)}_${chapter.id}_${voiceMode}`
-    );
+    const existingCached = readCachedIntroAudio(cacheKey);
     if (existingCached && existingCached.mimeType === 'audio/mpeg') {
       const wantsBinary =
         req.headers.accept?.includes('audio/') ||
@@ -739,13 +774,14 @@ const handleIntroTtsRequest = async (req: Request, res: Response) => {
         success: true,
         chapterId: chapter.id,
         voiceMode,
+        lang,
         mimeType: 'audio/mpeg',
         audioBase64: existingCached.buf.toString('base64'),
         cached: true
       });
     }
 
-    const { wav, cached } = await getOrGenerateIntroWav(chapter, voiceMode);
+    const { wav, cached } = await getOrGenerateIntroWav(chapter, voiceMode, lang);
 
     const wantsBinaryWav =
       req.headers.accept?.includes('audio/wav') ||
@@ -13177,6 +13213,25 @@ async function startServer() {
   };
 
   if (disableHmr && !forceProd) {
+    // Ensure AI Studio preview never stays pinned to an old cached Workbox service worker
+    app.get('/sw.js', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.type('application/javascript; charset=utf-8').send(`
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch {}
+    await self.registration.unregister();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    clients.forEach((client) => client.navigate(client.url));
+  })());
+});
+`);
+    });
+
     app.get('/@vite/client', (_req, res) => {
       res.type('application/javascript; charset=utf-8').send(`
 const sheetsMap = new Map();
@@ -13260,7 +13315,8 @@ export class ErrorOverlay extends BaseErrorOverlay {}
     app.use(distStaticMiddleware);
     app.use('/assets', publicAssetsStaticMiddleware);
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
       res.sendFile(distIndex);
     });
   } else if (disableHmr) {
@@ -13282,7 +13338,8 @@ export class ErrorOverlay extends BaseErrorOverlay {}
             return;
           }
           if (req.method === 'GET' && !path.extname(req.path)) {
-            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
             res.sendFile(distIndex);
             return;
           }

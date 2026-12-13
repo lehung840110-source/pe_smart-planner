@@ -1,4 +1,4 @@
-import { SgkImageItem, ScenarioItem, SchoolSettings, LessonRow } from '../types/gdtc';
+import { SgkImageItem, ScenarioItem } from '../types/gdtc';
 
 const DB_NAME = 'SmartPlanGDTC_DB';
 const DB_VERSION = 1;
@@ -10,8 +10,105 @@ export const STORES = {
 };
 
 let cachedDbPromise: Promise<IDBDatabase> | null = null;
+let idbDisabledUntilMs = 0;
+let storageWarningLogged = false;
+let lowDiskCheckPromise: Promise<boolean> | null = null;
+
+const IDB_NO_SPACE_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes cooldown after FILE_ERROR_NO_SPACE / AbortError / quota failure
+const MIN_FREE_BYTES_FOR_IDB_WRITE = 12 * 1024 * 1024; // 12 MB safety headroom before attempting LevelDB writes
+
+// In-memory fallbacks so the app keeps working seamlessly even when the user's disk / browser storage is full
+const memoryImagesCache = new Map<string, SgkImageItem>();
+let memoryScenariosCache: ScenarioItem[] | null = null;
+const memoryAppStateCache = new Map<string, unknown>();
+
+function suppressIdbEvent(ev?: Event | null): void {
+  if (!ev) return;
+  try {
+    ev.preventDefault();
+    ev.stopPropagation();
+  } catch {
+    // ignore
+  }
+}
+
+function attachSilentRequestError(req: IDBRequest): void {
+  req.onerror = (ev) => {
+    suppressIdbEvent(ev);
+  };
+}
+
+export function isIndexedDbStorageError(error: unknown): boolean {
+  if (!error) return false;
+  const name =
+    typeof (error as { name?: unknown })?.name === 'string'
+      ? String((error as { name?: unknown }).name)
+      : '';
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown })?.message === 'string'
+        ? String((error as { message?: unknown }).message)
+        : String(error);
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'InvalidStateError' ||
+    name === 'UnknownError' ||
+    name === 'AbortError' ||
+    /FILE_ERROR_NO_SPACE|Connection is closing|IO error|indexeddb\.leveldb|QuotaExceeded|backing store|database connection is closing|WritableFileAppend|AbortError|Transaction aborted/i.test(
+      msg
+    )
+  );
+}
+
+function handleIdbStorageFailure(error: unknown): void {
+  cachedDbPromise = null;
+  if (!error || isIndexedDbStorageError(error)) {
+    idbDisabledUntilMs = Date.now() + IDB_NO_SPACE_COOLDOWN_MS;
+    if (!storageWarningLogged) {
+      storageWarningLogged = true;
+      console.warn(
+        'IndexedDB storage is full or aborted (FILE_ERROR_NO_SPACE / AbortError). Switching temporarily to in-memory cache so the app keeps running smoothly.'
+      );
+    }
+  }
+}
+
+function isIdbTemporarilyDisabled(): boolean {
+  return Date.now() < idbDisabledUntilMs;
+}
+
+async function hasEnoughDiskSpaceForWrite(): Promise<boolean> {
+  if (isIdbTemporarilyDisabled()) return false;
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    return true;
+  }
+  if (!lowDiskCheckPromise) {
+    lowDiskCheckPromise = navigator.storage
+      .estimate()
+      .then((est) => {
+        const quota = Number(est?.quota || 0);
+        const usage = Number(est?.usage || 0);
+        if (quota > 0 && quota - usage < MIN_FREE_BYTES_FOR_IDB_WRITE) {
+          handleIdbStorageFailure(new Error('FILE_ERROR_NO_SPACE: low browser storage headroom'));
+          return false;
+        }
+        return true;
+      })
+      .catch(() => true)
+      .finally(() => {
+        window.setTimeout(() => {
+          lowDiskCheckPromise = null;
+        }, 60_000);
+      });
+  }
+  return lowDiskCheckPromise;
+}
 
 function openDatabase(): Promise<IDBDatabase> {
+  if (isIdbTemporarilyDisabled()) {
+    return Promise.reject(new Error('IndexedDB temporarily paused due to low disk space'));
+  }
   if (cachedDbPromise) return cachedDbPromise;
 
   cachedDbPromise = new Promise((resolve, reject) => {
@@ -20,7 +117,13 @@ function openDatabase(): Promise<IDBDatabase> {
       return reject(new Error('IndexedDB is not supported in this browser'));
     }
 
-    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    let request: IDBOpenDBRequest;
+    try {
+      request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      handleIdbStorageFailure(err);
+      return reject(err);
+    }
 
     request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
       const db = (event.target as IDBOpenDBRequest).result;
@@ -41,18 +144,38 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onsuccess = (event: Event) => {
       const db = (event.target as IDBOpenDBRequest).result;
       db.onversionchange = () => {
-        db.close();
+        try {
+          db.close();
+        } catch {}
         cachedDbPromise = null;
       };
       db.onclose = () => {
         cachedDbPromise = null;
       };
+      db.onerror = (ev) => {
+        suppressIdbEvent(ev);
+        const targetErr = (ev.target as { error?: unknown } | null)?.error;
+        handleIdbStorageFailure(targetErr || new Error('IndexedDB error'));
+      };
+      db.onabort = (ev) => {
+        suppressIdbEvent(ev);
+        const targetErr = (ev.target as { error?: unknown } | null)?.error;
+        handleIdbStorageFailure(targetErr || new Error('IndexedDB abort'));
+      };
       resolve(db);
     };
 
     request.onerror = (event: Event) => {
+      suppressIdbEvent(event);
+      const err = (event.target as IDBOpenDBRequest).error;
+      handleIdbStorageFailure(err);
+      reject(err);
+    };
+
+    request.onblocked = (event: Event) => {
+      suppressIdbEvent(event);
       cachedDbPromise = null;
-      reject((event.target as IDBOpenDBRequest).error);
+      reject(new Error('IndexedDB open blocked'));
     };
   });
 
@@ -134,17 +257,35 @@ function mirrorLightweightCustomImages(images: SgkImageItem[]): void {
 // --- Images Store Operations ---
 export async function getAllImagesDB(): Promise<SgkImageItem[]> {
   let idbImages: SgkImageItem[] = [];
-  try {
-    const db = await openDatabase();
-    idbImages = await new Promise<SgkImageItem[]>((resolve, reject) => {
-      const tx = db.transaction(STORES.IMAGES, 'readonly');
-      const store = tx.objectStore(STORES.IMAGES);
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    // Fallback to localStorage mirror silently
+  if (!isIdbTemporarilyDisabled()) {
+    try {
+      const db = await openDatabase();
+      idbImages = await new Promise<SgkImageItem[]>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORES.IMAGES, 'readonly');
+          const store = tx.objectStore(STORES.IMAGES);
+          const req = store.getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(req.error);
+          };
+          tx.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error);
+          };
+          tx.onabort = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || new Error('Transaction aborted'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      handleIdbStorageFailure(err);
+      // Fallback to in-memory + localStorage mirror silently
+    }
   }
 
   // Also check localStorage mirror for any user custom / scanned images
@@ -164,9 +305,13 @@ export async function getAllImagesDB(): Promise<SgkImageItem[]> {
 
   // Merge unique by ID
   const map = new Map<string, SgkImageItem>();
+  memoryImagesCache.forEach((img, id) => {
+    map.set(id, img);
+  });
   idbImages.forEach((img) => {
     map.set(img.id, img);
     lastPersistedImagesMap.set(img.id, img);
+    memoryImagesCache.set(img.id, img);
   });
   customMirror.forEach((img) => {
     if (!map.has(img.id)) {
@@ -196,16 +341,37 @@ export function isUserCustomImage(image: SgkImageItem): boolean {
 }
 
 export async function saveImageDB(image: SgkImageItem): Promise<void> {
-  const db = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORES.IMAGES, 'readwrite');
-    const store = tx.objectStore(STORES.IMAGES);
-    const req = store.put(image);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    tx.onabort = () => reject(new Error('Transaction aborted'));
-  });
-  lastPersistedImagesMap.set(image.id, image);
+  memoryImagesCache.set(image.id, image);
+  if (await hasEnoughDiskSpaceForWrite()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORES.IMAGES, 'readwrite');
+          const store = tx.objectStore(STORES.IMAGES);
+          const req = store.put(image);
+          req.onerror = (ev) => {
+            suppressIdbEvent(ev);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || req.error);
+          };
+          tx.onabort = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || new Error('Transaction aborted'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+      lastPersistedImagesMap.set(image.id, image);
+    } catch (err) {
+      handleIdbStorageFailure(err);
+      // Keep running smoothly with in-memory + lightweight localStorage fallback
+    }
+  }
 
   if (isUserCustomImage(image) && (image.imgUrl?.length || 0) <= 80_000) {
     try {
@@ -214,14 +380,19 @@ export async function saveImageDB(image: SgkImageItem): Promise<void> {
       const updated = [image, ...list.filter((it) => it.id !== image.id)];
       mirrorLightweightCustomImages(updated);
     } catch {
-      // IndexedDB preserved
+      // Ignore storage error
     }
   }
 }
 
 export async function saveImagesDB(images: SgkImageItem[]): Promise<void> {
   const incomingById = new Map<string, SgkImageItem>();
-  images.forEach((img) => incomingById.set(String(img.id), img));
+  memoryImagesCache.clear();
+  images.forEach((img) => {
+    const id = String(img.id);
+    incomingById.set(id, img);
+    memoryImagesCache.set(id, img);
+  });
 
   const changedImages: SgkImageItem[] = [];
   let hasCustomChanges = false;
@@ -247,52 +418,101 @@ export async function saveImagesDB(images: SgkImageItem[]): Promise<void> {
     return;
   }
 
-  const db = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORES.IMAGES, 'readwrite');
-    const store = tx.objectStore(STORES.IMAGES);
+  if (await hasEnoughDiskSpaceForWrite()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORES.IMAGES, 'readwrite');
+          const store = tx.objectStore(STORES.IMAGES);
 
-    if (lastPersistedImagesMap.size === 0) {
-      const getKeysReq = store.getAllKeys();
-      getKeysReq.onsuccess = () => {
-        const existingKeys = new Set((getKeysReq.result || []).map(String));
-        existingKeys.forEach((key) => {
-          if (!incomingById.has(key)) {
-            store.delete(key);
+          if (lastPersistedImagesMap.size === 0) {
+            const getKeysReq = store.getAllKeys();
+            getKeysReq.onsuccess = () => {
+              try {
+                const existingKeys = new Set((getKeysReq.result || []).map(String));
+                existingKeys.forEach((key) => {
+                  if (!incomingById.has(key)) {
+                    attachSilentRequestError(store.delete(key));
+                  }
+                });
+                images.forEach((img) => {
+                  attachSilentRequestError(store.put(img));
+                });
+              } catch (err) {
+                reject(err);
+              }
+            };
+            getKeysReq.onerror = (ev) => {
+              suppressIdbEvent(ev);
+              reject(getKeysReq.error);
+            };
+          } else {
+            removedIds.forEach((key) => attachSilentRequestError(store.delete(key)));
+            changedImages.forEach((img) => attachSilentRequestError(store.put(img)));
           }
-        });
-        images.forEach((img) => {
-          store.put(img);
-        });
-      };
-    } else {
-      removedIds.forEach((key) => store.delete(key));
-      changedImages.forEach((img) => store.put(img));
+
+          tx.oncomplete = () => resolve();
+          tx.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error);
+          };
+          tx.onabort = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || new Error('Transaction aborted'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+
+      lastPersistedImagesMap.clear();
+      images.forEach((img) => lastPersistedImagesMap.set(img.id, img));
+    } catch (err) {
+      handleIdbStorageFailure(err);
+      // Do not crash app on FILE_ERROR_NO_SPACE or AbortError
     }
+  }
 
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(new Error('Transaction aborted'));
-  });
-
-  lastPersistedImagesMap.clear();
-  images.forEach((img) => lastPersistedImagesMap.set(img.id, img));
-
-  if (hasCustomChanges || lastPersistedImagesMap.size === images.length && changedImages.length === images.length) {
+  if (
+    hasCustomChanges ||
+    (lastPersistedImagesMap.size === images.length && changedImages.length === images.length)
+  ) {
     mirrorLightweightCustomImages(images);
   }
 }
 
 export async function deleteImageDB(id: string): Promise<void> {
   lastPersistedImagesMap.delete(id);
-  const db = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORES.IMAGES, 'readwrite');
-    const store = tx.objectStore(STORES.IMAGES);
-    const req = store.delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
+  memoryImagesCache.delete(id);
+  if (!isIdbTemporarilyDisabled()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORES.IMAGES, 'readwrite');
+          const store = tx.objectStore(STORES.IMAGES);
+          const req = store.delete(id);
+          req.onerror = (ev) => {
+            suppressIdbEvent(ev);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || req.error);
+          };
+          tx.onabort = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || new Error('Transaction aborted'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      handleIdbStorageFailure(err);
+    }
+  }
 
   // Remove from localStorage mirror as well
   try {
@@ -307,14 +527,35 @@ export async function deleteImageDB(id: string): Promise<void> {
 
 export async function clearImagesDB(): Promise<void> {
   lastPersistedImagesMap.clear();
-  const db = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORES.IMAGES, 'readwrite');
-    const store = tx.objectStore(STORES.IMAGES);
-    const req = store.clear();
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
+  memoryImagesCache.clear();
+  if (!isIdbTemporarilyDisabled()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORES.IMAGES, 'readwrite');
+          const store = tx.objectStore(STORES.IMAGES);
+          const req = store.clear();
+          req.onerror = (ev) => {
+            suppressIdbEvent(ev);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || req.error);
+          };
+          tx.onabort = (ev) => {
+            suppressIdbEvent(ev);
+            reject(tx.error || new Error('Transaction aborted'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      handleIdbStorageFailure(err);
+    }
+  }
 
   try {
     localStorage.removeItem('gdtc_user_custom_images');
@@ -323,82 +564,196 @@ export async function clearImagesDB(): Promise<void> {
 
 // --- Scenarios Store Operations ---
 export async function getAllScenariosDB(): Promise<ScenarioItem[]> {
+  if (isIdbTemporarilyDisabled()) {
+    return memoryScenariosCache ? [...memoryScenariosCache] : [];
+  }
   try {
     const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORES.SCENARIOS, 'readonly');
-      const store = tx.objectStore(STORES.SCENARIOS);
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
+    const list = await new Promise<ScenarioItem[]>((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORES.SCENARIOS, 'readonly');
+        const store = tx.objectStore(STORES.SCENARIOS);
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          reject(req.error);
+        };
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error);
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error || new Error('Transaction aborted'));
+        };
+      } catch (err) {
+        reject(err);
+      }
     });
-  } catch {
-    return [];
+    memoryScenariosCache = list;
+    return list;
+  } catch (err) {
+    handleIdbStorageFailure(err);
+    return memoryScenariosCache ? [...memoryScenariosCache] : [];
   }
 }
 
 export async function saveScenariosDB(scenarios: ScenarioItem[]): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORES.SCENARIOS, 'readwrite');
-    const store = tx.objectStore(STORES.SCENARIOS);
-    scenarios.forEach((sc) => store.put(sc));
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  memoryScenariosCache = [...scenarios];
+  if (!(await hasEnoughDiskSpaceForWrite())) return;
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORES.SCENARIOS, 'readwrite');
+        const store = tx.objectStore(STORES.SCENARIOS);
+        scenarios.forEach((sc) => attachSilentRequestError(store.put(sc)));
+        tx.oncomplete = () => resolve();
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error);
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error || new Error('Transaction aborted'));
+        };
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } catch (err) {
+    handleIdbStorageFailure(err);
+  }
 }
 
 export async function deleteScenarioDB(id: string): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORES.SCENARIOS, 'readwrite');
-    const store = tx.objectStore(STORES.SCENARIOS);
-    const req = store.delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
+  if (memoryScenariosCache) {
+    memoryScenariosCache = memoryScenariosCache.filter((s) => s.id !== id);
+  }
+  if (isIdbTemporarilyDisabled()) return;
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORES.SCENARIOS, 'readwrite');
+        const store = tx.objectStore(STORES.SCENARIOS);
+        const req = store.delete(id);
+        req.onerror = (ev) => {
+          suppressIdbEvent(ev);
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error || req.error);
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          reject(tx.error || new Error('Transaction aborted'));
+        };
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } catch (err) {
+    handleIdbStorageFailure(err);
+  }
 }
 
 // --- App State Store Operations (key-value) ---
 export async function getAppStateDB<T>(key: string, defaultValue: T): Promise<T> {
+  if (isIdbTemporarilyDisabled()) {
+    return memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue;
+  }
   try {
     const db = await openDatabase();
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORES.APP_STATE, 'readonly');
-      const store = tx.objectStore(STORES.APP_STATE);
-      const req = store.get(key);
-      req.onsuccess = () => {
-        if (req.result && req.result.value !== undefined) {
-          resolve(req.result.value);
-        } else {
-          resolve(defaultValue);
-        }
-      };
-      req.onerror = () => resolve(defaultValue);
-      tx.onabort = () => resolve(defaultValue);
+    return await new Promise<T>((resolve) => {
+      try {
+        const tx = db.transaction(STORES.APP_STATE, 'readonly');
+        const store = tx.objectStore(STORES.APP_STATE);
+        const req = store.get(key);
+        req.onsuccess = () => {
+          if (req.result && req.result.value !== undefined) {
+            memoryAppStateCache.set(key, req.result.value);
+            resolve(req.result.value);
+          } else if (memoryAppStateCache.has(key)) {
+            resolve(memoryAppStateCache.get(key) as T);
+          } else {
+            resolve(defaultValue);
+          }
+        };
+        req.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(req.error);
+          resolve(
+            memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue
+          );
+        };
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error);
+          resolve(
+            memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue
+          );
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error);
+          resolve(
+            memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue
+          );
+        };
+      } catch (err) {
+        handleIdbStorageFailure(err);
+        resolve(
+          memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue
+        );
+      }
     });
-  } catch {
-    return defaultValue;
+  } catch (err) {
+    handleIdbStorageFailure(err);
+    return memoryAppStateCache.has(key) ? (memoryAppStateCache.get(key) as T) : defaultValue;
   }
 }
 
 export async function setAppStateDB<T>(key: string, value: T): Promise<void> {
+  memoryAppStateCache.set(key, value);
   if (lastPersistedAppStateRefs.has(key) && lastPersistedAppStateRefs.get(key) === value) {
+    return;
+  }
+  if (!(await hasEnoughDiskSpaceForWrite())) {
+    lastPersistedAppStateRefs.set(key, value);
     return;
   }
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORES.APP_STATE, 'readwrite');
-      const store = tx.objectStore(STORES.APP_STATE);
-      const req = store.put({ key, value });
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      try {
+        const tx = db.transaction(STORES.APP_STATE, 'readwrite');
+        const store = tx.objectStore(STORES.APP_STATE);
+        const req = store.put({ key, value });
+        req.onerror = (ev) => {
+          suppressIdbEvent(ev);
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error || req.error);
+          resolve();
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error);
+          resolve();
+        };
+      } catch (err) {
+        handleIdbStorageFailure(err);
+        resolve();
+      }
     });
     lastPersistedAppStateRefs.set(key, value);
-  } catch {
-    // Ignore transient IndexedDB abort/quota errors
+  } catch (err) {
+    handleIdbStorageFailure(err);
   }
 }
 
@@ -411,7 +766,12 @@ export async function getStorageEstimate(): Promise<{ usedMB: string; quotaMB: s
       const quota = (estimate.quota || 0) / (1024 * 1024);
       return {
         usedMB: used.toFixed(2),
-        quotaMB: quota > 0 ? (quota > 1024 ? `${(quota / 1024).toFixed(1)} GB` : `${quota.toFixed(0)} MB`) : 'Không giới hạn',
+        quotaMB:
+          quota > 0
+            ? quota > 1024
+              ? `${(quota / 1024).toFixed(1)} GB`
+              : `${quota.toFixed(0)} MB`
+            : 'Không giới hạn',
       };
     } catch {
       // fallback

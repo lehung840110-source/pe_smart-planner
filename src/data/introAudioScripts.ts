@@ -1,4 +1,5 @@
 export type IntroVoiceMode = 'female' | 'male' | 'dialogue';
+export type AudioGuideLang = 'vi' | 'en';
 
 export interface IntroDialogueTurn {
   speaker: 'MinhAnh' | 'QuocBao';
@@ -105,6 +106,44 @@ export const INTRO_VOICE_OPTIONS: Array<{
     description: 'Hai giọng nam và nữ độ tuổi 25–30 trao đổi tự nhiên như chương trình phát thanh hướng dẫn nhanh.'
   }
 ];
+
+export const INTRO_VOICE_OPTIONS_EN: Array<{
+  id: IntroVoiceMode;
+  label: string;
+  shortLabel: string;
+  persona: string;
+  badge: string;
+  description: string;
+}> = [
+  {
+    id: 'female',
+    label: 'Female Voice (Claire)',
+    shortLabel: 'Female',
+    persona: 'Claire',
+    badge: 'Clear · Warm',
+    description: 'Warm, articulate female PE educator speaking natural studio English at an easy-to-follow pace.'
+  },
+  {
+    id: 'male',
+    label: 'Male Voice (Daniel)',
+    shortLabel: 'Male',
+    persona: 'Daniel',
+    badge: 'Steady · Confident',
+    description: 'Confident, calm male PE coach narrating clear step-by-step teaching workflows in English.'
+  },
+  {
+    id: 'dialogue',
+    label: 'Dual-Host Podcast',
+    shortLabel: '2 Voices',
+    persona: 'Claire & Daniel',
+    badge: '2-Host Podcast',
+    description: 'Two PE educators discuss each feature naturally in an engaging English podcast format.'
+  }
+];
+
+export function getIntroVoiceOptions(lang: AudioGuideLang = 'vi') {
+  return lang === 'en' ? INTRO_VOICE_OPTIONS_EN : INTRO_VOICE_OPTIONS;
+}
 
 export const INTRO_AUDIO_CHAPTERS: IntroAudioChapter[] = [
   {
@@ -773,6 +812,424 @@ export const DEMO_LESSON_AUDIO_CHAPTERS: TabAudioGuideChapter[] = [
   }
 ];
 
+export const INTRO_AUDIO_CHAPTERS_EN: IntroAudioChapter[] = [
+  {
+    id: 'overview',
+    order: 1,
+    title: 'PE SmartPlan 2.0 Overview — Complete K–12 Physical Education Studio',
+    shortTitle: '1. K–12 Overview',
+    estimatedDuration: '~65 sec',
+    summary: 'Full tour of the K–12 PE planning ecosystem covering Primary, Middle, and High School workflows in one workspace.',
+    monologueText:
+      'Welcome to PE SmartPlan two point zero, an intelligent lesson planning and media studio built specifically for Physical Education teachers across Grades one through twelve. Whether you teach Primary PE in Grades one to five, Middle School PE in Grades six to nine, or High School elective sports in Grades ten to twelve, every grade band is available with one tap from the top level switcher and the left navigation rail. Inside PE SmartPlan, weekly schedules automatically track lesson numbers and teaching dates, while built-in four-phase lesson templates organize your Warm-up, Skill Exploration, Practice and Active Games, and Cool-down. You can insert crisp movement illustrations, drag-and-drop field formation diagrams, and safety adaptations directly into each row, then export clean A4 Microsoft Word documents, print-ready PDFs, or interactive rainy-day classroom TV slides in seconds.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Welcome to PE SmartPlan two point zero! If you teach multiple grade levels every week, this workspace brings Primary, Middle, and High School PE planning together under one roof.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Exactly. With one click on the top bar, you can switch between Grades one to five, Grades six to nine, or Grades ten to twelve elective sports—and even copy a direct link to share a specific studio with colleagues.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'My favorite time-saver is how each plan automatically pairs structured four-phase activities with movement visuals, vector field formations, and differentiated cues.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'And once you review your A4 sheet, one click exports a clean Word file, a print-ready PDF, or a classroom slideshow for rainy days.'
+      }
+    ]
+  },
+  {
+    id: 'guide_primary',
+    order: 2,
+    title: 'Primary PE Studio (Grades 1–5) — 35-Week Planner & Visuals',
+    shortTitle: '2. Primary PE (1–5)',
+    estimatedDuration: '~65 sec',
+    summary: 'How to pick Grade 1–5 and Week 1–35, attach exercise illustrations, customize drills, and export A4 plans.',
+    monologueText:
+      'Let us walk through the Primary Physical Education workflow for Grades one through five. Start in Tab five, the AI Lesson Planner. Choose your grade level, select any week from Week one to Week thirty-five, and pick Lesson one or Lesson two. The planner immediately builds a complete four-phase lesson with clear timing, teacher coaching cues, student formations, and inclusive adaptations for Emerging, Proficient, and Advanced learners. Need visual posture cards or a relay game? Click directly on any row to attach images from the Movement Visuals Bank, swap in an age-appropriate warm-up or game from Tab four, or draw a custom court setup in the Tactical Formation Studio. When finished, switch to Tab six to review the exact A4 layout, edit any cell inline, and print or download a clean Microsoft Word document.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'For Primary PE teachers handling Grades one through five, Tab five is your main command center. Just pick your grade, week, and lesson slot.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'The planner fills in Warm-up, Skill Exploration, Practice, Active Games, and Cool-down automatically—complete with three-tier differentiation and inclusive safety notes.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'You can also snap movement illustrations and custom field formation diagrams straight into the lesson table without fighting Word formatting.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Then head to Tab six to double-check the A4 preview and export your polished Word or PDF lesson plan.'
+      }
+    ]
+  },
+  {
+    id: 'guide_thcs',
+    order: 3,
+    title: 'Middle School PE Studio (Grades 6–9) — Skills, Drills & Formations',
+    shortTitle: '3. Middle School (6–9)',
+    estimatedDuration: '~60 sec',
+    summary: 'Plan 45-minute Middle School units across Athletics, Gymnastics, Fitness, and team sports with tactical diagrams.',
+    monologueText:
+      'In the Middle School PE Studio for Grades six through nine, lessons are structured for forty-five minute periods with deeper technical progressions and tactical organization. Select your grade and sport unit—such as sprint starts, middle-distance pacing, long jump, gymnastics, volleyball, basketball, or soccer—and the studio generates clear learning objectives, equipment checklists, progressive drills, and formative assessment criteria. Every practice block includes tactical field formations like four-row stagger, partner lanes, station circuits, and relay grids so students transition smoothly outdoors or in the gym. You can customize drill repetitions, insert court diagrams, generate classroom slides, and export your full lesson plan to Word or PDF in one click.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Middle School PE shifts from basic movement into real sport technique and fitness conditioning across Grades six to nine.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Inside the Middle School Studio, every forty-five minute plan organizes warm-up loads, technical cues, station drills, and clear safety checkpoints.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Plus, teachers can attach clean tactical court diagrams and assessment rubrics right inside the A4 document.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'It cuts weekly multi-grade prep down to just a few minutes while keeping instruction consistent and safe.'
+      }
+    ]
+  },
+  {
+    id: 'guide_thpt',
+    order: 4,
+    title: 'High School PE Studio (Grades 10–12) — Elective Sports & Rubrics',
+    shortTitle: '4. High School (10–12)',
+    estimatedDuration: '~60 sec',
+    summary: 'Design elective sport modules for Grades 10–12 including Basketball, Volleyball, Soccer, Badminton, and Athletics.',
+    monologueText:
+      'The High School PE Studio for Grades ten through twelve is tailored for elective sports pathways including Basketball, Volleyball, Soccer, Badminton, and Track and Field. Choose your grade level, elective sport, and unit focus to build structured sessions covering dynamic sport-specific warm-ups, tactical small-sided games, conditioning loads, and clear performance rubrics. Teachers can annotate court spacing, offensive and defensive rotations, and differentiated coaching feedback directly inside the studio. When you are ready for class or department review, export a print-ready A4 Word document or launch the slideshow view to brief student captains on a classroom screen before stepping onto the court.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'High School PE centers around elective sports mastery—Basketball, Volleyball, Soccer, Badminton, and Athletics.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'In the High School Studio, you pick your sport module and lesson sequence, and get sport-specific warm-ups, small-sided tactical drills, and measurable scoring rubrics.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'I love projecting the court formations and tactical arrows on a screen before heading outside—it saves five minutes of explanation on the field.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'And every plan exports cleanly to Word and PDF for your department portfolio.'
+      }
+    ]
+  },
+  {
+    id: 'quick_guide',
+    order: 5,
+    title: 'Visuals, Tactical Formation Studio & Rainy-Day TV Slides',
+    shortTitle: '5. Visuals & Slides',
+    estimatedDuration: '~60 sec',
+    summary: 'Combine movement illustrations, drag-and-drop field diagrams, and indoor classroom TV presentations.',
+    monologueText:
+      'Great Physical Education relies on clear visual demonstration. PE SmartPlan includes three integrated visual tools. First, Tab one and Tab two let you crop crisp movement illustrations from PDFs or photos and browse hundreds of categorized exercise visuals. Second, the Tactical Formation Studio lets you drag and drop teachers, student rows, cones, balls, and movement arrows onto clean court or field templates, then insert them directly into any lesson activity. Third, whenever rain keeps your class indoors, open the Slideshow and Rainy-Day Coach view to project step-by-step posture cues, breathing rhythm counts, and active classroom routines on the classroom TV with zero extra preparation.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Instead of drawing stick figures by hand, PE SmartPlan gives you a full Movement Visuals Bank and a drag-and-drop Tactical Formation Studio.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'You can place cones, student lines, rotation arrows, and teacher viewpoints in seconds—and save your favorite formations to reuse all year.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'And when it rains outside, the Rainy-Day TV Slideshow turns your lesson into an interactive indoor session right on the classroom screen.'
+      }
+    ]
+  },
+  {
+    id: 'tips',
+    order: 6,
+    title: 'Offline Readiness, Word/PDF Export & Backup Tips',
+    shortTitle: '6. Offline & Export',
+    estimatedDuration: '~55 sec',
+    summary: 'Best practices for inline A4 editing, clean Microsoft Word downloads, offline usage, and cloud backups.',
+    monologueText:
+      'Here are three practical tips to get the most out of PE SmartPlan every week. First, configure your school header, department name, and teacher signature once in Settings so every A4 lesson plan auto-fills your institutional metadata. Second, use Tab six for quick inline edits directly on the A4 sheet before exporting to Microsoft Word or printing to PDF—your table columns, page breaks, and embedded diagrams stay neatly aligned. Third, all your saved lessons, custom templates, and cropped visuals are stored locally in your browser for reliable offline work, and you can export a single JSON backup file or sync with Google Drive anytime so your full school year archive is always safe.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Tip number one: set your school name, department, and teacher name once in Settings—every future lesson plan fills them in automatically.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Tip number two: edit any detail directly on the A4 preview in Tab six before clicking Word or PDF export so your layout stays crisp.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'And tip number three: use Backup and Restore or Google Drive sync before switching computers so your entire year of PE lessons travels with you.'
+      }
+    ]
+  }
+];
+
+export const TAB_AUDIO_GUIDE_CHAPTERS_EN: TabAudioGuideChapter[] = [
+  {
+    id: 'tab_scan',
+    tabId: 'tab-scan',
+    stepNumber: 'Tab 1',
+    title: 'Tab 1 Guide — Visual & Textbook Scanner',
+    shortTitle: 'Tab 1 · Scanner',
+    estimatedDuration: '~45 sec',
+    summary: 'Upload PDFs or images, crop clean exercise illustrations, and file them directly into your Movement Visuals Bank.',
+    monologueText:
+      'Welcome to Tab one, the Visual and Textbook Scanner. Upload any PE handbook page, PDF guide, or movement photo from your device. Draw a clean crop box around each exercise posture or drill diagram, give it a clear title and grade tag, and save it directly into your Movement Visuals Bank in Tab two. Once saved, you can attach those cropped illustrations to any lesson row in Tab five with a single click.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Tab one makes digitizing your own PE diagrams effortless—just load a PDF or photo and drag to crop the exact movement.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Tag it by grade and category, click Save, and it is immediately ready to insert into any weekly lesson plan.'
+      }
+    ]
+  },
+  {
+    id: 'tab_img_library',
+    tabId: 'tab-img-library',
+    stepNumber: 'Tab 2',
+    title: 'Tab 2 Guide — Movement Visuals Bank',
+    shortTitle: 'Tab 2 · Visuals Bank',
+    estimatedDuration: '~45 sec',
+    summary: 'Search, filter, preview, and organize categorized exercise illustrations across warm-ups, skills, and active games.',
+    monologueText:
+      'Welcome to Tab two, your Movement Visuals Bank. Use the grade filter, category tabs, and instant search box to find clear illustrations for warm-ups, gymnastics postures, athletics drills, and active games. You can preview any card in full detail, upload your own school gym photos, or select visuals to attach straight into your active lesson plan and classroom slides.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Tab two keeps all your movement illustrations organized by grade and topic so you never waste time hunting through folders.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Filter by skill or search by keyword, inspect the visual card, and drop it right into your lesson or rainy-day slideshow.'
+      }
+    ]
+  },
+  {
+    id: 'tab_extract',
+    tabId: 'tab-extract',
+    stepNumber: 'Tab 3',
+    title: 'Tab 3 Guide — Master Sample Templates',
+    shortTitle: 'Tab 3 · Templates',
+    estimatedDuration: '~45 sec',
+    summary: 'Inspect and customize the four-column PE lesson blueprint that powers automated weekly plan generation.',
+    monologueText:
+      'Welcome to Tab three, Master Sample Templates. Here you can inspect the four-column PE lesson blueprint—Activity Content, Time and Load, Teacher Actions, and Student Formations—that guides every generated lesson. Customize phrasing, warm-up routines, or safety reminders in the master template once, and your preferred teaching style will flow cleanly into new weekly plans.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Tab three shows the exact four-column blueprint behind your weekly lessons—Content, Time and Load, Teacher Cues, and Student Formations.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Tweak your favorite warm-up or safety phrasing here once, and every new plan reflects your personal coaching standard.'
+      }
+    ]
+  },
+  {
+    id: 'tab_library',
+    tabId: 'tab-library',
+    stepNumber: 'Tab 4',
+    title: 'Tab 4 Guide — Drills & Games Scenarios',
+    shortTitle: 'Tab 4 · Scenarios',
+    estimatedDuration: '~45 sec',
+    summary: 'Browse ready-to-teach warm-ups, skill progressions, relay games, and cool-down routines to insert into any lesson.',
+    monologueText:
+      'Welcome to Tab four, the Drills and Games Scenarios Library. Browse structured, classroom-tested routines grouped into Warm-up games, Skill progressions, Relay challenges, and Breathing cool-downs. Every scenario lists clear objectives, equipment needed, setup formations, rules, and safety tips. Click Insert to drop any drill or active game directly into your current lesson plan in Tab five.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Need a fresh relay game or a quick five-minute warm-up? Tab four gives you ready-to-run PE scenarios with rules and safety setups.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Pick a scenario that fits your space and equipment, and insert it straight into your active lesson with one click.'
+      }
+    ]
+  },
+  {
+    id: 'tab_generator',
+    tabId: 'tab-generator',
+    stepNumber: 'Tab 5',
+    title: 'Tab 5 Guide — AI Lesson Planner (Grades 1–5)',
+    shortTitle: 'Tab 5 · Planner',
+    estimatedDuration: '~55 sec',
+    summary: 'Select Grade 1–5 and Week 1–35, generate structured 4-phase lessons, attach visuals/diagrams, and refine cues live.',
+    monologueText:
+      'Welcome to Tab five, the AI Lesson Planner—your main workspace for building weekly Primary PE lessons. Start at the top by selecting your Grade from one to five, your Week from one to thirty-five, and Lesson one or two. Click Generate to build a complete four-phase lesson with timing, teacher coaching cues, student formations, and inclusive three-tier differentiation. From here, you can edit any block live, attach movement visuals from Tab two, insert custom court diagrams from the Tactical Formation Studio, or save the lesson to your Weekly Library before exporting in Tab six.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Tab five is where your weekly plan comes together. Pick your Grade, Week, and Lesson slot, then generate a full four-phase PE plan in seconds.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Every row can be edited live, enriched with movement cards or tactical field diagrams, and saved directly to your Weekly Library.'
+      }
+    ]
+  },
+  {
+    id: 'tab_export',
+    tabId: 'tab-export',
+    stepNumber: 'Tab 6',
+    title: 'Tab 6 Guide — A4 Preview, Word & PDF Export',
+    shortTitle: 'Tab 6 · A4 & Export',
+    estimatedDuration: '~50 sec',
+    summary: 'Review the print-ready A4 sheet, edit any cell directly on the page, and export Microsoft Word or PDF cleanly.',
+    monologueText:
+      'Welcome to Tab six, A4 Preview and Export. What you see on screen is your exact print-ready A4 lesson sheet, complete with institutional headers, four-column activity tables, embedded movement visuals, and tactical formations. Click inside any cell to make quick last-minute wording adjustments right on the page. When everything looks sharp, click Export Word to download a clean editable document, click Print PDF for instant binder-ready copies, or open Presentation mode for classroom TV display.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Tab six gives you a live A4 preview of your finished lesson plan—including headers, visuals, and court formations.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Click directly on any text to polish it inline, then export Microsoft Word or print to PDF with one click.'
+      }
+    ]
+  },
+  {
+    id: 'tab_template_lab',
+    tabId: 'tab-template-lab',
+    stepNumber: 'Tab 7',
+    title: 'Tab 7 Guide — Custom Template Lab',
+    shortTitle: 'Tab 7 · Template Lab',
+    estimatedDuration: '~45 sec',
+    summary: 'Customize column layouts, institutional headers, and grading rubrics to match your school district format.',
+    monologueText:
+      'Welcome to Tab seven, the Custom Template Lab. Every school and district has its own preferred lesson plan format. Use this lab to customize header fields, toggle extra sections like equipment lists or safety reflections, adjust column widths, and save reusable templates. Once saved, apply your custom template across any grade level so every exported Word and PDF document matches your school standard automatically.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Need your lesson plan to match a specific school district or international curriculum format? Tab seven lets you tailor headers, columns, and rubric blocks.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Save your layout once, and every future export follows your school template automatically.'
+      }
+    ]
+  },
+  {
+    id: 'tab_feedback',
+    tabId: 'tab-feedback',
+    stepNumber: 'Tab 8',
+    title: 'Tab 8 Guide — Global PE Community Feedback',
+    shortTitle: 'Tab 8 · Feedback',
+    estimatedDuration: '~40 sec',
+    summary: 'Share ideas, request new sports units or drills, and connect with the PE SmartPlan development team.',
+    monologueText:
+      'Welcome to Tab eight, Community Feedback. PE SmartPlan grows directly from real ideas shared by Physical Education teachers. Use this space to request new sport units, suggest custom lesson templates, report any formatting issue, or share tips that worked well with your students. Every note helps make the studio faster and more practical for PE educators everywhere.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Have a sport unit, game idea, or export tweak you would love to see? Drop a quick note in Tab eight.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Teacher feedback directly shapes new drills, visuals, and workflow upgrades in PE SmartPlan.'
+      }
+    ]
+  },
+  {
+    id: 'tab_thcs_studio',
+    tabId: 'tab-thcs-studio',
+    stepNumber: 'Grades 6–9',
+    title: 'Middle School PE Studio Guide (Grades 6–9)',
+    shortTitle: 'Middle School (6–9)',
+    estimatedDuration: '~55 sec',
+    summary: 'Plan 45-minute Middle School lessons with technical progressions, station drills, court diagrams, and Word/PDF export.',
+    monologueText:
+      'Welcome to the Middle School PE Studio for Grades six through nine. Select your grade level, unit topic, and lesson number from the control panel to build a complete forty-five minute lesson plan. Each plan organizes dynamic warm-ups, progressive skill drills, station practice rotations, game applications, and formative evaluation criteria. You can customize drill timing, attach vector field formations, launch classroom slides, and export clean Word or PDF sheets ready for teaching or department review.',
+    dialogueTurns: [
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Inside the Middle School Studio for Grades six to nine, select your grade, sport unit, and lesson number to generate a full forty-five minute plan.'
+      },
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Add tactical field formations, tune drill intensities, and export a print-ready A4 Word or PDF document in one click.'
+      }
+    ]
+  },
+  {
+    id: 'tab_thpt_studio',
+    tabId: 'tab-thpt-studio',
+    stepNumber: 'Grades 10–12',
+    title: 'High School PE Studio Guide (Grades 10–12)',
+    shortTitle: 'High School (10–12)',
+    estimatedDuration: '~55 sec',
+    summary: 'Build elective sports lessons for Grades 10–12 with tactical small-sided games, conditioning loads, and scoring rubrics.',
+    monologueText:
+      'Welcome to the High School PE Studio for Grades ten through twelve. Choose your grade and elective sport—such as Basketball, Volleyball, Soccer, Badminton, or Athletics—to structure high-energy training sessions. Every plan includes sport-specific warm-ups, tactical drills, small-sided game scenarios, conditioning loads, and performance rubrics. Customize any coaching cue, insert court rotation diagrams, present tactical slides to your class, and export crisp Word or PDF plans in seconds.',
+    dialogueTurns: [
+      {
+        speaker: 'QuocBao',
+        speakerLabel: 'Daniel',
+        text: 'Welcome to the High School PE Studio for Grades ten to twelve. Pick your elective sport and unit to generate tactical sessions and scoring rubrics.'
+      },
+      {
+        speaker: 'MinhAnh',
+        speakerLabel: 'Claire',
+        text: 'Customize court formations, review the A4 layout, and download Word or PDF plans—or project slides right onto your classroom screen.'
+      }
+    ]
+  }
+];
+
 export const TAB_ID_TO_AUDIO_CHAPTER_MAP: Record<string, TabAudioGuideChapter> =
   TAB_AUDIO_GUIDE_CHAPTERS.reduce(
     (acc, ch) => {
@@ -782,11 +1239,42 @@ export const TAB_ID_TO_AUDIO_CHAPTER_MAP: Record<string, TabAudioGuideChapter> =
     {} as Record<string, TabAudioGuideChapter>
   );
 
-export function getTabAudioGuideChapter(tabId: string): TabAudioGuideChapter | undefined {
+export const TAB_ID_TO_AUDIO_CHAPTER_MAP_EN: Record<string, TabAudioGuideChapter> =
+  TAB_AUDIO_GUIDE_CHAPTERS_EN.reduce(
+    (acc, ch) => {
+      acc[ch.tabId] = ch;
+      return acc;
+    },
+    {} as Record<string, TabAudioGuideChapter>
+  );
+
+export function getIntroAudioChapters(lang: AudioGuideLang = 'vi'): IntroAudioChapter[] {
+  return lang === 'en' ? INTRO_AUDIO_CHAPTERS_EN : INTRO_AUDIO_CHAPTERS;
+}
+
+export function getTabAudioGuideChapter(
+  tabId: string,
+  lang: AudioGuideLang = 'vi'
+): TabAudioGuideChapter | undefined {
+  if (lang === 'en') {
+    return TAB_ID_TO_AUDIO_CHAPTER_MAP_EN[tabId] || TAB_ID_TO_AUDIO_CHAPTER_MAP[tabId];
+  }
   return TAB_ID_TO_AUDIO_CHAPTER_MAP[tabId];
 }
 
-export function getIntroAudioChapter(chapterId: string): AnyAudioGuideChapter | undefined {
+export function getIntroAudioChapter(
+  chapterId: string,
+  lang: AudioGuideLang = 'vi'
+): AnyAudioGuideChapter | undefined {
+  if (lang === 'en') {
+    return (
+      INTRO_AUDIO_CHAPTERS_EN.find((c) => c.id === chapterId) ||
+      TAB_AUDIO_GUIDE_CHAPTERS_EN.find((c) => c.id === chapterId || c.tabId === chapterId) ||
+      INTRO_AUDIO_CHAPTERS.find((c) => c.id === chapterId) ||
+      TAB_AUDIO_GUIDE_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId) ||
+      DEMO_LESSON_AUDIO_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId)
+    );
+  }
   return (
     INTRO_AUDIO_CHAPTERS.find((c) => c.id === chapterId) ||
     TAB_AUDIO_GUIDE_CHAPTERS.find((c) => c.id === chapterId || c.tabId === chapterId) ||

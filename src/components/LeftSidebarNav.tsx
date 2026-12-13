@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,7 +21,9 @@ import { getWorkspaceNavTabs } from '../data/navTabs';
 import type { AuthUser } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
-const AdminUsageStatsWidget = lazy(() =>
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+
+const AdminUsageStatsWidget = lazyWithRetry(() =>
   import('./AdminUsageStatsWidget').then((m) => ({ default: m.AdminUsageStatsWidget }))
 );
 

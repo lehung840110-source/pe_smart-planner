@@ -633,8 +633,17 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('tab-export')}
+                  onClick={handleJumpAndPlayAudioGuide}
                   className="bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  title="Listen to the English AI Audio Tour & Quick Start Guide"
+                >
+                  <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Listen AI Audio Guide</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tab-export')}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
                   <Printer className="w-4 h-4 text-sky-300 shrink-0" />
                   <span>Preview &amp; Print A4 Plan</span>
@@ -719,6 +728,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           'Play background focus music while exploring or planning your PE lessons across Tab 5 & Tab 6.'
         )}
         onOpenRelaxLounge={onOpenRelaxLounge}
+      />
+
+      {/* 1A. Bilingual AI Audio Guide Player (Vietnamese & English — Female / Male / Dual-Host Podcast) */}
+      <IntroAudioGuidePlayer
+        ref={audioGuideRef}
+        showToast={showToast}
       />
 
       {/* 1-INTL. National PE Curriculum Hub + International Workflow Showcase (Shown in English Mode) */}
@@ -1034,12 +1049,6 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
       {!isEn && (
       <>
-      {/* 1A. AI Vietnamese Audio Guide Player (Female / Male 25–30 & Dual-Speaker Podcast) */}
-      <IntroAudioGuidePlayer
-        ref={audioGuideRef}
-        showToast={showToast}
-      />
-
       {/* 1U. Integrated Detailed User Guide (9-page PDF + Updated 2.0 Features) */}
       <DetailedUserGuideSection
         imageCountLabel={imageCountLabel}

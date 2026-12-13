@@ -49,6 +49,7 @@ import {
   ZoomOut,
   Layers,
   Lightbulb,
+  Handshake,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -138,6 +139,7 @@ import { MarketingExtendedCommentsPanel } from './MarketingExtendedCommentsPanel
 import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
 import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
 import { MarketingIdeaAssistantPanel } from './MarketingIdeaAssistantPanel';
+import { MarketingPartnerOutreachPanel } from './MarketingPartnerOutreachPanel';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -147,6 +149,11 @@ import {
   getLibraryPostById,
   illustrationUrlToDataUrl,
 } from '../utils/marketing30DayPlan';
+import {
+  PARTNER_OUTREACH_UPDATED_EVENT,
+  getDuePartnerReminders,
+  loadPartnerOutreachState,
+} from '../utils/partnerOutreachPlan';
 
 const VIDEO_ACCENT_SWATCHES: Array<{ id: VideoAccentTheme; label: string; color: string }> = [
   { id: 'golden', label: 'Nắng vàng', color: '#F59E0B' },
@@ -180,7 +187,7 @@ interface AdminMarketingHubModalProps {
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'ideas' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'ideas' | 'partners' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -696,6 +703,38 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     const interval = window.setInterval(syncDue, 30000);
     return () => {
       window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT, syncDue);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const [duePartnerOutreachCount, setDuePartnerOutreachCount] = useState<number>(() => {
+    try {
+      const st = loadPartnerOutreachState();
+      if (!st.profile.remindersEnabled) return 0;
+      return getDuePartnerReminders(st).dueTodayOrOverdue.length;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    const syncPartnerDue = () => {
+      try {
+        const st = loadPartnerOutreachState();
+        if (!st.profile.remindersEnabled) {
+          setDuePartnerOutreachCount(0);
+          return;
+        }
+        setDuePartnerOutreachCount(getDuePartnerReminders(st).dueTodayOrOverdue.length);
+      } catch {
+        setDuePartnerOutreachCount(0);
+      }
+    };
+    syncPartnerDue();
+    window.addEventListener(PARTNER_OUTREACH_UPDATED_EVENT, syncPartnerDue);
+    const interval = window.setInterval(syncPartnerDue, 60000);
+    return () => {
+      window.removeEventListener(PARTNER_OUTREACH_UPDATED_EVENT, syncPartnerDue);
       window.clearInterval(interval);
     };
   }, []);
@@ -2577,6 +2616,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
             { id: 'ideas' as const, label: 'Trợ Lý Ý Tưởng AI', icon: Lightbulb, badge: 0 },
             {
+              id: 'partners' as const,
+              label: 'Tiếp Cận Đối Tác (N1 & N2)',
+              icon: Handshake,
+              badge: duePartnerOutreachCount,
+              badgeLabel: 'gửi hôm nay',
+              highlight: true,
+            },
+            {
               id: 'library' as const,
               label: `Thư viện Bài Mẫu (${MARKETING_POST_LIBRARY.length})`,
               icon: BookOpen,
@@ -2622,6 +2669,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const isHighlight = Boolean('highlight' in tab && tab.highlight);
             return (
               <button
                 key={tab.id}
@@ -2632,15 +2680,24 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 }}
                 className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-white text-slate-800 border border-slate-300 hover:bg-blue-50 hover:text-blue-800'
+                    ? isHighlight
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-blue-600 text-white shadow-sm'
+                    : isHighlight
+                      ? 'bg-emerald-50 text-emerald-900 border border-emerald-400 hover:bg-emerald-100'
+                      : 'bg-white text-slate-800 border border-slate-300 hover:bg-blue-50 hover:text-blue-800'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{tab.label}</span>
+                {isHighlight && !active && tab.badge === 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-black">
+                    MỚI
+                  </span>
+                )}
                 {tab.badge > 0 && (
                   <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
-                    {tab.badge} duyệt
+                    {tab.badge} {'badgeLabel' in tab && tab.badgeLabel ? tab.badgeLabel : 'duyệt'}
                   </span>
                 )}
               </button>
@@ -4155,6 +4212,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               defaultAttachLink={attachLink || 'https://pe-smart-planner.vercel.app/'}
               recentPostTitles={posts.slice(0, 10).map((p) => p.title)}
               onLoadIdeaIntoComposer={handleLoadIdeaIntoComposer}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ===================== TAB 1.3: PARTNER OUTREACH PLANNER (GROUP 1 & GROUP 2) ===================== */}
+          {activeTab === 'partners' && (
+            <MarketingPartnerOutreachPanel
+              defaultAppUrl={attachLink || 'https://pe-smart-planner.vercel.app/'}
               onNotify={notify}
             />
           )}

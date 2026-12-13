@@ -12,6 +12,7 @@ import {
   notifyPwaOfflineReady,
   setPwaUpdateHandler
 } from './utils/pwaManager';
+import { isDynamicChunkLoadError, triggerSingleChunkReload } from './utils/lazyWithRetry';
 import './index.css';
 
 class RootErrorBoundary extends React.Component<
@@ -90,19 +91,43 @@ class RootErrorBoundary extends React.Component<
 initEarlyPwaListeners();
 
 if (typeof window !== 'undefined') {
+  const isBenignAbortError = (name: string, code: string, msg: string) =>
+    name === 'AbortError' ||
+    code === 'ABORT_ERR' ||
+    /\bAbortError\b|signal is aborted|The user aborted a request|The play\(\) request was interrupted/i.test(
+      msg
+    );
+
+  const isBenignIdbDiskFullError = (name: string, msg: string) =>
+    name === 'QuotaExceededError' ||
+    /FILE_ERROR_NO_SPACE|indexeddb\.leveldb|Connection is closing because of: IO error|WritableFileAppend|backing store for indexedDB/i.test(
+      msg
+    );
+
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    triggerSingleChunkReload();
+  });
+
   window.addEventListener('unhandledrejection', (event) => {
     const reason = event.reason as { name?: string; code?: string; message?: string } | undefined;
     const name = typeof reason?.name === 'string' ? reason.name : '';
     const code = typeof reason?.code === 'string' ? reason.code : '';
     const msg = typeof reason?.message === 'string' ? reason.message : String(reason || '');
-    if (
-      name === 'AbortError' ||
-      code === 'ABORT_ERR' ||
-      /\bAbortError\b|signal is aborted|The user aborted a request|The play\(\) request was interrupted/i.test(
-        msg
-      )
-    ) {
+    if (isDynamicChunkLoadError(reason || msg)) {
       event.preventDefault();
+      triggerSingleChunkReload();
+      return;
+    }
+    if (isBenignAbortError(name, code, msg)) {
+      event.preventDefault();
+      return;
+    }
+    if (isBenignIdbDiskFullError(name, msg)) {
+      event.preventDefault();
+      console.warn(
+        'Bộ nhớ trình duyệt / ổ đĩa máy tính đang đầy (FILE_ERROR_NO_SPACE) — ứng dụng đã tự chuyển sang bộ nhớ đệm tạm để tiếp tục hoạt động bình thường.'
+      );
       return;
     }
     if (
@@ -113,10 +138,29 @@ if (typeof window !== 'undefined') {
       console.warn('Kết nối Firebase Auth tạm gián đoạn (auth/network-request-failed) — đã tự động bỏ qua lỗi nền.');
     }
   });
+
+  window.addEventListener('error', (event) => {
+    const msg = event.message || (event.error instanceof Error ? event.error.message : '');
+    const name = event.error instanceof Error ? event.error.name : '';
+    if (isDynamicChunkLoadError(event.error || msg)) {
+      event.preventDefault();
+      triggerSingleChunkReload();
+      return;
+    }
+    if (isBenignAbortError(name, '', msg) || isBenignIdbDiskFullError(name, msg)) {
+      event.preventDefault();
+    }
+  });
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
+  const host = window.location.hostname || '';
+  const isAiStudioPreviewHost =
+    host.endsWith('.run.app') ||
+    host === 'localhost' ||
+    host === '127.0.0.1';
+
+  if (import.meta.env.PROD && !isAiStudioPreviewHost) {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
@@ -139,6 +183,18 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         });
       })
       .catch(() => {});
+    if (isAiStudioPreviewHost && 'caches' in window) {
+      window.caches
+        .keys()
+        .then((keys) => {
+          keys.forEach((k) => {
+            if (/workbox|precache/i.test(k)) {
+              window.caches.delete(k).catch(() => {});
+            }
+          });
+        })
+        .catch(() => {});
+    }
   }
 }
 

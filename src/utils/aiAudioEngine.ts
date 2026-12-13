@@ -1,4 +1,8 @@
-import { getChapterScriptVersion, IntroVoiceMode } from '../data/introAudioScripts';
+import {
+  AudioGuideLang,
+  getChapterScriptVersion,
+  IntroVoiceMode
+} from '../data/introAudioScripts';
 
 export interface CachedTtsPayload {
   audioBlob?: Blob;
@@ -17,16 +21,69 @@ export const WAV_FALLBACK_TIMEOUT_MS = 24000;
 const VOICE_STORAGE_KEY = 'gdtc_ai_guide_voice_mode';
 const VOICE_SYNC_EVENT = 'gdtc:audio-voice-change';
 
-export function getClientTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `gdtc_intro_tts_${getChapterScriptVersion(chapterId)}_${chapterId}_${voiceMode}`;
+export function getClientTtsCacheKey(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): string {
+  const version = getChapterScriptVersion(chapterId);
+  return lang === 'en'
+    ? `gdtc_intro_tts_${version}_en_${chapterId}_${voiceMode}`
+    : `gdtc_intro_tts_${version}_${chapterId}_${voiceMode}`;
 }
 
-export function getServerTtsCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return `${getChapterScriptVersion(chapterId)}_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+export function getServerTtsCacheKey(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): string {
+  const version = getChapterScriptVersion(chapterId);
+  const raw =
+    lang === 'en'
+      ? `${version}_en_${chapterId}_${voiceMode}`
+      : `${version}_${chapterId}_${voiceMode}`;
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
-export function getStaticTtsAudioUrl(chapterId: string, voiceMode: IntroVoiceMode, ext: '.mp3' | '.wav' = '.mp3'): string {
-  return `/audio/intro-tts/${encodeURIComponent(getServerTtsCacheKey(chapterId, voiceMode))}${ext}`;
+export function getLegacyV1ServerTtsCacheKey(
+  chapterId: string,
+  voiceMode: IntroVoiceMode
+): string {
+  return `v1_${chapterId}_${voiceMode}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function getCandidateStaticKeys(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): string[] {
+  const primary = getServerTtsCacheKey(chapterId, voiceMode, lang);
+  if (lang === 'vi') {
+    const legacy = getLegacyV1ServerTtsCacheKey(chapterId, voiceMode);
+    if (legacy !== primary) {
+      return [primary, legacy];
+    }
+  }
+  return [primary];
+}
+
+export function hasSavedStaticTrackFor(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  savedKeys: Set<string> | null | undefined,
+  lang: AudioGuideLang = 'vi'
+): boolean {
+  if (!savedKeys || savedKeys.size === 0) return false;
+  return getCandidateStaticKeys(chapterId, voiceMode, lang).some((k) => savedKeys.has(k));
+}
+
+export function getStaticTtsAudioUrl(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  ext: '.mp3' | '.wav' = '.mp3',
+  lang: AudioGuideLang = 'vi'
+): string {
+  return `/audio/intro-tts/${encodeURIComponent(getServerTtsCacheKey(chapterId, voiceMode, lang))}${ext}`;
 }
 
 export function isQuotaErrorMessage(message?: string | null): boolean {
@@ -47,8 +104,12 @@ export function getCachedSavedTtsKeys(): Set<string> | null {
   return cachedSavedKeysSet ? new Set(cachedSavedKeysSet) : null;
 }
 
-export function markServerTtsKeySaved(chapterId: string, voiceMode: IntroVoiceMode): void {
-  const key = getServerTtsCacheKey(chapterId, voiceMode);
+export function markServerTtsKeySaved(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): void {
+  const key = getServerTtsCacheKey(chapterId, voiceMode, lang);
   if (!cachedSavedKeysSet) {
     cachedSavedKeysSet = new Set<string>();
   }
@@ -66,29 +127,33 @@ export async function fetchSavedTtsKeys(forceRefresh = false): Promise<Set<strin
 
   const job = (async () => {
     const keys = new Set<string>(cachedSavedKeysSet || []);
-    const endpoints = ['/api/tts/saved', '/audio/intro-tts/manifest.json'];
+    // Check static manifest first (fast on Vercel CDN), then merge dynamic /api/tts/saved if available
+    const endpoints = ['/audio/intro-tts/manifest.json', '/api/tts/saved'];
 
-    for (const url of endpoints) {
-      try {
-        const resp = await raceWithTimeout(
-          fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }),
-          3500,
-          null
-        );
-        if (!resp || !resp.ok) continue;
-        const data = await resp.json().catch(() => null);
-        if (Array.isArray(data?.savedKeys)) {
-          for (const item of data.savedKeys) {
-            if (typeof item === 'string' && item.trim()) {
-              keys.add(item.trim());
+    await Promise.all(
+      endpoints.map(async (url) => {
+        try {
+          const resp = await raceWithTimeout(
+            fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }),
+            3500,
+            null
+          );
+          if (!resp || !resp.ok) return;
+          const ct = (resp.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('text/html')) return;
+          const data = await resp.json().catch(() => null);
+          if (Array.isArray(data?.savedKeys)) {
+            for (const item of data.savedKeys) {
+              if (typeof item === 'string' && item.trim()) {
+                keys.add(item.trim());
+              }
             }
           }
-          break;
+        } catch {
+          // ignore unavailable endpoint
         }
-      } catch {
-        // try next fallback
-      }
-    }
+      })
+    );
 
     cachedSavedKeysSet = keys;
     return keys;
@@ -108,13 +173,14 @@ export async function fetchSavedTtsKeys(forceRefresh = false): Promise<Set<strin
 export function findSavedVoiceFallbackForChapter(
   chapterId: string,
   preferredVoice: IntroVoiceMode,
-  savedKeys: Set<string> | null | undefined
+  savedKeys: Set<string> | null | undefined,
+  lang: AudioGuideLang = 'vi'
 ): IntroVoiceMode | null {
   if (!savedKeys || savedKeys.size === 0) return null;
   const order: IntroVoiceMode[] = ['female', 'male', 'dialogue'];
   for (const voice of order) {
     if (voice === preferredVoice) continue;
-    if (savedKeys.has(getServerTtsCacheKey(chapterId, voice))) {
+    if (hasSavedStaticTrackFor(chapterId, voice, savedKeys, lang)) {
       return voice;
     }
   }
@@ -124,52 +190,60 @@ export function findSavedVoiceFallbackForChapter(
 export async function tryFetchPermanentStaticWav(
   chapterId: string,
   voiceMode: IntroVoiceMode,
-  knownSavedKeys?: Set<string> | null
+  knownSavedKeys?: Set<string> | null,
+  lang: AudioGuideLang = 'vi'
 ): Promise<Blob | null> {
-  const serverKey = getServerTtsCacheKey(chapterId, voiceMode);
+  const candidates = getCandidateStaticKeys(chapterId, voiceMode, lang);
   const keySet = knownSavedKeys ?? cachedSavedKeysSet;
-  if (keySet && keySet.size > 0 && !keySet.has(serverKey)) {
+  const keysToTry =
+    keySet && keySet.size > 0
+      ? candidates.filter((k) => keySet.has(k))
+      : candidates;
+
+  if (keysToTry.length === 0) {
     return null;
   }
 
-  for (const ext of ['.mp3', '.wav'] as const) {
-    try {
-      const resp = await raceWithTimeout(
-        fetch(getStaticTtsAudioUrl(chapterId, voiceMode, ext), {
-          headers: { Accept: ext === '.mp3' ? 'audio/mpeg, audio/*' : 'audio/wav, audio/*' }
-        }),
-        12000,
-        null
-      );
-      if (!resp || !resp.ok) continue;
+  for (const key of keysToTry) {
+    for (const ext of ['.mp3', '.wav'] as const) {
+      try {
+        const resp = await raceWithTimeout(
+          fetch(`/audio/intro-tts/${encodeURIComponent(key)}${ext}`, {
+            headers: { Accept: ext === '.mp3' ? 'audio/mpeg, audio/*' : 'audio/wav, audio/*' }
+          }),
+          12000,
+          null
+        );
+        if (!resp || !resp.ok) continue;
 
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      // Guard against SPA index.html fallback when file doesn't exist
-      if (ct.includes('text/html')) continue;
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        // Guard against SPA index.html fallback when file doesn't exist
+        if (ct.includes('text/html')) continue;
 
-      const blob = await resp.blob();
-      if (!blob || blob.size <= 64) continue;
+        const blob = await resp.blob();
+        if (!blob || blob.size <= 64) continue;
 
-      const headBuf = await blob.slice(0, 4).arrayBuffer();
-      const headBytes = new Uint8Array(headBuf);
-      const isRiff =
-        headBytes[0] === 0x52 &&
-        headBytes[1] === 0x49 &&
-        headBytes[2] === 0x46 &&
-        headBytes[3] === 0x46;
-      const isId3 = headBytes[0] === 0x49 && headBytes[1] === 0x44 && headBytes[2] === 0x33;
-      const isMp3Sync = headBytes[0] === 0xff && (headBytes[1] & 0xe0) === 0xe0;
+        const headBuf = await blob.slice(0, 4).arrayBuffer();
+        const headBytes = new Uint8Array(headBuf);
+        const isRiff =
+          headBytes[0] === 0x52 &&
+          headBytes[1] === 0x49 &&
+          headBytes[2] === 0x46 &&
+          headBytes[3] === 0x46;
+        const isId3 = headBytes[0] === 0x49 && headBytes[1] === 0x44 && headBytes[2] === 0x33;
+        const isMp3Sync = headBytes[0] === 0xff && (headBytes[1] & 0xe0) === 0xe0;
 
-      if (ext === '.mp3' && (isId3 || isMp3Sync)) {
-        markServerTtsKeySaved(chapterId, voiceMode);
-        return new Blob([blob], { type: 'audio/mpeg' });
+        if (ext === '.mp3' && (isId3 || isMp3Sync)) {
+          markServerTtsKeySaved(chapterId, voiceMode, lang);
+          return new Blob([blob], { type: 'audio/mpeg' });
+        }
+        if (ext === '.wav' && isRiff) {
+          markServerTtsKeySaved(chapterId, voiceMode, lang);
+          return new Blob([blob], { type: 'audio/wav' });
+        }
+      } catch {
+        // try next extension
       }
-      if (ext === '.wav' && isRiff) {
-        markServerTtsKeySaved(chapterId, voiceMode);
-        return new Blob([blob], { type: 'audio/wav' });
-      }
-    } catch {
-      // try next extension
     }
   }
   return null;
@@ -328,8 +402,8 @@ export function formatAudioSeconds(sec: number): string {
 }
 
 // =========================================================================
-// Browser Vietnamese SpeechSynthesis Fallback (guarantees instant playback
-// even when server AI TTS quota is temporarily busy or offline)
+// Browser SpeechSynthesis Fallback (Vietnamese & English — guarantees
+// instant playback when server AI TTS quota is busy, offline, or unconfigured)
 // =========================================================================
 let activeSpeechSessionId = 0;
 
@@ -339,6 +413,15 @@ export function isSpeechSynthesisSupported(): boolean {
     'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance !== 'undefined'
   );
+}
+
+export function warmUpSpeechVoices(): void {
+  if (!isSpeechSynthesisSupported()) return;
+  try {
+    window.speechSynthesis.getVoices();
+  } catch {
+    // ignore
+  }
 }
 
 export function stopBrowserVietnameseSpeech(): void {
@@ -352,16 +435,45 @@ export function stopBrowserVietnameseSpeech(): void {
   }
 }
 
-function pickVietnameseSpeechVoice(): SpeechSynthesisVoice | null {
+export const stopBrowserGuideSpeech = stopBrowserVietnameseSpeech;
+
+function pickSpeechVoice(
+  lang: AudioGuideLang = 'vi',
+  voiceMode: IntroVoiceMode = 'female'
+): SpeechSynthesisVoice | null {
   if (!isSpeechSynthesisSupported()) return null;
   try {
     const voices = window.speechSynthesis.getVoices() || [];
     if (!voices.length) return null;
-    return (
-      voices.find((v) => v.lang.toLowerCase().startsWith('vi')) ||
-      voices.find((v) => /vietnam|tiếng việt/i.test(v.name)) ||
-      null
+
+    if (lang === 'en') {
+      const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+      if (!enVoices.length) return null;
+      const usVoices = enVoices.filter((v) => v.lang.toLowerCase().startsWith('en-us'));
+      const pool = usVoices.length > 0 ? usVoices : enVoices;
+
+      const femaleHint = /samantha|aria|jenny|zira|victoria|karen|susan|moira|tessa|female|google us english$/i;
+      const maleHint = /daniel|guy|david|alex|mark|thomas|arthur|male|google uk english male/i;
+      const preferred =
+        voiceMode === 'male'
+          ? pool.find((v) => maleHint.test(v.name)) || enVoices.find((v) => maleHint.test(v.name))
+          : pool.find((v) => femaleHint.test(v.name)) || enVoices.find((v) => femaleHint.test(v.name));
+
+      return (
+        preferred ||
+        pool.find((v) => /natural|neural|google/i.test(v.name)) ||
+        pool[0]
+      );
+    }
+
+    const viVoices = voices.filter(
+      (v) => v.lang.toLowerCase().startsWith('vi') || /vietnam|tiếng việt/i.test(v.name)
     );
+    if (!viVoices.length) return null;
+    if (voiceMode === 'male') {
+      return viVoices.find((v) => /namminh|nam|male/i.test(v.name)) || viVoices[0];
+    }
+    return viVoices.find((v) => /hoaimy|linh|female|google/i.test(v.name)) || viVoices[0];
   } catch {
     return null;
   }
@@ -398,6 +510,8 @@ function splitSpeechSentences(text: string): string[] {
 export function startBrowserVietnameseSpeech(
   text: string,
   opts: {
+    lang?: AudioGuideLang;
+    voiceMode?: IntroVoiceMode;
     rate?: number;
     onStart?: () => void;
     onProgress?: (elapsedSec: number, estTotalSec: number) => void;
@@ -405,8 +519,16 @@ export function startBrowserVietnameseSpeech(
     onError?: (err: string) => void;
   } = {}
 ): () => void {
+  const lang: AudioGuideLang = opts.lang === 'en' ? 'en' : 'vi';
+  const isEn = lang === 'en';
+  const voiceMode: IntroVoiceMode = opts.voiceMode || 'female';
+
   if (!isSpeechSynthesisSupported()) {
-    opts.onError?.('Trình duyệt hiện tại không hỗ trợ giọng đọc dự phòng.');
+    opts.onError?.(
+      isEn
+        ? 'Your current browser does not support fallback speech synthesis.'
+        : 'Trình duyệt hiện tại không hỗ trợ giọng đọc dự phòng.'
+    );
     return () => {};
   }
 
@@ -420,7 +542,7 @@ export function startBrowserVietnameseSpeech(
   const sessionId = ++activeSpeechSessionId;
   const rate = Math.min(1.4, Math.max(0.8, opts.rate ?? 1.0));
   const wordCount = text.trim().split(/\s+/).length;
-  const estTotalSec = Math.max(10, Math.round((wordCount / 2.6) / rate));
+  const estTotalSec = Math.max(10, Math.round(wordCount / 2.6 / rate));
   const startedAt = Date.now();
 
   let timer: number | null = window.setInterval(() => {
@@ -432,6 +554,8 @@ export function startBrowserVietnameseSpeech(
     opts.onProgress?.(Math.min(elapsed, estTotalSec), estTotalSec);
   }, 250);
 
+  let startTimer: number | null = null;
+  let startWatchdog: number | null = null;
   let idx = 0;
   let notifiedStart = false;
 
@@ -439,6 +563,14 @@ export function startBrowserVietnameseSpeech(
     if (timer !== null) {
       window.clearInterval(timer);
       timer = null;
+    }
+    if (startTimer !== null) {
+      window.clearTimeout(startTimer);
+      startTimer = null;
+    }
+    if (startWatchdog !== null) {
+      window.clearTimeout(startWatchdog);
+      startWatchdog = null;
     }
   };
 
@@ -455,14 +587,18 @@ export function startBrowserVietnameseSpeech(
     }
 
     const utter = new SpeechSynthesisUtterance(chunks[idx]);
-    utter.lang = 'vi-VN';
+    utter.lang = isEn ? 'en-US' : 'vi-VN';
     utter.rate = rate;
     utter.pitch = 1.0;
-    const viVoice = pickVietnameseSpeechVoice();
-    if (viVoice) utter.voice = viVoice;
+    const pickedVoice = pickSpeechVoice(lang, voiceMode);
+    if (pickedVoice) utter.voice = pickedVoice;
 
     utter.onstart = () => {
       if (sessionId !== activeSpeechSessionId) return;
+      if (startWatchdog !== null) {
+        window.clearTimeout(startWatchdog);
+        startWatchdog = null;
+      }
       if (!notifiedStart) {
         notifiedStart = true;
         opts.onStart?.();
@@ -477,18 +613,47 @@ export function startBrowserVietnameseSpeech(
       if (sessionId !== activeSpeechSessionId) return;
       if (ev.error === 'interrupted' || ev.error === 'canceled') return;
       cleanup();
-      opts.onError?.('Không thể phát giọng đọc trình duyệt lúc này.');
+      opts.onError?.(
+        isEn
+          ? 'Could not start browser speech playback right now.'
+          : 'Không thể phát giọng đọc trình duyệt lúc này.'
+      );
     };
 
     try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
       window.speechSynthesis.speak(utter);
+      if (!notifiedStart && idx === 0) {
+        startWatchdog = window.setTimeout(() => {
+          if (sessionId !== activeSpeechSessionId || notifiedStart) return;
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch {}
+          if (window.speechSynthesis.speaking) {
+            notifiedStart = true;
+            opts.onStart?.();
+          }
+        }, 900);
+      }
     } catch {
       cleanup();
-      opts.onError?.('Trình duyệt chặn phát giọng đọc tự động.');
+      opts.onError?.(
+        isEn
+          ? 'Browser blocked automatic speech playback. Click Play again to start.'
+          : 'Trình duyệt chặn phát giọng đọc tự động.'
+      );
     }
   };
 
-  speakNext();
+  // Slight 40ms delay avoids Chrome silently dropping the first utterance right after cancel()
+  startTimer = window.setTimeout(() => {
+    startTimer = null;
+    speakNext();
+  }, 40);
 
   return () => {
     if (sessionId === activeSpeechSessionId) {
@@ -502,4 +667,7 @@ export function startBrowserVietnameseSpeech(
     }
   };
 }
+
+export const startBrowserGuideSpeech = startBrowserVietnameseSpeech;
+
 

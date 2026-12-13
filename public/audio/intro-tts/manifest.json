@@ -1,6 +1,6 @@
 {
-  "version": "v1",
-  "updatedAt": "2026-12-03T16:40:00.000Z",
+  "version": "v2",
+  "updatedAt": "2026-12-13T07:12:00.000Z",
   "savedKeys": [
     "v1_demo-vuon-tho-cadence-qh2_male",
     "v1_demo-vuon-tho-teach_male",
@@ -11,6 +11,7 @@
     "v1_overview_male",
     "v1_quick_guide_male",
     "v1_tab_generator_female",
-    "v1_tips_male"
+    "v1_tips_male",
+    "v2_tab_thpt_studio_female"
   ]
 }

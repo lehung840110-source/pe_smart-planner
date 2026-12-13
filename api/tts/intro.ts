@@ -1,7 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
 import {
+  AudioGuideLang,
+  getChapterScriptVersion,
   getIntroAudioChapter,
-  INTRO_AUDIO_SCRIPT_VERSION,
   IntroVoiceMode
 } from '../../src/data/introAudioScripts.js';
 
@@ -65,6 +66,7 @@ function jsonResponse(payload: unknown, status = 200): Response {
 }
 
 async function handleIntroTts(request: Request): Promise<Response> {
+  let isEn = false;
   try {
     const url = new URL(request.url);
     let body: Record<string, any> = {};
@@ -80,23 +82,54 @@ async function handleIntroTts(request: Request): Promise<Response> {
     const voiceMode = String(
       body.voiceMode || url.searchParams.get('voiceMode') || 'female'
     ) as IntroVoiceMode;
+    const lang: AudioGuideLang =
+      String(body.lang || url.searchParams.get('lang') || 'vi').toLowerCase() === 'en'
+        ? 'en'
+        : 'vi';
+    isEn = lang === 'en';
+    const cacheOnly =
+      body.cacheOnly === true || String(url.searchParams.get('cacheOnly') || '').toLowerCase() === 'true';
 
     if (!['female', 'male', 'dialogue'].includes(voiceMode)) {
-      return jsonResponse({ error: 'Chế độ giọng đọc không hợp lệ.' }, 400);
+      return jsonResponse(
+        { error: isEn ? 'Invalid voice mode.' : 'Chế độ giọng đọc không hợp lệ.' },
+        400
+      );
     }
 
-    const chapter = getIntroAudioChapter(chapterId);
+    const chapter = getIntroAudioChapter(chapterId, lang);
     if (!chapter) {
-      return jsonResponse({ error: 'Không tìm thấy mục nội dung cần đọc.' }, 404);
+      return jsonResponse(
+        { error: isEn ? 'Audio guide chapter not found.' : 'Không tìm thấy mục nội dung cần đọc.' },
+        404
+      );
     }
 
     const wantsBinaryWav =
       (request.headers.get('accept') || '').includes('audio/wav') ||
       String(url.searchParams.get('format') || body.format || '').toLowerCase() === 'wav';
 
-    const cacheKey = `${INTRO_AUDIO_SCRIPT_VERSION}_${chapter.id}_${voiceMode}`;
+    const version = getChapterScriptVersion(chapter.id);
+    const cacheKey = isEn
+      ? `${version}_en_${chapter.id}_${voiceMode}`
+      : `${version}_${chapter.id}_${voiceMode}`;
     let wavBuf = ttsMemoryCache.get(cacheKey)?.wav || null;
     let cached = Boolean(wavBuf);
+
+    if (cacheOnly) {
+      if (!wavBuf) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(new Uint8Array(wavBuf), {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Content-Length': String(wavBuf.length),
+          'X-Audio-Cached': '1',
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'
+        }
+      });
+    }
 
     if (!wavBuf) {
       const pending = ttsInFlight.get(cacheKey);
@@ -107,8 +140,9 @@ async function handleIntroTts(request: Request): Promise<Response> {
         if (!ttsAi) {
           return jsonResponse(
             {
-              error:
-                'Chưa cấu hình biến môi trường GEMINI_API_KEY trên Vercel (Vào Vercel → Settings → Environment Variables → thêm GEMINI_API_KEY rồi Redeploy).'
+              error: isEn
+                ? 'GEMINI_API_KEY is not configured on Vercel yet. Falling back to browser voice.'
+                : 'Chưa cấu hình biến môi trường GEMINI_API_KEY trên Vercel (Vào Vercel → Settings → Environment Variables → thêm GEMINI_API_KEY rồi Redeploy).'
             },
             503
           );
@@ -117,21 +151,30 @@ async function handleIntroTts(request: Request): Promise<Response> {
         const job = (async () => {
           let response: any;
           if (voiceMode === 'dialogue') {
+            const femaleSpeaker = isEn ? 'Claire' : 'MinhAnh';
+            const maleSpeaker = isEn ? 'Daniel' : 'QuocBao';
             response = await ttsAi.models.generateContent({
               model: 'gemini-3.8-flash-tts',
               contents: [
                 {
                   role: 'user',
-                  parts: chapter.dialogueTurns.map((turn) => ({
-                    text: `${turn.speaker}: ${turn.text}`,
-                    speechMetadata: {
-                      speaker: turn.speaker,
-                      style:
-                        turn.speaker === 'MinhAnh'
-                          ? 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
-                          : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
-                    }
-                  }))
+                  parts: chapter.dialogueTurns.map((turn) => {
+                    const speakerName = turn.speaker === 'MinhAnh' ? femaleSpeaker : maleSpeaker;
+                    return {
+                      text: `${speakerName}: ${turn.text}`,
+                      speechMetadata: {
+                        speaker: speakerName,
+                        style:
+                          turn.speaker === 'MinhAnh'
+                            ? isEn
+                              ? 'Bright, warm, friendly 28-year-old international female PE educator speaking natural American English in an engaging podcast co-host tone'
+                              : 'Bright, warm, friendly 26-year-old Vietnamese female educator speaking natural Vietnamese in an engaging podcast co-host tone'
+                            : isEn
+                              ? 'Warm, confident, articulate 30-year-old international male PE coach speaking natural American English in a calm, friendly podcast host tone'
+                              : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese in a calm, friendly podcast host tone'
+                      }
+                    };
+                  })
                 }
               ],
               config: {
@@ -140,13 +183,13 @@ async function handleIntroTts(request: Request): Promise<Response> {
                   multiSpeakerVoiceConfig: {
                     speakerVoiceConfigs: [
                       {
-                        speaker: 'MinhAnh',
+                        speaker: femaleSpeaker,
                         voiceConfig: {
                           prebuiltVoiceConfig: { voiceName: 'Kore' }
                         }
                       },
                       {
-                        speaker: 'QuocBao',
+                        speaker: maleSpeaker,
                         voiceConfig: {
                           prebuiltVoiceConfig: { voiceName: 'Puck' }
                         }
@@ -168,8 +211,12 @@ async function handleIntroTts(request: Request): Promise<Response> {
                       text: chapter.monologueText,
                       speechMetadata: {
                         style: isFemale
-                          ? 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
-                          : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
+                          ? isEn
+                            ? 'Warm, bright, clear 28-year-old international female PE educator speaking natural American English with friendly studio narration pace'
+                            : 'Warm, bright, clear 26-year-old Vietnamese female educator speaking natural Vietnamese with friendly studio narration pace'
+                          : isEn
+                            ? 'Warm, confident, articulate 30-year-old international male PE coach speaking natural American English with calm, engaging studio narration pace'
+                            : 'Warm, confident, articulate 28-year-old Vietnamese male teacher speaking natural Vietnamese with calm, engaging studio narration pace'
                       }
                     }
                   ]
@@ -191,7 +238,11 @@ async function handleIntroTts(request: Request): Promise<Response> {
           const inlinePart = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
           const base64Audio = inlinePart?.data;
           if (!base64Audio) {
-            const err: any = new Error('AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.');
+            const err: any = new Error(
+              isEn
+                ? 'AI did not return audio data for this chapter. Please try again.'
+                : 'AI chưa trả về dữ liệu âm thanh cho mục này. Vui lòng thử lại.'
+            );
             err.status = 502;
             throw err;
           }
@@ -229,21 +280,28 @@ async function handleIntroTts(request: Request): Promise<Response> {
       success: true,
       chapterId: chapter.id,
       voiceMode,
+      lang,
       mimeType: 'audio/wav',
       audioBase64: wavBuf.toString('base64'),
       cached
     });
   } catch (err: any) {
     const status = Number(err?.status || err?.code) || 500;
-    const msg = String(err?.message || 'Lỗi tạo giọng đọc AI');
+    const msg = String(err?.message || (isEn ? 'AI voice generation failed' : 'Lỗi tạo giọng đọc AI'));
     if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
       return jsonResponse(
-        { error: 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.' },
+        {
+          error: isEn
+            ? 'AI voice quota is temporarily busy. Please try again shortly.'
+            : 'Hết hạn mức gọi AI tạm thời. Vui lòng thử lại sau ít phút.'
+        },
         429
       );
     }
     return jsonResponse(
-      { error: `Không thể tạo giọng đọc AI: ${msg}` },
+      {
+        error: isEn ? `Could not generate AI audio: ${msg}` : `Không thể tạo giọng đọc AI: ${msg}`
+      },
       status >= 400 && status < 600 ? status : 500
     );
   }

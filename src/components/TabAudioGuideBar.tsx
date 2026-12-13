@@ -17,8 +17,9 @@ import {
   Download
 } from 'lucide-react';
 import {
+  AudioGuideLang,
+  getIntroVoiceOptions,
   getTabAudioGuideChapter,
-  INTRO_VOICE_OPTIONS,
   IntroVoiceMode
 } from '../data/introAudioScripts';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
@@ -36,6 +37,7 @@ import {
   getClientTtsCacheKey,
   getServerTtsCacheKey,
   getStoredVoiceMode,
+  hasSavedStaticTrackFor,
   IDB_READ_TIMEOUT_MS,
   isQuotaErrorMessage,
   isSpeechSynthesisSupported,
@@ -43,13 +45,14 @@ import {
   pcmInt16ToFloat32,
   raceWithTimeout,
   saveStoredVoiceMode,
-  startBrowserVietnameseSpeech,
-  stopBrowserVietnameseSpeech,
+  startBrowserGuideSpeech,
+  stopBrowserGuideSpeech,
   STREAM_CHUNK_READ_TIMEOUT_MS,
   STREAM_FIRST_CHUNK_TIMEOUT_MS,
   STREAM_SAMPLE_RATE,
   subscribeVoiceModeChange,
   tryFetchPermanentStaticWav,
+  warmUpSpeechVoices,
   WAV_FALLBACK_TIMEOUT_MS
 } from '../utils/aiAudioEngine';
 
@@ -61,7 +64,9 @@ interface TabAudioGuideBarProps {
 export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
   ({ activeTab, showToast }) => {
     const { isEn } = useLanguage();
-    const chapter = useMemo(() => getTabAudioGuideChapter(activeTab), [activeTab]);
+    const lang: AudioGuideLang = isEn ? 'en' : 'vi';
+    const chapter = useMemo(() => getTabAudioGuideChapter(activeTab, lang), [activeTab, lang]);
+    const voiceOptions = useMemo(() => getIntroVoiceOptions(lang), [lang]);
 
     const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>(() => getStoredVoiceMode());
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
@@ -97,8 +102,8 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
     playbackRateRef.current = playbackRate;
 
     const activeVoiceMeta = useMemo(
-      () => INTRO_VOICE_OPTIONS.find((v) => v.id === voiceMode) || INTRO_VOICE_OPTIONS[0],
-      [voiceMode]
+      () => voiceOptions.find((v) => v.id === voiceMode) || voiceOptions[0],
+      [voiceOptions, voiceMode]
     );
 
     // Sync voice mode changes made in TabIntro or elsewhere
@@ -152,7 +157,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
         } catch {}
         stopSpeechFallbackRef.current = null;
       }
-      stopBrowserVietnameseSpeech();
+      stopBrowserGuideSpeech();
       setIsUsingBrowserSpeech(false);
       if (audioRef.current) {
         audioRef.current.pause();
@@ -160,7 +165,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       setIsPlaying(false);
     }, [stopStreamEngine]);
 
-    // When switching to another tab: stop active voice cleanly, reset bar to compact state, and check IDB cache badge (NO auto-prefetch -> 0 wasted API calls!)
+    // When switching tabs or language: stop active voice cleanly, reset bar to compact state (0 wasted API calls!)
     useEffect(() => {
       requestSeqRef.current += 1;
       stopAllPlayback();
@@ -171,10 +176,11 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       setErrorMessage(null);
       setIsExpanded(false);
       setShowTranscript(false);
-    }, [activeTab, stopAllPlayback]);
+    }, [activeTab, lang, stopAllPlayback]);
 
-    // Load permanently saved server WAV list once
+    // Load permanently saved static audio list once + warm up browser voices
     useEffect(() => {
+      warmUpSpeechVoices();
       let cancelled = false;
       fetchSavedTtsKeys().then((keys) => {
         if (!cancelled) setSavedServerKeys(keys);
@@ -184,11 +190,11 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       };
     }, []);
 
-    // Check IndexedDB cache badge for current tab + voice (pure local read, zero network call)
+    // Check IndexedDB cache badge for current tab + voice + lang (pure local read, zero network call)
     useEffect(() => {
       if (!chapter) return;
       let cancelled = false;
-      const key = getClientTtsCacheKey(chapter.id, voiceMode);
+      const key = getClientTtsCacheKey(chapter.id, voiceMode, lang);
       if (blobUrlCacheRef.current.has(key)) {
         setCachedKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
         return;
@@ -206,7 +212,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       return () => {
         cancelled = true;
       };
-    }, [chapter, voiceMode]);
+    }, [chapter, voiceMode, lang]);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -218,7 +224,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
           } catch {}
           stopSpeechFallbackRef.current = null;
         }
-        stopBrowserVietnameseSpeech();
+        stopBrowserGuideSpeech();
         if (audioRef.current) {
           audioRef.current.pause();
           audioRef.current.src = '';
@@ -278,16 +284,61 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
         setIsPlaying(true);
       } catch (playErr: any) {
         setIsPlaying(false);
-        setErrorMessage('Âm thanh đã sẵn sàng! Vui lòng bấm lại nút Phát để bắt đầu nghe.');
+        setErrorMessage(
+          isEn
+            ? 'Audio is ready! Click Play again to start playback.'
+            : 'Âm thanh đã sẵn sàng! Vui lòng bấm lại nút Phát để bắt đầu nghe.'
+        );
         console.warn('[TabAudioGuideBar] play blocked:', playErr);
       }
-    }, []);
+    }, [isEn]);
+
+    const startInstantBrowserFallback = useCallback(
+      (targetVoice: IntroVoiceMode, fallbackErrMsg?: string) => {
+        if (!chapter?.monologueText || !isSpeechSynthesisSupported()) return false;
+        stopAllPlayback();
+        setIsLoadingAudio(false);
+        setErrorMessage(null);
+        setIsExpanded(true);
+        setIsUsingBrowserSpeech(true);
+        setShowTranscript(true);
+        showToast?.(
+          isEn
+            ? 'Playing guide using instant browser voice.'
+            : 'Đang phát hướng dẫn bằng giọng đọc trình duyệt dự phòng tức thì.'
+        );
+        stopSpeechFallbackRef.current = startBrowserGuideSpeech(chapter.monologueText, {
+          lang,
+          voiceMode: targetVoice,
+          rate: playbackRateRef.current,
+          onStart: () => setIsPlaying(true),
+          onProgress: (el, tot) => {
+            setCurrentTime(el);
+            setDuration(tot);
+          },
+          onEnd: () => {
+            setIsPlaying(false);
+            setIsUsingBrowserSpeech(false);
+            stopSpeechFallbackRef.current = null;
+          },
+          onError: (speechErr) => {
+            setIsPlaying(false);
+            setIsUsingBrowserSpeech(false);
+            stopSpeechFallbackRef.current = null;
+            setErrorMessage(fallbackErrMsg || speechErr);
+          }
+        });
+        return true;
+      },
+      [chapter, isEn, lang, showToast, stopAllPlayback]
+    );
 
     const loadAndPlayTabGuide = useCallback(
       async (targetVoice: IntroVoiceMode) => {
         if (!chapter) return;
+        warmUpSpeechVoices();
         const targetChapterId = chapter.id;
-        const cacheKey = getClientTtsCacheKey(targetChapterId, targetVoice);
+        const cacheKey = getClientTtsCacheKey(targetChapterId, targetVoice, lang);
         const reqId = ++requestSeqRef.current;
         setErrorMessage(null);
         setIsExpanded(true);
@@ -369,7 +420,8 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
           const staticBlob = await tryFetchPermanentStaticWav(
             targetChapterId,
             targetVoice,
-            knownSaved
+            knownSaved,
+            lang
           );
           if (reqId !== requestSeqRef.current) return;
           if (staticBlob && staticBlob.size > 44) {
@@ -378,7 +430,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
             setAppStateDB(cacheKey, {
               audioBlob: staticBlob,
-              mimeType: 'audio/wav',
+              mimeType: staticBlob.type || 'audio/wav',
               savedAt: Date.now()
             }).catch(() => {});
             setIsLoadingAudio(false);
@@ -421,7 +473,8 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 chapterId: targetChapterId,
-                voiceMode: targetVoice
+                voiceMode: targetVoice,
+                lang
               }),
               signal: streamAbort.signal
             });
@@ -439,7 +492,12 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                 streamResp.status === 503 ||
                 streamResp.status === 400
               ) {
-                throw new Error(errData?.error || 'Không thể tạo giọng đọc AI lúc này.');
+                throw new Error(
+                  errData?.error ||
+                    (isEn
+                      ? 'Could not generate AI voice right now.'
+                      : 'Không thể tạo giọng đọc AI lúc này.')
+                );
               }
               shouldFallbackToWav = true;
             } else {
@@ -576,10 +634,10 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   const cachedUrl = URL.createObjectURL(wavBlob);
                   blobUrlCacheRef.current.set(cacheKey, cachedUrl);
                   setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-                  markServerTtsKeySaved(targetChapterId, targetVoice);
+                  markServerTtsKeySaved(targetChapterId, targetVoice, lang);
                   setSavedServerKeys((prev) => {
                     const next = new Set(prev);
-                    next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+                    next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
                     return next;
                   });
                   setAppStateDB(cacheKey, {
@@ -626,49 +684,32 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
               return;
             } else {
               stopStreamEngine();
-              const msg = streamErr?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+              const msg =
+                streamErr?.message ||
+                (isEn
+                  ? 'Could not connect to AI voice server.'
+                  : 'Không thể kết nối máy chủ giọng đọc AI.');
               if (isQuotaErrorMessage(msg)) {
                 const fallbackVoice = findSavedVoiceFallbackForChapter(
                   targetChapterId,
                   targetVoice,
-                  savedServerKeysRef.current
+                  savedServerKeysRef.current,
+                  lang
                 );
                 if (fallbackVoice) {
                   const fallbackLabel =
-                    INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+                    voiceOptions.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
                   setVoiceMode(fallbackVoice);
                   showToast?.(
-                    `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
+                    isEn
+                      ? `AI voice quota temporarily busy — playing saved ${fallbackLabel} clip.`
+                      : `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
                   );
                   loadAndPlayTabGuide(fallbackVoice);
                   return;
                 }
               }
-              if (isSpeechSynthesisSupported() && chapter?.monologueText) {
-                setIsLoadingAudio(false);
-                setErrorMessage(null);
-                setIsUsingBrowserSpeech(true);
-                setShowTranscript(true);
-                showToast?.('Đang phát hướng dẫn bằng giọng đọc trình duyệt dự phòng tức thì.');
-                stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(chapter.monologueText, {
-                  rate: playbackRateRef.current,
-                  onStart: () => setIsPlaying(true),
-                  onProgress: (el, tot) => {
-                    setCurrentTime(el);
-                    setDuration(tot);
-                  },
-                  onEnd: () => {
-                    setIsPlaying(false);
-                    setIsUsingBrowserSpeech(false);
-                    stopSpeechFallbackRef.current = null;
-                  },
-                  onError: () => {
-                    setIsPlaying(false);
-                    setIsUsingBrowserSpeech(false);
-                    stopSpeechFallbackRef.current = null;
-                    setErrorMessage(msg);
-                  }
-                });
+              if (startInstantBrowserFallback(targetVoice, msg)) {
                 return;
               }
               setIsLoadingAudio(false);
@@ -700,6 +741,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             body: JSON.stringify({
               chapterId: targetChapterId,
               voiceMode: targetVoice,
+              lang,
               format: 'wav'
             }),
             signal: wavAbort.signal
@@ -715,15 +757,15 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             audioUrl = URL.createObjectURL(wavBlob);
             blobUrlCacheRef.current.set(cacheKey, audioUrl);
             setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-            markServerTtsKeySaved(targetChapterId, targetVoice);
+            markServerTtsKeySaved(targetChapterId, targetVoice, lang);
             setSavedServerKeys((prev) => {
               const next = new Set(prev);
-              next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+              next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
               return next;
             });
             setAppStateDB(cacheKey, {
               audioBlob: wavBlob,
-              mimeType: 'audio/wav',
+              mimeType: wavBlob.type || 'audio/wav',
               savedAt: Date.now()
             }).catch(() => {});
             setIsLoadingAudio(false);
@@ -733,17 +775,22 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
 
           const data = await wavResp.json().catch(() => ({}));
           if (!wavResp.ok || !data?.audioBase64) {
-            throw new Error(data?.error || 'Không thể tạo giọng đọc AI lúc này.');
+            throw new Error(
+              data?.error ||
+                (isEn
+                  ? 'Could not generate AI voice right now.'
+                  : 'Không thể tạo giọng đọc AI lúc này.')
+            );
           }
 
           const mimeType = data.mimeType || 'audio/wav';
           audioUrl = base64ToBlobUrl(data.audioBase64, mimeType);
           blobUrlCacheRef.current.set(cacheKey, audioUrl);
           setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-          markServerTtsKeySaved(targetChapterId, targetVoice);
+          markServerTtsKeySaved(targetChapterId, targetVoice, lang);
           setSavedServerKeys((prev) => {
             const next = new Set(prev);
-            next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+            next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
             return next;
           });
           setAppStateDB(cacheKey, {
@@ -762,50 +809,34 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             return;
           }
           const msg = wavTimedOut
-            ? 'Máy chủ giọng đọc AI phản hồi chậm hơn bình thường. Vui lòng bấm "Thử lại".'
-            : err?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+            ? isEn
+              ? 'AI audio server responded slowly. Click Retry or use Browser Voice.'
+              : 'Máy chủ giọng đọc AI phản hồi chậm hơn bình thường. Vui lòng bấm "Thử lại".'
+            : err?.message ||
+              (isEn
+                ? 'Could not connect to AI voice server.'
+                : 'Không thể kết nối máy chủ giọng đọc AI.');
           if (isQuotaErrorMessage(msg)) {
             const fallbackVoice = findSavedVoiceFallbackForChapter(
               targetChapterId,
               targetVoice,
-              savedServerKeysRef.current
+              savedServerKeysRef.current,
+              lang
             );
             if (fallbackVoice) {
               const fallbackLabel =
-                INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+                voiceOptions.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
               setVoiceMode(fallbackVoice);
               showToast?.(
-                `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
+                isEn
+                  ? `AI voice quota temporarily busy — playing saved ${fallbackLabel} clip.`
+                  : `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn.`
               );
               loadAndPlayTabGuide(fallbackVoice);
               return;
             }
           }
-          if (isSpeechSynthesisSupported() && chapter?.monologueText) {
-            setIsLoadingAudio(false);
-            setErrorMessage(null);
-            setIsUsingBrowserSpeech(true);
-            setShowTranscript(true);
-            showToast?.('Đang phát hướng dẫn bằng giọng đọc trình duyệt dự phòng tức thì.');
-            stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(chapter.monologueText, {
-              rate: playbackRateRef.current,
-              onStart: () => setIsPlaying(true),
-              onProgress: (el, tot) => {
-                setCurrentTime(el);
-                setDuration(tot);
-              },
-              onEnd: () => {
-                setIsPlaying(false);
-                setIsUsingBrowserSpeech(false);
-                stopSpeechFallbackRef.current = null;
-              },
-              onError: () => {
-                setIsPlaying(false);
-                setIsUsingBrowserSpeech(false);
-                stopSpeechFallbackRef.current = null;
-                setErrorMessage(msg);
-              }
-            });
+          if (startInstantBrowserFallback(targetVoice, msg)) {
             return;
           }
           setIsLoadingAudio(false);
@@ -818,19 +849,23 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
         currentTime,
         duration,
         ensureAudioContext,
+        isEn,
+        lang,
         playCachedBlobUrl,
         showToast,
+        startInstantBrowserFallback,
         stopAllPlayback,
-        stopStreamEngine
+        stopStreamEngine,
+        voiceOptions
       ]
     );
 
-    if (isEn || !chapter) return null;
+    if (!chapter) return null;
 
-    const currentCacheKey = getClientTtsCacheKey(chapter.id, voiceMode);
-    const currentServerKey = getServerTtsCacheKey(chapter.id, voiceMode);
+    const currentCacheKey = getClientTtsCacheKey(chapter.id, voiceMode, lang);
     const isCurrentCached =
-      Boolean(cachedKeys[currentCacheKey]) || savedServerKeys.has(currentServerKey);
+      Boolean(cachedKeys[currentCacheKey]) ||
+      hasSavedStaticTrackFor(chapter.id, voiceMode, savedServerKeys, lang);
 
     const handleDownloadTabWav = async () => {
       try {
@@ -845,24 +880,34 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
         } else if (stored?.audioBase64) {
           blob = base64ToBlob(stored.audioBase64, stored.mimeType || 'audio/wav');
         } else {
-          blob = await tryFetchPermanentStaticWav(chapter.id, voiceMode, savedServerKeysRef.current);
+          blob = await tryFetchPermanentStaticWav(chapter.id, voiceMode, savedServerKeysRef.current, lang);
           if (blob && blob.size > 44) {
             setAppStateDB(currentCacheKey, {
               audioBlob: blob,
-              mimeType: 'audio/wav',
+              mimeType: blob.type || 'audio/wav',
               savedAt: Date.now()
             }).catch(() => {});
             setCachedKeys((prev) => ({ ...prev, [currentCacheKey]: true }));
           }
         }
         if (!blob) {
-          showToast?.('Bản âm thanh này chưa được lưu sẵn.');
+          showToast?.(
+            isEn
+              ? 'This audio track has not been cached yet. Play it first to save locally.'
+              : 'Bản âm thanh này chưa được lưu sẵn.'
+          );
           return;
         }
-        downloadAudioBlob(blob, `GDTC_${chapter.id}_${voiceMode}.wav`);
-        showToast?.(`Đã tải âm thanh ${chapter.shortTitle} (.wav) về máy.`);
+        downloadAudioBlob(blob, `PE_${lang.toUpperCase()}_${chapter.id}_${voiceMode}.wav`);
+        showToast?.(
+          isEn
+            ? `Downloaded ${chapter.shortTitle} audio.`
+            : `Đã tải âm thanh ${chapter.shortTitle} (.wav) về máy.`
+        );
       } catch {
-        showToast?.('Không thể tải file âm thanh lúc này.');
+        showToast?.(
+          isEn ? 'Could not download audio file right now.' : 'Không thể tải file âm thanh lúc này.'
+        );
       }
     };
 
@@ -945,7 +990,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
               </div>
               <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="text-xs font-extrabold text-slate-900 truncate">
-                  AI Hướng dẫn {chapter.shortTitle}
+                  {isEn ? `AI Guide · ${chapter.shortTitle}` : `AI Hướng dẫn ${chapter.shortTitle}`}
                 </span>
                 <span className="text-[11px] text-slate-500 hidden sm:inline truncate">
                   {chapter.summary}
@@ -956,7 +1001,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                 {isCurrentCached && (
                   <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700">
                     <CheckCircle2 className="w-3 h-3" />
-                    <span className="hidden md:inline">Đã lưu sẵn</span>
+                    <span className="hidden md:inline">{isEn ? 'Saved offline' : 'Đã lưu sẵn'}</span>
                   </span>
                 )}
               </div>
@@ -965,7 +1010,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
             {/* Right Controls: Compact Voice Switcher + Play Button */}
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
-                {INTRO_VOICE_OPTIONS.map((opt) => {
+                {voiceOptions.map((opt) => {
                   const selected = opt.id === voiceMode;
                   return (
                     <button
@@ -994,22 +1039,38 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                 type="button"
                 onClick={handleTogglePlayPause}
                 className="h-7 sm:h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-                title={isLoadingAudio ? 'Bấm để dừng kết nối' : 'Nghe AI hướng dẫn thao tác tab này'}
+                title={
+                  isLoadingAudio
+                    ? isEn
+                      ? 'Click to cancel'
+                      : 'Bấm để dừng kết nối'
+                    : isEn
+                      ? 'Listen to AI audio guide for this tab'
+                      : 'Nghe AI hướng dẫn thao tác tab này'
+                }
               >
                 {isLoadingAudio ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Đang tạo...</span>
+                    <span>{isEn ? 'Loading...' : 'Đang tạo...'}</span>
                   </>
                 ) : isPlaying ? (
                   <>
                     <Pause className="w-3.5 h-3.5" />
-                    <span>Tạm dừng</span>
+                    <span>{isEn ? 'Pause' : 'Tạm dừng'}</span>
                   </>
                 ) : (
                   <>
                     <Play className="w-3.5 h-3.5" />
-                    <span>{currentTime > 0 ? 'Tiếp tục' : 'Nghe hướng dẫn'}</span>
+                    <span>
+                      {currentTime > 0
+                        ? isEn
+                          ? 'Resume'
+                          : 'Tiếp tục'
+                        : isEn
+                          ? 'Listen Guide'
+                          : 'Nghe hướng dẫn'}
+                    </span>
                   </>
                 )}
               </button>
@@ -1025,10 +1086,14 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   }
                 }}
                 className="h-7 sm:h-8 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
-                title="Mở xem chi tiết hướng dẫn từng bước dạng văn bản"
+                title={
+                  isEn
+                    ? 'Show step-by-step text transcript'
+                    : 'Mở xem chi tiết hướng dẫn từng bước dạng văn bản'
+                }
               >
                 <FileText className="w-3.5 h-3.5 text-blue-600" />
-                <span className="hidden sm:inline">Xem lời thoại</span>
+                <span className="hidden sm:inline">{isEn ? 'Transcript' : 'Xem lời thoại'}</span>
               </button>
 
               {isExpanded && (
@@ -1036,8 +1101,8 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   type="button"
                   onClick={handleCollapse}
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer"
-                  title="Thu gọn thanh hướng dẫn"
-                  aria-label="Thu gọn thanh hướng dẫn"
+                  title={isEn ? 'Collapse guide bar' : 'Thu gọn thanh hướng dẫn'}
+                  aria-label={isEn ? 'Collapse guide bar' : 'Thu gọn thanh hướng dẫn'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1082,7 +1147,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                     className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                   >
                     <FileText className="w-3 h-3 text-blue-600" />
-                    <span>Lời thoại</span>
+                    <span>{isEn ? 'Transcript' : 'Lời thoại'}</span>
                     {showTranscript ? (
                       <ChevronUp className="w-3 h-3" />
                     ) : (
@@ -1095,10 +1160,10 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                       type="button"
                       onClick={handleDownloadTabWav}
                       className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                      title="Tải file âm thanh (.wav) về máy"
+                      title={isEn ? 'Download audio file for offline listening' : 'Tải file âm thanh (.wav) về máy'}
                     >
                       <Download className="w-3 h-3 text-emerald-600" />
-                      <span>Tải .WAV</span>
+                      <span>{isEn ? 'Download' : 'Tải .WAV'}</span>
                     </button>
                   )}
                 </div>
@@ -1115,7 +1180,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                   value={duration > 0 ? Math.min(currentTime, duration) : 0}
                   disabled={duration <= 0 || isStreamingLive}
                   onChange={handleSeek}
-                  aria-label="Tiến độ hướng dẫn âm thanh"
+                  aria-label={isEn ? 'Audio guide playback progress' : 'Tiến độ hướng dẫn âm thanh'}
                   className="flex-1 h-1.5 bg-slate-200 rounded-lg accent-blue-600 cursor-pointer disabled:cursor-default"
                 />
                 <span className="w-9">
@@ -1130,14 +1195,26 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
                     <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                     <span className="font-medium">{errorMessage}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => loadAndPlayTabGuide(voiceMode)}
-                    className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Thử lại</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isSpeechSynthesisSupported() && (
+                      <button
+                        type="button"
+                        onClick={() => startInstantBrowserFallback(voiceMode)}
+                        className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Volume2 className="w-3 h-3" />
+                        <span>{isEn ? 'Browser Voice' : 'Đọc ngay'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => loadAndPlayTabGuide(voiceMode)}
+                      className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>{isEn ? 'Retry' : 'Thử lại'}</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

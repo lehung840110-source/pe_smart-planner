@@ -72,7 +72,7 @@ export default defineConfig(({ command }) => {
               urlPattern: ({ url }) => url.pathname === '/audio/intro-tts/manifest.json',
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'smartplan-audio-manifest-cache',
+                cacheName: 'smartplan-audio-manifest-v2-cache',
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 4,
@@ -89,7 +89,7 @@ export default defineConfig(({ command }) => {
                 (url.pathname.endsWith('.mp3') || url.pathname.endsWith('.wav')),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'smartplan-saved-audio-wav-cache',
+                cacheName: 'smartplan-saved-audio-v2-cache',
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 60 * 60 * 24 * 365,

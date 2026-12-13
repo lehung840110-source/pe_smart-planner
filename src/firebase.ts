@@ -2,9 +2,9 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   initializeAuth,
-  indexedDBLocalPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
+  inMemoryPersistence,
   GoogleAuthProvider,
   signInWithPopup,
   browserPopupRedirectResolver,
@@ -48,9 +48,9 @@ function createFirebaseAuth(): Auth {
     // All interactive signInWithPopup() calls pass browserPopupRedirectResolver explicitly.
     return initializeAuth(app, {
       persistence: [
-        indexedDBLocalPersistence,
         browserLocalPersistence,
         browserSessionPersistence,
+        inMemoryPersistence,
       ],
     });
   } catch {

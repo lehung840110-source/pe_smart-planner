@@ -27,12 +27,13 @@ import {
   HardDriveDownload
 } from 'lucide-react';
 import {
-  INTRO_AUDIO_CHAPTERS,
-  INTRO_AUDIO_SCRIPT_VERSION,
-  INTRO_VOICE_OPTIONS,
+  AudioGuideLang,
+  getIntroAudioChapters,
+  getIntroVoiceOptions,
   IntroAudioChapter,
   IntroVoiceMode
 } from '../data/introAudioScripts';
+import { useLanguage } from '../contexts/LanguageContext';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import {
   base64ToBlob,
@@ -42,14 +43,16 @@ import {
   getClientTtsCacheKey,
   getServerTtsCacheKey,
   getStoredVoiceMode,
+  hasSavedStaticTrackFor,
   isQuotaErrorMessage,
   isSpeechSynthesisSupported,
   markServerTtsKeySaved,
   saveStoredVoiceMode,
-  startBrowserVietnameseSpeech,
-  stopBrowserVietnameseSpeech,
+  startBrowserGuideSpeech,
+  stopBrowserGuideSpeech,
   subscribeVoiceModeChange,
-  tryFetchPermanentStaticWav
+  tryFetchPermanentStaticWav,
+  warmUpSpeechVoices
 } from '../utils/aiAudioEngine';
 
 export interface IntroAudioGuidePlayerHandle {
@@ -75,8 +78,12 @@ const STREAM_FIRST_CHUNK_TIMEOUT_MS = 8500;
 const STREAM_CHUNK_READ_TIMEOUT_MS = 15000;
 const WAV_FALLBACK_TIMEOUT_MS = 24000;
 
-function getClientCacheKey(chapterId: string, voiceMode: IntroVoiceMode): string {
-  return getClientTtsCacheKey(chapterId, voiceMode);
+function getClientCacheKey(
+  chapterId: string,
+  voiceMode: IntroVoiceMode,
+  lang: AudioGuideLang = 'vi'
+): string {
+  return getClientTtsCacheKey(chapterId, voiceMode, lang);
 }
 
 function raceWithTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -171,6 +178,11 @@ function formatSeconds(sec: number): string {
 export const IntroAudioGuidePlayer = React.memo(
   forwardRef<IntroAudioGuidePlayerHandle, IntroAudioGuidePlayerProps>(
     function IntroAudioGuidePlayerInner({ playTriggerNonce = 0, showToast }, ref) {
+      const { isEn } = useLanguage();
+      const lang: AudioGuideLang = isEn ? 'en' : 'vi';
+      const chapters = useMemo(() => getIntroAudioChapters(lang), [lang]);
+      const voiceOptions = useMemo(() => getIntroVoiceOptions(lang), [lang]);
+
       const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>(() => getStoredVoiceMode());
       const [activeChapterId, setActiveChapterId] = useState<IntroAudioChapter['id']>('overview');
       const [playbackRate, setPlaybackRate] = useState<number>(1.0);
@@ -217,13 +229,13 @@ export const IntroAudioGuidePlayer = React.memo(
       const lastHandledTriggerRef = useRef<number>(0);
 
       const activeChapterIndex = useMemo(
-        () => Math.max(0, INTRO_AUDIO_CHAPTERS.findIndex((c) => c.id === activeChapterId)),
-        [activeChapterId]
+        () => Math.max(0, chapters.findIndex((c) => c.id === activeChapterId)),
+        [chapters, activeChapterId]
       );
-      const activeChapter = INTRO_AUDIO_CHAPTERS[activeChapterIndex] || INTRO_AUDIO_CHAPTERS[0];
+      const activeChapter = chapters[activeChapterIndex] || chapters[0];
       const activeVoiceMeta = useMemo(
-        () => INTRO_VOICE_OPTIONS.find((v) => v.id === voiceMode) || INTRO_VOICE_OPTIONS[0],
-        [voiceMode]
+        () => voiceOptions.find((v) => v.id === voiceMode) || voiceOptions[0],
+        [voiceOptions, voiceMode]
       );
 
       const ensureAudioContext = useCallback((): AudioContext | null => {
@@ -280,7 +292,7 @@ export const IntroAudioGuidePlayer = React.memo(
           } catch {}
           stopSpeechFallbackRef.current = null;
         }
-        stopBrowserVietnameseSpeech();
+        stopBrowserGuideSpeech();
         setIsUsingBrowserSpeech(false);
         if (audioRef.current) {
           audioRef.current.pause();
@@ -288,11 +300,23 @@ export const IntroAudioGuidePlayer = React.memo(
         setIsPlaying(false);
       }, [stopStreamEngine]);
 
-      // Silent low-priority background prefetch (caches binary WAV directly to IndexedDB -> 0ms playback!)
+      // Reset playback cleanly when switching language (VI <-> EN)
+      useEffect(() => {
+        requestSeqRef.current += 1;
+        abortAllPrefetches();
+        stopAllPlayback();
+        activeTrackKeyRef.current = '';
+        setIsLoadingAudio(false);
+        setCurrentTime(0);
+        setDuration(0);
+        setErrorMessage(null);
+      }, [lang, abortAllPrefetches, stopAllPlayback]);
+
+      // Silent low-priority background prefetch (caches binary audio directly to IndexedDB -> 0ms playback!)
       const prefetchChapterInBackground = useCallback(
         async (targetChapterId: IntroAudioChapter['id'], targetVoice: IntroVoiceMode) => {
           if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-          const key = getClientCacheKey(targetChapterId, targetVoice);
+          const key = getClientCacheKey(targetChapterId, targetVoice, lang);
           if (blobUrlCacheRef.current.has(key) || prefetchAbortMapRef.current.has(key)) return;
 
           const ctrl = new AbortController();
@@ -314,7 +338,8 @@ export const IntroAudioGuidePlayer = React.memo(
             const staticBlob = await tryFetchPermanentStaticWav(
               targetChapterId,
               targetVoice,
-              savedServerKeysRef.current
+              savedServerKeysRef.current,
+              lang
             );
             if (staticBlob && staticBlob.size > 44 && !ctrl.signal.aborted) {
               const url = URL.createObjectURL(staticBlob);
@@ -322,7 +347,7 @@ export const IntroAudioGuidePlayer = React.memo(
               setCachedKeys((prev) => ({ ...prev, [key]: true }));
               setAppStateDB(key, {
                 audioBlob: staticBlob,
-                mimeType: 'audio/wav',
+                mimeType: staticBlob.type || 'audio/wav',
                 savedAt: Date.now()
               }).catch(() => {});
               return;
@@ -337,6 +362,7 @@ export const IntroAudioGuidePlayer = React.memo(
               body: JSON.stringify({
                 chapterId: targetChapterId,
                 voiceMode: targetVoice,
+                lang,
                 format: 'wav',
                 cacheOnly: true
               }),
@@ -369,7 +395,7 @@ export const IntroAudioGuidePlayer = React.memo(
               setCachedKeys((prev) => ({ ...prev, [key]: true }));
               setAppStateDB(key, {
                 audioBlob: wavBlob,
-                mimeType: 'audio/wav',
+                mimeType: wavBlob.type || 'audio/wav',
                 savedAt: Date.now()
               }).catch(() => {});
             }
@@ -382,11 +408,12 @@ export const IntroAudioGuidePlayer = React.memo(
             }
           }
         },
-        []
+        [lang]
       );
 
-      // Load list of permanently saved server WAV files (0 quota needed to play!)
+      // Load list of permanently saved static audio files (0 quota needed to play!) + warm up browser voices
       useEffect(() => {
+        warmUpSpeechVoices();
         let cancelled = false;
         fetchSavedTtsKeys().then((keys) => {
           if (cancelled) return;
@@ -404,8 +431,8 @@ export const IntroAudioGuidePlayer = React.memo(
 
         (async () => {
           const results = await Promise.all(
-            INTRO_AUDIO_CHAPTERS.map(async (ch) => {
-              const key = getClientCacheKey(ch.id, voiceMode);
+            chapters.map(async (ch) => {
+              const key = getClientCacheKey(ch.id, voiceMode, lang);
               if (blobUrlCacheRef.current.has(key)) return [key, true] as const;
               const stored = await raceWithTimeout(
                 getAppStateDB<CachedTtsPayload | null>(key, null),
@@ -424,7 +451,7 @@ export const IntroAudioGuidePlayer = React.memo(
           setCachedKeys((prev) => ({ ...prev, ...nextMap }));
 
           // Warm up Chapter 1 ("overview") after 2.2s idle so it never competes with immediate clicks
-          const firstKey = getClientCacheKey('overview', voiceMode);
+          const firstKey = getClientCacheKey('overview', voiceMode, lang);
           if (!nextMap[firstKey]) {
             warmTimer = window.setTimeout(() => {
               if (!cancelled && requestSeqRef.current === 0) {
@@ -438,7 +465,7 @@ export const IntroAudioGuidePlayer = React.memo(
           cancelled = true;
           if (warmTimer !== null) window.clearTimeout(warmTimer);
         };
-      }, [voiceMode, prefetchChapterInBackground]);
+      }, [chapters, lang, voiceMode, prefetchChapterInBackground]);
 
       // Cleanup on unmount
       useEffect(() => {
@@ -471,13 +498,57 @@ export const IntroAudioGuidePlayer = React.memo(
 
       const scheduleNextChapterPrefetch = useCallback(
         (currentChapterId: IntroAudioChapter['id'], currentVoice: IntroVoiceMode) => {
-          const idx = INTRO_AUDIO_CHAPTERS.findIndex((c) => c.id === currentChapterId);
-          if (idx >= 0 && idx < INTRO_AUDIO_CHAPTERS.length - 1) {
-            const nextChapter = INTRO_AUDIO_CHAPTERS[idx + 1];
+          const idx = chapters.findIndex((c) => c.id === currentChapterId);
+          if (idx >= 0 && idx < chapters.length - 1) {
+            const nextChapter = chapters[idx + 1];
             prefetchChapterInBackground(nextChapter.id, currentVoice);
           }
         },
-        [prefetchChapterInBackground]
+        [chapters, prefetchChapterInBackground]
+      );
+
+      const startInstantBrowserFallback = useCallback(
+        (
+          targetChapterId: IntroAudioChapter['id'],
+          targetVoice: IntroVoiceMode,
+          fallbackErrMsg?: string
+        ) => {
+          const targetChap = chapters.find((c) => c.id === targetChapterId);
+          if (!isSpeechSynthesisSupported() || !targetChap?.monologueText) return false;
+          stopAllPlayback();
+          setIsLoadingAudio(false);
+          setErrorMessage(null);
+          setIsUsingBrowserSpeech(true);
+          setShowTranscript(true);
+          showToast?.(
+            isEn
+              ? 'Playing guide using instant browser voice.'
+              : 'Đang đọc hướng dẫn chi tiết bằng giọng đọc trình duyệt dự phòng.'
+          );
+          stopSpeechFallbackRef.current = startBrowserGuideSpeech(targetChap.monologueText, {
+            lang,
+            voiceMode: targetVoice,
+            rate: playbackRateRef.current,
+            onStart: () => setIsPlaying(true),
+            onProgress: (el, tot) => {
+              setCurrentTime(el);
+              setDuration(tot);
+            },
+            onEnd: () => {
+              setIsPlaying(false);
+              setIsUsingBrowserSpeech(false);
+              stopSpeechFallbackRef.current = null;
+            },
+            onError: (speechErr) => {
+              setIsPlaying(false);
+              setIsUsingBrowserSpeech(false);
+              stopSpeechFallbackRef.current = null;
+              setErrorMessage(fallbackErrMsg || speechErr);
+            }
+          });
+          return true;
+        },
+        [chapters, isEn, lang, showToast, stopAllPlayback]
       );
 
       const playCachedBlobUrl = useCallback(
@@ -516,9 +587,9 @@ export const IntroAudioGuidePlayer = React.memo(
             if (activeTrackKeyRef.current !== cacheKey) return;
             setIsPlaying(false);
             if (autoPlayNextRef.current) {
-              const curIdx = INTRO_AUDIO_CHAPTERS.findIndex((c) => c.id === activeChapterIdRef.current);
-              if (curIdx >= 0 && curIdx < INTRO_AUDIO_CHAPTERS.length - 1) {
-                onAutoAdvance(INTRO_AUDIO_CHAPTERS[curIdx + 1].id, voiceModeRef.current);
+              const curIdx = chapters.findIndex((c) => c.id === activeChapterIdRef.current);
+              if (curIdx >= 0 && curIdx < chapters.length - 1) {
+                onAutoAdvance(chapters[curIdx + 1].id, voiceModeRef.current);
               }
             }
           };
@@ -529,16 +600,21 @@ export const IntroAudioGuidePlayer = React.memo(
             scheduleNextChapterPrefetch(targetChapterId, targetVoice);
           } catch (playErr: any) {
             setIsPlaying(false);
-            setErrorMessage('Âm thanh đã sẵn sàng! Trình duyệt yêu cầu bấm lại nút "Nghe phần này" để bắt đầu phát.');
+            setErrorMessage(
+              isEn
+                ? 'Audio is ready! Click "Play this chapter" again to start playback.'
+                : 'Âm thanh đã sẵn sàng! Trình duyệt yêu cầu bấm lại nút "Nghe phần này" để bắt đầu phát.'
+            );
             console.warn('[IntroAudioGuidePlayer] play blocked:', playErr);
           }
         },
-        [scheduleNextChapterPrefetch]
+        [chapters, isEn, scheduleNextChapterPrefetch]
       );
 
       const loadAndPlayTrack = useCallback(
         async (targetChapterId: IntroAudioChapter['id'], targetVoice: IntroVoiceMode) => {
-          const cacheKey = getClientCacheKey(targetChapterId, targetVoice);
+          warmUpSpeechVoices();
+          const cacheKey = getClientCacheKey(targetChapterId, targetVoice, lang);
           const reqId = ++requestSeqRef.current;
           setErrorMessage(null);
           setActiveChapterId(targetChapterId);
@@ -612,7 +688,7 @@ export const IntroAudioGuidePlayer = React.memo(
             // Ignore IndexedDB error and proceed to static permanent audio
           }
 
-          // 2.5. Permanently saved static WAV on server (/audio/intro-tts/<key>.wav) — 0 API calls, works even when quota = 0!
+          // 2.5. Permanently saved static audio on CDN (/audio/intro-tts/<key>.mp3|.wav) — 0 API calls, works on Vercel!
           try {
             const knownSaved =
               savedServerKeysRef.current.size > 0
@@ -625,7 +701,8 @@ export const IntroAudioGuidePlayer = React.memo(
             const staticBlob = await tryFetchPermanentStaticWav(
               targetChapterId,
               targetVoice,
-              knownSaved
+              knownSaved,
+              lang
             );
             if (reqId !== requestSeqRef.current) return;
             if (staticBlob && staticBlob.size > 44) {
@@ -634,7 +711,7 @@ export const IntroAudioGuidePlayer = React.memo(
               setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
               setAppStateDB(cacheKey, {
                 audioBlob: staticBlob,
-                mimeType: 'audio/wav',
+                mimeType: staticBlob.type || 'audio/wav',
                 savedAt: Date.now()
               }).catch(() => {});
               setIsLoadingAudio(false);
@@ -666,7 +743,7 @@ export const IntroAudioGuidePlayer = React.memo(
 
           if (reqId !== requestSeqRef.current) return;
 
-          // 3. True Progressive PCM Streaming via /api/tts/intro/stream (~0.7s Time-to-First-Audio!)
+          // 3. True Progressive PCM Streaming via /api/tts/intro-stream (~0.7s Time-to-First-Audio!)
           //    Guarded by strict 8.5s first-chunk timeout; automatically falls back to binary WAV if anything stalls!
           let shouldFallbackToWav = !canUseWebAudioStream;
 
@@ -685,7 +762,8 @@ export const IntroAudioGuidePlayer = React.memo(
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   chapterId: targetChapterId,
-                  voiceMode: targetVoice
+                  voiceMode: targetVoice,
+                  lang
                 }),
                 signal: streamAbort.signal
               });
@@ -705,7 +783,12 @@ export const IntroAudioGuidePlayer = React.memo(
                   streamResp.status === 503 ||
                   streamResp.status === 400
                 ) {
-                  throw new Error(errData?.error || 'Không thể tạo giọng đọc AI lúc này.');
+                  throw new Error(
+                    errData?.error ||
+                      (isEn
+                        ? 'Could not generate AI voice right now.'
+                        : 'Không thể tạo giọng đọc AI lúc này.')
+                  );
                 }
                 shouldFallbackToWav = true;
               } else {
@@ -846,10 +929,10 @@ export const IntroAudioGuidePlayer = React.memo(
                   const cachedUrl = URL.createObjectURL(wavBlob);
                   blobUrlCacheRef.current.set(cacheKey, cachedUrl);
                   setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-                  markServerTtsKeySaved(targetChapterId, targetVoice);
+                  markServerTtsKeySaved(targetChapterId, targetVoice, lang);
                   setSavedServerKeys((prev) => {
                     const next = new Set(prev);
-                    next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+                    next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
                     return next;
                   });
                   setAppStateDB(cacheKey, {
@@ -878,11 +961,11 @@ export const IntroAudioGuidePlayer = React.memo(
                     audioRef.current.src = cachedUrl;
 
                     if (autoPlayNextRef.current) {
-                      const curIdx = INTRO_AUDIO_CHAPTERS.findIndex(
+                      const curIdx = chapters.findIndex(
                         (c) => c.id === activeChapterIdRef.current
                       );
-                      if (curIdx >= 0 && curIdx < INTRO_AUDIO_CHAPTERS.length - 1) {
-                        loadAndPlayTrack(INTRO_AUDIO_CHAPTERS[curIdx + 1].id, voiceModeRef.current);
+                      if (curIdx >= 0 && curIdx < chapters.length - 1) {
+                        loadAndPlayTrack(chapters[curIdx + 1].id, voiceModeRef.current);
                       }
                     }
                   };
@@ -909,49 +992,31 @@ export const IntroAudioGuidePlayer = React.memo(
               } else {
                 // If quota is exhausted, check whether another voice of this SAME chapter is already permanently saved!
                 stopStreamEngine();
-                const msg = streamErr?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+                const msg =
+                  streamErr?.message ||
+                  (isEn
+                    ? 'Could not connect to AI voice server.'
+                    : 'Không thể kết nối máy chủ giọng đọc AI.');
                 if (isQuotaErrorMessage(msg)) {
                   const fallbackVoice = findSavedVoiceFallbackForChapter(
                     targetChapterId,
                     targetVoice,
-                    savedServerKeysRef.current
+                    savedServerKeysRef.current,
+                    lang
                   );
                   if (fallbackVoice) {
                     const fallbackLabel =
-                      INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+                      voiceOptions.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
                     showToast?.(
-                      `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn cho phần này.`
+                      isEn
+                        ? `AI voice quota temporarily busy — playing saved ${fallbackLabel} clip.`
+                        : `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn cho phần này.`
                     );
                     loadAndPlayTrack(targetChapterId, fallbackVoice);
                     return;
                   }
                 }
-                const targetChap = INTRO_AUDIO_CHAPTERS.find((c) => c.id === targetChapterId);
-                if (isSpeechSynthesisSupported() && targetChap?.monologueText) {
-                  setIsLoadingAudio(false);
-                  setErrorMessage(null);
-                  setIsUsingBrowserSpeech(true);
-                  setShowTranscript(true);
-                  showToast?.('Đang đọc hướng dẫn chi tiết bằng giọng đọc trình duyệt dự phòng.');
-                  stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(targetChap.monologueText, {
-                    rate: playbackRateRef.current,
-                    onStart: () => setIsPlaying(true),
-                    onProgress: (el, tot) => {
-                      setCurrentTime(el);
-                      setDuration(tot);
-                    },
-                    onEnd: () => {
-                      setIsPlaying(false);
-                      setIsUsingBrowserSpeech(false);
-                      stopSpeechFallbackRef.current = null;
-                    },
-                    onError: () => {
-                      setIsPlaying(false);
-                      setIsUsingBrowserSpeech(false);
-                      stopSpeechFallbackRef.current = null;
-                      setErrorMessage(msg);
-                    }
-                  });
+                if (startInstantBrowserFallback(targetChapterId, targetVoice, msg)) {
                   return;
                 }
                 setIsLoadingAudio(false);
@@ -983,6 +1048,7 @@ export const IntroAudioGuidePlayer = React.memo(
               body: JSON.stringify({
                 chapterId: targetChapterId,
                 voiceMode: targetVoice,
+                lang,
                 format: 'wav'
               }),
               signal: wavAbort.signal
@@ -998,15 +1064,15 @@ export const IntroAudioGuidePlayer = React.memo(
               audioUrl = URL.createObjectURL(wavBlob);
               blobUrlCacheRef.current.set(cacheKey, audioUrl);
               setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-              markServerTtsKeySaved(targetChapterId, targetVoice);
+              markServerTtsKeySaved(targetChapterId, targetVoice, lang);
               setSavedServerKeys((prev) => {
                 const next = new Set(prev);
-                next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+                next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
                 return next;
               });
               setAppStateDB(cacheKey, {
                 audioBlob: wavBlob,
-                mimeType: 'audio/wav',
+                mimeType: wavBlob.type || 'audio/wav',
                 savedAt: Date.now()
               }).catch(() => {});
               setIsLoadingAudio(false);
@@ -1022,17 +1088,22 @@ export const IntroAudioGuidePlayer = React.memo(
 
             const data = await wavResp.json().catch(() => ({}));
             if (!wavResp.ok || !data?.audioBase64) {
-              throw new Error(data?.error || 'Không thể tạo giọng đọc AI lúc này.');
+              throw new Error(
+                data?.error ||
+                  (isEn
+                    ? 'Could not generate AI voice right now.'
+                    : 'Không thể tạo giọng đọc AI lúc này.')
+              );
             }
 
             const mimeType = data.mimeType || 'audio/wav';
             audioUrl = base64ToBlobUrl(data.audioBase64, mimeType);
             blobUrlCacheRef.current.set(cacheKey, audioUrl);
             setCachedKeys((prev) => ({ ...prev, [cacheKey]: true }));
-            markServerTtsKeySaved(targetChapterId, targetVoice);
+            markServerTtsKeySaved(targetChapterId, targetVoice, lang);
             setSavedServerKeys((prev) => {
               const next = new Set(prev);
-              next.add(getServerTtsCacheKey(targetChapterId, targetVoice));
+              next.add(getServerTtsCacheKey(targetChapterId, targetVoice, lang));
               return next;
             });
             setAppStateDB(cacheKey, {
@@ -1057,50 +1128,33 @@ export const IntroAudioGuidePlayer = React.memo(
               return;
             }
             const msg = wavTimedOut
-              ? 'Máy chủ giọng đọc AI phản hồi chậm hơn bình thường. Vui lòng bấm "Thử lại".'
-              : err?.message || 'Không thể kết nối máy chủ giọng đọc AI.';
+              ? isEn
+                ? 'AI audio server responded slowly. Click Retry or Browser Voice.'
+                : 'Máy chủ giọng đọc AI phản hồi chậm hơn bình thường. Vui lòng bấm "Thử lại".'
+              : err?.message ||
+                (isEn
+                  ? 'Could not connect to AI voice server.'
+                  : 'Không thể kết nối máy chủ giọng đọc AI.');
             if (isQuotaErrorMessage(msg)) {
               const fallbackVoice = findSavedVoiceFallbackForChapter(
                 targetChapterId,
                 targetVoice,
-                savedServerKeysRef.current
+                savedServerKeysRef.current,
+                lang
               );
               if (fallbackVoice) {
                 const fallbackLabel =
-                  INTRO_VOICE_OPTIONS.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
+                  voiceOptions.find((v) => v.id === fallbackVoice)?.label || fallbackVoice;
                 showToast?.(
-                  `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn cho phần này.`
+                  isEn
+                    ? `AI voice quota temporarily busy — playing saved ${fallbackLabel} clip.`
+                    : `Hạn mức tạo giọng mới tạm hết — đang phát bản ${fallbackLabel} đã lưu sẵn cho phần này.`
                 );
                 loadAndPlayTrack(targetChapterId, fallbackVoice);
                 return;
               }
             }
-            const targetChap = INTRO_AUDIO_CHAPTERS.find((c) => c.id === targetChapterId);
-            if (isSpeechSynthesisSupported() && targetChap?.monologueText) {
-              setIsLoadingAudio(false);
-              setErrorMessage(null);
-              setIsUsingBrowserSpeech(true);
-              setShowTranscript(true);
-              showToast?.('Đang đọc hướng dẫn chi tiết bằng giọng đọc trình duyệt dự phòng.');
-              stopSpeechFallbackRef.current = startBrowserVietnameseSpeech(targetChap.monologueText, {
-                rate: playbackRateRef.current,
-                onStart: () => setIsPlaying(true),
-                onProgress: (el, tot) => {
-                  setCurrentTime(el);
-                  setDuration(tot);
-                },
-                onEnd: () => {
-                  setIsPlaying(false);
-                  setIsUsingBrowserSpeech(false);
-                  stopSpeechFallbackRef.current = null;
-                },
-                onError: () => {
-                  setIsPlaying(false);
-                  setIsUsingBrowserSpeech(false);
-                  stopSpeechFallbackRef.current = null;
-                  setErrorMessage(msg);
-                }
-              });
+            if (startInstantBrowserFallback(targetChapterId, targetVoice, msg)) {
               return;
             }
             setIsLoadingAudio(false);
@@ -1110,14 +1164,19 @@ export const IntroAudioGuidePlayer = React.memo(
         },
         [
           abortAllPrefetches,
+          chapters,
           currentTime,
           duration,
           ensureAudioContext,
+          isEn,
+          lang,
           playCachedBlobUrl,
           scheduleNextChapterPrefetch,
           showToast,
+          startInstantBrowserFallback,
           stopAllPlayback,
-          stopStreamEngine
+          stopStreamEngine,
+          voiceOptions
         ]
       );
 
@@ -1209,8 +1268,8 @@ export const IntroAudioGuidePlayer = React.memo(
 
       const handleStepChapter = (delta: -1 | 1) => {
         const nextIdx = activeChapterIndex + delta;
-        if (nextIdx < 0 || nextIdx >= INTRO_AUDIO_CHAPTERS.length) return;
-        loadAndPlayTrack(INTRO_AUDIO_CHAPTERS[nextIdx].id, voiceMode);
+        if (nextIdx < 0 || nextIdx >= chapters.length) return;
+        loadAndPlayTrack(chapters[nextIdx].id, voiceMode);
       };
 
       const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1222,25 +1281,25 @@ export const IntroAudioGuidePlayer = React.memo(
         }
       };
 
-      const currentCacheKey = getClientCacheKey(activeChapter.id, voiceMode);
-      const currentServerKey = getServerTtsCacheKey(activeChapter.id, voiceMode);
+      const currentCacheKey = getClientCacheKey(activeChapter.id, voiceMode, lang);
       const isCurrentCached =
-        Boolean(cachedKeys[currentCacheKey]) || savedServerKeys.has(currentServerKey);
+        Boolean(cachedKeys[currentCacheKey]) ||
+        hasSavedStaticTrackFor(activeChapter.id, voiceMode, savedServerKeys, lang);
 
       const savedIntroTrackCount = useMemo(() => {
         let count = 0;
-        for (const ch of INTRO_AUDIO_CHAPTERS) {
-          for (const opt of INTRO_VOICE_OPTIONS) {
-            if (savedServerKeys.has(getServerTtsCacheKey(ch.id, opt.id))) {
+        for (const ch of chapters) {
+          for (const opt of voiceOptions) {
+            if (hasSavedStaticTrackFor(ch.id, opt.id, savedServerKeys, lang)) {
               count += 1;
             }
           }
         }
         return count;
-      }, [savedServerKeys]);
+      }, [chapters, lang, savedServerKeys, voiceOptions]);
 
       const handleDownloadActiveWav = async () => {
-        const key = getClientCacheKey(activeChapter.id, voiceMode);
+        const key = getClientCacheKey(activeChapter.id, voiceMode, lang);
         try {
           const stored = await raceWithTimeout(
             getAppStateDB<CachedTtsPayload | null>(key, null),
@@ -1256,25 +1315,36 @@ export const IntroAudioGuidePlayer = React.memo(
             blob = await tryFetchPermanentStaticWav(
               activeChapter.id,
               voiceMode,
-              savedServerKeysRef.current
+              savedServerKeysRef.current,
+              lang
             );
             if (blob && blob.size > 44) {
               setAppStateDB(key, {
                 audioBlob: blob,
-                mimeType: 'audio/wav',
+                mimeType: blob.type || 'audio/wav',
                 savedAt: Date.now()
               }).catch(() => {});
               setCachedKeys((prev) => ({ ...prev, [key]: true }));
             }
           }
           if (!blob) {
-            showToast?.('Bản âm thanh này chưa được tạo sẵn. Hãy bấm nghe trước hoặc chọn giọng đã lưu sẵn.');
+            showToast?.(
+              isEn
+                ? 'This track is not cached yet. Play it first to save locally.'
+                : 'Bản âm thanh này chưa được tạo sẵn. Hãy bấm nghe trước hoặc chọn giọng đã lưu sẵn.'
+            );
             return;
           }
-          downloadAudioBlob(blob, `GDTC_${activeChapter.id}_${voiceMode}.wav`);
-          showToast?.(`Đã tải âm thanh ${activeChapter.shortTitle} (.wav) về máy.`);
+          downloadAudioBlob(blob, `PE_${lang.toUpperCase()}_${activeChapter.id}_${voiceMode}.wav`);
+          showToast?.(
+            isEn
+              ? `Downloaded ${activeChapter.shortTitle} audio.`
+              : `Đã tải âm thanh ${activeChapter.shortTitle} (.wav) về máy.`
+          );
         } catch {
-          showToast?.('Không thể tải file âm thanh lúc này.');
+          showToast?.(
+            isEn ? 'Could not download audio file right now.' : 'Không thể tải file âm thanh lúc này.'
+          );
         }
       };
 
@@ -1285,11 +1355,10 @@ export const IntroAudioGuidePlayer = React.memo(
           const keys = await fetchSavedTtsKeys(true);
           setSavedServerKeys(keys);
           let synced = 0;
-          for (const ch of INTRO_AUDIO_CHAPTERS) {
-            for (const opt of INTRO_VOICE_OPTIONS) {
-              const serverKey = getServerTtsCacheKey(ch.id, opt.id);
-              if (!keys.has(serverKey)) continue;
-              const clientKey = getClientCacheKey(ch.id, opt.id);
+          for (const ch of chapters) {
+            for (const opt of voiceOptions) {
+              if (!hasSavedStaticTrackFor(ch.id, opt.id, keys, lang)) continue;
+              const clientKey = getClientCacheKey(ch.id, opt.id, lang);
               const existing = await raceWithTimeout(
                 getAppStateDB<CachedTtsPayload | null>(clientKey, null),
                 IDB_READ_TIMEOUT_MS,
@@ -1300,11 +1369,11 @@ export const IntroAudioGuidePlayer = React.memo(
                 setCachedKeys((prev) => (prev[clientKey] ? prev : { ...prev, [clientKey]: true }));
                 continue;
               }
-              const blob = await tryFetchPermanentStaticWav(ch.id, opt.id, keys);
+              const blob = await tryFetchPermanentStaticWav(ch.id, opt.id, keys, lang);
               if (blob && blob.size > 44) {
                 await setAppStateDB(clientKey, {
                   audioBlob: blob,
-                  mimeType: 'audio/wav',
+                  mimeType: blob.type || 'audio/wav',
                   savedAt: Date.now()
                 }).catch(() => {});
                 setCachedKeys((prev) => ({ ...prev, [clientKey]: true }));
@@ -1314,8 +1383,12 @@ export const IntroAudioGuidePlayer = React.memo(
           }
           showToast?.(
             synced > 0
-              ? `Đã lưu offline ${synced} bản ghi âm AI trên máy — nghe được ngay cả khi hết hạn mức hoặc mất mạng.`
-              : 'Chưa có bản ghi âm nào để lưu offline.'
+              ? isEn
+                ? `Saved ${synced} AI audio guides offline on this device.`
+                : `Đã lưu offline ${synced} bản ghi âm AI trên máy — nghe được ngay cả khi hết hạn mức hoặc mất mạng.`
+              : isEn
+                ? 'No saved audio guides available to sync offline yet.'
+                : 'Chưa có bản ghi âm nào để lưu offline.'
           );
         } finally {
           setIsSyncingOffline(false);
@@ -1336,21 +1409,25 @@ export const IntroAudioGuidePlayer = React.memo(
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    Nghe AI Đọc Giới Thiệu &amp; Hướng Dẫn Nhanh
+                    {isEn
+                      ? 'Listen to AI Audio Tour & Quick Start Guide'
+                      : 'Nghe AI Đọc Giới Thiệu & Hướng Dẫn Nhanh'}
                   </h3>
                   <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
-                    Tiếng Việt · 25–30 tuổi
+                    {isEn ? 'English · Studio Audio' : 'Tiếng Việt · 25–30 tuổi'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Chọn giọng Nam, giọng Nữ hoặc chế độ Đối thoại Nam – Nữ để nghe nhanh thay vì đọc văn bản dài.
+                  {isEn
+                    ? 'Choose Female, Male, or Dual-Host Podcast mode to hear a quick K–12 walkthrough instead of reading long manuals.'
+                    : 'Chọn giọng Nam, giọng Nữ hoặc chế độ Đối thoại Nam – Nữ để nghe nhanh thay vì đọc văn bản dài.'}
                 </p>
               </div>
             </div>
 
             {/* 3 Voice Mode Selector */}
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {INTRO_VOICE_OPTIONS.map((opt) => {
+              {voiceOptions.map((opt) => {
                 const selected = opt.id === voiceMode;
                 return (
                   <button
@@ -1378,16 +1455,17 @@ export const IntroAudioGuidePlayer = React.memo(
 
           {/* Body: Chapter Cards + Active Audio Bar */}
           <div className="p-4 sm:p-5 space-y-4">
-            {/* 4 Audio Chapters Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {INTRO_AUDIO_CHAPTERS.map((chapter) => {
+            {/* Audio Chapters Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {chapters.map((chapter) => {
                 const isSelected = chapter.id === activeChapter.id;
-                const chKey = getClientCacheKey(chapter.id, voiceMode);
-                const chServerKey = getServerTtsCacheKey(chapter.id, voiceMode);
-                const isCached = Boolean(cachedKeys[chKey]) || savedServerKeys.has(chServerKey);
+                const chKey = getClientCacheKey(chapter.id, voiceMode, lang);
+                const isCached =
+                  Boolean(cachedKeys[chKey]) ||
+                  hasSavedStaticTrackFor(chapter.id, voiceMode, savedServerKeys, lang);
                 const hasOtherSavedVoice =
                   !isCached &&
-                  Boolean(findSavedVoiceFallbackForChapter(chapter.id, voiceMode, savedServerKeys));
+                  Boolean(findSavedVoiceFallbackForChapter(chapter.id, voiceMode, savedServerKeys, lang));
                 const isThisPlaying = isSelected && isPlaying;
                 const isThisLoading = isSelected && isLoadingAudio;
 
@@ -1438,12 +1516,12 @@ export const IntroAudioGuidePlayer = React.memo(
                       {isCached ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Đã lưu sẵn</span>
+                          <span>{isEn ? 'Saved offline' : 'Đã lưu sẵn'}</span>
                         </span>
                       ) : hasOtherSavedVoice ? (
                         <span className="inline-flex items-center gap-1 text-blue-700">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Có giọng lưu sẵn</span>
+                          <span>{isEn ? 'Other voice saved' : 'Có giọng lưu sẵn'}</span>
                         </span>
                       ) : null}
                     </div>
@@ -1462,8 +1540,8 @@ export const IntroAudioGuidePlayer = React.memo(
                     onClick={() => handleStepChapter(-1)}
                     disabled={activeChapterIndex <= 0}
                     className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-300 text-slate-700 flex items-center justify-center transition cursor-pointer"
-                    title="Phần trước"
-                    aria-label="Phần trước"
+                    title={isEn ? 'Previous chapter' : 'Phần trước'}
+                    aria-label={isEn ? 'Previous chapter' : 'Phần trước'}
                   >
                     <SkipBack className="w-4 h-4" />
                   </button>
@@ -1472,22 +1550,36 @@ export const IntroAudioGuidePlayer = React.memo(
                     type="button"
                     onClick={handleTogglePlayPause}
                     className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer"
-                    title={isLoadingAudio ? 'Bấm để dừng kết nối' : undefined}
+                    title={
+                      isLoadingAudio
+                        ? isEn
+                          ? 'Click to cancel'
+                          : 'Bấm để dừng kết nối'
+                        : undefined
+                    }
                   >
                     {isLoadingAudio ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang khởi tạo giọng AI...</span>
+                        <span>{isEn ? 'Preparing AI voice...' : 'Đang khởi tạo giọng AI...'}</span>
                       </>
                     ) : isPlaying ? (
                       <>
                         <Pause className="w-4 h-4" />
-                        <span>Tạm dừng</span>
+                        <span>{isEn ? 'Pause' : 'Tạm dừng'}</span>
                       </>
                     ) : (
                       <>
                         <Play className="w-4 h-4" />
-                        <span>{currentTime > 0 ? 'Tiếp tục nghe' : 'Nghe phần này'}</span>
+                        <span>
+                          {currentTime > 0
+                            ? isEn
+                              ? 'Resume'
+                              : 'Tiếp tục nghe'
+                            : isEn
+                              ? 'Play this chapter'
+                              : 'Nghe phần này'}
+                        </span>
                       </>
                     )}
                   </button>
@@ -1495,10 +1587,10 @@ export const IntroAudioGuidePlayer = React.memo(
                   <button
                     type="button"
                     onClick={() => handleStepChapter(1)}
-                    disabled={activeChapterIndex >= INTRO_AUDIO_CHAPTERS.length - 1}
+                    disabled={activeChapterIndex >= chapters.length - 1}
                     className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-300 text-slate-700 flex items-center justify-center transition cursor-pointer"
-                    title="Phần tiếp theo"
-                    aria-label="Phần tiếp theo"
+                    title={isEn ? 'Next chapter' : 'Phần tiếp theo'}
+                    aria-label={isEn ? 'Next chapter' : 'Phần tiếp theo'}
                   >
                     <SkipForward className="w-4 h-4" />
                   </button>
@@ -1511,8 +1603,13 @@ export const IntroAudioGuidePlayer = React.memo(
                     <span className="truncate">{activeChapter.title}</span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Người đọc: <strong className="text-slate-700">{activeVoiceMeta.persona}</strong> ({activeVoiceMeta.badge})
-                    {isCurrentCached ? ' · Đã lưu phát tức thì trên máy' : ''}
+                    {isEn ? 'Voice:' : 'Người đọc:'}{' '}
+                    <strong className="text-slate-700">{activeVoiceMeta.persona}</strong> ({activeVoiceMeta.badge})
+                    {isCurrentCached
+                      ? isEn
+                        ? ' · Ready for instant playback'
+                        : ' · Đã lưu phát tức thì trên máy'
+                      : ''}
                   </p>
                 </div>
 
@@ -1542,7 +1639,7 @@ export const IntroAudioGuidePlayer = React.memo(
                       onChange={(e) => setAutoPlayNext(e.target.checked)}
                       className="w-3.5 h-3.5 rounded accent-blue-600"
                     />
-                    <span>Tự phát tiếp</span>
+                    <span>{isEn ? 'Auto-next' : 'Tự phát tiếp'}</span>
                   </label>
 
                   <button
@@ -1551,7 +1648,7 @@ export const IntroAudioGuidePlayer = React.memo(
                     className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Lời thoại</span>
+                    <span>{isEn ? 'Transcript' : 'Lời thoại'}</span>
                     {showTranscript ? (
                       <ChevronUp className="w-3.5 h-3.5" />
                     ) : (
@@ -1564,10 +1661,14 @@ export const IntroAudioGuidePlayer = React.memo(
                       type="button"
                       onClick={handleDownloadActiveWav}
                       className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                      title="Tải file âm thanh (.wav) về máy để nghe ngoại tuyến"
+                      title={
+                        isEn
+                          ? 'Download audio file for offline playback'
+                          : 'Tải file âm thanh (.wav) về máy để nghe ngoại tuyến'
+                      }
                     >
                       <Download className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Tải .WAV</span>
+                      <span>{isEn ? 'Download' : 'Tải .WAV'}</span>
                     </button>
                   )}
 
@@ -1577,14 +1678,22 @@ export const IntroAudioGuidePlayer = React.memo(
                       onClick={handleSyncAllSavedOffline}
                       disabled={isSyncingOffline}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                      title="Lưu toàn bộ bản âm thanh đã tạo sẵn vào bộ nhớ trình duyệt để nghe không cần mạng hoặc khi hết hạn mức API"
+                      title={
+                        isEn
+                          ? 'Save all pre-generated audio clips to browser storage for offline playback'
+                          : 'Lưu toàn bộ bản âm thanh đã tạo sẵn vào bộ nhớ trình duyệt để nghe không cần mạng hoặc khi hết hạn mức API'
+                      }
                     >
                       {isSyncingOffline ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
                       ) : (
                         <HardDriveDownload className="w-3.5 h-3.5 text-emerald-700" />
                       )}
-                      <span>Lưu offline ({savedIntroTrackCount})</span>
+                      <span>
+                        {isEn
+                          ? `Save offline (${savedIntroTrackCount})`
+                          : `Lưu offline (${savedIntroTrackCount})`}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1601,7 +1710,7 @@ export const IntroAudioGuidePlayer = React.memo(
                   value={duration > 0 ? Math.min(currentTime, duration) : 0}
                   disabled={duration <= 0 || isStreamingLive}
                   onChange={handleSeek}
-                  aria-label="Tiến độ đọc âm thanh"
+                  aria-label={isEn ? 'Audio guide playback progress' : 'Tiến độ đọc âm thanh'}
                   className="flex-1 h-1.5 bg-slate-200 rounded-lg accent-blue-600 cursor-pointer disabled:cursor-default"
                 />
                 <span className="w-10">
@@ -1616,14 +1725,26 @@ export const IntroAudioGuidePlayer = React.memo(
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     <span className="font-medium">{errorMessage}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => loadAndPlayTrack(activeChapter.id, voiceMode)}
-                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Thử lại</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isSpeechSynthesisSupported() && (
+                      <button
+                        type="button"
+                        onClick={() => startInstantBrowserFallback(activeChapter.id, voiceMode)}
+                        className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Volume2 className="w-3 h-3" />
+                        <span>{isEn ? 'Browser Voice' : 'Đọc ngay'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => loadAndPlayTrack(activeChapter.id, voiceMode)}
+                      className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>{isEn ? 'Retry' : 'Thử lại'}</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1632,7 +1753,9 @@ export const IntroAudioGuidePlayer = React.memo(
             {showTranscript && (
               <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 space-y-2 leading-relaxed">
                 <div className="font-bold text-slate-900 flex items-center justify-between gap-2">
-                  <span>Nội dung lời thoại — {activeChapter.title}</span>
+                  <span>
+                    {isEn ? 'Transcript' : 'Nội dung lời thoại'} — {activeChapter.title}
+                  </span>
                   <span className="text-[11px] font-semibold text-blue-700">{activeVoiceMeta.label}</span>
                 </div>
                 {voiceMode === 'dialogue' ? (
