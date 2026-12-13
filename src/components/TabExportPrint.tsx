@@ -54,6 +54,7 @@ import type { SemesterExportScope } from './SemesterBundleExportModal';
 import { RightFloatingToolsPanel } from './RightFloatingToolsPanel';
 import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   ADMIN_OWNER_EMAIL,
   canDownloadScopeByPlan,
@@ -361,6 +362,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   semesterBundleTrigger = null
 }) => {
   const { user: authUser, consumeWeekDownload, recordDownloadActivity } = useAuth();
+  const { isEn, bi } = useLanguage();
   const { appConfig } = useAppConfig();
 
   // 1. Dynamic Week Selection (Weeks 1 to 35)
@@ -4130,17 +4132,20 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
       {/* Inline Relaxation Music Strip while Reviewing & Printing Lesson Plans (Tab 6) */}
       <RelaxMusicInlineBar
         variant="workspace"
-        contextLabel="Thư giãn khi xem, rà soát & xuất giáo án (Tab 6) · Tự ẩn khi in A4"
+        contextLabel={bi(
+          'Thư giãn khi xem, rà soát & xuất giáo án (Tab 6) · Tự ẩn khi in A4',
+          'Focus music while reviewing & exporting (Tab 6) · Automatically hidden on A4 print'
+        )}
         onOpenRelaxLounge={onOpenRelaxLounge}
       />
 
       {/* 1. COMPACT TOP CONTROL BAR + COLLAPSIBLE STRIP */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 no-print">
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3 no-print">
         {/* Row 1: Single-line Primary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Left: Week Selector + Compact Status */}
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 bg-blue-50/70 border border-blue-200 rounded-xl px-2.5 py-1.5">
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
               <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
               <select
                 value={selectedWeek}
@@ -4150,28 +4155,36 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   setSelectedWeek(nextW);
                   onActiveWeekChange?.(nextW);
                 }}
-                aria-label="Chọn tuần học"
-                className="bg-transparent text-xs font-extrabold text-blue-900 focus:outline-none cursor-pointer"
+                aria-label={bi('Chọn tuần học', 'Select school week')}
+                className="bg-transparent text-xs font-extrabold text-slate-900 focus:outline-none cursor-pointer"
               >
                 {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
                   <option key={w} value={w}>
-                    Tuần {w} ({w <= 18 ? 'HK I' : 'HK II'})
+                    {isEn
+                      ? `Week ${w} (${w <= 18 ? 'Term 1' : 'Term 2'})`
+                      : `Tuần ${w} (${w <= 18 ? 'HK I' : 'HK II'})`}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="hidden sm:flex items-center gap-1.5 text-xs min-w-0">
-              <span className="font-bold text-slate-800 truncate">Xem Trước &amp; In CV 5512</span>
-              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+              <span className="font-bold text-slate-800 truncate">
+                {bi('Xem Trước & In CV 5512', 'A4 Preview & Export')}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 tabular-nums">
                 <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                {auditReport.overallScore}% SGK
+                {auditReport.overallScore}% {bi('SGK', 'OK')}
               </span>
               {autoDraftStatus === 'saving' && (
-                <span className="text-[11px] text-blue-600 font-semibold whitespace-nowrap">· Đang lưu nháp...</span>
+                <span className="text-[11px] text-blue-600 font-semibold whitespace-nowrap">
+                  · {bi('Đang lưu nháp...', 'Saving...')}
+                </span>
               )}
               {autoDraftStatus === 'saved' && (
-                <span className="text-[11px] text-emerald-700 font-semibold whitespace-nowrap">· Đã lưu nháp</span>
+                <span className="text-[11px] text-emerald-700 font-semibold whitespace-nowrap">
+                  · {bi('Đã lưu nháp', 'Saved')}
+                </span>
               )}
             </div>
 
@@ -4186,10 +4199,10 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 }`}
               >
                 {weekQuota.unlockedWeeks.includes(selectedWeek)
-                  ? `Đã mở Tuần ${selectedWeek}`
+                  ? bi(`Đã mở Tuần ${selectedWeek}`, `Week ${selectedWeek} Unlocked`)
                   : weekQuota.remainingSlots > 0
-                  ? `Còn ${weekQuota.remainingSlots} lượt tải`
-                  : `Khóa tải (mở T.${weekQuota.unlockedWeeks.join(', ')})`}
+                  ? bi(`Còn ${weekQuota.remainingSlots} lượt tải`, `${weekQuota.remainingSlots} exports left`)
+                  : bi(`Khóa tải (mở T.${weekQuota.unlockedWeeks.join(', ')})`, `Export locked (W${weekQuota.unlockedWeeks.join(', ')})`)}
               </span>
             )}
 
@@ -4203,18 +4216,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             )}
           </div>
 
-          {/* Right: Essential Primary Actions + 1-Click Right Toolbar Toggle + Strip Arrow */}
+          {/* Right: Harmonized Executive Action Bar */}
           <div className="flex flex-wrap items-center gap-1.5">
             {isEditMode && (
               <button
                 type="button"
                 onClick={handleUndo}
                 disabled={historyStack.length === 0}
-                className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition border border-slate-300 cursor-pointer"
-                title="Hoàn tác thao tác chỉnh sửa vừa rồi"
+                className="px-2.5 py-2 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1 transition border border-slate-200 cursor-pointer"
+                title={bi('Hoàn tác thao tác chỉnh sửa vừa rồi', 'Undo last edit')}
               >
                 <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
-                <span className="hidden sm:inline">Hoàn Tác</span>
+                <span className="hidden sm:inline">{bi('Hoàn Tác', 'Undo')}</span>
               </button>
             )}
 
@@ -4228,15 +4241,22 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 setViewMode('all_grades');
                 setIsBatchEditorOpen((v) => !v);
               }}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                 isBatchEditorOpen
-                  ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
               }`}
-              title={`Mở bảng Sửa đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} không cần chọn riêng từng khối`}
+              title={bi(
+                `Mở bảng Sửa đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} không cần chọn riêng từng khối`,
+                `Batch edit ${selectedBundleGrades.length} grades together`
+              )}
             >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Sửa Đồng Loạt ({selectedBundleGrades.length} khối)</span>
+              <Layers className="w-3.5 h-3.5 text-blue-600" />
+              <span>
+                {isEn
+                  ? `Batch (${selectedBundleGrades.length})`
+                  : `Sửa Đồng Loạt (${selectedBundleGrades.length} khối)`}
+              </span>
               {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
             </button>
 
@@ -4249,22 +4269,25 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 }
                 setIsEditMode(!isEditMode);
               }}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                 isEditMode
                   ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
               }`}
-              title="Bật/Tắt chế độ chỉnh sửa trực tiếp toàn bộ bảng 4 cột"
+              title={bi(
+                'Bật/Tắt chế độ chỉnh sửa trực tiếp toàn bộ bảng 4 cột',
+                'Toggle inline editing directly on the A4 lesson table'
+              )}
             >
               {isEditMode ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
-                  <span>Đang Sửa</span>
+                  <span>{bi('Đang Sửa', 'Editing')}</span>
                 </>
               ) : (
                 <>
                   <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Sửa Trực Tiếp</span>
+                  <span>{bi('Sửa Trực Tiếp', 'Direct Edit')}</span>
                   {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
                 </>
               )}
@@ -4273,38 +4296,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             <button
               type="button"
               onClick={handleSaveWeekPlans}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title="Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn"
+              className="bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title={bi(
+                'Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn',
+                'Save all edits to version history and cloud workspace'
+              )}
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{viewMode === 'custom_template' ? 'Lưu Mẫu' : `Lưu T.${selectedWeek}`}</span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleExportWord(false, 'docx')}
-              disabled={isExportingWord}
-              className="bg-blue-800 hover:bg-blue-900 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title={
-                isPaidDownloadUnlocked
-                  ? 'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn'
-                  : 'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa'
-              }
-            >
-              <FileText className="w-3.5 h-3.5 text-sky-300" />
+              <Save className="w-3.5 h-3.5 text-emerald-600" />
               <span>
-                {isExportingWord
-                  ? 'Đang xuất...'
-                  : viewMode === 'all_grades'
-                  ? `Tải ${bundleGradesShortLabel} (.DOCX)`
-                  : viewMode === 'custom_template'
-                  ? 'Tải Mẫu (.DOCX)'
-                  : viewMode === 'single'
-                  ? 'Tải Tiết (.DOCX)'
-                  : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
+                {viewMode === 'custom_template'
+                  ? bi('Lưu Mẫu', 'Save Template')
+                  : isEn
+                    ? `Save W${selectedWeek}`
+                    : `Lưu T.${selectedWeek}`}
               </span>
-              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
+              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
             </button>
 
             <button
@@ -4342,11 +4348,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 });
                 setInteractiveSlideDeck(deck);
               }}
-              className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title="Tạo Slide Bài giảng Tương tác & Trò chơi chiếu TV / xuất .PPTX mở trên PowerPoint & Google Slides"
+              className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              title={bi(
+                'Tạo Slide Bài giảng Tương tác & Trò chơi chiếu TV / xuất .PPTX mở trên PowerPoint & Google Slides',
+                'Generate interactive classroom TV slides & export .PPTX'
+              )}
             >
-              <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
-              <span>Slide Tương Tác (.PPTX)</span>
+              <MonitorPlay className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+              <span>{bi('Slide (.PPTX)', 'Slides (.PPTX)')}</span>
             </button>
 
             <button
@@ -4368,17 +4377,58 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                 setSemesterBundleScope('weeks_4');
                 setIsSemesterBundleOpen(true);
               }}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title={`Tự động tạo & tải trọn bộ ${appConfig.freeConsecutiveWeeksCount} tuần liên tiếp bắt đầu từ Tuần ${selectedWeek}`}
+              className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              title={bi(
+                `Tự động tạo & tải trọn bộ ${appConfig.freeConsecutiveWeeksCount} tuần liên tiếp bắt đầu từ Tuần ${selectedWeek}`,
+                `Generate & export ${appConfig.freeConsecutiveWeeksCount} consecutive weeks bundle`
+              )}
             >
-              <FolderArchive className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Tạo &amp; Tải {appConfig.freeConsecutiveWeeksCount} Tuần</span>
+              <FolderArchive className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>
+                {isEn
+                  ? `${appConfig.freeConsecutiveWeeksCount}-Week Pack`
+                  : `Tạo & Tải ${appConfig.freeConsecutiveWeeksCount} Tuần`}
+              </span>
               {isConsecutiveWeeksFreeUnlocked && appConfig.allowFreeConsecutiveWeeksDownload && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-400/25 text-emerald-100 text-[9.5px] font-extrabold">
-                  0đ
+                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
+                  {bi('0đ', 'Free')}
                 </span>
               )}
-              {!isConsecutiveWeeksFreeUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
+              {!isConsecutiveWeeksFreeUnlocked && <Lock className="w-3 h-3 text-amber-500" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleExportWord(false, 'docx')}
+              disabled={isExportingWord}
+              className="bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              title={
+                isPaidDownloadUnlocked
+                  ? bi(
+                      'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn',
+                      'Export formatted Microsoft Word (.DOCX) document'
+                    )
+                  : bi(
+                      'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa',
+                      'Download locked — click to view unlock options'
+                    )
+              }
+            >
+              <FileText className="w-3.5 h-3.5 text-sky-300" />
+              <span>
+                {isExportingWord
+                  ? bi('Đang xuất...', 'Exporting...')
+                  : isEn
+                    ? 'Export Word (.DOCX)'
+                    : viewMode === 'all_grades'
+                    ? `Tải ${bundleGradesShortLabel} (.DOCX)`
+                    : viewMode === 'custom_template'
+                    ? 'Tải Mẫu (.DOCX)'
+                    : viewMode === 'single'
+                    ? 'Tải Tiết (.DOCX)'
+                    : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
+              </span>
+              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
             </button>
 
             <button
@@ -4387,12 +4437,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
               title={
                 isPaidDownloadUnlocked
-                  ? 'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung'
-                  : 'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa'
+                  ? bi(
+                      'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung',
+                      'Print A4 sheet or Save as PDF (with all visuals & formations)'
+                    )
+                  : bi(
+                      'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa',
+                      'PDF print locked — click to view unlock options'
+                    )
               }
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>In A4 / PDF</span>
+              <span>{bi('In A4 / PDF', 'Print / PDF')}</span>
               {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200" />}
             </button>
 
@@ -4401,19 +4457,24 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               type="button"
               onClick={toggleRightTools}
               aria-expanded={isRightToolsOpen}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition cursor-pointer ${
                 isRightToolsOpen
-                  ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                  ? 'bg-blue-50 text-blue-800 border-blue-200'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
               }`}
               title={
                 isRightToolsOpen
-                  ? 'Ẩn thanh công cụ nổi bên phải (1 click)'
-                  : 'Hiện thanh công cụ nổi bên phải — Kéo rê tự do & chỉnh sửa mọi nơi không cần cuộn lên đầu trang'
+                  ? bi('Ẩn thanh công cụ nổi bên phải (1 click)', 'Hide floating side toolbar')
+                  : bi(
+                      'Hiện thanh công cụ nổi bên phải — Kéo rê tự do & chỉnh sửa mọi nơi không cần cuộn lên đầu trang',
+                      'Show floating side toolbar for quick formatting & tools'
+                    )
               }
             >
               <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>{isRightToolsOpen ? 'Ẩn thanh công cụ' : 'Hiện thanh công cụ'}</span>
+              <span className="hidden xl:inline">
+                {isRightToolsOpen ? bi('Ẩn công cụ', 'Hide Tools') : bi('Công cụ nổi', 'Side Tools')}
+              </span>
             </button>
 
             {/* Collapse/Expand Arrow for Grade & View Strip */}
@@ -4421,13 +4482,31 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               type="button"
               onClick={toggleTopStrip}
               aria-expanded={!isTopStripCollapsed}
-              title={isTopStripCollapsed ? 'Hiện thanh chọn Khối 1–5 & Chế độ xem' : 'Thu gọn thanh chọn Khối 1–5 cho gọn màn hình'}
-              className="w-8 h-8 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer shrink-0"
+              title={
+                isTopStripCollapsed
+                  ? bi('Hiện thanh chọn Khối 1–5 & Chế độ xem', 'Show Grade 1–5 selector strip')
+                  : bi('Thu gọn thanh chọn Khối 1–5 cho gọn màn hình', 'Collapse Grade 1–5 selector strip')
+              }
+              className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition cursor-pointer shrink-0"
             >
               {isTopStripCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
           </div>
         </div>
+
+        {/* English Lesson Table Guide for International PE Colleagues (Hidden on Print) */}
+        {isEn && (
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-bold text-slate-800">A4 Table Columns:</span>
+              <span><strong>Col 1:</strong> Lesson Phase &amp; Content</span>
+              <span><strong>Col 2:</strong> Time &amp; Reps</span>
+              <span><strong>Col 3:</strong> Teacher &amp; Student Activities (Differentiated)</span>
+              <span><strong>Col 4:</strong> Movement Visuals &amp; Field Formations</span>
+            </div>
+            <span className="text-blue-700 font-semibold">Click &ldquo;Direct Edit&rdquo; to edit any cell live</span>
+          </div>
+        )}
 
         {/* 3. EDITABLE HEADER & SIGNATURE DRAWER */}
         {isHeaderEditorOpen && (

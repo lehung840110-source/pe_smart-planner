@@ -5,6 +5,7 @@ import App from './App.tsx';
 import { AuthProvider } from './contexts/AuthContext';
 import { SeasonThemeProvider } from './contexts/SeasonThemeContext';
 import { AppConfigProvider } from './contexts/AppConfigContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import {
   initEarlyPwaListeners,
   notifyPwaNeedRefresh,
@@ -119,12 +120,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    <SeasonThemeProvider>
-      <AppConfigProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </AppConfigProvider>
-    </SeasonThemeProvider>
+    <LanguageProvider>
+      <SeasonThemeProvider>
+        <AppConfigProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </AppConfigProvider>
+      </SeasonThemeProvider>
+    </LanguageProvider>
   </RootErrorBoundary>
 );

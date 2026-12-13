@@ -13,8 +13,13 @@ import {
   WifiOff,
   Images
 } from 'lucide-react';
-import { HERO_BANNER_SLIDES, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import {
+  ENGLISH_HERO_BANNER_SLIDES,
+  HERO_BANNER_SLIDES,
+  useSeasonTheme
+} from '../contexts/SeasonThemeContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import type { AuthUser } from '../contexts/AuthContext';
 import type { SchoolSettings } from '../types/gdtc';
 import { isAdminUser } from '../services/usageStatsService';
@@ -60,6 +65,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
 }) => {
   const { seasonMeta } = useSeasonTheme();
   const { appConfig } = useAppConfig();
+  const { isEn, bi } = useLanguage();
   const isAdmin = isAdminUser(authUser);
   const [bannerConfig, setBannerConfig] = useState<BannerCustomConfig>(DEFAULT_BANNER_CONFIG);
   const [slideIdx, setSlideIdx] = useState<number>(0);
@@ -104,6 +110,15 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
   }, []);
 
   const slides = useMemo<FooterSlideItem[]>(() => {
+    if (isEn) {
+      return ENGLISH_HERO_BANNER_SLIDES.map((s) => ({
+        id: s.id,
+        label: s.headline,
+        imageUrl: s.bannerImage,
+        mediaType: 'image'
+      }));
+    }
+
     const hiddenSet = new Set(bannerConfig.hiddenDefaultIds || []);
     const customList: FooterSlideItem[] = bannerConfig.customSlides.map((s) => ({
       id: s.id,
@@ -125,7 +140,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
       return customList;
     }
     return [...customList, ...defaultList];
-  }, [bannerConfig]);
+  }, [bannerConfig, isEn]);
 
   useEffect(() => {
     if (slideIdx >= slides.length) setSlideIdx(0);
@@ -148,13 +163,13 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
   }, []);
 
   useEffect(() => {
-    if (!bannerConfig.showInFooter || slides.length <= 1 || !isFooterVisible) return;
+    if ((!isEn && !bannerConfig.showInFooter) || slides.length <= 1 || !isFooterVisible) return;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       setSlideIdx((prev) => (prev + 1) % slides.length);
     }, 8000);
     return () => window.clearInterval(timer);
-  }, [bannerConfig.showInFooter, slides.length, isFooterVisible]);
+  }, [isEn, bannerConfig.showInFooter, slides.length, isFooterVisible]);
 
   const activeSlide = slides[slideIdx] || slides[0] || null;
   const activeSlideMediaStyle = activeSlide
@@ -178,24 +193,26 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
       aria-label="Chân trang và thông tin ứng dụng PE SmartPlan GDTC Pro"
       className="mt-8 pt-4 border-t border-[var(--season-border)] space-y-4 no-print cv-auto"
     >
-      {/* Footer Visual Banner (synced with Admin Customizer: Image / GIF / ~5s Video) */}
-      {bannerConfig.showInFooter && activeSlide && (
+      {/* Footer Visual Banner (100% English editorial slides in EN mode; Admin-synced in VI mode) */}
+      {(isEn || bannerConfig.showInFooter) && activeSlide && (
         <div
           style={{
-            width: `${bannerConfig.widthPercent}%`,
-            maxWidth: bannerConfig.objectFit === 'auto' ? '920px' : '100%'
+            width: isEn ? '100%' : `${bannerConfig.widthPercent}%`,
+            maxWidth: isEn ? '100%' : bannerConfig.objectFit === 'auto' ? '920px' : '100%'
           }}
           className="mx-auto relative rounded-2xl overflow-hidden border border-[var(--season-border-strong)] shadow-sm bg-slate-900 group"
         >
           <div
-            style={bannerConfig.objectFit === 'auto' ? undefined : footerBannerStyle}
+            style={isEn || bannerConfig.objectFit === 'auto' ? undefined : footerBannerStyle}
             className={`relative w-full overflow-hidden ${
-              bannerConfig.objectFit === 'auto'
+              isEn
+                ? 'h-[155px] sm:h-[190px]'
+                : bannerConfig.objectFit === 'auto'
                 ? 'aspect-video'
                 : 'h-[var(--footer-banner-h-mobile)] sm:h-[var(--footer-banner-h-desktop)]'
             }`}
           >
-            {activeSlide.mediaType === 'video' ? (
+            {!isEn && activeSlide.mediaType === 'video' ? (
               <video
                 key={activeSlide.id}
                 src={activeSlide.imageUrl}
@@ -212,7 +229,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                   bannerConfig.objectFit === 'contain' ? 'object-contain' : 'object-cover'
                 }`}
               />
-            ) : activeSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain' ? (
+            ) : !isEn && (activeSlide.preserveFullGraphic || bannerConfig.objectFit === 'contain') ? (
               <div
                 className="relative w-full h-full"
                 style={{
@@ -237,13 +254,33 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
-                style={activeSlideMediaStyle}
-                className="w-full h-full object-cover"
+                style={isEn ? undefined : activeSlideMediaStyle}
+                className="w-full h-full object-cover object-center"
               />
             )}
 
-            {/* Optional Holiday / Greeting Caption Ribbon */}
-            {bannerConfig.footerCaption && (
+            {/* Pure English Footer Banner Scrim & Caption */}
+            {isEn && (
+              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/82 via-slate-950/48 to-slate-950/15 flex items-end sm:items-center p-4 sm:p-6">
+                <div className="max-w-xl space-y-1 text-white">
+                  <p className="text-[11px] font-semibold tracking-wide text-sky-200">
+                    PE SmartPlan 2.0 · International PE Studio
+                  </p>
+                  <p className="text-sm sm:text-lg font-extrabold leading-snug text-white">
+                    {activeSlide.label}
+                  </p>
+                  <p className="text-[11.5px] sm:text-xs text-slate-200/90 hidden sm:block">
+                    {
+                      ENGLISH_HERO_BANNER_SLIDES[slideIdx % ENGLISH_HERO_BANNER_SLIDES.length]
+                        ?.subtitle
+                    }
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Optional Holiday / Greeting Caption Ribbon (VI mode only) */}
+            {!isEn && bannerConfig.footerCaption && (
               <div className="absolute inset-x-0 bottom-0 px-3.5 py-2 bg-gradient-to-t from-slate-950/80 via-slate-950/45 to-transparent">
                 <p className="text-xs sm:text-sm font-extrabold text-white drop-shadow-xs truncate">
                   {bannerConfig.footerCaption}
@@ -251,8 +288,8 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
               </div>
             )}
 
-            {/* Admin-only quick customize button */}
-            {isAdmin && (
+            {/* Admin-only quick customize button (VI mode only) */}
+            {!isEn && isAdmin && (
               <button
                 type="button"
                 onClick={openBannerCustomizer}
@@ -270,7 +307,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
-                  aria-label="Banner footer trước"
+                  aria-label={bi('Banner footer trước', 'Previous footer banner')}
                   className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-slate-950/45 hover:bg-slate-950/75 text-white border border-white/25 flex items-center justify-center opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -278,7 +315,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
-                  aria-label="Banner footer tiếp theo"
+                  aria-label={bi('Banner footer tiếp theo', 'Next footer banner')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-slate-950/45 hover:bg-slate-950/75 text-white border border-white/25 flex items-center justify-center opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -290,15 +327,15 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
       )}
 
       {/* Essential Application & School Information Footer Card */}
-      <div className="rounded-2xl bg-white/95 border border-[var(--season-border)] p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-2xl bg-white/95 border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           {/* Col 1: App Identity & Curriculum Standard */}
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-2xs ring-1 ring-slate-200 flex items-center justify-center shrink-0">
                 <img
                   src="/icon.svg"
-                  alt="Logo PE SmartPlan 2.0"
+                  alt="PE SmartPlan 2.0"
                   className="w-full h-full object-contain"
                 />
               </div>
@@ -307,12 +344,15 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                   {appConfig.appName} {appConfig.appVersionBadge}
                 </p>
                 <p className="text-[11px] font-semibold text-slate-500">
-                  {appConfig.appSubtitle}
+                  {bi(appConfig.appSubtitle, 'Physical Education Lesson Planning & Media Studio')}
                 </p>
               </div>
             </div>
             <p className="text-[11.5px] text-slate-600 leading-relaxed">
-              {appConfig.footerDescription}
+              {bi(
+                appConfig.footerDescription,
+                'A comprehensive digital studio built by a PE teacher for PE educators worldwide — structured lesson plans, tactical formation diagrams, visual movement libraries, and interactive rainy-day classroom slides.'
+              )}
             </p>
           </div>
 
@@ -321,7 +361,7 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                 <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>Thông tin đơn vị đang soạn</span>
+                <span>{bi('Thông tin đơn vị đang soạn', 'Active Workspace Profile')}</span>
               </p>
               <button
                 type="button"
@@ -329,85 +369,115 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                 className="text-[11px] font-bold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <Settings className="w-3 h-3" />
-                <span>Cài đặt</span>
+                <span>{bi('Cài đặt', 'Settings')}</span>
               </button>
             </div>
             <div className="space-y-1 text-[11.5px] text-slate-600">
               <p className="truncate">
-                <strong className="text-slate-800">Trường:</strong>{' '}
-                {schoolSettings.schoolName || 'Chưa thiết lập'}
+                <strong className="text-slate-800">{bi('Trường:', 'School:')}</strong>{' '}
+                {isEn
+                  ? schoolSettings.schoolName || 'International Elementary & Secondary School'
+                  : schoolSettings.schoolName || 'Chưa thiết lập'}
               </p>
               <p className="truncate">
-                <strong className="text-slate-800">Giáo viên:</strong>{' '}
-                {schoolSettings.teacherName || authUser?.fullName || 'Giáo viên GDTC'} ·{' '}
-                <span className="tabular-nums">Tuần {currentWeek}</span>
+                <strong className="text-slate-800">{bi('Giáo viên:', 'Educator:')}</strong>{' '}
+                {isEn
+                  ? schoolSettings.teacherName || 'PE Educator'
+                  : schoolSettings.teacherName || authUser?.fullName || 'Giáo viên GDTC'}{' '}
+                ·{' '}
+                <span className="tabular-nums">
+                  {bi(`Tuần ${currentWeek}`, `Week ${currentWeek}`)}
+                </span>
               </p>
               <p className="truncate">
-                <strong className="text-slate-800">Năm học:</strong>{' '}
-                {schoolSettings.schoolYear || '2025 – 2026'}
+                <strong className="text-slate-800">{bi('Năm học:', 'Academic Year:')}</strong>{' '}
+                {schoolSettings.schoolYear || '2026 - 2027'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-slate-600">
               <span className="inline-flex items-center gap-1 text-emerald-700">
                 {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 text-amber-600" />}
-                <span>{isOnline ? 'Trực tuyến · Hỗ trợ Offline' : 'Đang dùng chế độ Offline'}</span>
+                <span>
+                  {isOnline
+                    ? bi('Trực tuyến · Hỗ trợ Offline', 'Online · Offline Ready')
+                    : bi('Đang dùng chế độ Offline', 'Offline Mode Active')}
+                </span>
               </span>
               <span className="text-slate-300">|</span>
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <Images className="w-3.5 h-3.5 text-blue-600" />
-                <span>{imageCount} ảnh SGK</span>
+                <span>{bi(`${imageCount} ảnh SGK`, `${imageCount} PE Visuals`)}</span>
               </span>
             </div>
           </div>
 
-          {/* Col 3: Author, Support Email & Quick Links */}
+          {/* Col 3: Author & Support (VI) or Clean Workspace & Resources (EN) */}
           <div className="space-y-2">
-            <p className="text-xs font-extrabold text-slate-900">Tác giả &amp; Hỗ trợ chuyên môn</p>
-            <div className="space-y-1 text-[11.5px] text-slate-600">
-              <p>
-                <strong className="text-slate-800">{appConfig.authorName}</strong>
-                {appConfig.authorOrg ? ` — ${appConfig.authorOrg}` : ''}
-              </p>
-              <p className="flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <a
-                  href={`mailto:${appConfig.supportEmail}`}
-                  className="font-bold text-blue-700 hover:underline truncate"
-                >
-                  {appConfig.supportEmail}
-                </a>
-              </p>
-              {appConfig.supportPhone && (
-                <p className="text-[11px] font-semibold text-slate-700">
-                  Hỗ trợ / Zalo: <strong className="text-slate-900">{appConfig.supportPhone}</strong>
+            {isEn ? (
+              <>
+                <p className="text-xs font-extrabold text-slate-900">
+                  Workspace &amp; Quick Resources
                 </p>
-              )}
-            </div>
+                <div className="space-y-1 text-[11.5px] text-slate-600 leading-relaxed">
+                  <p>
+                    <strong className="text-slate-800">PE SmartPlan 2.0 International</strong> —
+                    Ready-to-teach K–12 lesson plans, tactical court diagrams, and AI PE media tools.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-extrabold text-slate-900">
+                  Tác giả &amp; Hỗ trợ chuyên môn
+                </p>
+                <div className="space-y-1 text-[11.5px] text-slate-600">
+                  <p>
+                    <strong className="text-slate-800">{appConfig.authorName}</strong>
+                    {appConfig.authorOrg ? ` — ${appConfig.authorOrg}` : ''}
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <a
+                      href={`mailto:${appConfig.supportEmail}`}
+                      className="font-bold text-blue-700 hover:underline truncate"
+                    >
+                      {appConfig.supportEmail}
+                    </a>
+                  </p>
+                  {appConfig.supportPhone && (
+                    <p className="text-[11px] font-semibold text-slate-700">
+                      Hỗ trợ / Zalo:{' '}
+                      <strong className="text-slate-900 tabular-nums">{appConfig.supportPhone}</strong>
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <button
                 type="button"
                 onClick={onOpenWeeklyLibrary}
-                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
-                <FolderArchive className="w-3.5 h-3.5" />
-                <span>Thư viện ({savedWeeksCount})</span>
+                <FolderArchive className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{bi(`Thư viện (${savedWeeksCount})`, `Library (${savedWeeksCount})`)}</span>
               </button>
               <button
                 type="button"
-                onClick={() => onSelectTab('tab-about')}
-                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                onClick={() => onSelectTab('tab-intro')}
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
-                <Info className="w-3.5 h-3.5" />
-                <span>Giới thiệu</span>
+                <Info className="w-3.5 h-3.5 text-blue-600" />
+                <span>{bi('Giới thiệu', 'Overview')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onSelectTab('tab-feedback')}
-                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
-                <MessageSquareHeart className="w-3.5 h-3.5" />
-                <span>Góp ý</span>
+                <MessageSquareHeart className="w-3.5 h-3.5 text-rose-500" />
+                <span>{bi('Góp ý', 'Feedback')}</span>
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Music2, Play, Pause, Volume2, VolumeX, Sparkles } from 'lucide-react';
 import { useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   FEATURED_RELAX_TRACK_ID,
   SOUND_TRACKS,
@@ -18,6 +19,7 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   contextLabel,
   onOpenRelaxLounge,
 }) => {
+  const { isEn, bi } = useLanguage();
   const {
     activeSoundTrack,
     customTrackTitle,
@@ -33,7 +35,8 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   const displayTrackTitle =
     selectedTrackId === 'custom_file' && customTrackTitle
       ? customTrackTitle
-      : activeMeta?.title || 'Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)';
+      : (isEn ? activeMeta?.titleEn : activeMeta?.title) ||
+        bi('Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)', 'PE SmartPlan Signature Chill (Focus Mix)');
 
   const handleTogglePlay = () => {
     if (isPlaying) {
@@ -49,27 +52,35 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
 
   if (variant === 'intro') {
     return (
-      <section className="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-sky-50 border border-emerald-200/90 rounded-2xl px-4 py-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
+      <section className="bg-white border border-slate-200/90 rounded-2xl px-4 py-3.5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={handleTogglePlay}
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-xs transition cursor-pointer ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs transition cursor-pointer ${
               isPlaying
                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'bg-white hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-300'
+                : 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200'
             }`}
-            title={isPlaying ? 'Tạm dừng nhạc thư giãn' : 'Phát nhạc mẫu thư giãn PE SmartPlan'}
-            aria-label={isPlaying ? 'Tạm dừng nhạc thư giãn' : 'Phát nhạc mẫu thư giãn PE SmartPlan'}
+            title={
+              isPlaying
+                ? bi('Tạm dừng nhạc thư giãn', 'Pause focus music')
+                : bi('Phát nhạc mẫu thư giãn PE SmartPlan', 'Play PE SmartPlan focus music')
+            }
+            aria-label={
+              isPlaying
+                ? bi('Tạm dừng nhạc thư giãn', 'Pause focus music')
+                : bi('Phát nhạc mẫu thư giãn PE SmartPlan', 'Play PE SmartPlan focus music')
+            }
           >
-            {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
           </button>
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-800 uppercase tracking-wide">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
                 <Music2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Góc Giải Trí &amp; Nhạc Thư Giãn Giáo Viên</span>
+                <span>{bi('Góc Giải Trí & Nhạc Thư Giãn Giáo Viên', 'Educator Focus Music & Relax Lounge')}</span>
               </span>
               {isPlaying && (
                 <span className="inline-flex items-end gap-0.5 h-3">
@@ -88,9 +99,12 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             <p className="text-xs sm:text-sm font-bold text-slate-900 truncate mt-0.5">
               {displayTrackTitle}
             </p>
-            <p className="text-[11px] text-slate-600">
+            <p className="text-[11px] text-slate-500">
               {contextLabel ||
-                'Bật nhẹ giai điệu thư giãn khi khám phá tính năng hoặc chuyển sang soạn giáo án ở Tab 5 & Tab 6.'}
+                bi(
+                  'Bật nhẹ giai điệu thư giãn khi khám phá tính năng hoặc chuyển sang soạn giáo án ở Tab 5 & Tab 6.',
+                  'Play gentle focus music while exploring tools or planning lessons in Tab 5 & Tab 6.'
+                )}
             </p>
           </div>
         </div>
@@ -99,23 +113,23 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
           <select
             value={selectedTrackId === 'custom_file' ? FEATURED_RELAX_TRACK_ID : selectedTrackId}
             onChange={(e) => handleSelectTrack(e.target.value as SoundTrackId)}
-            aria-label="Chọn bản nhạc thư giãn"
-            className="bg-white border border-emerald-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 max-w-[230px] focus:outline-none focus:border-emerald-500 cursor-pointer"
+            aria-label={bi('Chọn bản nhạc thư giãn', 'Select focus track')}
+            className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 max-w-[230px] focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
             {SOUND_TRACKS.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.title}
+                {isEn ? t.titleEn : t.title}
               </option>
             ))}
           </select>
 
-          <div className="flex items-center gap-1.5 bg-white border border-emerald-200 rounded-xl px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
             <button
               type="button"
               onClick={() => setSoundVolume(soundVolume > 0 ? 0 : 0.4)}
-              className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
-              title={soundVolume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
-              aria-label={soundVolume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
+              className="text-slate-600 hover:text-slate-900 cursor-pointer"
+              title={soundVolume === 0 ? bi('Bật âm lượng', 'Unmute') : bi('Tắt tiếng', 'Mute')}
+              aria-label={soundVolume === 0 ? bi('Bật âm lượng', 'Unmute') : bi('Tắt tiếng', 'Mute')}
             >
               {soundVolume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -125,7 +139,7 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
               max={100}
               value={Math.round(soundVolume * 100)}
               onChange={(e) => setSoundVolume(Number(e.target.value) / 100)}
-              aria-label="Âm lượng nhạc thư giãn"
+              aria-label={bi('Âm lượng nhạc thư giãn', 'Music volume')}
               className="w-20 accent-emerald-600 cursor-pointer"
             />
           </div>
@@ -134,10 +148,10 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             <button
               type="button"
               onClick={() => onOpenRelaxLounge('audio')}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Góc Thư Giãn</span>
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{bi('Góc Thư Giãn', 'Relax Lounge')}</span>
             </button>
           )}
         </div>
@@ -146,20 +160,24 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   }
 
   return (
-    <div className="bg-gradient-to-r from-emerald-50/90 via-white to-sky-50/80 px-3.5 py-2 rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-2 no-print">
+    <div className="bg-white/95 px-3.5 py-2 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-2 no-print">
       <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           onClick={handleTogglePlay}
-          className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+          className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
             isPlaying
               ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-              : 'bg-white hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-300'
+              : 'bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200'
           }`}
-          title={isPlaying ? 'Tạm dừng nhạc nền thư giãn' : 'Phát nhạc mẫu thư giãn khi soạn bài'}
+          title={
+            isPlaying
+              ? bi('Tạm dừng nhạc nền thư giãn', 'Pause background focus music')
+              : bi('Phát nhạc mẫu thư giãn khi soạn bài', 'Play background focus music while planning')
+          }
         >
           {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-          <span>{isPlaying ? 'Đang phát nhạc' : 'Nghe nhạc thư giãn'}</span>
+          <span>{isPlaying ? bi('Đang phát nhạc', 'Playing') : bi('Nghe nhạc thư giãn', 'Focus Music')}</span>
         </button>
 
         <div className="min-w-0 flex items-center gap-2">
@@ -193,23 +211,23 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
         <select
           value={selectedTrackId === 'custom_file' ? FEATURED_RELAX_TRACK_ID : selectedTrackId}
           onChange={(e) => handleSelectTrack(e.target.value as SoundTrackId)}
-          aria-label="Chọn bản nhạc thư giãn khi soạn bài"
-          className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-700 max-w-[180px] focus:outline-none focus:border-emerald-500 cursor-pointer"
+          aria-label={bi('Chọn bản nhạc thư giãn khi soạn bài', 'Select focus track')}
+          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-700 max-w-[180px] focus:outline-none focus:border-emerald-500 cursor-pointer"
         >
           {SOUND_TRACKS.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.title}
+              {isEn ? t.titleEn : t.title}
             </option>
           ))}
         </select>
 
-        <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+        <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
           <button
             type="button"
             onClick={() => setSoundVolume(soundVolume > 0 ? 0 : 0.4)}
-            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
-            title={soundVolume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
-            aria-label={soundVolume === 0 ? 'Bật âm lượng' : 'Tắt tiếng'}
+            className="text-slate-600 hover:text-slate-900 cursor-pointer"
+            title={soundVolume === 0 ? bi('Bật âm lượng', 'Unmute') : bi('Tắt tiếng', 'Mute')}
+            aria-label={soundVolume === 0 ? bi('Bật âm lượng', 'Unmute') : bi('Tắt tiếng', 'Mute')}
           >
             {soundVolume === 0 ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
@@ -219,7 +237,7 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             max={100}
             value={Math.round(soundVolume * 100)}
             onChange={(e) => setSoundVolume(Number(e.target.value) / 100)}
-            aria-label="Điều chỉnh âm lượng nhạc thư giãn"
+            aria-label={bi('Điều chỉnh âm lượng nhạc thư giãn', 'Adjust focus music volume')}
             className="w-16 accent-emerald-600 cursor-pointer"
           />
         </div>
@@ -228,11 +246,14 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenRelaxLounge('audio')}
-            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
-            title="Mở Góc Thư Giãn đầy đủ (thở sâu, giãn cơ 60s, mở nhạc riêng từ máy)"
+            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            title={bi(
+              'Mở Góc Thư Giãn đầy đủ (thở sâu, giãn cơ 60s, mở nhạc riêng từ máy)',
+              'Open full Relax Lounge (breathing breaks, 60s stretches, custom audio)'
+            )}
           >
-            <Music2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Góc Thư Giãn</span>
+            <Music2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="hidden md:inline">{bi('Góc Thư Giãn', 'Relax Lounge')}</span>
           </button>
         )}
       </div>

@@ -37,7 +37,8 @@ import {
   GraduationCap,
   Award,
   Zap,
-  Megaphone
+  Megaphone,
+  Globe
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
@@ -45,7 +46,9 @@ import { getShortPaidPlanBadge } from '../utils/subscriptionPlans';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { getWorkspaceNavTabs } from '../data/navTabs';
+import { SeaCountryCurriculum } from '../data/seaPeCurricula';
 
 interface HeaderProps {
   activeTab: string;
@@ -82,6 +85,8 @@ interface HeaderProps {
   pendingMarketingApprovalCount?: number;
   isTurboMode?: boolean;
   showToast?: (msg: string) => void;
+  activeSeaCountry?: SeaCountryCurriculum | null;
+  onOpenCountrySelector?: () => void;
 }
 
 const SEASON_ICON_MAP: Record<SeasonThemeId, React.ComponentType<{ className?: string }>> = {
@@ -89,6 +94,13 @@ const SEASON_ICON_MAP: Record<SeasonThemeId, React.ComponentType<{ className?: s
   ha: Sun,
   thu: Leaf,
   dong: Snowflake,
+};
+
+const SEASON_EN_LABELS: Record<SeasonThemeId, { short: string; full: string }> = {
+  xuan: { short: 'Spring', full: 'Botanical Emerald' },
+  ha: { short: 'Summer', full: 'Athletic Cobalt' },
+  thu: { short: 'Autumn', full: 'Warm Maple' },
+  dong: { short: 'Winter', full: 'Nordic Indigo' },
 };
 
 export const Header: React.FC<HeaderProps> = React.memo(({
@@ -110,7 +122,6 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   authUser,
   isGuest = false,
   onOpenAuth,
-  activeLayoutBlueprintName = null,
   onOpenRelaxLounge,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
@@ -126,10 +137,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   pendingMarketingApprovalCount = 0,
   isTurboMode = false,
   showToast,
+  activeSeaCountry = null,
+  onOpenCountrySelector,
 }) => {
   const { season, seasonMeta, setSeason, uiScale, toggleUiScale, activeSoundTrack } =
     useSeasonTheme();
   const { appConfig } = useAppConfig();
+  const { lang, isEn, setLang, bi } = useLanguage();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [isAppearanceMenuOpen, setIsAppearanceMenuOpen] = useState(false);
@@ -165,27 +179,52 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     };
   }, [isToolsMenuOpen, isAppearanceMenuOpen]);
 
-  const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount), [imageCount]);
+  const navTabs = useMemo(() => getWorkspaceNavTabs(imageCount, lang), [imageCount, lang]);
 
-  const mobileBottomTabs = [
-    { id: 'tab-generator', label: 'Sinh GA', icon: Wand2 },
-    { id: 'tab-export', label: 'Xem & In', icon: Printer },
-    { id: 'tab-template-lab', label: 'Thử mẫu', icon: FlaskConical },
-    { id: 'tab-img-library', label: 'Ảnh SGK', icon: Images },
-  ];
+  const mobileBottomTabs = useMemo(
+    () => [
+      { id: 'tab-generator', label: bi('Sinh GA', 'Generate'), icon: Wand2 },
+      { id: 'tab-export', label: bi('Xem & In', 'Export'), icon: Printer },
+      { id: 'tab-template-lab', label: bi('Thử mẫu', 'Layouts'), icon: FlaskConical },
+      { id: 'tab-img-library', label: bi('Ảnh SGK', 'Visuals'), icon: Images },
+    ],
+    [bi]
+  );
+
+  const handleSelectLanguage = (nextLang: 'vi' | 'en') => {
+    if (nextLang === lang) return;
+    setLang(nextLang);
+    showToast?.(
+      nextLang === 'en'
+        ? 'Switched interface to English for international PE educators!'
+        : 'Đã chuyển giao diện sang Tiếng Việt!'
+    );
+  };
 
   const handleSelectSeason = (next: SeasonThemeId) => {
     setSeason(next);
     const meta = SEASON_THEMES.find((t) => t.id === next);
     if (meta && showToast) {
-      showToast(`Đã chuyển giao diện sang chủ đề ${meta.name} (${meta.shortLabel})!`);
+      showToast(
+        isEn
+          ? `Theme switched to ${SEASON_EN_LABELS[next].short} (${SEASON_EN_LABELS[next].full}).`
+          : `Đã chuyển giao diện sang chủ đề ${meta.name} (${meta.shortLabel})!`
+      );
     }
   };
 
   const handleToggleScale = () => {
     const next = toggleUiScale();
     if (showToast) {
-      showToast(next === 'large' ? 'Đã bật chế độ Cỡ chữ To rõ trên toàn bộ giao diện.' : 'Đã chuyển về Cỡ chữ Chuẩn.');
+      showToast(
+        isEn
+          ? next === 'large'
+            ? 'Large display text enabled across the workspace.'
+            : 'Switched back to Standard text scale.'
+          : next === 'large'
+            ? 'Đã bật chế độ Cỡ chữ To rõ trên toàn bộ giao diện.'
+            : 'Đã chuyển về Cỡ chữ Chuẩn.'
+      );
     }
   };
 
@@ -210,18 +249,17 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
   const getCompactAccountBadge = (u: AuthUser): string => {
     if (u.planTier === 'admin_lifetime') return 'Admin';
-    if (u.hasFullAccess === false) return 'Gia hạn';
-    if (u.planTier === 'paid') return `${getShortPaidPlanBadge(u.paidPlanId)} · ${u.daysRemaining ?? 7}n`;
-    if ((u.weekDownloadQuota || 0) > 0) return `${u.weekDownloadQuota} tuần`;
-    return `Miễn phí · ${u.daysRemaining ?? 120}n`;
+    if (u.hasFullAccess === false) return bi('Gia hạn', 'Renew');
+    if (u.planTier === 'paid') return `${getShortPaidPlanBadge(u.paidPlanId)} · ${u.daysRemaining ?? 7}${bi('n', 'd')}`;
+    if ((u.weekDownloadQuota || 0) > 0) return `${u.weekDownloadQuota} ${bi('tuần', 'wks')}`;
+    return `${bi('Miễn phí', 'Free')} · ${u.daysRemaining ?? 120}${bi('n', 'd')}`;
   };
 
   const ActiveSeasonIcon = SEASON_ICON_MAP[season];
-
   const isAdminAccount = authUser?.planTier === 'admin_lifetime' || authUser?.role === 'admin';
 
   const utilityTools = [
-    isAdminAccount && onOpenAdminMarketing
+    !isEn && isAdminAccount && onOpenAdminMarketing
       ? {
           id: 'admin-marketing-hub',
           label: 'Truyền thông Facebook (Admin)',
@@ -232,24 +270,20 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           icon: Megaphone,
           onClick: onOpenAdminMarketing,
           locked: false,
-          badge: pendingMarketingApprovalCount > 0 ? `${pendingMarketingApprovalCount} chờ duyệt` : undefined,
-        }
-      : null,
-    onOpenPerformanceBooster
-      ? {
-          id: 'performance-booster',
-          label: isTurboMode ? 'Dọn Dẹp & Tăng Tốc (Siêu mượt)' : 'Dọn Dẹp & Tăng Tốc',
-          desc: 'Giải phóng RAM, dọn bộ nhớ tạm & bật Siêu mượt cho PC/điện thoại',
-          icon: Zap,
-          onClick: onOpenPerformanceBooster,
-          locked: false,
+          badge:
+            pendingMarketingApprovalCount > 0
+              ? `${pendingMarketingApprovalCount} chờ duyệt`
+              : undefined,
         }
       : null,
     onOpenHocLieuGdtc
       ? {
           id: 'hoc-lieu-gdtc',
-          label: 'Học Liệu GDTC',
-          desc: 'Bóc tách tranh động tác, tách nền & chuẩn in 300 DPI',
+          label: bi('Học Liệu GDTC & Video AI', 'PE Media & AI Studio'),
+          desc: bi(
+            'Bóc tách tranh động tác, video thị phạm Thầy/Cô/Cả lớp & chuẩn in 300 DPI',
+            'Movement posters, AI demo videos (Teacher/Class) & 300 DPI print assets'
+          ),
           icon: BookOpen,
           onClick: onOpenHocLieuGdtc,
           locked: false,
@@ -258,8 +292,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     onOpenRainyTeacherDemo
       ? {
           id: 'rainy-teacher-demo',
-          label: 'GV Ảo 5 Khối (Lớp 1–5)',
-          desc: 'Video GV ảo bài thể dục 5 khối lớp & thị phạm Vươn thở chiếu TV lớp',
+          label: bi('GV Ảo 5 Khối (Lớp 1–5)', 'Virtual PE Coach (Grades 1–5)'),
+          desc: bi(
+            'Video GV ảo bài thể dục 5 khối lớp & thị phạm chiếu TV lớp học ngày mưa',
+            'Classroom TV exercise videos & indoor rainy-day PE demonstrations'
+          ),
           icon: CloudRain,
           onClick: onOpenRainyTeacherDemo,
           locked: false,
@@ -268,64 +305,69 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     onOpenWeeklyLibrary
       ? {
           id: 'weekly-library',
-          label: `Thư Viện Giáo Án (${savedWeeksCount} tuần)`,
-          desc: 'Quản lý, mở lại & tải trực tiếp không cần tạo lại',
+          label: bi(`Thư Viện Giáo Án (${savedWeeksCount} tuần)`, `Lesson Library (${savedWeeksCount} wks)`),
+          desc: bi(
+            'Quản lý, mở lại & tải trực tiếp không cần tạo lại',
+            'Manage, reopen & export saved weekly lesson plans instantly'
+          ),
           icon: FolderArchive,
           onClick: onOpenWeeklyLibrary,
-          locked: false,
-        }
-      : null,
-    onOpenOerPlatformSearch
-      ? {
-          id: 'oer-platform-search',
-          label: 'Tìm Nơi Up Giáo Án Mở',
-          desc: 'Tìm hệ thống học liệu miễn phí / chỉ cần đăng nhập',
-          icon: Compass,
-          onClick: onOpenOerPlatformSearch,
-          locked: false,
-        }
-      : null,
-    onOpenPpctManager
-      ? {
-          id: 'ppct',
-          label: 'PPCT 5 Khối (1–5)',
-          desc: 'Tra cứu & rà soát tiến độ 35 tuần',
-          icon: BookOpen,
-          onClick: onOpenPpctManager,
           locked: false,
         }
       : null,
     onOpenFormationLibrary
       ? {
           id: 'formation-lib',
-          label: 'Kho Sơ Đồ Đội Hình',
-          desc: '32+ sơ đồ thể dục chuẩn tiểu học',
+          label: bi('Kho Sơ Đồ Đội Hình', 'Formation Diagram Library'),
+          desc: bi(
+            '32+ sơ đồ thể dục chuẩn tiểu học',
+            'Ready-to-use PE drill & class formation diagrams'
+          ),
           icon: Users,
           onClick: onOpenFormationLibrary,
-          locked: isGuest,
+          locked: !isEn && isGuest,
         }
       : null,
     onOpenFormationStudio
       ? {
           id: 'formation-studio',
-          label: 'Studio Vẽ Sơ Đồ Pro',
-          desc: 'Tự thiết kế đội hình tập luyện',
+          label: bi('Studio Vẽ Sơ Đồ Pro', 'Tactical Formation Studio'),
+          desc: bi(
+            'Tự thiết kế đội hình tập luyện & sơ đồ trò chơi',
+            'Design custom PE drills, court layouts & movement arrows'
+          ),
           icon: Palette,
           onClick: onOpenFormationStudio,
-          locked: isGuest,
+          locked: !isEn && isGuest,
+        }
+      : null,
+    onOpenPpctManager
+      ? {
+          id: 'ppct',
+          label: bi('PPCT 5 Khối (1–5)', '35-Week Curriculum Map'),
+          desc: bi(
+            'Tra cứu & rà soát tiến độ 35 tuần',
+            'Browse & track all 35 weeks across Grades 1–5'
+          ),
+          icon: BookOpen,
+          onClick: onOpenPpctManager,
+          locked: false,
         }
       : null,
     onOpenImport
       ? {
           id: 'import-file',
-          label: 'Nạp File Giáo Án',
-          desc: 'Đọc file Word (.docx), PDF, HTML',
+          label: bi('Nạp File Giáo Án', 'Import Lesson File'),
+          desc: bi(
+            'Đọc file Word (.docx), PDF, HTML',
+            'Import existing Word (.docx), TXT or JSON lesson plans'
+          ),
           icon: FileUp,
           onClick: onOpenImport,
-          locked: isGuest,
+          locked: !isEn && isGuest,
         }
       : null,
-    onOpenGoogleDrive
+    !isEn && onOpenGoogleDrive
       ? {
           id: 'google-drive',
           label: 'Google Docs / Drive',
@@ -335,11 +377,42 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           locked: isGuest,
         }
       : null,
+    onOpenOerPlatformSearch
+      ? {
+          id: 'oer-platform-search',
+          label: bi('Tìm Nơi Up Giáo Án Mở', 'Open PE Resource Finder'),
+          desc: bi(
+            'Tìm hệ thống học liệu miễn phí / chỉ cần đăng nhập',
+            'Discover open educational repositories for sharing PE plans'
+          ),
+          icon: Compass,
+          onClick: onOpenOerPlatformSearch,
+          locked: false,
+        }
+      : null,
+    onOpenPerformanceBooster
+      ? {
+          id: 'performance-booster',
+          label: isTurboMode
+            ? bi('Dọn Dẹp & Tăng Tốc (Siêu mượt)', 'Performance Booster (Turbo On)')
+            : bi('Dọn Dẹp & Tăng Tốc', 'Performance Booster'),
+          desc: bi(
+            'Giải phóng RAM, dọn bộ nhớ tạm & bật Siêu mượt cho PC/điện thoại',
+            'Clear local cache & enable smooth Turbo mode on any device'
+          ),
+          icon: Zap,
+          onClick: onOpenPerformanceBooster,
+          locked: false,
+        }
+      : null,
     onOpenBackupRestore
       ? {
           id: 'backup-restore',
-          label: 'Sao Lưu & Khôi Phục',
-          desc: 'Chuyển dữ liệu an toàn giữa các máy',
+          label: bi('Sao Lưu & Khôi Phục', 'Backup & Restore'),
+          desc: bi(
+            'Chuyển dữ liệu an toàn giữa các máy',
+            'Export & transfer your full workspace safely between devices'
+          ),
           icon: Database,
           onClick: onOpenBackupRestore,
           locked: false,
@@ -355,20 +428,22 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     badge?: string;
   }>;
 
+  const activeSeasonLabel = isEn ? SEASON_EN_LABELS[season].short : seasonMeta.shortLabel;
+
   return (
     <>
-      <header className="season-header-glass border-b sticky top-0 z-30 shadow-xs no-print">
-        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-4 lg:px-6">
-          {/* Mobile Top Bar (< md): Clean, 0-overflow layout even on 320px–360px phones */}
+      <header className="season-header-glass border-b border-slate-200/85 sticky top-0 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.04)] no-print">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
+          {/* Mobile Top Bar (< md): Clean, spacious, zero-overflow with instant VI/EN switch */}
           <div className="flex md:hidden justify-between items-center h-[56px] gap-1.5 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
               {onOpenMobileSidebar && (
                 <button
                   type="button"
                   onClick={onOpenMobileSidebar}
-                  className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--season-border)] bg-white active:bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"
-                  title="Mở menu danh mục phân hệ (9 tab)"
-                  aria-label="Mở menu danh mục phân hệ"
+                  className="min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 bg-white active:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0"
+                  title={bi('Mở menu danh mục phân hệ', 'Open navigation menu')}
+                  aria-label={bi('Mở menu danh mục phân hệ', 'Open navigation menu')}
                 >
                   <Menu className="w-5 h-5" />
                 </button>
@@ -378,95 +453,95 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 onClick={() => setActiveTab('tab-generator')}
                 className="flex items-center gap-2 min-w-0 flex-1 text-left"
               >
-                <div className="w-9 h-9 rounded-xl overflow-hidden bg-white shadow-2xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg overflow-hidden bg-white ring-1 ring-slate-200 flex items-center justify-center shrink-0">
                   <img
                     src="/icon.svg"
-                    alt="Logo PE SmartPlan 2.0"
+                    alt="PE SmartPlan 2.0"
                     className="w-full h-full object-contain"
                   />
                 </div>
                 <div className="min-w-0 flex-1">
                   <h1 className="font-extrabold text-[14px] text-slate-900 tracking-tight leading-tight whitespace-nowrap truncate">
-                    PE SmartPlan 2.0
+                    PE SmartPlan <span className="text-blue-600">2.0</span>
                   </h1>
-                  <p className="text-[11px] text-slate-600 font-medium whitespace-nowrap truncate">
+                  <p className="text-[10.5px] text-slate-500 font-medium whitespace-nowrap truncate">
                     {educationLevel === 'thpt'
-                      ? 'THPT · CV 5512'
+                      ? bi('THPT · CV 5512', 'High School · Gr 10–12')
                       : educationLevel === 'thcs'
-                        ? 'THCS · CV 5512'
-                        : `GDPT 2018 · Tuần ${currentWeek}`}
+                        ? bi('THCS · CV 5512', 'Middle School · Gr 6–9')
+                        : bi(`GDPT 2018 · Tuần ${currentWeek}`, `Primary PE · Week ${currentWeek}`)}
                   </p>
                 </div>
               </button>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {/* Compact Mobile Language Switch */}
+              <button
+                type="button"
+                onClick={() => handleSelectLanguage(isEn ? 'vi' : 'en')}
+                className="min-h-[36px] px-2 rounded-lg border border-slate-200 bg-slate-50 active:bg-slate-100 text-slate-800 font-extrabold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0"
+                title={bi('Switch to English', 'Chuyển sang Tiếng Việt')}
+                aria-label={bi('Switch to English', 'Chuyển sang Tiếng Việt')}
+              >
+                <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>{isEn ? 'EN' : 'VI'}</span>
+              </button>
+
               {onSelectCurrentWeek && (
                 <button
                   type="button"
                   onClick={onSelectCurrentWeek}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-blue-600 active:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
-                  title={`Xem Kế hoạch bài dạy Tuần ${currentWeek}`}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-blue-600 active:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-2xs"
+                  title={bi(`Xem Kế hoạch bài dạy Tuần ${currentWeek}`, `Open Week ${currentWeek} Lesson Plan`)}
                 >
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tabular-nums">T.{currentWeek}</span>
-                </button>
-              )}
-
-              {onOpenPerformanceBooster && (
-                <button
-                  type="button"
-                  onClick={onOpenPerformanceBooster}
-                  className={`min-h-[40px] min-w-[40px] rounded-xl border font-extrabold text-xs flex items-center justify-center shrink-0 active:scale-95 ${
-                    isTurboMode
-                      ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                      : 'bg-amber-50 border-amber-300 text-amber-800 active:bg-amber-100'
-                  }`}
-                  title={
-                    isTurboMode
-                      ? 'Đang bật Chế độ Siêu mượt — Bấm để dọn dẹp bộ nhớ & tăng tốc'
-                      : 'Dọn dẹp bộ nhớ tạm & Tăng tốc ứng dụng trên điện thoại'
-                  }
-                  aria-label="Dọn dẹp và tăng tốc ứng dụng"
-                >
-                  <Zap className="w-4 h-4 shrink-0" />
+                  <span className="tabular-nums">{isEn ? `W${currentWeek}` : `T.${currentWeek}`}</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
-                className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--season-border)] bg-white active:bg-slate-100 text-slate-800 flex items-center justify-center shrink-0"
-                aria-label="Mở menu công cụ, giao diện và tài khoản"
-                title="Mở tất cả công cụ, giao diện 4 mùa & tài khoản"
+                className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 bg-white active:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0"
+                aria-label={bi('Mở menu công cụ, giao diện và tài khoản', 'Open tools, appearance and account')}
+                title={bi('Mở tất cả công cụ, giao diện & tài khoản', 'Open tools, themes & account')}
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Desktop & Tablet Top Bar (>= md): Balanced 3-zone bar guaranteed to fit 768px–1440px+ without clipping */}
-          <div className="hidden md:flex justify-between h-[64px] items-center gap-2 lg:gap-3 min-w-0">
-            {/* Zone 1: Left Sidebar Toggle + Crisp Brand Wordmark */}
-            <div className="flex items-center gap-2 min-w-0 shrink">
+          {/* Desktop & Tablet Top Bar (>= md): Refined Executive SaaS Bar */}
+          <div className="hidden md:flex justify-between h-[60px] items-center gap-4 min-w-0">
+            {/* Zone 1: Clean Sidebar Toggle + Crisp Brand Lockup */}
+            <div className="flex items-center gap-2.5 min-w-0 shrink">
               {onToggleLeftSidebar && (
                 <button
                   type="button"
                   onClick={onToggleLeftSidebar}
-                  title={isLeftSidebarOpen ? 'Ẩn menu dọc bên trái' : 'Hiện menu dọc bên trái (9 phân hệ)'}
-                  aria-label={isLeftSidebarOpen ? 'Ẩn menu dọc bên trái' : 'Hiện menu dọc bên trái'}
-                  aria-expanded={isLeftSidebarOpen}
-                  className={`min-h-[38px] px-2.5 rounded-xl border flex items-center gap-1 text-xs font-bold transition cursor-pointer shrink-0 ${
+                  title={
                     isLeftSidebarOpen
-                      ? 'bg-[var(--season-surface-soft)] border-[var(--season-border-strong)] text-blue-800 hover:bg-blue-100/70'
-                      : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700 shadow-xs'
+                      ? bi('Ẩn menu dọc bên trái', 'Hide sidebar navigation')
+                      : bi('Hiện menu dọc bên trái (9 phân hệ)', 'Open sidebar navigation (9 workspaces)')
+                  }
+                  aria-label={
+                    isLeftSidebarOpen
+                      ? bi('Ẩn menu dọc bên trái', 'Hide sidebar')
+                      : bi('Hiện menu dọc bên trái', 'Open sidebar')
+                  }
+                  aria-expanded={isLeftSidebarOpen}
+                  className={`h-9 px-2.5 rounded-lg border flex items-center gap-1 text-xs font-bold transition cursor-pointer shrink-0 ${
+                    isLeftSidebarOpen
+                      ? 'bg-slate-100 border-slate-300 text-slate-900'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300'
                   }`}
                 >
                   <Menu className="w-4 h-4 shrink-0" />
                   {isLeftSidebarOpen ? (
-                    <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                    <ChevronLeft className="w-3.5 h-3.5 shrink-0 text-slate-500" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
                   )}
                 </button>
               )}
@@ -476,34 +551,87 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 onClick={() => setActiveTab('tab-generator')}
                 className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
               >
-                <div className="w-10 h-10 rounded-xl overflow-hidden bg-white shadow-2xs ring-1 ring-blue-200/80 flex items-center justify-center shrink-0 group-hover:scale-[1.04] transition-transform">
+                <div className="w-9 h-9 rounded-lg overflow-hidden bg-white shadow-2xs ring-1 ring-slate-200/90 flex items-center justify-center shrink-0 group-hover:ring-blue-400 transition">
                   <img
                     src="/icon.svg"
-                    alt="Logo PE SmartPlan 2.0"
+                    alt="PE SmartPlan 2.0"
                     className="w-full h-full object-contain"
                   />
                 </div>
                 <div className="min-w-0">
-                  <h1 className="font-extrabold text-[15px] lg:text-base text-slate-900 tracking-tight leading-none whitespace-nowrap truncate">
+                  <h1 className="font-extrabold text-[15px] text-slate-900 tracking-tight leading-none whitespace-nowrap truncate">
                     {appConfig.appName}{' '}
                     {appConfig.appVersionBadge && (
                       <span className="text-blue-600">{appConfig.appVersionBadge}</span>
                     )}
                   </h1>
-                  <p className="hidden 2xl:block text-[11px] text-slate-600 font-medium mt-1 whitespace-nowrap truncate max-w-[210px]">
+                  <p className="hidden xl:block text-[11px] text-slate-500 font-medium mt-1 whitespace-nowrap truncate max-w-[230px]">
                     {educationLevel === 'thpt'
-                      ? 'THPT (10–12) · Chuẩn CV 5512'
+                      ? bi('THPT (10–12) · Chuẩn CV 5512', 'High School PE (Gr 10–12)')
                       : educationLevel === 'thcs'
-                        ? 'THCS (6–9) · Chuẩn CV 5512'
-                        : appConfig.appSubtitle}
+                        ? bi('THCS (6–9) · Chuẩn CV 5512', 'Middle School PE (Gr 6–9)')
+                        : bi(appConfig.appSubtitle, 'Physical Education Lesson Studio')}
                   </p>
                 </div>
               </button>
             </div>
 
-            {/* Zone 2 & 3: Compact Appearance Popover + Key Actions + Tools + Account + Settings */}
+            {/* Zone 2 & 3: Harmonized Neutral Controls + Single Primary Action + Account */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Compact 4-Season Theme, Font Size & Relax Lounge Popover (never expands horizontally into neighbors) */}
+              {/* Crisp Bilingual Segmented Control (VI | EN) */}
+              <div
+                role="group"
+                aria-label="Language switcher"
+                className="h-9 p-0.5 rounded-lg bg-slate-100 border border-slate-200/90 inline-flex items-center gap-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage('vi')}
+                  aria-pressed={!isEn}
+                  className={`h-full px-2 rounded-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
+                    !isEn
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Tiếng Việt"
+                >
+                  VI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage('en')}
+                  aria-pressed={isEn}
+                  className={`h-full px-2 rounded-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
+                    isEn
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="English (International PE Mode)"
+                >
+                  <Globe className="w-3 h-3 shrink-0" />
+                  <span>EN</span>
+                </button>
+              </div>
+
+              {/* Compact Country Curriculum Switcher (English Mode Only) */}
+              {isEn && activeSeaCountry && onOpenCountrySelector && (
+                <button
+                  type="button"
+                  onClick={onOpenCountrySelector}
+                  title={`Active National Curriculum: ${activeSeaCountry.curriculumName} — Click to switch country`}
+                  className="h-9 px-2.5 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100/80 text-blue-900 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+                >
+                  <span className="text-sm leading-none" aria-hidden="true">
+                    {activeSeaCountry.flag}
+                  </span>
+                  <span className="max-w-[92px] truncate hidden sm:inline">
+                    {activeSeaCountry.shortName}
+                  </span>
+                  <ChevronDown className="w-3 h-3 text-blue-600 shrink-0" />
+                </button>
+              )}
+
+              {/* Compact Theme, Text Scale & Relax Lounge Popover */}
               <div className="relative" ref={appearanceMenuRef}>
                 <button
                   type="button"
@@ -512,37 +640,37 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     setIsAppearanceMenuOpen((v) => !v);
                   }}
                   aria-expanded={isAppearanceMenuOpen}
-                  title={`Giao diện ${seasonMeta.name}, Cỡ chữ & Thư giãn`}
-                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[var(--season-border)] bg-[var(--season-surface-soft)] hover:bg-white text-slate-800 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  title={bi(`Giao diện ${seasonMeta.name}, Cỡ chữ & Thư giãn`, `Theme (${activeSeasonLabel}), Text Scale & Focus Lounge`)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span
-                    className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0 text-white"
+                    className="w-4 h-4 rounded flex items-center justify-center shrink-0 text-white"
                     style={{ backgroundColor: seasonMeta.swatchPrimary }}
                   >
-                    <ActiveSeasonIcon className="w-3.5 h-3.5" />
+                    <ActiveSeasonIcon className="w-3 h-3" />
                   </span>
-                  <span className="hidden lg:inline">{seasonMeta.shortLabel}</span>
+                  <span className="hidden lg:inline">{activeSeasonLabel}</span>
                   {activeSoundTrack && (
-                    <Music2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <Music2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   )}
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
                       isAppearanceMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
 
                 {isAppearanceMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-2xl border border-[var(--season-border-strong)] shadow-xl p-3.5 z-50 space-y-3">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--season-border)]">
+                  <div className="absolute right-0 mt-2 w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                       <span className="text-xs font-extrabold text-slate-900">
-                        Chủ Đề 4 Mùa &amp; Trải Nghiệm
+                        {bi('Giao Diện 4 Mùa & Trải Nghiệm', 'Themes & Display Experience')}
                       </span>
                       <button
                         type="button"
                         onClick={() => setIsAppearanceMenuOpen(false)}
-                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                        aria-label="Đóng menu giao diện"
+                        className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                        aria-label={bi('Đóng menu giao diện', 'Close theme menu')}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -550,7 +678,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
                     <div
                       role="group"
-                      aria-label="Chọn giao diện 4 mùa Xuân Hạ Thu Đông"
+                      aria-label={bi('Chọn giao diện 4 mùa', 'Select seasonal palette')}
                       className="grid grid-cols-2 gap-2"
                     >
                       {SEASON_THEMES.map((item) => {
@@ -567,48 +695,54 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                                 ? { backgroundColor: item.swatchPrimary, color: '#ffffff' }
                                 : undefined
                             }
-                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer border ${
+                            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer border ${
                               isActive
-                                ? 'border-transparent shadow-sm'
+                                ? 'border-transparent shadow-xs'
                                 : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white hover:text-slate-950'
                             }`}
                           >
                             <SeasonIcon
                               className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`}
                             />
-                            <span className="truncate">{item.shortLabel}</span>
+                            <span className="truncate">
+                              {isEn ? SEASON_EN_LABELS[item.id].short : item.shortLabel}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2 border-t border-[var(--season-border)]">
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                       <button
                         type="button"
                         onClick={handleToggleScale}
                         aria-pressed={uiScale === 'large'}
-                        className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                        className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                           uiScale === 'large'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-white text-slate-700 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)]'
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         <Type className="w-3.5 h-3.5 shrink-0" />
-                        <span>{uiScale === 'large' ? 'Đang bật Chữ To' : 'Cỡ chữ Chuẩn'}</span>
+                        <span>
+                          {uiScale === 'large'
+                            ? bi('Chữ To', 'Large Text')
+                            : bi('Cỡ Chuẩn', 'Standard')}
+                        </span>
                       </button>
 
                       {onOpenRelaxLounge && (
                         <button
                           type="button"
                           onClick={() => runToolAndClose(() => onOpenRelaxLounge('audio'))}
-                          className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                             activeSoundTrack
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                              : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)] hover:text-blue-800'
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                           }`}
                         >
                           <Music2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Thư giãn</span>
+                          <span>{bi('Thư giãn', 'Focus Audio')}</span>
                         </button>
                       )}
                     </div>
@@ -616,85 +750,25 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 )}
               </div>
 
-              {onOpenHocLieuGdtc && (
-                <button
-                  type="button"
-                  onClick={onOpenHocLieuGdtc}
-                  className="hidden xl:inline-flex min-h-[38px] px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
-                  title="Mở Học Liệu GDTC: bóc tách tranh động tác, tách nền trong suốt & chuẩn in 300 DPI"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span className="hidden 2xl:inline">Học liệu GDTC</span>
-                  <span className="2xl:hidden">Học liệu</span>
-                </button>
-              )}
-
-              {onOpenRainyTeacherDemo && (
-                <button
-                  type="button"
-                  onClick={onOpenRainyTeacherDemo}
-                  className="hidden xl:inline-flex min-h-[38px] px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
-                  title="Mở GV Ảo 5 Khối (Video bài thể dục Lớp 1–5 chiếu TV lớp học)"
-                >
-                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden 2xl:inline">GV Ảo 5 Khối</span>
-                  <span className="2xl:hidden">GV Ảo</span>
-                </button>
-              )}
-
+              {/* Clean Neutral Weekly Library Button */}
               {onOpenWeeklyLibrary && (
                 <button
                   type="button"
                   onClick={onOpenWeeklyLibrary}
-                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                  title="Mở Thư viện Giáo án Tuần: xem lại, quản lý và tải trực tiếp"
+                  className="hidden lg:inline-flex h-9 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                  title={bi('Mở Thư viện Giáo án Tuần: xem lại, quản lý và tải trực tiếp', 'Open Saved Lesson Plans Library')}
                 >
-                  <FolderArchive className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span className="hidden 2xl:inline">Thư viện GA</span>
-                  <span className="hidden lg:inline 2xl:hidden">Thư viện</span>
+                  <FolderArchive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>{bi('Thư viện', 'Library')}</span>
                   {savedWeeksCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10.5px] font-extrabold leading-none">
-                      {savedWeeksCount}
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                      ({savedWeeksCount})
                     </span>
                   )}
                 </button>
               )}
 
-              {onSelectCurrentWeek && (
-                <button
-                  type="button"
-                  onClick={onSelectCurrentWeek}
-                  className="min-h-[38px] px-2.5 lg:px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                  title={`Nhấn để mở Kế hoạch bài dạy Tuần ${currentWeek} hiện hành`}
-                >
-                  <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span className="lg:hidden">T.{currentWeek}</span>
-                  <span className="hidden lg:inline">Tuần {currentWeek}</span>
-                </button>
-              )}
-
-              {onOpenPerformanceBooster && (
-                <button
-                  type="button"
-                  onClick={onOpenPerformanceBooster}
-                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                    isTurboMode
-                      ? 'bg-emerald-600 border-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-                      : 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-amber-900 shadow-2xs'
-                  }`}
-                  title={
-                    isTurboMode
-                      ? 'Đang bật Siêu mượt (Turbo) — Bấm để dọn bộ nhớ tạm & tối ưu tốc độ'
-                      : 'Dọn dẹp bộ nhớ tạm, giải phóng RAM & Tăng tốc ứng dụng (PC & Điện thoại)'
-                  }
-                  aria-label="Dọn dẹp và tăng tốc ứng dụng"
-                >
-                  <Zap className={`w-3.5 h-3.5 shrink-0 ${isTurboMode ? 'text-amber-200' : 'text-amber-600'}`} />
-                  <span className="hidden 2xl:inline">{isTurboMode ? 'Siêu mượt' : 'Tăng tốc'}</span>
-                </button>
-              )}
-
-              {/* Unified Teaching Tools Popover */}
+              {/* Unified Executive Tools Popover */}
               <div className="relative" ref={toolsMenuRef}>
                 <button
                   type="button"
@@ -703,49 +777,55 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     setIsToolsMenuOpen((v) => !v);
                   }}
                   aria-expanded={isToolsMenuOpen}
-                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-9 px-2.5 rounded-lg border font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isToolsMenuOpen
-                      ? 'bg-blue-50 text-blue-800 border-blue-300 shadow-2xs'
-                      : 'bg-white text-slate-800 border-[var(--season-border)] hover:bg-[var(--season-surface-soft)]'
+                      ? 'bg-slate-100 text-slate-900 border-slate-300'
+                      : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50'
                   }`}
-                  title="Mở nhanh Học liệu, GV Ảo, PPCT 5 Khối, Kho Sơ Đồ, Studio, Nạp File, Google Drive & Sao Lưu"
+                  title={bi(
+                    'Mở nhanh Học liệu AI, GV Ảo, PPCT 5 Khối, Kho Sơ Đồ, Studio, Nạp File, Google Drive & Tăng tốc',
+                    'Open PE Studio Tools: AI Media, Virtual Coach, Formations, Curriculum, Drive & Booster'
+                  )}
                 >
-                  <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span className="hidden lg:inline">Công cụ</span>
+                  <Wrench className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>{bi('Công cụ', 'Studio Tools')}</span>
                   {isAdminAccount && pendingMarketingApprovalCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold leading-none">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 text-[10px] font-extrabold leading-none tabular-nums">
                       {pendingMarketingApprovalCount}
                     </span>
                   )}
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
                       isToolsMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
 
                 {isToolsMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-[min(540px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-2xl border border-[var(--season-border-strong)] shadow-xl p-4 z-50">
-                    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--season-border)]">
+                  <div className="absolute right-0 mt-2 w-[min(560px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-xl border border-slate-200 shadow-xl p-4 z-50">
+                    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
                       <div>
                         <p className="text-sm font-extrabold text-slate-900">
-                          Bộ Công Cụ Giảng Dạy &amp; Dữ Liệu
+                          {bi('Bộ Công Cụ Giảng Dạy & Dữ Liệu', 'PE Teaching Suite & Workspace Tools')}
                         </p>
-                        <p className="text-xs text-slate-600">
-                          Truy cập nhanh toàn bộ tiện ích soạn giảng đồng bộ cho cả 5 khối
+                        <p className="text-xs text-slate-500">
+                          {bi(
+                            'Truy cập nhanh toàn bộ tiện ích soạn giảng đồng bộ cho cả 5 khối',
+                            'Quick access to AI media, formations, virtual PE coach & cloud sync'
+                          )}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setIsToolsMenuOpen(false)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                        aria-label="Đóng bảng công cụ"
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        aria-label={bi('Đóng bảng công cụ', 'Close tools menu')}
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {utilityTools.map((tool) => {
                         const ToolIcon = tool.icon;
                         return (
@@ -753,9 +833,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                             key={tool.id}
                             type="button"
                             onClick={() => runToolAndClose(tool.onClick)}
-                            className="p-2.5 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] hover:border-[var(--season-border-strong)] text-left flex items-start gap-2.5 cursor-pointer"
+                            className="p-2.5 rounded-lg border border-slate-200/80 bg-white hover:bg-slate-50 hover:border-slate-300 text-left flex items-start gap-2.5 transition cursor-pointer"
                           >
-                            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-slate-100 text-blue-700 flex items-center justify-center shrink-0">
                               <ToolIcon className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -764,7 +844,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                                   {tool.label}
                                 </span>
                                 {tool.badge && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold shrink-0">
                                     {tool.badge}
                                   </span>
                                 )}
@@ -772,7 +852,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                                   <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-600 leading-snug mt-0.5 line-clamp-1">
+                              <p className="text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-1">
                                 {tool.desc}
                               </p>
                             </div>
@@ -781,70 +861,96 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       })}
                     </div>
 
-                    <div className="mt-3.5 pt-3 border-t border-[var(--season-border)] flex flex-wrap items-center justify-between gap-2">
+                    <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => runToolAndClose(onOpenSettings)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--season-border)] bg-slate-50 hover:bg-blue-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
-                          <School className="w-4 h-4 text-blue-600 shrink-0" />
-                          <span>Cài đặt Trường &amp; GV</span>
+                          <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>{bi('Cài đặt Trường & GV', 'School & Teacher Info')}</span>
                         </button>
                         <PWAInstallButton variant="desktop" showToast={showToast} />
                       </div>
                       <button
                         type="button"
                         onClick={() => runToolAndClose(onResetData)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold text-red-700 hover:bg-red-50 flex items-center gap-1.5 cursor-pointer"
+                        className="h-9 px-3 rounded-lg text-xs font-bold text-red-700 hover:bg-red-50 flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        <span>Khôi phục mặc định</span>
+                        <span>{bi('Khôi phục mặc định', 'Reset Defaults')}</span>
                       </button>
                     </div>
                   </div>
                 )}
               </div>
 
+              {/* Single Dominant Primary CTA: Active Week Lesson Plan */}
+              {onSelectCurrentWeek && (
+                <button
+                  type="button"
+                  onClick={onSelectCurrentWeek}
+                  className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs flex items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                  title={bi(
+                    `Nhấn để mở Kế hoạch bài dạy Tuần ${currentWeek} hiện hành`,
+                    `Open current Week ${currentWeek} Lesson Plan`
+                  )}
+                >
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isEn ? `Week ${currentWeek}` : `Tuần ${currentWeek}`}</span>
+                </button>
+              )}
+
+              <div className="h-5 w-px bg-slate-200 mx-0.5 hidden xl:block" aria-hidden="true" />
+
+              {/* Clean Account Button */}
               {onOpenAuth && (
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className={`min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                    authUser
-                      ? authUser.hasFullAccess === false
-                        ? 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
-                        : 'bg-[var(--season-surface-soft)] text-slate-900 border border-[var(--season-border-strong)] hover:bg-blue-100/70'
-                      : 'bg-white hover:bg-blue-50 text-slate-900 border-2 border-blue-600'
+                  className={`h-9 px-2.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
+                    isEn
+                      ? 'bg-white text-slate-800 border-slate-200/90 hover:bg-slate-50'
+                      : authUser
+                        ? authUser.hasFullAccess === false
+                          ? 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                          : 'bg-white text-slate-800 border-slate-200/90 hover:bg-slate-50'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900'
                   }`}
                   title={
-                    authUser
-                      ? authUser.planTier === 'admin_lifetime'
-                        ? `Quản trị viên: ${authUser.email}`
-                        : `${authUser.fullName} · ${schoolSettings.schoolName}`
-                      : 'Đăng nhập bằng tài khoản Google (1 chạm · Không mật khẩu)'
+                    isEn
+                      ? `${schoolSettings.teacherName || 'PE Educator'} · ${schoolSettings.schoolName || 'PE SmartPlan 2.0'}`
+                      : authUser
+                        ? authUser.planTier === 'admin_lifetime'
+                          ? `Quản trị viên: ${authUser.email}`
+                          : `${authUser.fullName} · ${schoolSettings.schoolName}`
+                        : 'Đăng nhập bằng tài khoản Google (1 chạm · Không mật khẩu)'
                   }
                 >
-                  {authUser ? (
+                  {isEn ? (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+                      <span className="max-w-[100px] truncate hidden 2xl:inline">
+                        {schoolSettings.teacherName || 'PE Educator'}
+                      </span>
+                      <span className="text-[11px] font-bold text-blue-700">Studio</span>
+                    </>
+                  ) : authUser ? (
                     <>
                       <UserCheck
                         className={`w-3.5 h-3.5 shrink-0 ${
                           authUser.hasFullAccess === false ? 'text-amber-600' : 'text-blue-600'
                         }`}
                       />
-                      <span className="max-w-[84px] truncate hidden 2xl:inline">{authUser.fullName}</span>
-                      <span className="text-[11px] font-extrabold text-blue-700 tabular-nums">
+                      <span className="max-w-[92px] truncate hidden 2xl:inline">{authUser.fullName}</span>
+                      <span className="text-[11px] font-bold text-blue-700 tabular-nums">
                         {getCompactAccountBadge(authUser)}
                       </span>
                     </>
                   ) : (
                     <>
-                      <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
-                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z" />
-                        <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09z" />
-                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
-                      </svg>
+                      <LogIn className="w-3.5 h-3.5 shrink-0" />
                       <span>Đăng nhập</span>
                     </>
                   )}
@@ -854,9 +960,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-[var(--season-border)] bg-white hover:bg-[var(--season-surface-soft)] text-slate-700 hover:text-blue-700 flex items-center justify-center shrink-0 cursor-pointer"
-                title={`Cài đặt Trường & Giáo viên: ${schoolSettings.teacherName} · ${schoolSettings.schoolName}`}
-                aria-label="Cài đặt Trường và Giáo viên"
+                className="h-9 w-9 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 flex items-center justify-center shrink-0 cursor-pointer"
+                title={bi(
+                  `Cài đặt Trường & Giáo viên: ${schoolSettings.teacherName} · ${schoolSettings.schoolName}`,
+                  `School & Teacher Settings: ${schoolSettings.teacherName}`
+                )}
+                aria-label={bi('Cài đặt Trường và Giáo viên', 'School & Teacher Settings')}
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -867,10 +976,10 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
       {/* Mobile Fixed Bottom Navigation Bar (< md) */}
       <nav
-        aria-label="Điều hướng chính trên điện thoại"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 season-header-glass border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-safe no-print"
+        aria-label={bi('Điều hướng chính trên điện thoại', 'Mobile primary navigation')}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 season-header-glass border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] pb-safe no-print"
       >
-        <div className="grid grid-cols-5 items-center h-[60px] px-1">
+        <div className="grid grid-cols-5 items-center h-[58px] px-1">
           {mobileBottomTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -879,8 +988,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 key={item.id}
                 type="button"
                 onClick={() => handleMobileSelectTab(item.id)}
-                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl ${
-                  isActive ? 'text-blue-700 font-extrabold bg-blue-50/80' : 'text-slate-600 font-semibold'
+                className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-lg ${
+                  isActive ? 'text-blue-700 font-extrabold bg-blue-50/70' : 'text-slate-600 font-semibold'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'text-blue-600 stroke-[2.5]' : 'text-slate-500'}`} />
@@ -891,9 +1000,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           <button
             type="button"
             onClick={() => setIsMobileMenuOpen(true)}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl ${
+            className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-lg ${
               isMobileMenuOpen || isDrawerTabActive
-                ? 'text-blue-700 font-extrabold bg-blue-50/80'
+                ? 'text-blue-700 font-extrabold bg-blue-50/70'
                 : 'text-slate-600 font-semibold'
             }`}
           >
@@ -902,12 +1011,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 isMobileMenuOpen || isDrawerTabActive ? 'text-blue-600 stroke-[2.5]' : 'text-slate-500'
               }`}
             />
-            <span className="text-[11px] leading-none whitespace-nowrap">Tất cả</span>
+            <span className="text-[11px] leading-none whitespace-nowrap">{bi('Tất cả', 'More')}</span>
           </button>
         </div>
       </nav>
 
-      {/* Mobile Bottom Sheet Drawer: 4-Season Theme Picker + All 9 Tabs + All Quick Tools */}
+      {/* Mobile Bottom Sheet Drawer: Language + 4-Season Theme Picker + All 9 Tabs + All Quick Tools */}
       {isMobileMenuOpen && (
         <div
           className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-end no-print"
@@ -921,29 +1030,65 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <div className="w-12 h-1.5 rounded-full bg-slate-300" />
             </div>
 
-            <div className="px-4 py-3 border-b border-[var(--season-border)] flex items-center justify-between shrink-0">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="min-w-0">
-                <h2 className="text-base font-extrabold text-slate-900">Giao Diện &amp; Danh Mục</h2>
-                <p className="text-xs text-slate-600 truncate">
-                  {authUser ? `${authUser.fullName} · ${schoolSettings.schoolName}` : schoolSettings.schoolName}
+                <h2 className="text-base font-extrabold text-slate-900">
+                  {bi('Giao Diện & Danh Mục', 'Workspace & Preferences')}
+                </h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {isEn
+                    ? `${schoolSettings.teacherName || 'PE Educator'} · PE SmartPlan 2.0`
+                    : authUser
+                      ? `${authUser.fullName} · ${schoolSettings.schoolName}`
+                      : schoolSettings.schoolName}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-700 active:bg-slate-200"
-                aria-label="Đóng menu"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-700 active:bg-slate-200"
+                aria-label={bi('Đóng menu', 'Close menu')}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
-              {/* Education Level Switcher (Tiểu học 1–5 · THCS 6–9 · THPT 10–12) */}
+              {/* Language Switcher inside Mobile Sheet */}
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="text-xs font-extrabold text-slate-800">
+                    {bi('Ngôn ngữ hiển thị', 'Interface Language')}
+                  </span>
+                </div>
+                <div className="inline-flex p-0.5 rounded-lg bg-white border border-slate-200 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLanguage('vi')}
+                    className={`px-3 py-1 rounded-md text-xs font-extrabold ${
+                      !isEn ? 'bg-blue-600 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Tiếng Việt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLanguage('en')}
+                    className={`px-3 py-1 rounded-md text-xs font-extrabold ${
+                      isEn ? 'bg-blue-600 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    English
+                  </button>
+                </div>
+              </div>
+
+              {/* Education Level Switcher */}
               {onChangeEducationLevel && (
                 <div>
                   <p className="text-xs font-extrabold text-slate-700 mb-2">
-                    Cấp học soạn giáo án GDTC
+                    {bi('Cấp học soạn giáo án GDTC', 'Physical Education School Level')}
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     <button
@@ -952,15 +1097,15 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                         onChangeEducationLevel('primary');
                         setIsMobileMenuOpen(false);
                       }}
-                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                      className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
                         educationLevel === 'primary'
                           ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                           : 'bg-slate-50 text-slate-800 border-slate-200'
                       }`}
                     >
-                      <span>Tiểu học</span>
+                      <span>{bi('Tiểu học', 'Primary')}</span>
                       <span className={`text-[10px] font-medium ${educationLevel === 'primary' ? 'text-blue-100' : 'text-slate-500'}`}>
-                        1–5 · CV 2345
+                        {bi('1–5 · CV 2345', 'Grades 1–5')}
                       </span>
                     </button>
                     <button
@@ -969,18 +1114,18 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                         onChangeEducationLevel('thcs');
                         setIsMobileMenuOpen(false);
                       }}
-                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                      className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
                         educationLevel === 'thcs'
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                          : 'bg-indigo-50/70 text-indigo-900 border-indigo-200'
+                          : 'bg-slate-50 text-slate-800 border-slate-200'
                       }`}
                     >
                       <span className="flex items-center gap-1">
                         <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                        THCS
+                        {bi('THCS', 'Middle')}
                       </span>
-                      <span className={`text-[10px] font-medium ${educationLevel === 'thcs' ? 'text-indigo-100' : 'text-indigo-700'}`}>
-                        6–9 · CV 5512
+                      <span className={`text-[10px] font-medium ${educationLevel === 'thcs' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        {bi('6–9 · CV 5512', 'Grades 6–9')}
                       </span>
                     </button>
                     <button
@@ -989,18 +1134,18 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                         onChangeEducationLevel('thpt');
                         setIsMobileMenuOpen(false);
                       }}
-                      className={`min-h-[52px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
+                      className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-left font-extrabold text-xs flex flex-col justify-center ${
                         educationLevel === 'thpt'
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : 'bg-emerald-50/70 text-emerald-900 border-emerald-200'
+                          : 'bg-slate-50 text-slate-800 border-slate-200'
                       }`}
                     >
                       <span className="flex items-center gap-1">
                         <Award className="w-3.5 h-3.5 shrink-0" />
-                        THPT
+                        {bi('THPT', 'High')}
                       </span>
-                      <span className={`text-[10px] font-medium ${educationLevel === 'thpt' ? 'text-emerald-100' : 'text-emerald-700'}`}>
-                        10–12 · CV 5512
+                      <span className={`text-[10px] font-medium ${educationLevel === 'thpt' ? 'text-emerald-100' : 'text-slate-500'}`}>
+                        {bi('10–12 · CV 5512', 'Grades 10–12')}
                       </span>
                     </button>
                   </div>
@@ -1010,7 +1155,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               {/* 4-Season Theme Picker Grid + Text Size Toggle */}
               <div>
                 <div className="flex items-center justify-between mb-2.5">
-                  <p className="text-xs font-extrabold text-slate-700">Chủ đề 4 mùa (Xuân · Hạ · Thu · Đông)</p>
+                  <p className="text-xs font-extrabold text-slate-700">
+                    {bi('Chủ đề 4 mùa', 'Seasonal Themes')}
+                  </p>
                   <button
                     type="button"
                     onClick={handleToggleScale}
@@ -1021,10 +1168,14 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     }`}
                   >
                     <Type className="w-3.5 h-3.5" />
-                    <span>{uiScale === 'large' ? 'Đang bật Chữ To' : 'Cỡ chữ Chuẩn'}</span>
+                    <span>
+                      {uiScale === 'large'
+                        ? bi('Đang bật Chữ To', 'Large Text On')
+                        : bi('Cỡ chữ Chuẩn', 'Standard Text')}
+                    </span>
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   {SEASON_THEMES.map((item) => {
                     const SeasonIcon = SEASON_ICON_MAP[item.id];
                     const isActive = season === item.id;
@@ -1045,23 +1196,23 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                                 borderColor: '#e2e8f0',
                               }
                         }
-                        className="min-h-[60px] p-3 rounded-2xl border text-left flex items-center gap-2.5 shadow-2xs"
+                        className="min-h-[54px] p-2.5 rounded-xl border text-left flex items-center gap-2.5"
                       >
                         <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
                           style={{
                             backgroundColor: isActive ? 'rgba(255,255,255,0.2)' : item.swatchPrimary,
                             color: '#ffffff',
                           }}
                         >
-                          <SeasonIcon className="w-5 h-5" />
+                          <SeasonIcon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className={`text-sm font-extrabold leading-tight ${isActive ? 'text-white' : 'text-slate-900'}`}>
-                            {item.shortLabel}
+                          <div className={`text-xs font-extrabold leading-tight ${isActive ? 'text-white' : 'text-slate-900'}`}>
+                            {isEn ? SEASON_EN_LABELS[item.id].short : item.shortLabel}
                           </div>
-                          <div className={`text-[11px] leading-tight mt-0.5 truncate ${isActive ? 'text-white/90' : 'text-slate-600'}`}>
-                            {item.name}
+                          <div className={`text-[10.5px] leading-tight mt-0.5 truncate ${isActive ? 'text-white/90' : 'text-slate-600'}`}>
+                            {isEn ? SEASON_EN_LABELS[item.id].full : item.name}
                           </div>
                         </div>
                       </button>
@@ -1073,9 +1224,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               {/* All 9 Tabs */}
               <div>
                 <p className="text-xs font-extrabold text-slate-700 mb-2">
-                  Các phân hệ chính ({navTabs.length} tab)
+                  {bi(`Các phân hệ chính (${navTabs.length} tab)`, `Core Workspaces (${navTabs.length} modules)`)}
                 </p>
-                <div className="divide-y divide-slate-100 border border-[var(--season-border)] rounded-2xl overflow-hidden bg-white">
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
                   {navTabs.map((tab) => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
@@ -1085,13 +1236,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                         <button
                           type="button"
                           onClick={() => handleMobileSelectTab(tab.id)}
-                          className={`w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left ${
+                          className={`w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-3 text-left ${
                             isActive ? 'bg-blue-50 text-blue-800 font-extrabold' : 'bg-white text-slate-800 font-semibold'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div
-                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                                 isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
                               }`}
                             >
@@ -1108,13 +1259,15 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                           <button
                             type="button"
                             onClick={() => runToolAndClose(onOpenHocLieuGdtc)}
-                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left bg-indigo-50/70 text-indigo-950 font-extrabold"
+                            className="w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-3 text-left bg-indigo-50/70 text-indigo-950 font-extrabold"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-amber-300 flex items-center justify-center shrink-0">
+                              <div className="w-8 h-8 rounded-lg bg-indigo-600 text-amber-300 flex items-center justify-center shrink-0">
                                 <Sparkles className="w-4 h-4" />
                               </div>
-                              <span className="text-sm truncate">Học Liệu GDTC · Sinh Ảnh HD &amp; Video AI</span>
+                              <span className="text-sm truncate">
+                                {bi('Học Liệu GDTC · Sinh Ảnh HD & Video AI', 'PE Media Studio · HD Visuals & AI Videos')}
+                              </span>
                             </div>
                             <ChevronRight className="w-4 h-4 text-indigo-600 shrink-0" />
                           </button>
@@ -1127,57 +1280,38 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
               {/* Quick Tools Grid */}
               <div>
-                <p className="text-xs font-extrabold text-slate-700 mb-2">Công cụ giảng dạy &amp; Thư giãn</p>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {onOpenPerformanceBooster && (
+                <p className="text-xs font-extrabold text-slate-700 mb-2">
+                  {bi('Công cụ giảng dạy & Thư giãn', 'Teaching Tools & Focus Lounge')}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {onOpenRelaxLounge && (
                     <button
                       type="button"
-                      onClick={() => runToolAndClose(onOpenPerformanceBooster)}
-                      className={`col-span-2 min-h-[52px] px-3.5 py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-between gap-2 text-left shadow-xs ${
-                        isTurboMode
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-amber-500 text-slate-950'
-                      }`}
+                      onClick={() => runToolAndClose(() => onOpenRelaxLounge('audio'))}
+                      className="col-span-2 min-h-[48px] px-3.5 py-2 rounded-xl bg-blue-600 text-white font-extrabold text-xs flex items-center justify-between gap-2 text-left shadow-xs"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Zap className="w-5 h-5 shrink-0" />
+                        <Music2 className="w-4 h-4 shrink-0" />
                         <span>
-                          {isTurboMode
-                            ? 'Dọn Dẹp & Tăng Tốc · Đang bật Siêu mượt'
-                            : 'Dọn Dẹp Bộ Nhớ & Tăng Tốc Ứng Dụng'}
+                          {bi('Góc Thư Giãn · Nhạc, Video & Giãn Cơ 60s', 'Focus Lounge · Relaxing Music & 60s Stretch')}
                         </span>
                       </span>
                       <ChevronRight className="w-4 h-4 shrink-0" />
                     </button>
                   )}
-                  {onOpenRelaxLounge && (
-                    <button
-                      type="button"
-                      onClick={() => runToolAndClose(() => onOpenRelaxLounge('audio'))}
-                      className="col-span-2 min-h-[52px] px-3.5 py-2.5 rounded-xl bg-blue-600 text-white font-extrabold text-sm flex items-center justify-between gap-2 text-left shadow-xs"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Music2 className="w-5 h-5 shrink-0" />
-                        <span>Góc Thư Giãn · Nhạc, Video &amp; Giãn Cơ 60s</span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 shrink-0" />
-                    </button>
-                  )}
-                  {utilityTools
-                    .filter((tool) => tool.id !== 'performance-booster')
-                    .map((tool) => {
+                  {utilityTools.map((tool) => {
                     const ToolIcon = tool.icon;
                     return (
                       <button
                         key={tool.id}
                         type="button"
                         onClick={() => runToolAndClose(tool.onClick)}
-                        className="min-h-[52px] px-3 py-2.5 rounded-xl bg-[var(--season-surface-soft)] border border-[var(--season-border)] text-slate-900 font-bold text-xs flex items-center gap-2 text-left"
+                        className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-xs flex items-center gap-2 text-left"
                       >
                         <ToolIcon className="w-4 h-4 text-blue-600 shrink-0" />
                         <span className="leading-tight flex-1">{tool.label}</span>
                         {tool.badge && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-300 text-amber-950 text-[10px] font-extrabold shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold shrink-0">
                             {tool.badge}
                           </span>
                         )}
@@ -1191,25 +1325,31 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => runToolAndClose(onOpenSettings)}
-                    className="min-h-[52px] px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-xs flex items-center gap-2 text-left"
+                    className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-xs flex items-center gap-2 text-left"
                   >
                     <Settings className="w-4 h-4 text-slate-700 shrink-0" />
-                    <span className="leading-tight flex-1">Cài đặt Trường &amp; GV</span>
+                    <span className="leading-tight flex-1">{bi('Cài đặt Trường & GV', 'School Settings')}</span>
                   </button>
 
                   {onOpenAuth && (
                     <button
                       type="button"
                       onClick={() => runToolAndClose(onOpenAuth)}
-                      className="min-h-[52px] px-3 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs flex items-center gap-2 text-left"
+                      className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-2 text-left"
                     >
-                      {authUser ? (
+                      {isEn ? (
+                        <UserCheck className="w-4 h-4 text-white shrink-0" />
+                      ) : authUser ? (
                         <UserCheck className="w-4 h-4 text-white shrink-0" />
                       ) : (
                         <LogIn className="w-4 h-4 text-white shrink-0" />
                       )}
                       <span className="leading-tight truncate">
-                        {authUser ? authUser.fullName : 'Đăng nhập Google'}
+                        {isEn
+                          ? schoolSettings.teacherName || 'PE Educator'
+                          : authUser
+                            ? authUser.fullName
+                            : 'Đăng nhập Google'}
                       </span>
                     </button>
                   )}
@@ -1218,10 +1358,10 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => runToolAndClose(onResetData)}
-                  className="mt-3 w-full min-h-[46px] px-3 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold text-sm flex items-center justify-center gap-2"
+                  className="mt-3 w-full min-h-[44px] px-3 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold text-xs flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Khôi phục dữ liệu ban đầu</span>
+                  <span>{bi('Khôi phục dữ liệu ban đầu', 'Reset Workspace to Defaults')}</span>
                 </button>
               </div>
             </div>

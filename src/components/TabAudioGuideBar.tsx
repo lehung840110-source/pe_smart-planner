@@ -22,6 +22,7 @@ import {
   IntroVoiceMode
 } from '../data/introAudioScripts';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   AUDIO_CTX_RESUME_TIMEOUT_MS,
   base64ToBlob,
@@ -59,6 +60,7 @@ interface TabAudioGuideBarProps {
 
 export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
   ({ activeTab, showToast }) => {
+    const { isEn } = useLanguage();
     const chapter = useMemo(() => getTabAudioGuideChapter(activeTab), [activeTab]);
 
     const [voiceMode, setVoiceMode] = useState<IntroVoiceMode>(() => getStoredVoiceMode());
@@ -823,7 +825,7 @@ export const TabAudioGuideBar: React.FC<TabAudioGuideBarProps> = React.memo(
       ]
     );
 
-    if (!chapter) return null;
+    if (isEn || !chapter) return null;
 
     const currentCacheKey = getClientTtsCacheKey(chapter.id, voiceMode);
     const currentServerKey = getServerTtsCacheKey(chapter.id, voiceMode);

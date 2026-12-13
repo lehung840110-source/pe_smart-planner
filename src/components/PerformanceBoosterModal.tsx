@@ -27,6 +27,7 @@ import {
 } from '../utils/performanceBooster';
 import type { PlanVersionStore } from '../utils/planVersionHistory';
 import { useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface PerformanceBoosterModalProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
   onPruneOldVersions,
   showToast
 }) => {
+  const { isEn, bi } = useLanguage();
   const { bannerCollapsed, setBannerCollapsed, setEffectsEnabled } = useSeasonTheme();
   const [diag, setDiag] = useState<PerformanceDiagnostics | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
@@ -81,15 +83,33 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
 
   if (!isOpen) return null;
 
+  const deviceLabelText = isEn
+    ? diag?.device.deviceType === 'mobile'
+      ? 'Mobile Phone'
+      : diag?.device.deviceType === 'tablet'
+        ? 'Tablet'
+        : 'Desktop / Laptop'
+    : diag?.device.deviceLabel || 'Thiết bị';
+
   const handleTogglePerfMode = (nextMode: PerformanceMode) => {
     setPerformanceMode(nextMode);
     setPerfModeState(nextMode);
     if (nextMode === 'turbo') {
       setEffectsEnabled(false);
-      showToast?.('⚡ Đã bật Chế độ Siêu mượt (Turbo) — Tắt hiệu ứng nặng để thao tác nhanh hơn!');
+      showToast?.(
+        bi(
+          '⚡ Đã bật Chế độ Siêu mượt (Turbo) — Tắt hiệu ứng nặng để thao tác nhanh hơn!',
+          'Turbo Mode enabled — heavy visual effects disabled for faster response!'
+        )
+      );
     } else {
       setEffectsEnabled(true);
-      showToast?.('✨ Đã chuyển về Chế độ Chuẩn (đầy đủ hiệu ứng 4 mùa).');
+      showToast?.(
+        bi(
+          '✨ Đã chuyển về Chế độ Chuẩn (đầy đủ hiệu ứng 4 mùa).',
+          'Switched back to Standard Mode (full animations enabled).'
+        )
+      );
     }
     refreshDiagnostics();
   };
@@ -111,22 +131,39 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
       await refreshDiagnostics();
       const summaryParts: string[] = [];
       if (result.totalFreedBytesApprox > 0) {
-        summaryParts.push(`giải phóng ~${formatBytesVi(result.totalFreedBytesApprox)}`);
+        summaryParts.push(
+          bi(
+            `giải phóng ~${formatBytesVi(result.totalFreedBytesApprox)}`,
+            `freed ~${formatBytesVi(result.totalFreedBytesApprox)}`
+          )
+        );
       }
       if (result.freedRamEntries > 0) {
-        summaryParts.push(`dọn ${result.freedRamEntries} bộ đệm RAM`);
+        summaryParts.push(
+          bi(`dọn ${result.freedRamEntries} bộ đệm RAM`, `cleared ${result.freedRamEntries} RAM entries`)
+        );
       }
       if (result.prunedVersionsCount > 0) {
-        summaryParts.push(`thu gọn ${result.prunedVersionsCount} bản nháp cũ`);
+        summaryParts.push(
+          bi(`thu gọn ${result.prunedVersionsCount} bản nháp cũ`, `pruned ${result.prunedVersionsCount} old drafts`)
+        );
       }
       if (result.clearedCacheBuckets > 0) {
-        summaryParts.push(`làm sạch ${result.clearedCacheBuckets} kho đệm trình duyệt`);
+        summaryParts.push(
+          bi(
+            `làm sạch ${result.clearedCacheBuckets} kho đệm trình duyệt`,
+            `cleared ${result.clearedCacheBuckets} cache buckets`
+          )
+        );
       }
       if (result.turboEnabled) {
-        summaryParts.push('bật Siêu mượt');
+        summaryParts.push(bi('bật Siêu mượt', 'Turbo Mode active'));
       }
       showToast?.(
-        `⚡ Đã dọn dẹp & tăng tốc xong (${result.durationMs}ms)${summaryParts.length > 0 ? ': ' + summaryParts.join(', ') : ''}!`
+        bi(
+          `⚡ Đã dọn dẹp & tăng tốc xong (${result.durationMs}ms)${summaryParts.length > 0 ? ': ' + summaryParts.join(', ') : ''}!`,
+          `Cleanup & boost complete (${result.durationMs}ms)${summaryParts.length > 0 ? ': ' + summaryParts.join(', ') : ''}!`
+        )
       );
     } finally {
       setIsCleaning(false);
@@ -134,7 +171,12 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
   };
 
   const handleSoftReload = () => {
-    showToast?.('🔄 Đang làm mới bộ nhớ trình duyệt (giữ nguyên toàn bộ giáo án đã lưu)...');
+    showToast?.(
+      bi(
+        '🔄 Đang làm mới bộ nhớ trình duyệt (giữ nguyên toàn bộ giáo án đã lưu)...',
+        'Refreshing browser memory (all saved lesson plans stay intact)...'
+      )
+    );
     window.setTimeout(() => {
       window.location.reload();
     }, 250);
@@ -149,10 +191,19 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
 
   const healthBadge =
     diag?.healthLevel === 'heavy'
-      ? { label: 'Nên dọn dẹp & tăng tốc', cls: 'bg-amber-100 text-amber-900 border-amber-300' }
+      ? {
+          label: bi('Nên dọn dẹp & tăng tốc', 'Cleanup recommended'),
+          cls: 'bg-amber-100 text-amber-900 border-amber-300'
+        }
       : diag?.healthLevel === 'moderate'
-        ? { label: 'Có bộ nhớ tạm có thể dọn', cls: 'bg-sky-100 text-sky-900 border-sky-300' }
-        : { label: 'Đang gọn nhẹ & mượt', cls: 'bg-emerald-100 text-emerald-900 border-emerald-300' };
+        ? {
+            label: bi('Có bộ nhớ tạm có thể dọn', 'Temporary cache ready to clear'),
+            cls: 'bg-sky-100 text-sky-900 border-sky-300'
+          }
+        : {
+            label: bi('Đang gọn nhẹ & mượt', 'Lightweight & fast'),
+            cls: 'bg-emerald-100 text-emerald-900 border-emerald-300'
+          };
 
   return (
     <div
@@ -174,14 +225,16 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
             </div>
             <div className="min-w-0">
               <h2 id="perf-booster-title" className="text-base sm:text-lg font-extrabold leading-tight truncate">
-                Dọn Dẹp &amp; Tăng Tốc Ứng Dụng
+                {bi('Dọn Dẹp & Tăng Tốc Ứng Dụng', 'Speed Boost & Safe Cleanup')}
               </h2>
               <p className="text-xs text-emerald-100 flex items-center gap-1.5 mt-0.5 truncate">
                 <DeviceIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {diag?.device.deviceLabel || 'Thiết bị'}
+                  {deviceLabelText}
                   {diag?.device.memoryGb ? ` · RAM ~${diag.device.memoryGb}GB` : ''}
-                  {perfMode === 'turbo' ? ' · Đang bật Siêu mượt' : ' · Chế độ Chuẩn'}
+                  {perfMode === 'turbo'
+                    ? bi(' · Đang bật Siêu mượt', ' · Turbo Mode On')
+                    : bi(' · Chế độ Chuẩn', ' · Standard Mode')}
                 </span>
               </p>
             </div>
@@ -190,7 +243,7 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
             type="button"
             onClick={onClose}
             className="min-h-[38px] min-w-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label="Đóng cửa sổ tăng tốc"
+            aria-label={bi('Đóng cửa sổ tăng tốc', 'Close Speed Boost dialog')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -202,8 +255,17 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-950">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <strong>An toàn tuyệt đối 100%:</strong> Chỉ dọn bộ nhớ tạm, bộ đệm ảnh/SVG dư thừa và bản nháp tự động cũ.{' '}
-              <strong>Không xóa</strong> giáo án đã lưu, PPCT 5 khối, sơ đồ tự thiết kế hay tài khoản của thầy cô.
+              {isEn ? (
+                <>
+                  <strong>100% Safe Cleanup:</strong> Only clears temporary memory, redundant image/SVG buffers, and old auto-drafts.{' '}
+                  <strong>Never deletes</strong> your saved lesson plans, curriculum maps, custom formations, or school profile.
+                </>
+              ) : (
+                <>
+                  <strong>An toàn tuyệt đối 100%:</strong> Chỉ dọn bộ nhớ tạm, bộ đệm ảnh/SVG dư thừa và bản nháp tự động cũ.{' '}
+                  <strong>Không xóa</strong> giáo án đã lưu, PPCT 5 khối, sơ đồ tự thiết kế hay tài khoản của thầy cô.
+                </>
+              )}
             </p>
           </div>
 
@@ -212,7 +274,7 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
                 <Gauge className="w-4 h-4 text-emerald-600" />
-                Tình trạng bộ nhớ hiện tại
+                {bi('Tình trạng bộ nhớ hiện tại', 'Current Memory & Cache Status')}
               </span>
               <div className="flex items-center gap-1.5">
                 {diag && (
@@ -225,7 +287,7 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
                   onClick={refreshDiagnostics}
                   disabled={isScanning}
                   className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer"
-                  title="Quét lại bộ nhớ"
+                  title={bi('Quét lại bộ nhớ', 'Rescan memory')}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
                 </button>
@@ -236,52 +298,72 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                   <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>Bộ đệm RAM sơ đồ</span>
+                  <span>{bi('Bộ đệm RAM sơ đồ', 'Diagram RAM Cache')}</span>
                 </div>
                 <div className="text-base font-extrabold text-slate-900 mt-1 tabular-nums">
-                  {diag ? `${diag.formationRamEntries} mục` : '—'}
+                  {diag ? bi(`${diag.formationRamEntries} mục`, `${diag.formationRamEntries} items`) : '—'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {diag ? `~${formatBytesVi(diag.formationRamBytes)} · ${diag.domImagesCount} ảnh trên trang` : 'Đang đo...'}
+                  {diag
+                    ? bi(
+                        `~${formatBytesVi(diag.formationRamBytes)} · ${diag.domImagesCount} ảnh trên trang`,
+                        `~${formatBytesVi(diag.formationRamBytes)} · ${diag.domImagesCount} images loaded`
+                      )
+                    : bi('Đang đo...', 'Scanning...')}
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                   <Trash2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>Rác bộ nhớ nhanh</span>
+                  <span>{bi('Rác bộ nhớ nhanh', 'Temporary Storage')}</span>
                 </div>
                 <div className="text-base font-extrabold text-slate-900 mt-1 tabular-nums">
                   {diag ? formatBytesVi(diag.disposableLocalStorageBytes) : '—'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {diag ? `${diag.disposableLocalStorageKeysCount} khóa thừa / Tổng ${formatBytesVi(diag.localStorageTotalBytes)}` : 'Đang đo...'}
+                  {diag
+                    ? bi(
+                        `${diag.disposableLocalStorageKeysCount} khóa thừa / Tổng ${formatBytesVi(diag.localStorageTotalBytes)}`,
+                        `${diag.disposableLocalStorageKeysCount} temp keys / Total ${formatBytesVi(diag.localStorageTotalBytes)}`
+                      )
+                    : bi('Đang đo...', 'Scanning...')}
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                   <History className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>Bản nháp cũ thừa</span>
+                  <span>{bi('Bản nháp cũ thừa', 'Old Auto-Drafts')}</span>
                 </div>
                 <div className="text-base font-extrabold text-slate-900 mt-1 tabular-nums">
-                  {diag ? `${diag.prunableVersionsCount} bản` : '—'}
+                  {diag ? bi(`${diag.prunableVersionsCount} bản`, `${diag.prunableVersionsCount} drafts`) : '—'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {diag ? `Tiết kiệm ~${formatBytesVi(diag.prunableVersionsBytes)}` : 'Đang đo...'}
+                  {diag
+                    ? bi(
+                        `Tiết kiệm ~${formatBytesVi(diag.prunableVersionsBytes)}`,
+                        `Reclaim ~${formatBytesVi(diag.prunableVersionsBytes)}`
+                      )
+                    : bi('Đang đo...', 'Scanning...')}
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                   <HardDrive className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Kho đệm Offline</span>
+                  <span>{bi('Kho đệm Offline', 'Offline Asset Cache')}</span>
                 </div>
                 <div className="text-base font-extrabold text-slate-900 mt-1 tabular-nums">
                   {diag ? `${diag.indexedDbUsedMB.toFixed(1)} MB` : '—'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {diag ? `${diag.pwaCacheEntriesCount} tệp đệm · Hạn mức ${diag.storageQuotaLabel}` : 'Đang đo...'}
+                  {diag
+                    ? bi(
+                        `${diag.pwaCacheEntriesCount} tệp đệm · Hạn mức ${diag.storageQuotaLabel}`,
+                        `${diag.pwaCacheEntriesCount} cached files · Quota ${diag.storageQuotaLabel}`
+                      )
+                    : bi('Đang đo...', 'Scanning...')}
                 </div>
               </div>
             </div>
@@ -293,19 +375,39 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               <CheckCircle2 className="w-5 h-5 text-emerald-100 shrink-0 mt-0.5" />
               <div className="text-xs leading-relaxed">
                 <div className="font-extrabold text-sm">
-                  Đã dọn dẹp &amp; tăng tốc thành công trong {lastResult.durationMs}ms!
+                  {bi(
+                    `Đã dọn dẹp & tăng tốc thành công trong ${lastResult.durationMs}ms!`,
+                    `Cleaned & boosted in ${lastResult.durationMs}ms!`
+                  )}
                 </div>
                 <div className="text-emerald-50 mt-0.5">
-                  Giải phóng bộ nhớ tạm ~<strong>{formatBytesVi(lastResult.totalFreedBytesApprox)}</strong> · Làm sạch{' '}
-                  <strong>{lastResult.freedRamEntries}</strong> đệm RAM · Xóa{' '}
-                  <strong>{lastResult.clearedLocalStorageKeys}</strong> khóa đệm thừa
-                  {lastResult.prunedVersionsCount > 0 && (
-                    <> · Thu gọn <strong>{lastResult.prunedVersionsCount}</strong> bản nháp cũ</>
+                  {isEn ? (
+                    <>
+                      Freed ~<strong>{formatBytesVi(lastResult.totalFreedBytesApprox)}</strong> · Cleared{' '}
+                      <strong>{lastResult.freedRamEntries}</strong> RAM entries · Removed{' '}
+                      <strong>{lastResult.clearedLocalStorageKeys}</strong> temp keys
+                      {lastResult.prunedVersionsCount > 0 && (
+                        <> · Pruned <strong>{lastResult.prunedVersionsCount}</strong> old drafts</>
+                      )}
+                      {lastResult.clearedCacheBuckets > 0 && (
+                        <> · Cleared <strong>{lastResult.clearedCacheBuckets}</strong> asset cache buckets</>
+                      )}
+                      .
+                    </>
+                  ) : (
+                    <>
+                      Giải phóng bộ nhớ tạm ~<strong>{formatBytesVi(lastResult.totalFreedBytesApprox)}</strong> · Làm sạch{' '}
+                      <strong>{lastResult.freedRamEntries}</strong> đệm RAM · Xóa{' '}
+                      <strong>{lastResult.clearedLocalStorageKeys}</strong> khóa đệm thừa
+                      {lastResult.prunedVersionsCount > 0 && (
+                        <> · Thu gọn <strong>{lastResult.prunedVersionsCount}</strong> bản nháp cũ</>
+                      )}
+                      {lastResult.clearedCacheBuckets > 0 && (
+                        <> · Dọn <strong>{lastResult.clearedCacheBuckets}</strong> kho đệm ảnh/âm thanh</>
+                      )}
+                      .
+                    </>
                   )}
-                  {lastResult.clearedCacheBuckets > 0 && (
-                    <> · Dọn <strong>{lastResult.clearedCacheBuckets}</strong> kho đệm ảnh/âm thanh</>
-                  )}
-                  .
                 </div>
               </div>
             </div>
@@ -313,7 +415,9 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
 
           {/* Cleanup Options & Primary 1-Click Boost CTA */}
           <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3">
-            <p className="text-xs font-extrabold text-slate-800">Tùy chọn dọn dẹp 1 chạm</p>
+            <p className="text-xs font-extrabold text-slate-800">
+              {bi('Tùy chọn dọn dẹp 1 chạm', 'One-Click Cleanup Options')}
+            </p>
 
             <div className="space-y-2 text-xs text-slate-700">
               <label className="flex items-start gap-2.5 cursor-pointer select-none">
@@ -324,7 +428,15 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
                   className="mt-0.5 w-4 h-4 rounded accent-emerald-600"
                 />
                 <span>
-                  <strong className="text-slate-900">Bật kèm Chế độ Siêu mượt (Turbo)</strong> — Tắt hiệu ứng mờ nền, hạt rơi 4 mùa &amp; chuyển slide tự động (rất hiệu quả trên điện thoại và laptop cũ).
+                  {isEn ? (
+                    <>
+                      <strong className="text-slate-900">Enable Turbo Speed Mode</strong> — Disables heavy blurs, ambient particles, and auto-slides (great on phones and older laptops).
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-slate-900">Bật kèm Chế độ Siêu mượt (Turbo)</strong> — Tắt hiệu ứng mờ nền, hạt rơi 4 mùa &amp; chuyển slide tự động (rất hiệu quả trên điện thoại và laptop cũ).
+                    </>
+                  )}
                 </span>
               </label>
 
@@ -336,7 +448,15 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
                   className="mt-0.5 w-4 h-4 rounded accent-emerald-600"
                 />
                 <span>
-                  <strong className="text-slate-900">Thu gọn bản nháp tự động cũ</strong> — Luôn giữ lại bản gắn sao ★ và 2 phiên bản gần nhất của từng tiết.
+                  {isEn ? (
+                    <>
+                      <strong className="text-slate-900">Prune old auto-saved drafts</strong> — Always keeps starred versions and the 2 most recent revisions per lesson.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-slate-900">Thu gọn bản nháp tự động cũ</strong> — Luôn giữ lại bản gắn sao ★ và 2 phiên bản gần nhất của từng tiết.
+                    </>
+                  )}
                 </span>
               </label>
 
@@ -348,7 +468,15 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
                   className="mt-0.5 w-4 h-4 rounded accent-emerald-600"
                 />
                 <span>
-                  <strong className="text-slate-900">Dọn sâu bộ đệm ảnh &amp; âm thanh PWA cũ</strong> — Ảnh SGK sẽ tự tải lại bản mới nhất khi mở.
+                  {isEn ? (
+                    <>
+                      <strong className="text-slate-900">Deep-clean offline image &amp; audio cache</strong> — Visuals automatically re-fetch fresh copies when opened.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-slate-900">Dọn sâu bộ đệm ảnh &amp; âm thanh PWA cũ</strong> — Ảnh SGK sẽ tự tải lại bản mới nhất khi mở.
+                    </>
+                  )}
                 </span>
               </label>
             </div>
@@ -362,12 +490,12 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               {isCleaning ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Đang dọn dẹp &amp; tối ưu tốc độ...</span>
+                  <span>{bi('Đang dọn dẹp & tối ưu tốc độ...', 'Cleaning & optimizing performance...')}</span>
                 </>
               ) : (
                 <>
                   <Zap className="w-4 h-4 text-amber-200" />
-                  <span>Dọn Dẹp &amp; Tăng Tốc Ngay</span>
+                  <span>{bi('Dọn Dẹp & Tăng Tốc Ngay', 'Clean & Boost Now')}</span>
                 </>
               )}
             </button>
@@ -379,15 +507,18 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               <div>
                 <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                  Chế độ hiển thị &amp; tốc độ phản hồi
+                  {bi('Chế độ hiển thị & tốc độ phản hồi', 'Display & Responsiveness Mode')}
                 </p>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  Áp dụng ngay lập tức cho cả Máy tính &amp; Điện thoại
+                  {bi(
+                    'Áp dụng ngay lập tức cho cả Máy tính & Điện thoại',
+                    'Applies immediately on both desktop and mobile'
+                  )}
                 </p>
               </div>
               {diag?.device.isLowSpecRecommended && perfMode !== 'turbo' && (
                 <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10.5px] font-bold border border-amber-300 whitespace-nowrap">
-                  Khuyên bật
+                  {bi('Khuyên bật', 'Recommended')}
                 </span>
               )}
             </div>
@@ -405,10 +536,10 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               >
                 <div className="text-xs font-extrabold flex items-center gap-1.5">
                   <Zap className={`w-3.5 h-3.5 ${perfMode === 'turbo' ? 'text-amber-200' : 'text-emerald-600'}`} />
-                  <span>Siêu mượt (Turbo)</span>
+                  <span>{bi('Siêu mượt (Turbo)', 'Turbo (Ultra-Fast)')}</span>
                 </div>
                 <div className={`text-[10.5px] mt-0.5 leading-snug ${perfMode === 'turbo' ? 'text-emerald-50' : 'text-slate-500'}`}>
-                  Phản hồi 0ms · Tắt hiệu ứng nặng
+                  {bi('Phản hồi 0ms · Tắt hiệu ứng nặng', 'Instant UI · No heavy animations')}
                 </div>
               </button>
 
@@ -424,10 +555,10 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
               >
                 <div className="text-xs font-extrabold flex items-center gap-1.5">
                   <Sparkles className={`w-3.5 h-3.5 ${perfMode === 'standard' ? 'text-blue-100' : 'text-blue-600'}`} />
-                  <span>Chuẩn (Đầy đủ)</span>
+                  <span>{bi('Chuẩn (Đầy đủ)', 'Standard (Full)')}</span>
                 </div>
                 <div className={`text-[10.5px] mt-0.5 leading-snug ${perfMode === 'standard' ? 'text-blue-100' : 'text-slate-500'}`}>
-                  Hiệu ứng 4 mùa &amp; chuyển cảnh mượt
+                  {bi('Hiệu ứng 4 mùa & chuyển cảnh mượt', 'Full animations & smooth transitions')}
                 </div>
               </button>
             </div>
@@ -440,23 +571,31 @@ export const PerformanceBoosterModal: React.FC<PerformanceBoosterModalProps> = (
                   setBannerCollapsed(next);
                   showToast?.(
                     next
-                      ? '⚡ Đã thu gọn Banner đầu trang để tăng không gian soạn bài & giảm tải cuộn!'
-                      : '🖼️ Đã mở lại Banner đầu trang.'
+                      ? bi(
+                          '⚡ Đã thu gọn Banner đầu trang để tăng không gian soạn bài & giảm tải cuộn!',
+                          'Top hero banner collapsed for more workspace!'
+                        )
+                      : bi('🖼️ Đã mở lại Banner đầu trang.', 'Top hero banner restored.')
                   );
                 }}
                 className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
               >
-                {bannerCollapsed ? 'Hiện lại Banner đầu trang' : 'Thu gọn Banner đầu trang (nhẹ hơn)'}
+                {bannerCollapsed
+                  ? bi('Hiện lại Banner đầu trang', 'Show Top Banner')
+                  : bi('Thu gọn Banner đầu trang (nhẹ hơn)', 'Collapse Top Banner (Lighter)')}
               </button>
 
               <button
                 type="button"
                 onClick={handleSoftReload}
                 className="min-h-[36px] px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                title="Tải lại trang nhẹ để giải phóng toàn bộ RAM sau nhiều giờ làm việc"
+                title={bi(
+                  'Tải lại trang nhẹ để giải phóng toàn bộ RAM sau nhiều giờ làm việc',
+                  'Reload page cleanly to reclaim full RAM after long sessions'
+                )}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Làm mới RAM trang</span>
+                <span>{bi('Làm mới RAM trang', 'Refresh Page RAM')}</span>
               </button>
             </div>
           </div>

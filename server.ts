@@ -10640,26 +10640,45 @@ app.post('/api/hoc-lieu/analyze-reference', async (req: Request, res: Response) 
   }
 
   try {
-    const { referenceImage, educationLevel = 'primary', sportTopic = '' } = req.body || {};
+    const { referenceImage, educationLevel = 'primary', sportTopic = '', language = 'vi' } = req.body || {};
+    const isEnLang = String(language).toLowerCase() === 'en';
     const parsedImg = extractBase64Data(referenceImage);
     if (!parsedImg) {
-      return res.status(400).json({ error: 'Vui lòng tải lên hoặc chọn một ảnh tham chiếu hợp lệ (PNG/JPG/WebP).' });
+      return res.status(400).json({
+        error: isEnLang
+          ? 'Please upload or choose a valid reference image (PNG/JPG/WebP).'
+          : 'Vui lòng tải lên hoặc chọn một ảnh tham chiếu hợp lệ (PNG/JPG/WebP).'
+      });
     }
 
-    const levelLabel =
-      educationLevel === 'thpt' ? 'THPT (Lớp 10–12)' : educationLevel === 'thcs' ? 'THCS (Lớp 6–9)' : 'Tiểu học (Lớp 1–5)';
+    const levelLabel = isEnLang
+      ? educationLevel === 'thpt'
+        ? 'High School (Grades 10–12)'
+        : educationLevel === 'thcs'
+          ? 'Middle School (Grades 6–9)'
+          : 'Primary School (Grades 1–5)'
+      : educationLevel === 'thpt'
+        ? 'THPT (Lớp 10–12)'
+        : educationLevel === 'thcs'
+          ? 'THCS (Lớp 6–9)'
+          : 'Tiểu học (Lớp 1–5)';
 
-    const analyzeRequestPayload = {
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: parsedImg.mimeType,
-              data: parsedImg.data
-            }
-          },
-          {
-            text: `Bạn là Tổng chủ biên & chuyên gia Sách Giáo Viên (SGV) Giáo dục thể chất (GDTC) phổ thông Việt Nam chuẩn Chương trình GDPT 2018 cấp ${levelLabel}${sportTopic ? `, chuyên đề ${sportTopic}` : ''}.
+    const promptText = isEnLang
+      ? `You are a senior Physical Education (PE) curriculum specialist for ${levelLabel}${sportTopic ? `, topic: ${sportTopic}` : ''}.
+Carefully inspect this reference image and analyze the exact movement technique or active PE game, biomechanics, court spacing, and equipment.
+Return a strict JSON object with ALL text fields written in clear, natural international English (zero Vietnamese text):
+- contentCategory: "game" (active relay/group game) or "technique" (movement/skill demonstration).
+- title: Short clear PE lesson/drill title (max 10 words, English).
+- suggestedTopic: Pick the closest topic from: Calisthenics & Posture, Formations & Marching, Track & Field, Soccer, Volleyball, Basketball, Badminton, Agility & Balance, Active PE Games.
+- postureAnalysis: 2–3 sentences describing body posture, joint angles, court markings, spacing, and equipment visible in the reference image.
+- keyTeachingPoints: 2–3 sentences highlighting key coaching cues, tempo, safety notes, and common mistakes to avoid.
+- sgkTechnicalGuide: 4 clear numbered lines: (1) Setup & Spacing; (2) Teacher Whistle/Voice Cues; (3) Step-by-Step Execution; (4) Safety & Finish.
+- teacherCommandScript: Short, energetic PE teacher spoken coaching cue for a 8–12s video clip (18–26 English words).
+- imagePrompt: Precise 2–3 sentence English visual prompt to recreate this PE posture/drill with clean school court lines and accurate anatomy (no extra unrelated equipment).
+- videoPrompt: Precise 2–3 sentence English motion prompt describing smooth, realistic PE movement from ready stance through full execution with wide stable camera framing.
+- sceneBible: Object locking settingDescription, allowedEquipment (array), forbiddenElements (array), charactersAndFormation, and physicsAndTempo (all in English).
+- storyboardScenes: Array of 2–3 connected scenes (title, role, duration, visualPrompt, teacherScript) in English.`
+      : `Bạn là Tổng chủ biên & chuyên gia Sách Giáo Viên (SGV) Giáo dục thể chất (GDTC) phổ thông Việt Nam chuẩn Chương trình GDPT 2018 cấp ${levelLabel}${sportTopic ? `, chuyên đề ${sportTopic}` : ''}.
 Hãy quan sát THẬT KỸ ảnh tham chiếu này và phân tích NGHIÊM NGẶT theo đúng luật chơi / kỹ thuật trong Sách giáo viên GDTC, quy luật vật lý thực tế, thể chất, thể lực, không gian và bối cảnh sân trường Việt Nam.
 
 NGUYÊN TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
@@ -10699,7 +10718,19 @@ Trả về JSON gồm đầy đủ các trường sau:
   + physicsAndTempo: Quy luật vật lý, cự ly khoảng cách chuẩn SGV bằng mét (VD vạch CB cách XP 1,5m; XP cách chóp nón 8–10m) và tốc độ vận động thực tế của bài học này.
 - storyboardScenes: Mảng 2 đến 3 phân cảnh LIÊN KẾT LIỀN MẠCH với nhau trên CÙNG MỘT SÂN VÀ ĐỘI HÌNH:
   + Nếu contentCategory === "game": Đúng 3 cảnh nối tiếp (1: role "game_setup", 6s — đội hình chuẩn bị & hiệu lệnh; 2: role "game_action", 10s — diễn biến lượt chơi ở tốc độ nhanh trên đủ cự ly 8–10m thực tế; 3: role "game_finish", 6s — ghi điểm/trao gậy/về vạch an toàn & kết thúc lượt chơi hợp lệ trên CÙNG sân đó).
-  + Nếu contentCategory === "technique": Cảnh 1 (role "slow_breakdown", 6s–8s — thị phạm chậm & phân tích từng pha chuẩn SGV); Cảnh 2 (role "realtime_flow", 8s–10s — thực hiện liền mạch nhịp nhàng ở tốc độ thực tế trên CÙNG sân và học sinh đó); chỉ thêm Cảnh 3 (role "return_finish", 6s) nếu bài SGV thực sự có pha vòng về vị trí cũ.`
+  + Nếu contentCategory === "technique": Cảnh 1 (role "slow_breakdown", 6s–8s — thị phạm chậm & phân tích từng pha chuẩn SGV); Cảnh 2 (role "realtime_flow", 8s–10s — thực hiện liền mạch nhịp nhàng ở tốc độ thực tế trên CÙNG sân và học sinh đó); chỉ thêm Cảnh 3 (role "return_finish", 6s) nếu bài SGV thực sự có pha vòng về vị trí cũ.`;
+
+    const analyzeRequestPayload = {
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: parsedImg.mimeType,
+              data: parsedImg.data
+            }
+          },
+          {
+            text: promptText
           }
         ]
       },
@@ -10881,13 +10912,17 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
       performerType = 'hoc_sinh',
       sportTopic = '',
       aspectRatio = '4:3',
-      imageSize = '2K'
+      imageSize = '2K',
+      language = 'vi'
     } = req.body || {};
+    const isEnLang = String(language).toLowerCase() === 'en';
 
     const parsedImg = referenceImage ? extractBase64Data(referenceImage) : null;
     if (!parsedImg && !String(prompt).trim()) {
       return res.status(400).json({
-        error: 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.'
+        error: isEnLang
+          ? 'Please upload a reference image or describe the PE exercise.'
+          : 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.'
       });
     }
 
@@ -10897,24 +10932,45 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
     const safeSize = allowedSizes.has(String(imageSize)) ? String(imageSize) : '2K';
     const safePerformer = parseSafePerformerType(performerType);
 
-    const subjectDesc = getEducationLevelPeContext(String(educationLevel), safePerformer);
-    const styleInstructions: Record<string, string> = {
-      sgk_vector:
-        'Clean, crisp Vietnamese Physical Education textbook educational illustration (chuẩn tranh SGK GDPT 2018), pure bright white background (#FFFFFF), ultra-sharp clean vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, clear subtle directional arrows if helpful, zero watermarks, zero gibberish text, print-ready 300 DPI clarity.',
-      photo_court:
-        'Photorealistic, crisp high-resolution educational sports photography on a clean sunny Vietnamese school sports courtyard / gymnasium, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, zero watermarks, zero text overlays.',
-      sequence_4beat:
-        'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style, zero garbled text, print-ready clarity.',
-      poster_print:
-        'High-contrast large-format printable PE wall chart illustration (40x60cm poster quality, 300 DPI crispness), pure clean studio background, bold clear silhouette and accurate joint/limb alignment, vivid colors, professional Vietnamese PE visual aid style, no watermarks or distorted text.'
-    };
+    const subjectDesc = isEnLang
+      ? safePerformer === 'thay_giao'
+        ? 'An athletic adult male Physical Education teacher wearing a clean sports polo shirt, athletic shorts, sneakers, and a whistle lanyard'
+        : safePerformer === 'co_giao'
+          ? 'An athletic adult female Physical Education teacher wearing a clean sports t-shirt, track pants, sneakers, and a whistle lanyard'
+          : safePerformer === 'ca_lop'
+            ? `A diverse international school PE class (12–16 ${educationLevel === 'thpt' ? 'high school' : educationLevel === 'thcs' ? 'middle school' : 'elementary'} students in neat sports t-shirts and sneakers in tidy rows) guided by 1 PE teacher`
+            : `An energetic ${educationLevel === 'thpt' ? 'high school (ages 15–17)' : educationLevel === 'thcs' ? 'middle school (ages 11–14)' : 'primary school (ages 7–10)'} student wearing neat PE sports t-shirt, athletic shorts, and sneakers`
+      : getEducationLevelPeContext(String(educationLevel), safePerformer);
+
+    const styleInstructions: Record<string, string> = isEnLang
+      ? {
+          sgk_vector:
+            'Clean, crisp international Physical Education textbook illustration on pure bright white background (#FFFFFF), sharp vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, subtle directional motion arrows if helpful, ZERO text labels, ZERO watermarks, 300 DPI print clarity.',
+          photo_court:
+            'Photorealistic, crisp high-resolution educational sports photography on a bright sunlit international school sports court / gymnasium, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, ZERO text overlays, ZERO watermarks.',
+          sequence_4beat:
+            'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style, ZERO gibberish text, print-ready clarity.',
+          poster_print:
+            'High-contrast large-format printable PE gym wall chart illustration (poster quality, 300 DPI crispness), clean studio background, bold silhouette and accurate joint alignment, vivid colors, ZERO distorted text or watermarks.'
+        }
+      : {
+          sgk_vector:
+            'Clean, crisp Vietnamese Physical Education textbook educational illustration (chuẩn tranh SGK GDPT 2018), pure bright white background (#FFFFFF), ultra-sharp clean vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, clear subtle directional arrows if helpful, zero watermarks, zero gibberish text, print-ready 300 DPI clarity.',
+          photo_court:
+            'Photorealistic, crisp high-resolution educational sports photography on a clean sunny Vietnamese school sports courtyard / gymnasium, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, zero watermarks, zero text overlays.',
+          sequence_4beat:
+            'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style, zero garbled text, print-ready clarity.',
+          poster_print:
+            'High-contrast large-format printable PE wall chart illustration (40x60cm poster quality, 300 DPI crispness), pure clean studio background, bold clear silhouette and accurate joint/limb alignment, vivid colors, professional Vietnamese PE visual aid style, no watermarks or distorted text.'
+        };
 
     const selectedStyle = styleInstructions[String(stylePreset)] || styleInstructions.sgk_vector;
     const topicClause = sportTopic ? `Sport / PE topic: ${sportTopic}.` : '';
     const userInstructions = String(prompt).trim();
 
-    const performerOverrideLine =
-      safePerformer === 'thay_giao'
+    const performerOverrideLine = isEnLang
+      ? ''
+      : safePerformer === 'thay_giao'
         ? 'IMPORTANT CHARACTER OVERRIDE: Depict the adult Vietnamese MALE PE teacher (Thầy giáo GDTC) performing the exact textbook posture and equipment instead of a student.'
         : safePerformer === 'co_giao'
           ? 'IMPORTANT CHARACTER OVERRIDE: Depict the adult Vietnamese FEMALE PE teacher (Cô giáo GDTC) performing the exact textbook posture and equipment instead of a student.'
@@ -10924,8 +10980,12 @@ app.post('/api/hoc-lieu/generate-image', async (req: Request, res: Response) => 
 
     const fullPrompt = [
       parsedImg
-        ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and ALL painted ground/court markings (starting line "XP", straight/zigzag/curved path lines, lanes, cones, obstacles, baskets, finish/turnaround line "Đích") shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
-        : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration with crisp, clearly visible painted white court lines and exercise markings on the ground when applicable.',
+        ? isEnLang
+          ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and painted court markings shown in the attached reference image, while upgrading visual quality into a crisp, clean international Physical Education teaching visual with ZERO Vietnamese text.'
+          : 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and ALL painted ground/court markings (starting line "XP", straight/zigzag/curved path lines, lanes, cones, obstacles, baskets, finish/turnaround line "Đích") shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
+        : isEnLang
+          ? 'Create a professional, anatomically accurate international Physical Education teaching illustration with crisp painted white court lines and clear spacing markers when applicable, with ZERO text labels.'
+          : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration with crisp, clearly visible painted white court lines and exercise markings on the ground when applicable.',
       `Subject: ${subjectDesc}.`,
       performerOverrideLine,
       topicClause,

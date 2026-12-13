@@ -26,6 +26,7 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { auth } from '../firebase';
 import { ADMIN_OWNER_EMAIL } from '../utils/subscriptionPlans';
 
@@ -219,6 +220,7 @@ interface IntroHeroBannerProps {
 
 export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, showToast }) => {
   const { user, token } = useAuth();
+  const { isEn, bi } = useLanguage();
   const isAdmin = Boolean(
     user &&
       (user.role === 'admin' ||
@@ -255,16 +257,70 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
     const customItems: HeroDecorVideoItem[] = (serverConfig.customVideos || []).map((v) => ({
       id: v.id,
       title: v.title,
-      badge: v.badge || 'Định kỳ',
-      subtitle: v.subtitle || 'Video trang trí định kỳ hòa trộn toàn banner trang giới thiệu.',
+      badge: v.badge || (isEn ? 'Featured' : 'Định kỳ'),
+      subtitle:
+        v.subtitle ||
+        (isEn
+          ? 'Custom blended full-banner backdrop video.'
+          : 'Video trang trí định kỳ hòa trộn toàn banner trang giới thiệu.'),
       videoUrl: v.videoUrl,
       durationSec: v.durationSec || 10,
       hasAudio: Boolean(v.hasAudio),
       isCustom: true,
       baseBackdropClass: 'from-slate-950 via-blue-950 to-slate-950'
     }));
-    return [...customItems, ...PRESET_HERO_DECOR_VIDEOS];
-  }, [serverConfig.customVideos]);
+    const localizedPresets: HeroDecorVideoItem[] = isEn
+      ? PRESET_HERO_DECOR_VIDEOS.map((p) => {
+          if (p.id === 'vietnam_flag') {
+            return {
+              ...p,
+              title: 'Vietnam National Flag',
+              badge: 'Pride of Vietnam',
+              subtitle:
+                'Celebrating national pride, healthy schools, and active physical education.'
+            };
+          }
+          if (p.id === 'pe_school_energy') {
+            return {
+              ...p,
+              title: 'Active PE Schoolyard',
+              badge: 'Modern PE',
+              subtitle:
+                'Vibrant, student-centered Physical Education environment built for daily movement.'
+            };
+          }
+          if (p.id === 'spring_tet_decor') {
+            return {
+              ...p,
+              title: 'Spring Festival & New Term',
+              badge: 'Spring Edition',
+              subtitle:
+                'Seasonal backdrop for spring school sports festivals and community wellness.'
+            };
+          }
+          if (p.id === 'summer_sports') {
+            return {
+              ...p,
+              title: 'Summer School Sports Games',
+              badge: 'Athletics Day',
+              subtitle:
+                'Energetic highlight for school track & field meets and summer athletics.'
+            };
+          }
+          if (p.id === 'winter_academic') {
+            return {
+              ...p,
+              title: "Teachers' Day & Workshops",
+              badge: 'Educator Tribute',
+              subtitle:
+                'Refined theme for educator appreciation, demo lessons, and PE conferences.'
+            };
+          }
+          return p;
+        })
+      : PRESET_HERO_DECOR_VIDEOS;
+    return [...customItems, ...localizedPresets];
+  }, [serverConfig.customVideos, isEn]);
 
   const activeVideo = useMemo<HeroDecorVideoItem>(() => {
     return (
@@ -546,8 +602,8 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
             {/* Main Left Hero Narrative & CTA Controls */}
             <div className="flex-1 min-w-0">{children}</div>
 
-            {/* Optional Right Author Card (Hidden by default so the blended flag shines across the full banner!) */}
-            {showAuthorView && (
+            {/* Optional Right Author Card (Hidden in English mode & hidden by default in VI) */}
+            {!isEn && showAuthorView && (
               <div className="bg-white/95 backdrop-blur-md text-slate-900 rounded-2xl p-5 shadow-2xl border border-white/60 lg:w-80 shrink-0 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
@@ -556,7 +612,7 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                     </div>
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700">
-                        <Award className="w-3 h-3" /> Thông Tin Tác Giả
+                        <Award className="w-3 h-3" /> {bi('Thông Tin Tác Giả', 'Creator Profile')}
                       </span>
                       <h3 className="text-base font-extrabold text-slate-900 mt-0.5 truncate">
                         Lê Quốc Hưng
@@ -567,11 +623,14 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   <button
                     type="button"
                     onClick={handleLocalToggleAuthor}
-                    title="Ẩn thông tin tác giả để ngắm trọn vẹn nền video"
+                    title={bi(
+                      'Ẩn thông tin tác giả để ngắm trọn vẹn nền video',
+                      'Hide creator card to view the full video backdrop'
+                    )}
                     className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 shrink-0 transition cursor-pointer whitespace-nowrap"
                   >
                     <EyeOff className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Ẩn</span>
+                    <span>{bi('Ẩn', 'Hide')}</span>
                   </button>
                 </div>
 
@@ -579,19 +638,31 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   <div className="flex items-start gap-2">
                     <School className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong>Chức danh &amp; Đơn vị:</strong> Giáo viên Trường TH&amp;THCS Nghĩa Hiệp
+                      <strong>{bi('Chức danh & Đơn vị:', 'Role & School:')}</strong>{' '}
+                      {bi(
+                        'Giáo viên Trường TH&THCS Nghĩa Hiệp',
+                        'PE Teacher, Nghia Hiep Primary & Secondary School (Vietnam)'
+                      )}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <Layers className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong>Chuyên môn:</strong> Bộ môn Giáo dục Thể chất (Khối 1–5 &amp; mở rộng THCS/THPT)
+                      <strong>{bi('Chuyên môn:', 'Specialty:')}</strong>{' '}
+                      {bi(
+                        'Bộ môn Giáo dục Thể chất (Khối 1–5 & mở rộng THCS/THPT)',
+                        'Physical Education & Sports Pedagogy (K–12)'
+                      )}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong>Sứ mệnh:</strong> Tiết kiệm tối đa thời gian soạn giảng, nâng cao chất lượng dạy học động tác GDTC.
+                      <strong>{bi('Sứ mệnh:', 'Mission:')}</strong>{' '}
+                      {bi(
+                        'Tiết kiệm tối đa thời gian soạn giảng, nâng cao chất lượng dạy học động tác GDTC.',
+                        'Save PE teachers hours of prep work and elevate visual movement instruction.'
+                      )}
                     </span>
                   </div>
                   <div className="flex items-start gap-2 pt-1.5 border-t border-slate-200/80">
@@ -609,7 +680,7 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   <div className="flex items-start gap-2">
                     <Phone className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span className="tabular-nums">
-                      <strong>Điện thoại / Zalo:</strong>{' '}
+                      <strong>{bi('Điện thoại / Zalo:', 'Phone / Zalo:')}</strong>{' '}
                       <a
                         href="tel:0915900112"
                         className="text-blue-700 hover:underline font-semibold"
@@ -649,7 +720,7 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   <button
                     type="button"
                     onClick={() => handleStepVideo(-1)}
-                    title="Chuyển video nền trước"
+                    title={bi('Chuyển video nền trước', 'Previous backdrop video')}
                     className="w-7 h-7 rounded-lg bg-slate-950/55 hover:bg-slate-900/85 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -657,7 +728,7 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   <button
                     type="button"
                     onClick={() => handleStepVideo(1)}
-                    title="Chuyển video nền tiếp theo"
+                    title={bi('Chuyển video nền tiếp theo', 'Next backdrop video')}
                     className="w-7 h-7 rounded-lg bg-slate-950/55 hover:bg-slate-900/85 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -672,7 +743,11 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                 <button
                   type="button"
                   onClick={handleToggleMute}
-                  title={isMuted ? 'Bật âm thanh nền hào hùng' : 'Tắt âm thanh nền'}
+                  title={
+                    isMuted
+                      ? bi('Bật âm thanh nền hào hùng', 'Turn on backdrop audio')
+                      : bi('Tắt âm thanh nền', 'Mute backdrop audio')
+                  }
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border backdrop-blur-sm transition cursor-pointer whitespace-nowrap ${
                     !isMuted
                       ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-sm'
@@ -680,43 +755,55 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                   }`}
                 >
                   {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  <span>{isMuted ? 'Bật tiếng cờ' : 'Đang phát tiếng'}</span>
+                  <span>
+                    {isMuted
+                      ? bi('Bật tiếng cờ', 'Audio On')
+                      : bi('Đang phát tiếng', 'Playing Audio')}
+                  </span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={handleTogglePlayPause}
-                title={isPaused ? 'Tiếp tục chuyển động nền' : 'Tạm dừng chuyển động nền'}
+                title={
+                  isPaused
+                    ? bi('Tiếp tục chuyển động nền', 'Resume backdrop motion')
+                    : bi('Tạm dừng chuyển động nền', 'Pause backdrop motion')
+                }
                 className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-950/55 hover:bg-slate-900/85 text-white border border-white/20 backdrop-blur-sm flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
               >
                 {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{isPaused ? 'Phát nền' : 'Dừng nền'}</span>
+                <span className="hidden sm:inline">
+                  {isPaused ? bi('Phát nền', 'Play') : bi('Dừng nền', 'Pause')}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleLocalToggleAuthor}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border backdrop-blur-sm flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                  showAuthorView
-                    ? 'bg-white text-slate-900 border-white shadow-sm'
-                    : 'bg-slate-950/55 hover:bg-slate-900/85 text-white border-white/20'
-                }`}
-              >
-                {showAuthorView ? (
-                  <>
-                    <EyeOff className="w-3.5 h-3.5 text-slate-700" />
-                    <span>Ẩn tác giả</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5 text-sky-300" />
-                    <span>Thông tin tác giả</span>
-                  </>
-                )}
-              </button>
+              {!isEn && (
+                <button
+                  type="button"
+                  onClick={handleLocalToggleAuthor}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border backdrop-blur-sm flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    showAuthorView
+                      ? 'bg-white text-slate-900 border-white shadow-sm'
+                      : 'bg-slate-950/55 hover:bg-slate-900/85 text-white border-white/20'
+                  }`}
+                >
+                  {showAuthorView ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5 text-slate-700" />
+                      <span>Ẩn tác giả</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5 text-sky-300" />
+                      <span>Thông tin tác giả</span>
+                    </>
+                  )}
+                </button>
+              )}
 
-              {isAdmin && (
+              {!isEn && isAdmin && (
                 <button
                   type="button"
                   onClick={() => setIsManagerOpen(true)}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldAlert, ExternalLink, Lock } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ContentProtectionGuardProps {
   /** Retained for future admin toggle; protection stays active by default even for Admin so testing works immediately */
@@ -11,8 +12,10 @@ interface ContentProtectionGuardProps {
 }
 
 const OFFICIAL_PRODUCTION_URL = 'https://giaoan2018.vercel.app';
-const COPYRIGHT_NOTICE =
+const COPYRIGHT_NOTICE_VI =
   '© Bản quyền thuộc tác giả Lê Quốc Hưng — PE SMART PLAN 2.0. Nghiêm cấm sao chép hoặc nhân bản trái phép.';
+const COPYRIGHT_NOTICE_EN =
+  '© PE SMART PLAN 2.0. All rights reserved. Unauthorized copying or duplication is prohibited.';
 
 /**
  * Verify whether the current hostname belongs to an authorized deployment of PE SMART PLAN 2.0
@@ -135,8 +138,11 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
   allowAdminBypass = false,
   showToast
 }) => {
+  const { isEn, bi } = useLanguage();
   const [cloneBlockReason, setCloneBlockReason] = useState<'host' | 'iframe' | null>(null);
   const lastWarnAtRef = useRef<number>(0);
+  const copyrightNoticeRef = useRef<string>(isEn ? COPYRIGHT_NOTICE_EN : COPYRIGHT_NOTICE_VI);
+  copyrightNoticeRef.current = isEn ? COPYRIGHT_NOTICE_EN : COPYRIGHT_NOTICE_VI;
 
   // 1. Domain Lock + Anti-Unauthorized-Iframe Check + Console Ownership Warning
   useEffect(() => {
@@ -155,17 +161,21 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
     // Print clear copyright ownership warning in browser console
     try {
       console.log(
-        '%c⛔ DỪNG LẠI — BẢN QUYỀN PE SMART PLAN 2.0',
+        isEn
+          ? '%c⛔ STOP — PE SMART PLAN 2.0 COPYRIGHT'
+          : '%c⛔ DỪNG LẠI — BẢN QUYỀN PE SMART PLAN 2.0',
         'color: #dc2626; font-size: 20px; font-weight: 800; text-shadow: 0 1px 0 #fee2e2;'
       );
       console.log(
-        '%cSản phẩm trí tuệ do Thầy Lê Quốc Hưng tự phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền tác giả.\nTrang chính thức: https://giaoan2018.vercel.app',
+        isEn
+          ? '%cProtected software by PE SMART PLAN 2.0. Unauthorized source copying, cloning, or redistribution is strictly prohibited.'
+          : '%cSản phẩm trí tuệ do Thầy Lê Quốc Hưng tự phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền tác giả.\nTrang chính thức: https://giaoan2018.vercel.app',
         'color: #0f172a; font-size: 13px; font-weight: 600;'
       );
     } catch {
       // ignore console errors
     }
-  }, []);
+  }, [isEn]);
 
   // 2. Client-side Anti-Select, Anti-Copy, Anti-Save-Page, Anti-Drag-Image, Anti-Right-Click & Anti-Inspect Guards
   useEffect(() => {
@@ -182,7 +192,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       const now = Date.now();
       if (now - lastWarnAtRef.current > 3500) {
         lastWarnAtRef.current = now;
-        showToast?.(`🛡️ ${COPYRIGHT_NOTICE}`);
+        showToast?.(`🛡️ ${copyrightNoticeRef.current}`);
       }
     };
 
@@ -210,7 +220,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       if (isEditableOrCopyAllowedTarget(e.target)) return;
       e.preventDefault();
       try {
-        e.clipboardData?.setData('text/plain', COPYRIGHT_NOTICE);
+        e.clipboardData?.setData('text/plain', copyrightNoticeRef.current);
       } catch {
         // ignore clipboard write failure
       }
@@ -290,23 +300,40 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
               <ShieldAlert className="w-7 h-7 text-amber-200" />
             </div>
             <h1 className="text-lg font-extrabold leading-snug">
-              Cảnh Báo Bản Quyền PE SMART PLAN 2.0
+              {bi('Cảnh Báo Bản Quyền PE SMART PLAN 2.0', 'PE SMART PLAN 2.0 Copyright Warning')}
             </h1>
             <p className="text-xs text-rose-100 mt-1">
               {cloneBlockReason === 'iframe'
-                ? 'Phát hiện nhúng website trái phép qua khung trang bên thứ ba'
-                : 'Tên miền hiện tại không phải trang chính thức của PE SMART PLAN 2.0'}
+                ? bi(
+                    'Phát hiện nhúng website trái phép qua khung trang bên thứ ba',
+                    'Unauthorized third-party iframe embedding detected'
+                  )
+                : bi(
+                    'Tên miền hiện tại không phải trang chính thức của PE SMART PLAN 2.0',
+                    'This domain is not an official PE SMART PLAN 2.0 address'
+                  )}
             </p>
           </div>
           <div className="p-6 space-y-4 text-sm text-slate-700">
             <p className="leading-relaxed">
-              Ứng dụng <strong>PE SMART PLAN 2.0</strong> là sản phẩm độc quyền do{' '}
-              <strong>Thầy Lê Quốc Hưng</strong> phát triển. Mọi hình thức sao chép, nhân bản
-              (clone) hoặc nhúng trang trái phép đều không được phép hoạt động.
+              {isEn ? (
+                <>
+                  <strong>PE SMART PLAN 2.0</strong> is protected educational software. Unauthorized copying, cloning, or third-party embedding is not permitted.
+                </>
+              ) : (
+                <>
+                  Ứng dụng <strong>PE SMART PLAN 2.0</strong> là sản phẩm độc quyền do{' '}
+                  <strong>Thầy Lê Quốc Hưng</strong> phát triển. Mọi hình thức sao chép, nhân bản
+                  (clone) hoặc nhúng trang trái phép đều không được phép hoạt động.
+                </>
+              )}
             </p>
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span>Địa chỉ chính thức duy nhất: <strong>giaoan2018.vercel.app</strong></span>
+              <span>
+                {bi('Địa chỉ chính thức duy nhất:', 'Official address:')}{' '}
+                <strong>giaoan2018.vercel.app</strong>
+              </span>
             </div>
             <a
               href={OFFICIAL_PRODUCTION_URL}
@@ -314,7 +341,12 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
               className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>Chuyển tới trang chính thức PE SMART PLAN 2.0</span>
+              <span>
+                {bi(
+                  'Chuyển tới trang chính thức PE SMART PLAN 2.0',
+                  'Go to Official PE SMART PLAN 2.0 Site'
+                )}
+              </span>
             </a>
           </div>
         </div>

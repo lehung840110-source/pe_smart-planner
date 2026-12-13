@@ -12,7 +12,9 @@ export const FEATURED_RELAX_TRACK_ID: Exclude<SoundTrackId, 'custom_file'> = 'pe
 export interface SoundTrackMeta {
   id: Exclude<SoundTrackId, 'custom_file'>;
   title: string;
+  titleEn: string;
   subtitle: string;
+  subtitleEn: string;
   seasonTag: 'xuan' | 'ha' | 'thu' | 'dong' | 'all';
   moodLabel: string;
   audioUrl?: string;
@@ -22,7 +24,9 @@ export const SOUND_TRACKS: SoundTrackMeta[] = [
   {
     id: 'pe_featured_chill',
     title: 'Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)',
+    titleEn: 'PE SmartPlan Signature Chill (Focus Mix)',
     subtitle: 'Giai điệu tươi vui, êm ái trích từ video mẫu — phát lặp nhẹ nhàng giúp thầy cô thư giãn khi soạn & xem giáo án',
+    subtitleEn: 'Upbeat, gentle background melody designed for calm and focused lesson planning',
     seasonTag: 'all',
     moodLabel: 'Nổi bật · Nhạc Mẫu Chính Thức',
     audioUrl: '/audio/pe_bgm_featured_remix.mp3',
@@ -30,35 +34,45 @@ export const SOUND_TRACKS: SoundTrackMeta[] = [
   {
     id: 'dong_piano',
     title: 'Lập Đông (Piano Không Lời)',
+    titleEn: 'Early Winter (Instrumental Piano)',
     subtitle: 'Giai điệu piano ballad nhẹ nhàng, sâu lắng theo phong cách acoustic Việt Nam',
+    subtitleEn: 'Soft acoustic piano ballad for deep concentration',
     seasonTag: 'dong',
     moodLabel: 'Hot · Nhạc Việt Chill',
   },
   {
     id: 'thu_rain',
     title: 'Chiều Thu Hà Nội (Guitar & Piano)',
+    titleEn: 'Autumn Afternoon (Acoustic Guitar & Piano)',
     subtitle: 'Tiếng guitar mộc hòa dương cầm dịu êm, giúp thả lỏng đầu óc khi soạn giáo án',
+    subtitleEn: 'Warm acoustic guitar blended with soft piano chords',
     seasonTag: 'thu',
     moodLabel: 'Êm dịu · Mùa Thu',
   },
   {
     id: 'xuan_flute',
     title: 'Giai Điệu Xuân (Đàn Tranh & Piano)',
+    titleEn: 'Spring Morning (Zither & Piano)',
     subtitle: 'Âm hưởng ngũ cung trong trẻo, khoan thai như buổi sáng sân trường',
+    subtitleEn: 'Crisp, refreshing morning pentatonic melody',
     seasonTag: 'xuan',
     moodLabel: 'Thư thái · Mùa Xuân',
   },
   {
     id: 'ha_waves',
     title: 'Nắng Hạ Dịu Mát (Lo-Fi Rhodes)',
+    titleEn: 'Summer Breeze (Lo-Fi Electric Piano)',
     subtitle: 'Hợp âm Rhodes lo-fi mềm mại, mát lành (không tiếng rè, không tạp âm)',
+    subtitleEn: 'Smooth lo-fi Rhodes chords for relaxed planning sessions',
     seasonTag: 'ha',
     moodLabel: 'Dịu mát · Mùa Hạ',
   },
   {
     id: 'pe_rhythm',
     title: 'Nhịp Kalimba Thư Giãn (Không Lời)',
+    titleEn: 'Calm Kalimba Pulse (Instrumental)',
     subtitle: 'Tiếng chuông gỗ kalimba êm tai, nhẹ nhàng giúp tập trung làm việc',
+    subtitleEn: 'Gentle wooden kalimba rhythm for steady workflow focus',
     seasonTag: 'all',
     moodLabel: 'Tập trung · Nhẹ nhàng',
   },

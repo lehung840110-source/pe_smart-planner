@@ -57,6 +57,10 @@ import { IntroHeroBanner } from './IntroHeroShowcaseCard';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
+import { useLanguage } from '../contexts/LanguageContext';
+import { SeaCurriculumHubPanel } from './CountryOnboardingModal';
+import { CountryCurriculumUnit, SeaCountryCurriculum } from '../data/seaPeCurricula';
+import { EnglishPeLevel } from '../data/englishPeCurriculum';
 
 const RealTeacherRainyDemoModal = lazy(() =>
   import('./RealTeacherRainyDemoModal').then((m) => ({ default: m.RealTeacherRainyDemoModal }))
@@ -83,6 +87,9 @@ interface TabIntroProps {
   savedWeeksCount?: number;
   showToast?: (msg: string) => void;
   liveStats?: IntroSlideLiveStats;
+  activeSeaCountry?: SeaCountryCurriculum;
+  onOpenCountrySelector?: () => void;
+  onLoadCountryUnit?: (unit: CountryCurriculumUnit, level: EnglishPeLevel) => void;
 }
 
 export const TabIntro: React.FC<TabIntroProps> = ({
@@ -105,7 +112,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   onOpenOerPlatformSearch,
   savedWeeksCount = 0,
   showToast,
-  liveStats
+  liveStats,
+  activeSeaCountry,
+  onOpenCountrySelector,
+  onLoadCountryUnit
 }) => {
   const imageCountLabel =
     liveStats?.imageCount && liveStats.imageCount > 0 ? `${liveStats.imageCount}+` : '309+';
@@ -117,6 +127,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
     'gdtc_tab_intro_tools_open',
     false
   );
+  const { isEn, bi } = useLanguage();
   const audioGuideRef = useRef<IntroAudioGuidePlayerHandle | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -331,7 +342,8 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Collapsible Floating Navigation & Tools Drawer (Tab Intro) */}
+      {/* Collapsible Floating Navigation & Tools Drawer (Vietnamese mode only) */}
+      {!isEn && (
       <FloatingToolsDrawer
         isOpen={isIntroDrawerOpen}
         onToggleOpen={toggleIntroDrawer}
@@ -536,97 +548,165 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           </>
         )}
       </FloatingToolsDrawer>
+      )}
 
       {/* 1. Full-Banner Blended Video Hero & Toggleable Author Spotlight */}
       <IntroHeroBanner showToast={showToast}>
-        <div className="space-y-3.5 max-w-3xl">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-200/95">
+        <div className="space-y-4 max-w-3xl">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-200/95 tracking-wide">
             <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Chuẩn tinh thần GDPT 2018 · Chiến lược 6C · Lấy học sinh làm trung tâm</span>
+            <span>
+              {bi(
+                'Chuẩn tinh thần GDPT 2018 · Chiến lược 6C · Lấy học sinh làm trung tâm',
+                'Student-Centered Physical Education · Competency-Based K–12 Planning · Global Edition'
+              )}
+            </span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm text-balance">
-            PE SmartPlan 2.0 — Trợ Lý Phân Tích &amp; Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực
+          <h2 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight text-white leading-[1.2] drop-shadow-sm text-balance">
+            {bi(
+              'PE SmartPlan 2.0 — Trợ Lý Phân Tích & Thiết Kế Giáo Án GDTC Phát Triển Phẩm Chất, Năng Lực',
+              'PE SmartPlan 2.0 — Smart Lesson Planning & Visual Teaching Studio for PE Educators'
+            )}
           </h2>
 
           <p className="text-xs sm:text-sm text-slate-100/95 leading-relaxed drop-shadow-xs">
-            Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan 2.0 tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (Tiểu học Kết nối tri thức và mở rộng THCS/THPT qua Tab 7). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>{imageCountLabel} ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong>, <strong>Thư viện 35 tuần</strong> và xuất Word/PDF A4 gọn đẹp.
+            {isEn ? (
+              <>
+                Built by a Physical Education teacher for PE teachers everywhere: <strong>PE SmartPlan 2.0 analyzes every exercise, movement cue, game, and fitness drill</strong> to produce structured, differentiated lesson plans across Primary, Middle, and High School. Explore <strong>{imageCountLabel} movement visuals</strong>, an interactive <strong>Tactical Formation Studio</strong>, a <strong>35-Week Library</strong>, indoor rainy-day slides, and instant Word/PDF A4 export.
+              </>
+            ) : (
+              <>
+                Không chỉ là công cụ điền sẵn theo một khuôn mẫu lặp lại: <strong>PE SmartPlan 2.0 tự động phân tích từng bài học, từng động tác, trò chơi và bài tập thể lực</strong> theo đúng tinh thần <strong>Chương trình GDPT 2018</strong> cho môn Giáo dục Thể chất (Tiểu học Kết nối tri thức và mở rộng THCS/THPT qua Tab 7). Mỗi tiết dạy làm rõ <em>học sinh học được gì qua động tác</em>, rèn <em>kỹ năng – phẩm chất cụ thể gì</em> và <strong>phân hóa rõ 3 mức độ (CHT – HT – HTT)</strong> — đồng bộ PPCT cả 5 khối cùng <strong>{imageCountLabel} ảnh SGK</strong>, <strong>Studio sơ đồ đội hình</strong>, <strong>Thư viện 35 tuần</strong> và xuất Word/PDF A4 gọn đẹp.
+              </>
+            )}
           </p>
 
           {/* Key Value Stats Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
             <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
-              <div className="text-base sm:text-lg font-extrabold text-emerald-300">Phân Tích Năng Lực</div>
-              <div className="text-[11px] text-slate-100/90">Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT</div>
-            </div>
-            <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
-              <div className="text-base sm:text-lg font-extrabold text-sky-300 tabular-nums">
-                Đồng Bộ 5 Khối · {imageCountLabel} Ảnh
+              <div className="text-sm sm:text-base font-extrabold text-emerald-300">
+                {bi('Phân Tích Năng Lực', 'Differentiated Pedagogy')}
               </div>
-              <div className="text-[11px] text-slate-100/90">85 bài SGV · Studio Sơ đồ &amp; Ảnh AI · Thư viện 35 tuần</div>
+              <div className="text-[11px] text-slate-100/90 mt-0.5">
+                {bi(
+                  'Không lặp mẫu mặc định · Phân hóa CHT / HT / HTT',
+                  '3-tier skill rubric · Adaptive & inclusive PE cues'
+                )}
+              </div>
             </div>
             <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
-              <div className="text-base sm:text-lg font-extrabold text-amber-300">Chuẩn CV 5512 &amp; Offline</div>
-              <div className="text-[11px] text-slate-100/90">Chiến lược 6C · Tích hợp đúng địa chỉ · Xuất A4</div>
+              <div className="text-sm sm:text-base font-extrabold text-sky-300 tabular-nums">
+                {bi(`Đồng Bộ 5 Khối · ${imageCountLabel} Ảnh`, `K–12 Sync · ${imageCountLabel} Visuals`)}
+              </div>
+              <div className="text-[11px] text-slate-100/90 mt-0.5">
+                {bi(
+                  '85 bài SGV · Studio Sơ đồ & Ảnh AI · Thư viện 35 tuần',
+                  'Formation Studio · AI Visuals · 35-Week Curriculum'
+                )}
+              </div>
+            </div>
+            <div className="bg-slate-950/55 backdrop-blur-md border border-white/20 rounded-xl px-3.5 py-2.5">
+              <div className="text-sm sm:text-base font-extrabold text-amber-300">
+                {bi('Chuẩn CV 5512 & Offline', 'Print-Ready & Offline')}
+              </div>
+              <div className="text-[11px] text-slate-100/90 mt-0.5">
+                {bi(
+                  'Chiến lược 6C · Tích hợp đúng địa chỉ · Xuất A4',
+                  '1-click DOCX / PDF A4 · Rainy-Day TV Slides'
+                )}
+              </div>
             </div>
           </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('tab-generator')}
-                className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
-              >
-                <Wand2 className="w-4 h-4 shrink-0" />
-                <span>Bắt Đầu Soạn Giáo Án (Tab 5)</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleJumpAndPlayAudioGuide}
-                className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
-                title="Nghe trợ lý AI đọc trang giới thiệu và hướng dẫn nhanh bằng giọng Nam/Nữ tiếng Việt"
-              >
-                <Headphones className="w-4 h-4 shrink-0" />
-                <span>Nghe AI Giới Thiệu (Nam/Nữ)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsRainyDemoOpen(true)}
-                className="bg-sky-400 hover:bg-sky-300 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
-                title="Thử nghiệm mẫu giáo viên GDTC hình người thật dạy động tác Vươn thở trên màn hình TV lớp học khi trời mưa"
-              >
-                <CloudRain className="w-4 h-4 shrink-0" />
-                <span>Thử Giáo Viên Người Thật (Trời Mưa)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollToIntroSection('intro-detailed-handbook')}
-                className="bg-blue-500/90 hover:bg-blue-500 text-white border border-blue-300/40 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4 shrink-0" />
-                <span>Hướng Dẫn Sử Dụng Chi Tiết</span>
-              </button>
-              <a
-                href={USER_GUIDE_PDF_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>Mở Cẩm Nang PDF</span>
-              </a>
-              <button
-                type="button"
-                onClick={toggleIntroDrawer}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition whitespace-nowrap cursor-pointer ${
-                  isIntroDrawerOpen
-                    ? 'bg-white text-slate-900 border-white shadow-sm'
-                    : 'bg-sky-500/90 hover:bg-sky-500 text-white border-sky-400/50 shadow-sm'
-                }`}
-              >
-                <Wrench className="w-4 h-4 shrink-0" />
-                <span>{isIntroDrawerOpen ? 'Ẩn Menu Công cụ' : 'Menu Công cụ & Điều hướng'}</span>
-              </button>
+          {/* Harmonized CTA Hierarchy: 1 Primary CTA + Clean Glass Secondary Controls */}
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('tab-generator')}
+              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition whitespace-nowrap cursor-pointer"
+            >
+              <Wand2 className="w-4 h-4 shrink-0" />
+              <span>{bi('Bắt Đầu Soạn Giáo Án (Tab 5)', 'Start Lesson Planner (Tab 5)')}</span>
+            </button>
+            {isEn ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tab-export')}
+                  className="bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>Preview &amp; Print A4 Plan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tab-img-library')}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Images className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>Movement Visuals ({imageCountLabel})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToIntroSection('intl-pe-modules')}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Explore All 8 Modules</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsRainyDemoOpen(true)}
+                  className="bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  title="Thử nghiệm mẫu giáo viên GDTC hình người thật dạy động tác Vươn thở trên màn hình TV lớp học khi trời mưa"
+                >
+                  <CloudRain className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>Thử Giáo Viên Trời Mưa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleJumpAndPlayAudioGuide}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  title="Nghe trợ lý AI đọc trang giới thiệu và hướng dẫn nhanh bằng giọng Nam/Nữ tiếng Việt"
+                >
+                  <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Nghe AI Giới Thiệu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToIntroSection('intro-detailed-handbook')}
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 text-blue-200 shrink-0" />
+                  <span>Hướng Dẫn Chi Tiết</span>
+                </button>
+                <a
+                  href={USER_GUIDE_PDF_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Cẩm Nang PDF</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={toggleIntroDrawer}
+                  className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border backdrop-blur-md transition whitespace-nowrap cursor-pointer ${
+                    isIntroDrawerOpen
+                      ? 'bg-white text-slate-900 border-white shadow-sm'
+                      : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                  }`}
+                >
+                  <Wrench className="w-4 h-4 shrink-0" />
+                  <span>{isIntroDrawerOpen ? 'Ẩn Công Cụ' : 'Menu Công Cụ'}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </IntroHeroBanner>
@@ -634,10 +714,326 @@ export const TabIntro: React.FC<TabIntroProps> = ({
       {/* 1R. Relaxation & Entertainment Music Bar (Bundled Featured Track + Ambient Lounge) */}
       <RelaxMusicInlineBar
         variant="intro"
-        contextLabel="Bật nhẹ giai điệu thư giãn mẫu khi xem trang giới thiệu hoặc tiếp tục nghe xuyên suốt khi soạn bài ở Tab 5 & Tab 6."
+        contextLabel={bi(
+          'Bật nhẹ giai điệu thư giãn mẫu khi xem trang giới thiệu hoặc tiếp tục nghe xuyên suốt khi soạn bài ở Tab 5 & Tab 6.',
+          'Play background focus music while exploring or planning your PE lessons across Tab 5 & Tab 6.'
+        )}
         onOpenRelaxLounge={onOpenRelaxLounge}
       />
 
+      {/* 1-INTL. National PE Curriculum Hub + International Workflow Showcase (Shown in English Mode) */}
+      {isEn && (
+        <>
+        {activeSeaCountry && onOpenCountrySelector && onLoadCountryUnit && (
+          <SeaCurriculumHubPanel
+            country={activeSeaCountry}
+            activeLevel="primary"
+            onChangeCountryClick={onOpenCountrySelector}
+            onLoadUnitIntoPlanner={onLoadCountryUnit}
+            onOpenUploadLibrary={() => onNavigateTab('tab-img-library')}
+          />
+        )}
+
+        <section
+          id="intl-pe-overview"
+          className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden"
+        >
+          <div className="px-5 sm:px-6 py-4 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                <Globe className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 tracking-tight">
+                  Welcome, International Physical Education Colleagues
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Built to provide practical, ready-to-teach lesson planning, tactical diagrams, and AI media tools for PE educators worldwide.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('tab-generator')}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>Try Lesson Generator</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('tab-export')}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Preview A4 Plan</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center">
+                    <Wand2 className="w-4 h-4" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900">1. Structured PE Planning</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Generate complete 4-phase lessons (Warm-up, Skill Exploration, Practice &amp; Games, Cool-down) with 3-tier differentiation and inclusive PE adaptations.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tab-generator')}
+                  className="text-xs font-bold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Open Lesson Generator</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center">
+                    <Shapes className="w-4 h-4" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900">2. Tactical Formation Studio</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Drag-and-drop students, teachers, cones, and movement arrows to design clear outdoor field &amp; gym formations and insert them directly into lessons.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenFormationStudio}
+                  className="text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Launch Formation Studio</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center">
+                    <Presentation className="w-4 h-4" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900">3. Rainy-Day Slides &amp; Media</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Turn any PE lesson into a classroom TV slideshow with visual posture guides, movement animations, and an interactive indoor Virtual PE Coach.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsRainyDemoOpen(true)}
+                  className="text-xs font-bold text-sky-700 hover:text-sky-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Preview Rainy-Day Coach</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900">4. One-Click Word / PDF</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Edit any cell live on the A4 sheet, then export clean formatted Microsoft Word (.docx), print-ready PDF, or sync straight to Google Docs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenHocLieuGdtc}
+                  className="text-xs font-bold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Browse PE Media Hub</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-700">
+              <p className="leading-relaxed">
+                <strong className="text-emerald-900">100% Pure English Mode Active:</strong> Every tab, K–12 curriculum unit, lesson plan table, field formation diagram, scenario drill, and Word/PDF A4 export is synchronized completely in English — with zero mixed-language clutter.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('tab-template-lab')}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                Open Template Lab
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 2-INTL. 4 Core PE Teaching Challenges Solved */}
+        <section className="rounded-2xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+              Designed From Real Schoolyard Experience
+            </span>
+            <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">
+              4 Everyday Challenges Solved for Physical Education Teachers
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {[
+              {
+                icon: Clock,
+                color: 'text-blue-700 bg-blue-50 border-blue-200',
+                title: 'Save 80% of Weekly Multi-Grade Planning Time',
+                desc: 'PE teachers often instruct 5+ grade levels every week. Instantly build cohesive 35-week lesson progressions across Primary (1–5), Middle (6–9), and High School (10–12).'
+              },
+              {
+                icon: Images,
+                color: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+                title: 'Clear Movement Visuals & Field Formations',
+                desc: 'Replace handwritten sketches with 300+ crisp exercise illustrations and clean vector tactical field formations (4-Row, Circle, Semi-Circle, Partner Lines, Relay Lanes).'
+              },
+              {
+                icon: ShieldCheck,
+                color: 'text-indigo-700 bg-indigo-50 border-indigo-200',
+                title: 'Built-In 3-Tier Differentiation & Inclusive PE',
+                desc: 'Every generated lesson includes Emerging, Proficient, and Advanced skill cues alongside low-impact inclusive adaptations so every student thrives safely.'
+              },
+              {
+                icon: FileText,
+                color: 'text-amber-700 bg-amber-50 border-amber-200',
+                title: 'Live Inline Editing & Print-Ready A4 Exports',
+                desc: 'Customize any cell directly on the A4 sheet—school name, teacher signature, drill reps, or safety reminders—and export clean Microsoft Word (.doc) or PDF in one click.'
+              }
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4 flex items-start gap-3.5"
+                >
+                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.color}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900">{item.title}</h4>
+                    <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3-INTL. Complete 8-Module Interactive Tour */}
+        <section
+          id="intl-pe-modules"
+          className="rounded-2xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                Complete Workspace Architecture
+              </span>
+              <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">
+                Explore All 8 Interactive Physical Education Modules
+              </h3>
+            </div>
+            <span className="text-xs text-slate-500">Click any module to open immediately</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              {
+                tab: 'tab-scan',
+                badge: 'Tab 1',
+                title: 'Visual & Textbook Scanner',
+                desc: 'Crop clean movement cards from PDFs or photos and organize them into your lesson visual bank.'
+              },
+              {
+                tab: 'tab-img-library',
+                badge: 'Tab 2',
+                title: 'Movement Visuals Bank',
+                desc: `Browse ${imageCountLabel} categorized exercise illustrations across warm-ups, skills, and active games.`
+              },
+              {
+                tab: 'tab-extract',
+                badge: 'Tab 3',
+                title: 'Master Sample Templates',
+                desc: 'Inspect and customize the 4-column PE lesson blueprint used to auto-generate weekly plans.'
+              },
+              {
+                tab: 'tab-library',
+                badge: 'Tab 4',
+                title: 'Drills & Games Scenarios',
+                desc: 'Ready-to-use warm-ups, skill progressions, relay games, and breathing cool-downs.'
+              },
+              {
+                tab: 'tab-generator',
+                badge: 'Tab 5',
+                title: 'AI Lesson Planner',
+                desc: 'Select Grade 1–5 & Week 1–35 to generate and edit complete 4-phase PE lessons live.'
+              },
+              {
+                tab: 'tab-export',
+                badge: 'Tab 6',
+                title: 'A4 Preview, Word & PDF',
+                desc: 'Review the print-ready A4 sheet, edit inline, print to PDF, or export Microsoft Word.'
+              },
+              {
+                tab: 'tab-template-lab',
+                badge: 'Tab 7',
+                title: 'Custom Template Lab',
+                desc: 'Configure custom column structures, institutional headers, and grading rubrics.'
+              },
+              {
+                tab: 'tab-feedback',
+                badge: 'Tab 8',
+                title: 'Global PE Community Feedback',
+                desc: 'Share suggestions, request sports units, or connect directly with the creator.'
+              }
+            ].map((mod) => (
+              <button
+                key={mod.tab}
+                type="button"
+                onClick={() => onNavigateTab(mod.tab)}
+                className="text-left rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-blue-50/60 hover:border-blue-300 p-4 flex flex-col justify-between gap-2.5 transition cursor-pointer group"
+              >
+                <div className="space-y-1.5">
+                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 group-hover:text-blue-700 group-hover:border-blue-200">
+                    {mod.badge}
+                  </span>
+                  <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-800">
+                    {mod.title}
+                  </h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">{mod.desc}</p>
+                </div>
+                <span className="text-xs font-bold text-blue-700 inline-flex items-center gap-1">
+                  Open Module <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 4-INTL. Clean International Studio Footer */}
+        <footer className="bg-slate-100 border border-slate-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex items-center gap-2">
+            <School className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              <strong className="text-slate-900">PE SmartPlan 2.0 International</strong> — Digital Physical Education Lesson Planning, Tactical Diagrams &amp; AI Media Studio
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500 sm:text-right whitespace-nowrap">
+            Grades 1–12 · Offline &amp; Word Ready
+          </span>
+        </footer>
+        </>
+      )}
+
+      {!isEn && (
+      <>
       {/* 1A. AI Vietnamese Audio Guide Player (Female / Male 25–30 & Dual-Speaker Podcast) */}
       <IntroAudioGuidePlayer
         ref={audioGuideRef}
@@ -1398,6 +1794,8 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           PE SmartPlan 2.0 · Giải pháp tạo Kế hoạch bài dạy thông minh môn Giáo dục Thể chất
         </span>
       </footer>
+      </>
+      )}
 
       {isRainyDemoOpen && (
         <Suspense fallback={null}>

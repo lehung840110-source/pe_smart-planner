@@ -22,12 +22,13 @@ import {
   Quote,
   Upload
 } from 'lucide-react';
-import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { ENGLISH_HERO_BANNER_SLIDES, SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
 import {
   ambientSoundEngine,
   SOUND_TRACKS,
   SoundTrackId,
 } from '../utils/ambientSoundEngine';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface RelaxationLoungeModalProps {
   isOpen: boolean;
@@ -92,6 +93,62 @@ const DESK_STRETCH_STEPS = [
   },
 ];
 
+const TEACHER_QUOTES_EN = [
+  {
+    text: 'An energized, joyful PE educator is the single most inspiring movement lesson students will ever witness.',
+    author: 'PE Educator Inspiration · Primary Physical Education',
+  },
+  {
+    text: 'Stand up, stretch your shoulders, sip warm water, and look at something distant every 25 minutes of lesson planning.',
+    author: 'Teacher Wellness Reminder',
+  },
+  {
+    text: 'Every whistle blow, relay cheer, and smile on the field becomes a lifelong childhood memory.',
+    author: 'Global Quality Physical Education Philosophy',
+  },
+  {
+    text: 'Teaching movement is never about rigid drills — it is about helping every child discover confidence and joy in motion.',
+    author: 'PE SmartPlan Studio',
+  },
+  {
+    text: 'Rest is part of great teaching — a clear, creative lesson plan always begins with a calm mind.',
+    author: 'Teacher Focus Lounge',
+  },
+];
+
+const DESK_STRETCH_STEPS_EN = [
+  {
+    title: '1. Neck & Shoulder Release',
+    duration: 12,
+    guide: 'Sit tall, gently tilt your head left for 6 seconds, then right for 6 seconds. Drop both shoulders away from your ears.',
+    benefit: 'Relieves cervical tension built up while typing lesson plans.',
+  },
+  {
+    title: '2. Overhead Chest Opener',
+    duration: 12,
+    guide: 'Interlace your fingers, press palms toward the ceiling, inhale deeply, and lengthen your upper spine.',
+    benefit: 'Releases upper-back stiffness and expands lung capacity.',
+  },
+  {
+    title: '3. Wrist & Forearm Circles',
+    duration: 12,
+    guide: 'Circle both wrists smoothly 5 times forward and 5 times back, then open wide and gently close your fingers.',
+    benefit: 'Refreshes hands and wrists after keyboard and mouse work.',
+  },
+  {
+    title: '4. Seated Thoracic Twist',
+    duration: 12,
+    guide: 'Place your right hand on the outer left thigh, gently rotate your torso to look over your shoulder, breathe evenly, then switch.',
+    benefit: 'Mobilizes the spine and boosts circulation.',
+  },
+  {
+    title: '5. 20-20-20 Eye Reset',
+    duration: 12,
+    guide: 'Look away from the screen toward a distant window point — or gently close your eyes for 10 seconds and blink slowly.',
+    benefit: 'Relieves digital eye strain before returning to planning.',
+  },
+];
+
 const SEASON_ICONS: Record<SeasonThemeId, React.ComponentType<{ className?: string }>> = {
   xuan: Flower2,
   ha: Sun,
@@ -105,6 +162,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
   onClose,
   showToast,
 }) => {
+  const { isEn, bi } = useLanguage();
   const {
     season,
     seasonMeta,
@@ -170,14 +228,19 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
           setTimerRunning(false);
           stopSoundTrack();
           ambientSoundEngine.playGentleChime(true);
-          showToast?.('Hết giờ hẹn nghỉ thư giãn! Chúc thầy cô tiếp tục soạn bài thật hiệu quả.');
+          showToast?.(
+            bi(
+              'Hết giờ hẹn nghỉ thư giãn! Chúc thầy cô tiếp tục soạn bài thật hiệu quả.',
+              'Focus timer finished! Wishing you an energized lesson planning session.'
+            )
+          );
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timerSeconds, stopSoundTrack, showToast]);
+  }, [timerRunning, timerSeconds, stopSoundTrack, showToast, bi]);
 
   // Breathing 4-4-6 interval
   useEffect(() => {
@@ -218,7 +281,12 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
             setStretchRunning(false);
             setStretchDone(true);
             ambientSoundEngine.playGentleChime(true);
-            showToast?.('Tuyệt vời! Thầy cô đã hoàn thành trọn 60 giây giãn cơ giải lao.');
+            showToast?.(
+              bi(
+                'Tuyệt vời! Thầy cô đã hoàn thành trọn 60 giây giãn cơ giải lao.',
+                'Great job! You completed the full 60-second desk stretch break.'
+              )
+            );
             return currStep;
           }
           ambientSoundEngine.playGentleChime(false);
@@ -229,7 +297,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [stretchRunning, showToast]);
+  }, [stretchRunning, showToast, bi]);
 
   if (!isOpen) return null;
 
@@ -253,7 +321,12 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
     if (!activeSoundTrack) {
       playSoundTrack(seasonMeta.recommendedTrack);
     }
-    showToast?.(`Đã đặt hẹn giờ thư giãn ${minutes} phút.`);
+    showToast?.(
+      bi(
+        `Đã đặt hẹn giờ thư giãn ${minutes} phút.`,
+        `Focus audio timer set for ${minutes} minutes.`
+      )
+    );
   };
 
   const startStretchCoach = () => {
@@ -267,6 +340,412 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
   const currentQuote = TEACHER_QUOTES[quoteIdx];
   const currentGallery = SEASON_THEMES[galleryIdx] || SEASON_THEMES[0];
   const currentStretch = DESK_STRETCH_STEPS[stretchStepIdx] || DESK_STRETCH_STEPS[0];
+
+  if (isEn) {
+    const enQuote = TEACHER_QUOTES_EN[quoteIdx % TEACHER_QUOTES_EN.length];
+    const enSlide = ENGLISH_HERO_BANNER_SLIDES[galleryIdx % ENGLISH_HERO_BANNER_SLIDES.length];
+    const enStretch = DESK_STRETCH_STEPS_EN[stretchStepIdx] || DESK_STRETCH_STEPS_EN[0];
+    const breathLabel =
+      breathPhase === 'inhale'
+        ? 'Inhale Slowly'
+        : breathPhase === 'hold'
+          ? 'Hold Gently'
+          : 'Exhale Softly';
+
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 no-print"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-4xl max-h-[90vh] bg-white rounded-3xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+        >
+          {/* Header */}
+          <div className="px-5 sm:px-7 py-4 bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-700 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <Music2 className="w-6 h-6 text-white" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-extrabold leading-tight">
+                  Teacher Focus &amp; Wellness Lounge
+                </h2>
+                <p className="text-xs sm:text-sm text-white/85 truncate">
+                  Calm focus music · Editorial PE scenes · 4-4-6 Breathing &amp; 60s Desk Stretch
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = toggleEffects();
+                  showToast?.(next ? 'Ambient visual effects enabled.' : 'Ambient visual effects paused.');
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{effectsEnabled ? 'Ambient FX: On' : 'Ambient FX: Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[38px] min-w-[38px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                aria-label="Close Focus Lounge"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="px-5 pt-3 pb-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('audio')}
+                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  activeTab === 'audio'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Music2 className="w-4 h-4" /> Focus Audio
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('video')}
+                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  activeTab === 'video'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Film className="w-4 h-4" /> Calm Visuals &amp; Quotes
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('break')}
+                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                  activeTab === 'break'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <HeartPulse className="w-4 h-4" /> Breathing &amp; 60s Stretch
+              </button>
+            </div>
+
+            {timerSeconds > 0 && (
+              <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold tabular-nums">
+                <Timer className="w-3.5 h-3.5 text-amber-600" />
+                <span>{formatMmSs(timerSeconds)}</span>
+                <button
+                  type="button"
+                  onClick={() => setTimerRunning((r) => !r)}
+                  className="underline text-amber-700 cursor-pointer"
+                >
+                  {timerRunning ? 'Pause' : 'Resume'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setTimerSeconds(0);
+                  }}
+                  className="text-rose-600 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            {activeTab === 'audio' && (
+              <>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        activeSoundTrack ? stopSoundTrack() : playSoundTrack(seasonMeta.recommendedTrack)
+                      }
+                      className="w-11 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
+                    >
+                      {activeSoundTrack ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+                    </button>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                        {activeSoundTrack ? 'Now Playing' : 'Ready to Play'}
+                      </div>
+                      <div className="text-sm font-extrabold text-slate-900 truncate">
+                        {activeSoundTrack === 'custom_file'
+                          ? customTrackTitle || 'Custom Uploaded Audio'
+                          : SOUND_TRACKS.find((t) => t.id === activeSoundTrack)?.titleEn ||
+                            'Select a focus soundtrack below'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5">
+                      {soundVolume === 0 ? (
+                        <VolumeX className="w-4 h-4 text-slate-400" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 text-emerald-600" />
+                      )}
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={soundVolume}
+                        onChange={(e) => setSoundVolume(parseFloat(e.target.value))}
+                        className="w-24 accent-emerald-600"
+                        aria-label="Audio volume"
+                      />
+                    </div>
+
+                    <input
+                      ref={customAudioInputRef}
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          await playCustomSoundFile(file);
+                          showToast?.(`Playing custom audio: ${file.name}`);
+                        } catch {
+                          showToast?.('Could not play that audio file. Please try MP3, WAV, or M4A.');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => customAudioInputRef.current?.click()}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-emerald-600" /> Upload MP3
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {SOUND_TRACKS.map((track) => {
+                    const isActive = activeSoundTrack === track.id;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() => handleToggleTrack(track.id)}
+                        className={`p-3.5 rounded-2xl border text-left transition flex items-start gap-3 cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
+                            : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            isActive ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {isActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-slate-900">{track.titleEn}</div>
+                          <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{track.subtitleEn}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                    <Timer className="w-4 h-4 text-emerald-600" />
+                    <span>Quick Focus Session Timer:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[5, 10, 15, 25].map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => startTimerPreset(mins)}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 text-xs font-bold text-slate-800 cursor-pointer"
+                      >
+                        {mins} min
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {activeTab === 'video' && (
+              <div className="space-y-4">
+                <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 aspect-[16/9]">
+                  <img
+                    src={enSlide.bannerImage}
+                    alt={enSlide.alt}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent flex flex-col justify-end p-5 text-white">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      {enSlide.kicker}
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-extrabold mt-0.5">{enSlide.headline}</h3>
+                    <p className="text-xs sm:text-sm text-white/85 mt-1 max-w-2xl">{enSlide.subtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGalleryIdx((i) => (i - 1 + ENGLISH_HERO_BANNER_SLIDES.length) % ENGLISH_HERO_BANNER_SLIDES.length)
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/60 hover:bg-slate-950/80 text-white flex items-center justify-center cursor-pointer"
+                    aria-label="Previous scene"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGalleryIdx((i) => (i + 1) % ENGLISH_HERO_BANNER_SLIDES.length)
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/60 hover:bg-slate-950/80 text-white flex items-center justify-center cursor-pointer"
+                    aria-label="Next scene"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <Quote className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800 italic">“{enQuote.text}”</p>
+                      <p className="text-[11px] font-bold text-emerald-800 mt-1">— {enQuote.author}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuoteIdx((i) => (i + 1) % TEACHER_QUOTES_EN.length)}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Next Quote
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'break' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 4-4-6 Breathing */}
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-5 flex flex-col justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-sky-700 flex items-center gap-1.5">
+                      <Activity className="w-4 h-4" /> 4-4-6 Guided Breathing
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Inhale 4s · Hold 4s · Exhale 6s — lowers stress and restores focus between classes.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col items-center py-4">
+                    <div
+                      className={`w-32 h-32 rounded-full flex flex-col items-center justify-center border-4 transition-all duration-700 ${
+                        breathRunning
+                          ? breathPhase === 'inhale'
+                            ? 'scale-110 bg-sky-600 text-white border-sky-300'
+                            : breathPhase === 'hold'
+                              ? 'scale-105 bg-indigo-600 text-white border-indigo-300'
+                              : 'scale-95 bg-teal-600 text-white border-teal-300'
+                          : 'bg-white text-slate-800 border-sky-200'
+                      }`}
+                    >
+                      <span className="text-2xl font-extrabold tabular-nums">{breathCountdown}s</span>
+                      <span className="text-[11px] font-bold mt-0.5">
+                        {breathRunning ? breathLabel : 'Ready'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500 mt-3">
+                      Completed cycles: <strong>{breathCycles}</strong>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (breathRunning) {
+                        setBreathRunning(false);
+                      } else {
+                        setBreathPhase('inhale');
+                        setBreathCountdown(4);
+                        setBreathRunning(true);
+                        ambientSoundEngine.playGentleChime(false);
+                      }
+                    }}
+                    className="w-full min-h-[42px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {breathRunning ? 'Pause Breathing' : 'Start 4-4-6 Breathing'}
+                  </button>
+                </div>
+
+                {/* 60s Desk Stretch */}
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 flex flex-col justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                      <HeartPulse className="w-4 h-4" /> 60-Second Desk Stretch
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      5 quick mobility steps (12s each) designed for PE educators at a laptop.
+                    </p>
+                  </div>
+
+                  {stretchDone ? (
+                    <div className="rounded-xl bg-emerald-600 text-white p-4 text-center space-y-1.5">
+                      <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-100" />
+                      <div className="text-sm font-extrabold">60-Second Stretch Complete!</div>
+                      <p className="text-xs text-emerald-50">
+                        Your neck, shoulders, wrists, and eyes are refreshed and ready to go.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-white border border-emerald-200 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-emerald-900">{enStretch.title}</span>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold tabular-nums">
+                          {stretchSecLeft}s
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 leading-relaxed">{enStretch.guide}</p>
+                      <p className="text-[11px] font-semibold text-emerald-700">
+                        Benefit: {enStretch.benefit}
+                      </p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => (stretchRunning ? setStretchRunning(false) : startStretchCoach())}
+                    className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {stretchRunning ? 'Pause Stretch' : stretchDone ? 'Run Again (60s)' : 'Start 60s Stretch'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

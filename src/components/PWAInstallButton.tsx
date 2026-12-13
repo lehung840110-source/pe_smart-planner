@@ -18,6 +18,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   getOfflineReadinessStats,
   OfflineReadinessStats,
@@ -33,12 +34,12 @@ interface PWAInstallButtonProps {
 
 const START_BAT_CONTENT = `@echo off
 chcp 65001 >nul
-title PE SmartPlan 2.0 - Khoi dong che do Offline
+title PE SmartPlan 2.0 - Offline Mode Launcher
 cd /d "%~dp0\\.."
 
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [LOI] May tinh chua cai Node.js. Hay cai tai https://nodejs.org
+    echo [ERROR] Node.js is not installed. Download it at https://nodejs.org
     pause
     exit /b 1
 )
@@ -65,18 +66,16 @@ if exist "%EDGE%" (
     start "" "http://localhost:3000"
 )
 
-echo PE SmartPlan 2.0 dang chay OFFLINE tai http://localhost:3000
+echo PE SmartPlan 2.0 is running OFFLINE at http://localhost:3000
 pause
 `;
 
-const README_OFFLINE_CONTENT = `HƯỚNG DẪN CÀI ĐẶT OFFLINE PE SMARTPLAN 2.0 (CHUẨN PWA)
-======================================================
-
-1. CÀI TRỰC TIẾP LÊN MÁY TÍNH / ĐIỆN THOẠI (KHUYÊN DÙNG - KHÔNG CẦN CÀI THÊM PHẦN MỀM):
-   - Mở trang ứng dụng bằng Chrome, Microsoft Edge (Windows/Mac/Android) hoặc Safari (iPhone/iPad).
-   - Bấm nút "Cài Offline" trên thanh tiêu đề → Chọn "Cài Đặt Ngay".
-   - Bấm "Tải sẵn toàn bộ ảnh SGK & học liệu Offline" để lưu đầy đủ tranh động tác & cẩm nang PDF xuống máy.
-   - Từ giờ có thể mở ứng dụng từ màn hình Desktop / Điện thoại và soạn, sửa, xuất Word/PDF ngay cả khi tắt mạng.
+const README_OFFLINE_CONTENT = `PE SMARTPLAN 2.0 — OFFLINE INSTALLATION GUIDE (PWA)
+====================================================
+1. Open PE SmartPlan 2.0 in Chrome, Edge (Windows/Mac/Android) or Safari (iPhone/iPad).
+2. Click "Install Offline App" -> "Install Now".
+3. Click "Preload Offline Visual Pack" to save movement diagrams to local storage.
+4. Launch anytime from your desktop or home screen even without internet access.
 `;
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
@@ -84,6 +83,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   onAfterClick,
   showToast,
 }) => {
+  const { isEn, bi } = useLanguage();
   const { isInstallable, isInstalled, isIOS, isEmbeddedIframe, install } = usePWAInstall();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDownloadingKit, setIsDownloadingKit] = useState(false);
@@ -109,7 +109,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     };
   }, [isModalOpen, refreshStats]);
 
-  // Suppress install button automatically when already running as an installed standalone PWA
   if (isInstalled) {
     return null;
   }
@@ -122,7 +121,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const handleNativeInstall = async () => {
     const accepted = await install();
     if (accepted) {
-      showToast?.('Đã cài đặt PE SmartPlan 2.0 lên thiết bị! Bạn có thể mở trực tiếp từ màn hình chính ở chế độ Offline.');
+      showToast?.(
+        bi(
+          'Đã cài đặt PE SmartPlan 2.0 lên thiết bị! Bạn có thể mở trực tiếp từ màn hình chính ở chế độ Offline.',
+          'PE SmartPlan 2.0 installed! You can now launch it directly from your home screen or desktop offline.'
+        )
+      );
     }
   };
 
@@ -135,7 +139,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     }
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      showToast?.('Cần kết nối mạng lần đầu để tải sẵn gói ảnh SGK về máy.');
+      showToast?.(
+        bi(
+          'Cần kết nối mạng lần đầu để tải sẵn gói ảnh SGK về máy.',
+          'An internet connection is required the first time to preload offline PE assets.'
+        )
+      );
       return;
     }
 
@@ -147,7 +156,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       total: 1,
       cachedCount: 0,
       failedCount: 0,
-      currentLabel: 'Đang chuẩn bị danh sách ảnh SGK & học liệu...'
+      currentLabel: bi(
+        'Đang chuẩn bị danh sách ảnh SGK & học liệu...',
+        'Preparing PE visuals & offline resources...'
+      )
     });
 
     try {
@@ -158,12 +170,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       if (!ctrl.signal.aborted) {
         await refreshStats();
         showToast?.(
-          `Đã lưu sẵn ${result.cachedCount}/${result.total} tệp ảnh SGK & học liệu để dùng Offline ngay cả khi mất mạng!`
+          bi(
+            `Đã lưu sẵn ${result.cachedCount}/${result.total} tệp ảnh SGK & học liệu để dùng Offline ngay cả khi mất mạng!`,
+            `Cached ${result.cachedCount}/${result.total} PE visual assets for seamless offline use!`
+          )
         );
       }
     } catch {
       if (!ctrl.signal.aborted) {
-        showToast?.('Không thể hoàn tất tải gói Offline lúc này, thầy cô thử lại nhé.');
+        showToast?.(
+          bi(
+            'Không thể hoàn tất tải gói Offline lúc này, thầy cô thử lại nhé.',
+            'Could not finish downloading the offline pack right now. Please try again.'
+          )
+        );
       }
     } finally {
       if (warmupAbortRef.current === ctrl) {
@@ -180,7 +200,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       const zip = new JSZip();
       const folder = zip.folder('desktop');
       folder?.file('Start-SmartPlan-Offline.bat', START_BAT_CONTENT);
-      folder?.file('HUONG_DAN_CAI_DAT_OFFLINE.txt', README_OFFLINE_CONTENT);
+      folder?.file('OFFLINE_INSTALL_GUIDE.txt', README_OFFLINE_CONTENT);
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -190,9 +210,19 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast?.('Đã tải hướng dẫn & script chạy Offline (.zip) về máy!');
+      showToast?.(
+        bi(
+          'Đã tải hướng dẫn & script chạy Offline (.zip) về máy!',
+          'Downloaded Windows Offline Launcher script (.zip)!'
+        )
+      );
     } catch {
-      showToast?.('Không thể tạo file tải xuống, thầy thử lại nhé.');
+      showToast?.(
+        bi(
+          'Không thể tạo file tải xuống, thầy thử lại nhé.',
+          'Could not generate the download file. Please try again.'
+        )
+      );
     } finally {
       setIsDownloadingKit(false);
     }
@@ -221,10 +251,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           type="button"
           onClick={handleTriggerClick}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs shadow-2xs transition whitespace-nowrap shrink-0 border border-slate-700 cursor-pointer"
-          title="Cài đặt PE SmartPlan 2.0 thành ứng dụng PWA chạy Offline trên Máy tính & Điện thoại"
+          title={bi(
+            'Cài đặt PE SmartPlan 2.0 thành ứng dụng PWA chạy Offline trên Máy tính & Điện thoại',
+            'Install PE SmartPlan 2.0 as an Offline App on Desktop & Mobile'
+          )}
         >
           <MonitorDown className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-          <span className="hidden xl:inline">Cài App Offline</span>
+          <span className="hidden xl:inline">{bi('Cài App Offline', 'Install Offline App')}</span>
         </button>
       ) : (
         <button
@@ -233,7 +266,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           className="min-h-[48px] px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-900 font-semibold text-xs flex items-center gap-2 text-left active:bg-slate-200 cursor-pointer"
         >
           <MonitorDown className="w-4 h-4 text-blue-600 shrink-0" />
-          <span className="leading-tight flex-1">Cài App Offline (PC / ĐT)</span>
+          <span className="leading-tight flex-1">
+            {bi('Cài App Offline (PC / ĐT)', 'Install Offline App (PC / Mobile)')}
+          </span>
         </button>
       )}
 
@@ -254,10 +289,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold leading-tight">
-                    Cài Đặt Ứng Dụng PWA &amp; Dữ Liệu Chạy Offline
+                    {bi(
+                      'Cài Đặt Ứng Dụng PWA & Dữ Liệu Chạy Offline',
+                      'Install Offline App (PWA) & Local Assets'
+                    )}
                   </h3>
                   <p className="text-xs text-sky-200 mt-0.5">
-                    Cài ra màn hình Desktop / Điện thoại — giữ trọn tính năng Online &amp; soạn bài ngay cả khi tắt mạng
+                    {bi(
+                      'Cài ra màn hình Desktop / Điện thoại — giữ trọn tính năng Online & soạn bài ngay cả khi tắt mạng',
+                      'Add to Desktop or Mobile home screen — plan lessons & export Word/PDF even without Wi-Fi'
+                    )}
                   </p>
                 </div>
               </div>
@@ -265,7 +306,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-500 text-white transition shrink-0 cursor-pointer"
-                title="Đóng"
+                title={bi('Đóng', 'Close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -282,14 +323,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-sm font-bold text-slate-900">
-                        Bước 1: Cài biểu tượng PE SmartPlan 2.0 lên thiết bị
+                        {bi(
+                          'Bước 1: Cài biểu tượng PE SmartPlan 2.0 lên thiết bị',
+                          'Step 1: Install PE SmartPlan 2.0 on Your Device'
+                        )}
                       </h4>
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                        Khuyên dùng · PC &amp; Điện thoại
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        {bi('· Khuyên dùng (PC & ĐT)', '· Recommended (Desktop & Mobile)')}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Mở cửa sổ ứng dụng độc lập như phần mềm cài sẵn, không cần thanh địa chỉ trình duyệt và tự động cập nhật mỗi khi có bản nâng cấp mới.
+                      {bi(
+                        'Mở cửa sổ ứng dụng độc lập như phần mềm cài sẵn, không cần thanh địa chỉ trình duyệt và tự động cập nhật mỗi khi có bản nâng cấp mới.',
+                        'Launch in a clean standalone app window with automatic updates and instant access from your desktop or phone.'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -301,19 +348,34 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <MonitorDown className="w-4 h-4" />
-                    <span>Cài Đặt Ngay Lên Thiết Bị (PE SmartPlan 2.0)</span>
+                    <span>
+                      {bi(
+                        'Cài Đặt Ngay Lên Thiết Bị (PE SmartPlan 2.0)',
+                        'Install Now on This Device (PE SmartPlan 2.0)'
+                      )}
+                    </span>
                   </button>
                 ) : isIOS ? (
                   <div className="rounded-xl bg-white border border-blue-200 p-3 text-xs text-slate-700 space-y-1.5">
                     <div className="font-bold text-slate-900 flex items-center gap-1.5">
                       <Smartphone className="w-4 h-4 text-blue-600" />
-                      <span>Hướng dẫn cài trên iPhone / iPad (Safari):</span>
+                      <span>
+                        {bi(
+                          'Hướng dẫn cài trên iPhone / iPad (Safari):',
+                          'Install on iPhone / iPad (Safari):'
+                        )}
+                      </span>
                     </div>
                     <p>
-                      1. Bấm nút <Share className="w-3.5 h-3.5 inline text-blue-600" /> <strong>Chia sẻ</strong> trên thanh công cụ Safari.
+                      1. {bi('Bấm nút', 'Tap the')} <Share className="w-3.5 h-3.5 inline text-blue-600" />{' '}
+                      <strong>{bi('Chia sẻ', 'Share')}</strong> {bi('trên thanh công cụ Safari.', 'button in Safari.')}
                     </p>
                     <p>
-                      2. Cuộn xuống chọn <strong>Thêm vào Màn hình chính (Add to Home Screen)</strong> → bấm <strong>Thêm</strong>.
+                      2.{' '}
+                      {bi(
+                        'Cuộn xuống chọn Thêm vào Màn hình chính (Add to Home Screen) → bấm Thêm.',
+                        'Scroll down, select Add to Home Screen, and tap Add.'
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -321,7 +383,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     {isEmbeddedIframe && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <span className="text-amber-800 font-medium">
-                          Trình duyệt chỉ hiện nút cài đặt nhanh khi mở ứng dụng ở tab riêng:
+                          {bi(
+                            'Trình duyệt chỉ hiện nút cài đặt nhanh khi mở ứng dụng ở tab riêng:',
+                            'Your browser displays the one-click install button when opened in a full tab:'
+                          )}
                         </span>
                         <button
                           type="button"
@@ -329,19 +394,30 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                           className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs whitespace-nowrap transition shrink-0 cursor-pointer"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Mở tab riêng để cài</span>
+                          <span>{bi('Mở tab riêng để cài', 'Open in New Tab')}</span>
                         </button>
                       </div>
                     )}
                     <p>
-                      <strong>Trên Google Chrome / Microsoft Edge (Windows, Mac, Android):</strong>
+                      <strong>
+                        {bi(
+                          'Trên Google Chrome / Microsoft Edge (Windows, Mac, Android):',
+                          'On Google Chrome / Microsoft Edge (Windows, Mac, Android):'
+                        )}
+                      </strong>
                     </p>
                     <ol className="list-decimal pl-4 space-y-1 text-slate-600">
                       <li>
-                        Nhìn góc phải thanh địa chỉ, bấm biểu tượng <strong>Cài đặt ứng dụng</strong> hoặc mở menu <strong>⋮ → Cài đặt ứng dụng / Thêm vào màn hình chính</strong>.
+                        {bi(
+                          'Nhìn góc phải thanh địa chỉ, bấm biểu tượng Cài đặt ứng dụng hoặc mở menu ⋮ → Cài đặt ứng dụng / Thêm vào màn hình chính.',
+                          'Click the Install App icon in the right corner of your address bar, or open menu ⋮ → Install App / Add to Home Screen.'
+                        )}
                       </li>
                       <li>
-                        Bấm <strong>Cài đặt (Install)</strong> → Biểu tượng <strong>PE SmartPlan 2.0</strong> sẽ hiện ngay ngoài màn hình chính.
+                        {bi(
+                          'Bấm Cài đặt (Install) → Biểu tượng PE SmartPlan 2.0 sẽ hiện ngay ngoài màn hình chính.',
+                          'Click Install — the PE SmartPlan 2.0 icon will appear right on your home screen or desktop.'
+                        )}
                       </li>
                     </ol>
                   </div>
@@ -356,34 +432,43 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <h4 className="text-sm font-bold text-slate-900">
-                      Bước 2: Tải sẵn toàn bộ ảnh SGK &amp; học liệu dùng Offline
+                      {bi(
+                        'Bước 2: Tải sẵn toàn bộ ảnh SGK & học liệu dùng Offline',
+                        'Step 2: Preload All PE Movement Visuals for Offline Access'
+                      )}
                     </h4>
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Lưu trước trọn bộ ảnh động tác chuẩn SGK, hình minh họa, banner và Cẩm nang PDF vào bộ nhớ bền vững của máy (~8–12 MB) để mở xem sắc nét ngay cả khi mất mạng hoàn toàn.
+                      {bi(
+                        'Lưu trước trọn bộ ảnh động tác chuẩn SGK, hình minh họa, banner và Cẩm nang PDF vào bộ nhớ bền vững của máy (~8–12 MB) để mở xem sắc nét ngay cả khi mất mạng hoàn toàn.',
+                        'Save exercise visuals, diagrams, and banners into persistent browser storage (~8–12 MB) so everything loads sharply even on school courts without Wi-Fi.'
+                      )}
                     </p>
                   </div>
                 </div>
 
-                {/* Live Offline Readiness Summary */}
                 {offlineStats && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
                     <div className="bg-white rounded-xl border border-emerald-200/80 px-3 py-2">
-                      <div className="text-slate-500">Tệp học liệu đã lưu</div>
+                      <div className="text-slate-500">{bi('Tệp học liệu đã lưu', 'Cached Assets')}</div>
                       <div className="font-extrabold text-slate-900 tabular-nums mt-0.5">
-                        {offlineStats.cachedMediaCount} tệp sẵn sàng
+                        {offlineStats.cachedMediaCount} {bi('tệp sẵn sàng', 'files ready')}
                       </div>
                     </div>
                     <div className="bg-white rounded-xl border border-emerald-200/80 px-3 py-2">
-                      <div className="text-slate-500">Bộ nhớ cục bộ</div>
+                      <div className="text-slate-500">{bi('Bộ nhớ cục bộ', 'Local Storage')}</div>
                       <div className="font-extrabold text-slate-900 tabular-nums mt-0.5">
                         {offlineStats.usedMB} MB / {offlineStats.quotaMB}
                       </div>
                     </div>
                     <div className="bg-white rounded-xl border border-emerald-200/80 px-3 py-2 col-span-2 sm:col-span-1">
-                      <div className="text-slate-500">Bảo vệ dữ liệu</div>
+                      <div className="text-slate-500">{bi('Bảo vệ dữ liệu', 'Storage Protection')}</div>
                       <div className="font-extrabold text-emerald-700 flex items-center gap-1 mt-0.5">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>{offlineStats.isPersisted ? 'Đã khóa bền vững' : 'Tự động kích hoạt'}</span>
+                        <span>
+                          {offlineStats.isPersisted
+                            ? bi('Đã khóa bền vững', 'Persistent Lock')
+                            : bi('Tự động kích hoạt', 'Auto-Managed')}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -392,7 +477,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 {warmupProgress && (
                   <div className="space-y-1.5 bg-white rounded-xl border border-emerald-200 p-3">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
-                      <span className="truncate">{warmupProgress.currentLabel}</span>
+                      <span className="truncate">
+                        {isEn ? `Caching asset ${warmupProgress.done}/${warmupProgress.total}...` : warmupProgress.currentLabel}
+                      </span>
                       <span className="tabular-nums text-emerald-700 shrink-0">{progressPct}%</span>
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -416,15 +503,26 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   {isWarmingOffline ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang tải gói Offline ({progressPct}%) — Bấm để dừng</span>
+                      <span>
+                        {bi(
+                          `Đang tải gói Offline (${progressPct}%) — Bấm để dừng`,
+                          `Caching Offline Pack (${progressPct}%) — Click to Stop`
+                        )}
+                      </span>
                     </>
                   ) : (
                     <>
                       <RefreshCw className="w-4 h-4" />
                       <span>
                         {offlineStats && offlineStats.cachedMediaCount > 20
-                          ? 'Cập Nhật & Kiểm Tra Lại Gói Học Liệu Offline'
-                          : 'Tải Sẵn Trọn Bộ Ảnh SGK & Học Liệu Offline Ngay'}
+                          ? bi(
+                              'Cập Nhật & Kiểm Tra Lại Gói Học Liệu Offline',
+                              'Refresh & Verify Offline Media Pack'
+                            )
+                          : bi(
+                              'Tải Sẵn Trọn Bộ Ảnh SGK & Học Liệu Offline Ngay',
+                              'Preload All PE Visuals for Offline Mode Now'
+                            )}
                       </span>
                     </>
                   )}
@@ -435,24 +533,29 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-800 space-y-1.5">
                 <div className="font-bold flex items-center gap-1.5 text-slate-900">
                   <WifiOff className="w-4 h-4 text-blue-600" />
-                  <span>Các tính năng chạy 100% khi tắt mạng (và tự đồng bộ khi có mạng lại):</span>
+                  <span>
+                    {bi(
+                      'Các tính năng chạy 100% khi tắt mạng (và tự đồng bộ khi có mạng lại):',
+                      'Features that run 100% offline with zero internet connection:'
+                    )}
+                  </span>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-700">
                   <span className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Tự nhảy PPCT 35 tuần &amp; sinh đồng loạt 3–5 khối
+                    {bi('Tự nhảy PPCT 35 tuần & sinh đồng loạt 3–5 khối', '35-Week K–12 PE Curriculum Planner')}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Kho ảnh SGK chuẩn &amp; cắt ảnh thủ công PDF
+                    {bi('Kho ảnh SGK chuẩn & cắt ảnh thủ công PDF', '300+ PE Movement Visuals Bank')}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Studio vẽ sơ đồ đội hình &amp; sửa trực tiếp
+                    {bi('Studio vẽ sơ đồ đội hình & sửa trực tiếp', 'Tactical Formation Studio & Direct Editor')}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Xuất file Word (.docx), in A4 &amp; nghe lại giọng AI đã lưu
+                    {bi('Xuất file Word (.docx), in A4 & nghe lại giọng AI đã lưu', 'One-click Word (.doc) & A4 PDF Print Export')}
                   </span>
                 </div>
               </div>
@@ -462,13 +565,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <summary className="font-semibold text-slate-700 cursor-pointer flex items-center justify-between gap-2 select-none list-none">
                   <span className="flex items-center gap-1.5">
                     <FolderArchive className="w-3.5 h-3.5 text-slate-500" />
-                    Tùy chọn nâng cao: Tải script chạy nội bộ trên máy Windows (.zip)
+                    {bi(
+                      'Tùy chọn nâng cao: Tải script chạy nội bộ trên máy Windows (.zip)',
+                      'Advanced option: Download Windows local launcher script (.zip)'
+                    )}
                   </span>
                   <ChevronDown className="w-4 h-4 text-slate-400" />
                 </summary>
                 <div className="pt-2.5 mt-2 border-t border-slate-100 space-y-2">
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    Dành cho máy tính không dùng trình duyệt mạng thường xuyên, muốn chạy trực tiếp mã nguồn qua file <code className="font-mono text-blue-700">Start-SmartPlan-Offline.bat</code>.
+                    {bi(
+                      'Dành cho máy tính không dùng trình duyệt mạng thường xuyên, muốn chạy trực tiếp mã nguồn qua file ',
+                      'For local Windows desktops running the project directly via '
+                    )}
+                    <code className="font-mono text-blue-700">Start-SmartPlan-Offline.bat</code>.
                   </p>
                   <button
                     type="button"
@@ -477,7 +587,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <FolderArchive className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>{isDownloadingKit ? 'Đang tạo file...' : 'Tải gói script (.zip)'}</span>
+                    <span>
+                      {isDownloadingKit
+                        ? bi('Đang tạo file...', 'Creating archive...')
+                        : bi('Tải gói script (.zip)', 'Download Script Pack (.zip)')}
+                    </span>
                   </button>
                 </div>
               </details>
@@ -487,14 +601,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px] text-slate-500">
               <span className="flex items-center gap-1.5">
                 <HardDriveDownload className="w-3.5 h-3.5 text-blue-600" />
-                Dữ liệu cá nhân được lưu an toàn ngay trên thiết bị của thầy cô.
+                {bi(
+                  'Dữ liệu cá nhân được lưu an toàn ngay trên thiết bị của thầy cô.',
+                  'Your workspace data is stored securely right on your device.'
+                )}
               </span>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition cursor-pointer"
               >
-                Đóng
+                {bi('Đóng', 'Close')}
               </button>
             </div>
           </div>

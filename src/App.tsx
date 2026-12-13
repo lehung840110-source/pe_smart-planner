@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useTransition, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useTransition, lazy, Suspense } from 'react';
 import { Header } from './components/Header';
 import { LeftSidebarNav } from './components/LeftSidebarNav';
 import { TabGenerator } from './components/TabGenerator';
@@ -73,6 +73,44 @@ const TabFeedback = lazyWithRetry(() => import('./components/TabFeedback').then(
 const ThcsLessonStudio = lazyWithRetry(() => import('./components/ThcsLessonStudio').then((m) => ({ default: m.ThcsLessonStudio })));
 const ThptLessonStudio = lazyWithRetry(() => import('./components/ThptLessonStudio').then((m) => ({ default: m.ThptLessonStudio })));
 
+// Lazy-loaded 100% Pure English PE Suite (loaded only when user activates EN mode)
+const loadEnglishWorkspaceSuite = () => import('./components/EnglishWorkspaceSuite');
+const EnglishLessonPlanner = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishLessonPlanner })));
+const EnglishExportPrintView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishExportPrintView })));
+const EnglishSecondaryStudio = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishSecondaryStudio })));
+const EnglishVisualLibrary = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishVisualLibrary })));
+const EnglishScenarioLibrary = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishScenarioLibrary })));
+const EnglishScannerWorkspace = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishScannerWorkspace })));
+const EnglishMasterTemplateView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishMasterTemplateView })));
+const EnglishTemplateLab = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishTemplateLab })));
+const EnglishFeedbackView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishFeedbackView })));
+const loadEnglishToolModals = () => import('./components/EnglishToolModals');
+const EnglishFormationLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationLibraryModal })));
+const EnglishFormationStudioModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationStudioModal })));
+const EnglishWeeklyLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishWeeklyLibraryModal })));
+const EnglishOerResourcesModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishOerResourcesModal })));
+const EnglishBackupRestoreModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishBackupRestoreModal })));
+const EnglishVirtualCoachModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishVirtualCoachModal })));
+const EnglishImportModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishImportModal })));
+const EnglishAccountModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishAccountModal })));
+const EnglishPeAiStudioModal = lazyWithRetry(() => import('./components/EnglishPeAiStudioModal').then((m) => ({ default: m.EnglishPeAiStudioModal })));
+const CountryOnboardingModal = lazyWithRetry(() => import('./components/CountryOnboardingModal').then((m) => ({ default: m.CountryOnboardingModal })));
+import {
+  buildEnglishPrimaryLesson,
+  type EnglishLessonPlan,
+  type EnglishPeLevel,
+  type EnglishPeScenario
+} from './data/englishPeCurriculum';
+import {
+  SEA_COUNTRY_STORAGE_KEY,
+  SEA_PE_CURRICULA,
+  type CountryCurriculumUnit,
+  type SeaCountryCode,
+  type SeaCountryCurriculum,
+  buildCountryAlignedLesson,
+  getSeaCountryCurriculum
+} from './data/seaPeCurricula';
+
 // Lazy-loaded modals (never downloaded or mounted until actually opened)
 const SettingsModal = lazyWithRetry(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const SelectCellModal = lazyWithRetry(() => import('./components/SelectCellModal').then((m) => ({ default: m.SelectCellModal })));
@@ -145,6 +183,7 @@ import {
   getAllImagesDB,
   saveImageDB,
   saveImagesDB,
+  deleteImageDB,
   getAllScenariosDB,
   saveScenariosDB,
   getAppStateDB,
@@ -248,8 +287,10 @@ import {
 import { FeatureLockedNoticeModal } from './components/FeatureLockedNoticeModal';
 import { FreeQuotaReopenedModal } from './components/FreeQuotaReopenedModal';
 import { ContentProtectionGuard } from './components/ContentProtectionGuard';
+import { useLanguage } from './contexts/LanguageContext';
 
 export default function App() {
+  const { isEn, bi } = useLanguage();
   const {
     user: authUser,
     token: authToken,
@@ -681,6 +722,66 @@ export default function App() {
   const [images, setImages] = useState<SgkImageItem[]>(defaultSgkImages);
   const [scenarios, setScenarios] = useState<ScenarioItem[]>(defaultScenarios);
   const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>(defaultSchoolSettings);
+  const [englishSchoolSettings, setEnglishSchoolSettings] = useState<SchoolSettings>(() => {
+    const fallback: SchoolSettings = {
+      schoolName: 'International Elementary & Secondary School',
+      departmentName: 'Physical Education Department',
+      schoolYear: '2026 - 2027',
+      teacherName: 'PE Educator',
+      approverPrincipal: '',
+      approverHead: ''
+    };
+    try {
+      const raw = window.localStorage.getItem('pe_smartplan_en_school_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            schoolName: typeof parsed.schoolName === 'string' ? parsed.schoolName : fallback.schoolName,
+            departmentName: typeof parsed.departmentName === 'string' ? parsed.departmentName : fallback.departmentName,
+            schoolYear: typeof parsed.schoolYear === 'string' ? parsed.schoolYear : fallback.schoolYear,
+            teacherName: typeof parsed.teacherName === 'string' ? parsed.teacherName : fallback.teacherName,
+            approverPrincipal: typeof parsed.approverPrincipal === 'string' ? parsed.approverPrincipal : '',
+            approverHead: typeof parsed.approverHead === 'string' ? parsed.approverHead : ''
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return fallback;
+  });
+  const handleSaveEnglishSchoolSettings = useCallback((next: SchoolSettings) => {
+    setEnglishSchoolSettings(next);
+    try {
+      window.localStorage.setItem('pe_smartplan_en_school_settings_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Southeast Asia & Global Country Curriculum Selection (English mode)
+  const [selectedSeaCountryCode, setSelectedSeaCountryCode] = useState<SeaCountryCode | null>(() => {
+    try {
+      const saved = window.localStorage.getItem(SEA_COUNTRY_STORAGE_KEY) as SeaCountryCode | null;
+      if (saved && SEA_PE_CURRICULA.some((c) => c.code === saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  const [isCountryOnboardingOpen, setIsCountryOnboardingOpen] = useState<boolean>(false);
+  const activeSeaCountry = useMemo(
+    () => getSeaCountryCurriculum(selectedSeaCountryCode || 'sg'),
+    [selectedSeaCountryCode]
+  );
+
+  // Auto-prompt foreign educators to choose their country when first entering English mode
+  useEffect(() => {
+    if (isEn && !selectedSeaCountryCode) {
+      setIsCountryOnboardingOpen(true);
+    }
+  }, [isEn, selectedSeaCountryCode]);
   const [currentMasterPlan, setCurrentMasterPlan] = useState<MasterPlanItem>(masterPlansTuan8.k1_t15);
   // Synchronized All-Grades Master Plans Dictionary (K1-K5 across weeks)
   const [allMasterPlans, setAllMasterPlans] = useState<Record<string, MasterPlanItem>>(() => {
@@ -3483,7 +3584,190 @@ export default function App() {
     }, 3400);
   }, []);
 
+  // Dedicated 100% Pure English Primary Lesson Plan state (keeps EN experience completely free of Vietnamese mixing)
+  const [englishPrimaryPlan, setEnglishPrimaryPlan] = useState<EnglishLessonPlan>(() =>
+    buildEnglishPrimaryLesson(grade || 1, week || 9, lessonNum || 17, images)
+  );
+  const englishPlanHydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (englishPlanHydratedRef.current || images.length === 0) return;
+    englishPlanHydratedRef.current = true;
+    setEnglishPrimaryPlan((prev) => {
+      const hasAnyImage = prev.rows.some((r) => Boolean(r.imageUrl));
+      if (hasAnyImage) return prev;
+      return buildEnglishPrimaryLesson(prev.grade, prev.week, prev.period, images);
+    });
+  }, [images]);
+
+  const handleSelectEnglishGradeWeek = useCallback(
+    (nextGrade: number, nextWeek: number, nextPeriod: number) => {
+      setGrade(nextGrade);
+      setWeek(nextWeek);
+      setLessonNum(nextPeriod);
+      setEnglishPrimaryPlan(buildEnglishPrimaryLesson(nextGrade, nextWeek, nextPeriod, images));
+      showToast(`Loaded Grade ${nextGrade} · Week ${nextWeek} · Period ${nextPeriod} English PE Lesson Plan!`);
+    },
+    [images, showToast]
+  );
+
+  const handleInsertEnglishScenario = useCallback(
+    (sc: EnglishPeScenario) => {
+      setEnglishPrimaryPlan((prev) => ({
+        ...prev,
+        rows: [
+          ...prev.rows,
+          {
+            id: `en-sc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            phase: sc.category,
+            content: `${sc.title}\n${sc.summary}`,
+            quantification: sc.duration,
+            teacherStudentActivity: sc.teacherStudentActivity,
+            formationKind: sc.formationKind,
+            formationLabel: sc.formationLabel
+          }
+        ]
+      }));
+      setActiveTab('tab-generator');
+      showToast(`Inserted "${sc.title}" into your active English lesson plan!`);
+    },
+    [showToast]
+  );
+
+  const handleAttachEnglishVisual = useCallback(
+    (img: SgkImageItem) => {
+      setEnglishPrimaryPlan((prev) => {
+        const targetIndex =
+          prev.rows.findIndex((r) => r.phase === 'Skill Exploration') >= 0
+            ? prev.rows.findIndex((r) => r.phase === 'Skill Exploration')
+            : 0;
+        return {
+          ...prev,
+          rows: prev.rows.map((r, i) =>
+            i === targetIndex
+              ? {
+                  ...r,
+                  imageUrl: img.imgUrl,
+                  imageCaption: `Movement Visual · Grade ${img.grade || prev.grade}`
+                }
+              : r
+          )
+        };
+      });
+      setActiveTab('tab-generator');
+      showToast('Attached movement visual to your active English lesson plan!');
+    },
+    [showToast]
+  );
+
+  const handleUploadEnglishVisual = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) return;
+        const cleanTitle = file.name.replace(/\.[^/.]+$/, '').slice(0, 60) || 'Custom PE Movement Visual';
+        const newImg: SgkImageItem = {
+          id: `en-upload-${Date.now()}`,
+          title: cleanTitle,
+          grade: String(englishPrimaryPlan.grade || 1),
+          category: 'dong_tac',
+          imgUrl: dataUrl,
+          caption: `Uploaded PE visual (${cleanTitle})`,
+          createdAt: Date.now()
+        };
+        saveImageDB(newImg).catch(() => {});
+        setImages((prev) => [newImg, ...prev]);
+        setActiveTab('tab-img-library');
+        showToast(`Added "${cleanTitle}" to your PE Visuals Bank!`);
+      };
+      reader.readAsDataURL(file);
+    },
+    [englishPrimaryPlan.grade, showToast]
+  );
+
+  const handleUploadMultipleEnglishVisuals = useCallback((newItems: SgkImageItem[]) => {
+    if (!newItems || newItems.length === 0) return;
+    newItems.forEach((item) => {
+      saveImageDB(item).catch(() => {});
+    });
+    setImages((prev) => {
+      const newIds = new Set(newItems.map((it) => it.id));
+      return [...newItems, ...prev.filter((im) => !newIds.has(im.id))];
+    });
+  }, []);
+
+  const handleDeleteEnglishVisual = useCallback(
+    (id: string) => {
+      deleteImageDB(id).catch(() => {});
+      setImages((prev) => prev.filter((im) => im.id !== id));
+      showToast('Removed uploaded visual from your library.');
+    },
+    [showToast]
+  );
+
+  const handleSelectSeaCountry = useCallback(
+    (country: SeaCountryCurriculum) => {
+      setSelectedSeaCountryCode(country.code);
+      setIsCountryOnboardingOpen(false);
+      try {
+        window.localStorage.setItem(SEA_COUNTRY_STORAGE_KEY, country.code);
+      } catch {
+        // ignore storage errors
+      }
+      // Update default English school profile if still using a generic/country default
+      const knownDefaultSchools = new Set([
+        '',
+        'International Elementary & Secondary School',
+        ...SEA_PE_CURRICULA.map((c) => c.defaultSchoolName)
+      ]);
+      if (knownDefaultSchools.has(englishSchoolSettings.schoolName.trim())) {
+        handleSaveEnglishSchoolSettings({
+          ...englishSchoolSettings,
+          schoolName: country.defaultSchoolName,
+          departmentName: country.defaultDepartmentName
+        });
+      }
+      // Load first ready-to-teach unit from the selected country into the active English plan
+      const firstUnit = country.units.primary[0];
+      if (firstUnit) {
+        setEnglishPrimaryPlan(
+          buildCountryAlignedLesson(country, 'primary', firstUnit, 1, 1, images)
+        );
+      }
+      showToast(`Loaded ${country.name} (${country.curriculumShort}) curriculum!`);
+    },
+    [englishSchoolSettings, handleSaveEnglishSchoolSettings, images, showToast]
+  );
+
+  const handleLoadCountryUnitIntoPlanner = useCallback(
+    (unit: CountryCurriculumUnit, level: EnglishPeLevel) => {
+      const targetGrade = level === 'middle' ? 7 : level === 'high' ? 10 : englishPrimaryPlan.grade || 1;
+      const built = buildCountryAlignedLesson(
+        activeSeaCountry,
+        level,
+        unit,
+        targetGrade,
+        englishPrimaryPlan.week || 1,
+        images
+      );
+      setEnglishPrimaryPlan(built);
+      if (educationLevel !== 'primary') {
+        handleChangeEducationLevel('primary');
+      }
+      setActiveTab('tab-generator');
+      setVisualTab('tab-generator');
+      showToast(`Loaded ${activeSeaCountry.shortName} unit "${unit.unitTitle}" into Lesson Planner!`);
+    },
+    [activeSeaCountry, educationLevel, englishPrimaryPlan.grade, englishPrimaryPlan.week, handleChangeEducationLevel, images, showToast]
+  );
+
   const handleResetData = async () => {
+    if (isEn) {
+      setEnglishPrimaryPlan(buildEnglishPrimaryLesson(1, 1, 1, images));
+      showToast('Reset the active English PE lesson plan to its clean default template!');
+      return;
+    }
     if (isAccessLocked) {
       requireAuth('Khôi phục dữ liệu gốc của hệ thống');
       return;
@@ -3642,6 +3926,11 @@ export default function App() {
 
   const handleOpenHocLieuGdtc = useCallback(
     (refImg: SgkImageItem | null = null) => {
+      if (isEn) {
+        setHocLieuRefImage(refImg);
+        setIsHocLieuGdtcOpen(true);
+        return;
+      }
       if (!canOpenHocLieuGdtc) {
         setLockedFeatureModalKey('hoc_lieu_gdtc');
         return;
@@ -3649,16 +3938,20 @@ export default function App() {
       setHocLieuRefImage(refImg);
       setIsHocLieuGdtcOpen(true);
     },
-    [canOpenHocLieuGdtc]
+    [canOpenHocLieuGdtc, isEn]
   );
 
   const handleOpenVirtualTeacher = useCallback(() => {
+    if (isEn) {
+      setIsRainyTeacherDemoOpen(true);
+      return;
+    }
     if (!canOpenVirtualTeacher) {
       setLockedFeatureModalKey('virtual_teacher');
       return;
     }
     setIsRainyTeacherDemoOpen(true);
-  }, [canOpenVirtualTeacher]);
+  }, [canOpenVirtualTeacher, isEn]);
 
   const handleOpenSmartClean = (img: SgkImageItem) => {
     if (isAccessLocked) {
@@ -4045,9 +4338,9 @@ export default function App() {
       {/* Subtle Toggleable 4-Season Ambient Particle Overlay (Hidden on Print) */}
       <SeasonalParticlesOverlay />
 
-      {/* Toast Notification */}
+      {/* Toast Notification (Hidden when printing to PDF) */}
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-6 left-3 right-3 md:left-auto md:right-6 bg-blue-950 text-white px-4 py-3.5 rounded-2xl shadow-2xl flex items-center space-x-3 z-50 border border-blue-700/60 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-md md:max-w-sm">
+        <div className="no-print fixed bottom-20 md:bottom-6 left-3 right-3 md:left-auto md:right-6 bg-slate-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl flex items-center space-x-3 z-50 border border-slate-700/80 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-md md:max-w-sm">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           <span className="text-sm font-semibold leading-snug">{toastMessage}</span>
         </div>
@@ -4055,12 +4348,22 @@ export default function App() {
 
       {/* Vision Loading Overlay if active */}
       {isAnalyzingVision && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="no-print fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white p-5 rounded-2xl shadow-2xl border border-indigo-100 flex items-center gap-3">
             <Loader2 className="w-6 h-6 text-indigo-600 animate-spin" />
             <div>
-              <p className="text-xs font-bold text-slate-900">Gemini Vision AI đang phân tích hình ảnh...</p>
-              <p className="text-[11px] text-slate-500">Đang đọc tên động tác, góc thân người và soạn kịch bản sư phạm</p>
+              <p className="text-xs font-bold text-slate-900">
+                {bi(
+                  'Gemini Vision AI đang phân tích hình ảnh...',
+                  'Gemini Vision AI is analyzing the movement image...'
+                )}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {bi(
+                  'Đang đọc tên động tác, góc thân người và soạn kịch bản sư phạm',
+                  'Detecting exercise posture, body angles, and drafting pedagogical cues'
+                )}
+              </p>
             </div>
           </div>
         </div>
@@ -4071,13 +4374,23 @@ export default function App() {
         activeTab={visualTab}
         setActiveTab={handleTabChange}
         imageCount={images.length}
-        schoolSettings={schoolSettings}
+        schoolSettings={isEn ? englishSchoolSettings : schoolSettings}
+        activeSeaCountry={isEn ? activeSeaCountry : null}
+        onOpenCountrySelector={() => setIsCountryOnboardingOpen(true)}
         onOpenSettings={() =>
-          isAccessLocked ? requireAuth('Cài đặt thông tin Trường & Giáo viên') : setIsSettingsOpen(true)
+          isEn
+            ? setIsSettingsOpen(true)
+            : isAccessLocked
+              ? requireAuth('Cài đặt thông tin Trường & Giáo viên')
+              : setIsSettingsOpen(true)
         }
         onResetData={handleResetData}
         onOpenImport={() =>
-          isAccessLocked ? requireAuth('Nạp & phân tích đa nhiệm file Giáo án mới') : setIsImportModalOpen(true)
+          isEn
+            ? setIsImportModalOpen(true)
+            : isAccessLocked
+              ? requireAuth('Nạp & phân tích đa nhiệm file Giáo án mới')
+              : setIsImportModalOpen(true)
         }
         onOpenGoogleDrive={() => {
           if (isAccessLocked) {
@@ -4089,20 +4402,37 @@ export default function App() {
         }}
         onOpenBackupRestore={() => setIsBackupRestoreOpen(true)}
         onOpenFormationStudio={() =>
-          isAccessLocked ? requireAuth('Studio thiết kế & tự vẽ Sơ đồ đội hình') : setIsGlobalStudioOpen(true)
+          isEn
+            ? setIsGlobalStudioOpen(true)
+            : isAccessLocked
+              ? requireAuth('Studio thiết kế & tự vẽ Sơ đồ đội hình')
+              : setIsGlobalStudioOpen(true)
         }
         onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
         onOpenFormationLibrary={() =>
-          isAccessLocked ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án') : setIsGlobalFormationLibraryOpen(true)
+          isEn
+            ? setIsGlobalFormationLibraryOpen(true)
+            : isAccessLocked
+              ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
+              : setIsGlobalFormationLibraryOpen(true)
         }
         onOpenPpctManager={() => {
+          if (isEn) {
+            setIsWeeklyLibraryOpen(true);
+            return;
+          }
           handleTabChange('tab-export');
           showToast('📊 Chuyển đến Xem trước & Rà soát Phân phối chương trình (PPCT) 5 khối!');
         }}
-        currentWeek={week}
+        currentWeek={isEn ? englishPrimaryPlan.week : week}
         onSelectCurrentWeek={() => {
           handleTabChange('tab-export');
-          showToast(`✨ Đang xem Kế hoạch bài dạy Tuần ${week} (Tuần hiện hành)!`);
+          showToast(
+            bi(
+              `✨ Đang xem Kế hoạch bài dạy Tuần ${week} (Tuần hiện hành)!`,
+              `Viewing Week ${englishPrimaryPlan.week} Lesson Preview & Print!`
+            )
+          );
         }}
         authUser={authUser}
         isGuest={isAccessLocked}
@@ -4126,10 +4456,19 @@ export default function App() {
           handleChangeEducationLevel(nextLevel);
           showToast(
             nextLevel === 'thpt'
-              ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!'
+              ? bi(
+                  'Đã chuyển sang chế độ Soạn giáo án GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!',
+                  'Switched to High School PE (Grades 10–12)!'
+                )
               : nextLevel === 'thcs'
-                ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
-                : 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+                ? bi(
+                    'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!',
+                    'Switched to Middle School PE (Grades 6–9)!'
+                  )
+                : bi(
+                    'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!',
+                    'Switched to Primary PE (Grades 1–5)!'
+                  )
           );
         }}
         onOpenPerformanceBooster={handleOpenPerformanceBooster}
@@ -4326,22 +4665,32 @@ export default function App() {
 
       {/* Guest Banner: 1-Semester (120-Day) Passwordless Full Free Community Access */}
       {isGuest && (
-        <div className="bg-gradient-to-r from-emerald-50 via-sky-50 to-blue-50 border-b border-emerald-200 no-print">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-start sm:items-center gap-2 text-slate-700">
+        <div className="bg-slate-50/95 border-b border-slate-200/90 no-print">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-start sm:items-center gap-2.5 text-slate-700">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10.5px] shrink-0 mt-0.5 sm:mt-0">
                 <Sparkles className="w-3 h-3" />
-                Miễn Phí Trọn 1 Học Kỳ
+                {bi('Miễn Phí 1 Học Kỳ', 'Free 120-Day Access')}
               </span>
               <span className="leading-snug text-[11.5px] sm:text-xs">
-                Đăng nhập tài khoản cá nhân <strong>(không cần mật khẩu)</strong> để mở khóa <strong>100% tính năng miễn phí 120 ngày</strong>: 308+ ảnh SGK (K1–K5), Studio Sơ đồ Pro &amp; Google Docs — chia sẻ vì cộng đồng giáo viên GDTC.
+                {isEn ? (
+                  <>
+                    Sign in with a personal account <strong>(no password required)</strong> to unlock{' '}
+                    <strong>100% free PE tools for 120 days</strong>: 300+ movement visuals, Tactical Formation Studio &amp; Google Docs — built for the global PE teacher community.
+                  </>
+                ) : (
+                  <>
+                    Đăng nhập tài khoản cá nhân <strong>(không cần mật khẩu)</strong> để mở khóa{' '}
+                    <strong>100% tính năng miễn phí 120 ngày</strong>: 308+ ảnh SGK (K1–K5), Studio Sơ đồ Pro &amp; Google Docs — chia sẻ vì cộng đồng giáo viên GDTC.
+                  </>
+                )}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => openAuthModal('login', null)}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-900 border-2 border-blue-600 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap"
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap cursor-pointer"
               >
                 <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
@@ -4349,15 +4698,15 @@ export default function App() {
                   <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09z" />
                   <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
                 </svg>
-                <span>Đăng Nhập Google</span>
+                <span>{bi('Đăng nhập Google', 'Sign in with Google')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => openAuthModal('register', null)}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap"
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>Dùng Email Cá Nhân</span>
+                <span>{bi('Dùng Email cá nhân', 'Use Email')}</span>
               </button>
             </div>
           </div>
@@ -4366,24 +4715,34 @@ export default function App() {
 
       {/* Gentle 7-Day Pre-Expiry Reminder Banner */}
       {isTrialExpiringSoon && authUser && (
-        <div className="bg-gradient-to-r from-amber-50 via-orange-50/70 to-blue-50 border-b border-amber-200 no-print">
+        <div className="bg-amber-50/90 border-b border-amber-200 no-print">
           <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2 text-slate-800">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white font-bold text-[10.5px] shrink-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold text-[10.5px] shrink-0">
                 <Clock className="w-3 h-3" />
-                Còn {authUser.daysRemaining} ngày Full
+                {isEn
+                  ? `${authUser.daysRemaining} days left`
+                  : `Còn ${authUser.daysRemaining} ngày Full`}
               </span>
               <span className="leading-snug text-[11.5px] sm:text-xs">
-                Giai đoạn trải nghiệm miễn phí trọn 1 học kỳ kết thúc ngày <strong>{formatVnDate(authUser.trialEndsAt)}</strong> · Cam kết <strong>không mất giáo án cũ</strong>. Thầy/cô có thể bấm <strong>Tham khảo tính năng</strong> hoặc nhập mã kích hoạt khi cần.
+                {isEn ? (
+                  <>
+                    Your free 1-semester access ends on <strong>{formatVnDate(authUser.trialEndsAt)}</strong> · Your saved lesson plans are <strong>always preserved</strong>.
+                  </>
+                ) : (
+                  <>
+                    Giai đoạn trải nghiệm miễn phí trọn 1 học kỳ kết thúc ngày <strong>{formatVnDate(authUser.trialEndsAt)}</strong> · Cam kết <strong>không mất giáo án cũ</strong>. Thầy/cô có thể bấm <strong>Tham khảo tính năng</strong> hoặc nhập mã kích hoạt khi cần.
+                  </>
+                )}
               </span>
             </div>
             <button
               type="button"
               onClick={() => openAuthModal('billing', null)}
-              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Coffee className="w-3.5 h-3.5" />
-              <span>Tham Khảo Tính Năng</span>
+              <span>{bi('Tham khảo tính năng', 'View Plans')}</span>
             </button>
           </div>
         </div>
@@ -4391,24 +4750,32 @@ export default function App() {
 
       {/* Expired Trial -> Friendly Basic Mode Banner */}
       {isSubscriptionExpired && authUser && (
-        <div className="bg-gradient-to-r from-amber-50 via-rose-50/70 to-orange-50 border-b border-amber-300 no-print">
+        <div className="bg-rose-50/90 border-b border-rose-200 no-print">
           <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-start sm:items-center gap-2 text-slate-800">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10.5px] shrink-0 mt-0.5 sm:mt-0">
                 <Lock className="w-3 h-3" />
-                Tính Năng Cơ Bản
+                {bi('Tính năng cơ bản', 'Basic Mode')}
               </span>
               <span className="leading-snug text-[11.5px] sm:text-xs">
-                Đã kết thúc giai đoạn trải nghiệm miễn phí 1 học kỳ · Toàn bộ giáo án cũ vẫn giữ nguyên &amp; tiếp tục xem/tra cứu ở chế độ Tính năng cơ bản. Bấm <strong>Tham khảo tính năng</strong> hoặc nhập mã kích hoạt để mở Tính năng nâng cao.
+                {isEn ? (
+                  <>
+                    Your 1-semester trial has ended · All existing lesson plans remain intact and viewable in Basic Mode.
+                  </>
+                ) : (
+                  <>
+                    Đã kết thúc giai đoạn trải nghiệm miễn phí 1 học kỳ · Toàn bộ giáo án cũ vẫn giữ nguyên &amp; tiếp tục xem/tra cứu ở chế độ Tính năng cơ bản. Bấm <strong>Tham khảo tính năng</strong> hoặc nhập mã kích hoạt để mở Tính năng nâng cao.
+                  </>
+                )}
               </span>
             </div>
             <button
               type="button"
               onClick={() => openAuthModal('billing', null)}
-              className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap shrink-0"
+              className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Coffee className="w-3.5 h-3.5" />
-              <span>Tham Khảo Tính Năng</span>
+              <span>{bi('Tham khảo tính năng', 'Upgrade Access')}</span>
             </button>
           </div>
         </div>
@@ -4444,10 +4811,19 @@ export default function App() {
               handleChangeEducationLevel(nextLevel);
               showToast(
                 nextLevel === 'thpt'
-                  ? 'Đã chuyển sang phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!'
+                  ? bi(
+                      'Đã chuyển sang phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!',
+                      'Switched to High School PE (Grades 10–12)!'
+                    )
                   : nextLevel === 'thcs'
-                    ? 'Đã chuyển sang phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
-                    : 'Đã quay lại phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+                    ? bi(
+                        'Đã chuyển sang phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!',
+                        'Switched to Middle School PE (Grades 6–9)!'
+                      )
+                    : bi(
+                        'Đã quay lại phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!',
+                        'Switched to Primary PE (Grades 1–5)!'
+                      )
               );
             }}
           />
@@ -4461,102 +4837,144 @@ export default function App() {
             </div>
           )}
 
-          {/* Always-Visible Quick-Access 3-Level Menu Bar (Mobile + Desktop) */}
+          {/* Always-Visible Quick-Access 3-Level Segmented Bar (Mobile + Desktop) */}
           <div
             role="navigation"
-            aria-label="Menu truy cập nhanh 3 cấp học GDTC"
-            className="mb-4 rounded-2xl bg-white border border-slate-200 px-2.5 sm:px-3 py-2 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print"
+            aria-label={bi('Menu truy cập nhanh 3 cấp học GDTC', 'Quick-access PE education levels')}
+            className="mb-4 rounded-2xl bg-white/95 border border-slate-200/90 px-2.5 sm:px-3.5 py-2 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print"
           >
-            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-              <span className="text-xs font-extrabold text-slate-600 px-1 hidden lg:inline whitespace-nowrap">
-                Truy cập nhanh cấp học:
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 hidden lg:inline whitespace-nowrap">
+                {bi('Cấp học', 'Level')}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  handleChangeEducationLevel('primary');
-                  showToast('Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)');
-                }}
-                aria-pressed={educationLevel === 'primary'}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                  educationLevel === 'primary'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border border-slate-200'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
-                <span className="truncate">Tiểu học 1–5</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleChangeEducationLevel('thcs');
-                  showToast('Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!');
-                }}
-                aria-pressed={educationLevel === 'thcs'}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                  educationLevel === 'thcs'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
-                <span className="truncate">
-                  THCS 6–9<span className="hidden md:inline"> · CV 5512</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleChangeEducationLevel('thpt');
-                  showToast('Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!');
-                }}
-                aria-pressed={educationLevel === 'thpt'}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl text-[11.5px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                  educationLevel === 'thpt'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                }`}
-              >
-                <Award className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" />
-                <span className="truncate">
-                  THPT 10–12<span className="hidden md:inline"> · CV 5512</span>
-                </span>
-              </button>
+              <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeEducationLevel('primary');
+                    showToast(
+                      bi(
+                        'Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)',
+                        'Switched to Primary PE (Grades 1–5)'
+                      )
+                    );
+                  }}
+                  aria-pressed={educationLevel === 'primary'}
+                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                    educationLevel === 'primary'
+                      ? 'bg-white text-blue-700 shadow-xs ring-1 ring-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span className="truncate">{bi('Tiểu học 1–5', 'Primary 1–5')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeEducationLevel('thcs');
+                    showToast(
+                      bi(
+                        'Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!',
+                        'Switched to Middle School PE (Grades 6–9)!'
+                      )
+                    );
+                  }}
+                  aria-pressed={educationLevel === 'thcs'}
+                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                    educationLevel === 'thcs'
+                      ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span className="truncate">
+                    {bi('THCS 6–9', 'Middle 6–9')}
+                    <span className="hidden md:inline font-medium text-slate-400">
+                      {bi(' · CV 5512', '')}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleChangeEducationLevel('thpt');
+                    showToast(
+                      bi(
+                        'Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!',
+                        'Switched to High School PE (Grades 10–12)!'
+                      )
+                    );
+                  }}
+                  aria-pressed={educationLevel === 'thpt'}
+                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                    educationLevel === 'thpt'
+                      ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span className="truncate">
+                    {bi('THPT 10–12', 'High School 10–12')}
+                    <span className="hidden md:inline font-medium text-slate-400">
+                      {bi(' · CV 5512', '')}
+                    </span>
+                  </span>
+                </button>
+              </div>
             </div>
 
             <button
               type="button"
               onClick={() => {
                 try {
-                  const shareUrl =
-                    educationLevel === 'primary'
-                      ? window.location.origin + window.location.pathname
-                      : `${window.location.origin}${window.location.pathname}?cap=${educationLevel}`;
+                  const params = new URLSearchParams();
+                  if (educationLevel !== 'primary') {
+                    params.set('cap', educationLevel);
+                  }
+                  if (isEn) {
+                    params.set('lang', 'en');
+                  }
+                  const queryStr = params.toString();
+                  const shareUrl = `${window.location.origin}${window.location.pathname}${
+                    queryStr ? `?${queryStr}` : ''
+                  }`;
                   navigator.clipboard?.writeText(shareUrl);
                   showToast(
-                    `Đã sao chép link vào thẳng ${
-                      educationLevel === 'thcs'
-                        ? 'GDTC THCS (6–9)'
-                        : educationLevel === 'thpt'
-                          ? 'GDTC THPT (10–12)'
-                          : 'GDTC Tiểu học (1–5)'
-                    }: ${shareUrl}`
+                    isEn
+                      ? `Copied English share link: ${shareUrl}`
+                      : `Đã sao chép link vào thẳng ${
+                          educationLevel === 'thcs'
+                            ? 'GDTC THCS (6–9)'
+                            : educationLevel === 'thpt'
+                              ? 'GDTC THPT (10–12)'
+                              : 'GDTC Tiểu học (1–5)'
+                        }: ${shareUrl}`
                   );
                 } catch {
-                  showToast('Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.');
+                  showToast(
+                    bi(
+                      'Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.',
+                      'Could not copy automatically — please copy the URL from your browser address bar.'
+                    )
+                  );
                 }
               }}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              title="Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook"
+              className="min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+              title={bi(
+                'Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook',
+                'Copy direct share link (opens in English automatically for international PE teachers)'
+              )}
             >
               <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span>
-                {educationLevel === 'thcs'
-                  ? 'Copy link THCS'
-                  : educationLevel === 'thpt'
-                    ? 'Copy link THPT'
-                    : 'Copy link'}
+                {isEn
+                  ? 'Share EN Link'
+                  : educationLevel === 'thcs'
+                    ? 'Copy link THCS'
+                    : educationLevel === 'thpt'
+                      ? 'Copy link THPT'
+                      : 'Chia sẻ link'}
               </span>
             </button>
           </div>
@@ -4569,20 +4987,36 @@ export default function App() {
                     <div className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center mb-3 shadow-2xs">
                       <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800">Đang mở Không gian Soạn giáo án THCS (6–9)...</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Chuẩn Công văn 5512 · 70 tiết KNTT</p>
+                    <p className="text-sm font-bold text-slate-800">
+                      {bi('Đang mở Không gian Soạn giáo án THCS (6–9)...', 'Loading Middle School PE Studio (Grades 6–9)...')}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {bi('Chuẩn Công văn 5512 · 70 tiết KNTT', 'Multi-Sport Curriculum · Tactical Field Diagrams · Word/PDF')}
+                    </p>
                   </div>
                 }
               >
-                <ThcsLessonStudio
-                  schoolSettings={schoolSettings}
-                  libraryImages={images}
-                  onSwitchToPrimary={() => {
-                    handleChangeEducationLevel('primary');
-                    showToast('Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5)!');
-                  }}
-                  showToast={showToast}
-                />
+                {isEn ? (
+                  <EnglishSecondaryStudio
+                    level="middle"
+                    schoolSettings={englishSchoolSettings}
+                    images={images}
+                    activeCountry={activeSeaCountry}
+                    onOpenCountrySelector={() => setIsCountryOnboardingOpen(true)}
+                    onSwitchLevel={(nextLevel) => handleChangeEducationLevel(nextLevel)}
+                    showToast={showToast}
+                  />
+                ) : (
+                  <ThcsLessonStudio
+                    schoolSettings={schoolSettings}
+                    libraryImages={images}
+                    onSwitchToPrimary={() => {
+                      handleChangeEducationLevel('primary');
+                      showToast('Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5)!');
+                    }}
+                    showToast={showToast}
+                  />
+                )}
               </Suspense>
             </div>
           ) : educationLevel === 'thpt' ? (
@@ -4593,26 +5027,42 @@ export default function App() {
                     <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-3 shadow-2xs">
                       <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800">Đang mở Không gian Soạn giáo án THPT (10–12)...</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Chuẩn Công văn 5512 · 5 môn Thể thao tự chọn KNTT</p>
+                    <p className="text-sm font-bold text-slate-800">
+                      {bi('Đang mở Không gian Soạn giáo án THPT (10–12)...', 'Loading High School PE Studio (Grades 10–12)...')}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {bi('Chuẩn Công văn 5512 · 5 môn Thể thao tự chọn KNTT', 'Elective Sports · Performance Analytics · Word/PDF')}
+                    </p>
                   </div>
                 }
               >
-                <ThptLessonStudio
-                  schoolSettings={schoolSettings}
-                  libraryImages={images}
-                  onSwitchLevel={(nextLevel) => {
-                    handleChangeEducationLevel(nextLevel);
-                    showToast(
-                      nextLevel === 'thcs'
-                        ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
-                        : nextLevel === 'primary'
-                          ? 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
-                          : 'Đang ở chế độ Soạn giáo án GDTC THPT (Lớp 10–12)!'
-                    );
-                  }}
-                  showToast={showToast}
-                />
+                {isEn ? (
+                  <EnglishSecondaryStudio
+                    level="high"
+                    schoolSettings={englishSchoolSettings}
+                    images={images}
+                    activeCountry={activeSeaCountry}
+                    onOpenCountrySelector={() => setIsCountryOnboardingOpen(true)}
+                    onSwitchLevel={(nextLevel) => handleChangeEducationLevel(nextLevel)}
+                    showToast={showToast}
+                  />
+                ) : (
+                  <ThptLessonStudio
+                    schoolSettings={schoolSettings}
+                    libraryImages={images}
+                    onSwitchLevel={(nextLevel) => {
+                      handleChangeEducationLevel(nextLevel);
+                      showToast(
+                        nextLevel === 'thcs'
+                          ? 'Đã chuyển sang chế độ Soạn giáo án GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!'
+                          : nextLevel === 'primary'
+                            ? 'Đã quay lại chế độ Soạn giáo án GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)!'
+                            : 'Đang ở chế độ Soạn giáo án GDTC THPT (Lớp 10–12)!'
+                      );
+                    }}
+                    showToast={showToast}
+                  />
+                )}
               </Suspense>
             </div>
           ) : (
@@ -4638,13 +5088,22 @@ export default function App() {
                     <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mb-3 shadow-2xs">
                       <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
                     </div>
-                    <p className="text-sm font-bold text-slate-800">Đang mở phân hệ...</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Tối ưu tốc độ cho máy tính &amp; điện thoại</p>
+                    <p className="text-sm font-bold text-slate-800">
+                      {bi('Đang mở phân hệ...', 'Loading workspace...')}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {bi('Tối ưu tốc độ cho máy tính & điện thoại', 'Optimized for desktop & mobile devices')}
+                    </p>
                   </div>
                 }
               >
               {activeTab === 'tab-scan' && (
-          isAccessLocked || !canUseImageScan ? (
+          isEn ? (
+            <EnglishScannerWorkspace
+              onUploadVisual={handleUploadEnglishVisual}
+              onGoToVisuals={() => handleTabChange('tab-img-library')}
+            />
+          ) : isAccessLocked || !canUseImageScan ? (
             <LockedFeatureGate
               badgeText={
                 !isAccessLocked && !canUseImageScan
@@ -4698,33 +5157,51 @@ export default function App() {
         )}
 
         {activeTab === 'tab-img-library' && (
-          <TabImageLibrary
-            images={images}
-            setImages={setImages}
-            onOpenSelectCellModal={handleOpenSelectCellModal}
-            onOpenAiRecreate={(targetImg) => handleOpenHocLieuGdtc(targetImg)}
-            onAnalyzeVision={handleAnalyzeVision}
-            onOpenSmartClean={handleOpenSmartClean}
-            onOpenCloudSync={() => setIsBackupRestoreOpen(true)}
-            cloudSyncConnected={Boolean(cloudGoogleUser && cloudSessionConsented)}
-            cloudSyncing={cloudSyncStatus.phase === 'syncing'}
-            isAdminOwner={isAdminOwner}
-            repoSyncState={repoSyncState}
-            onPublishLibraryToRepo={() =>
-              handlePublishLibraryToRepo({ force: true, notifyToast: true, interactive: true })
-            }
-            showToast={showToast}
-            isGuest={isAccessLocked}
-            canDownloadHighQuality={canDownloadHdHocLieu}
-            onOpenContactUpgrade={() =>
-              openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
-            }
-            onRequireAuth={(feature) => requireAuth(feature)}
-          />
+          isEn ? (
+            <EnglishVisualLibrary
+              images={images}
+              activeCountry={activeSeaCountry}
+              onAttachImageToLesson={handleAttachEnglishVisual}
+              onUploadImages={handleUploadMultipleEnglishVisuals}
+              onDeleteImage={handleDeleteEnglishVisual}
+              onOpenAiStudio={(refImg) => handleOpenHocLieuGdtc(refImg || null)}
+              showToast={showToast}
+            />
+          ) : (
+            <TabImageLibrary
+              images={images}
+              setImages={setImages}
+              onOpenSelectCellModal={handleOpenSelectCellModal}
+              onOpenAiRecreate={(targetImg) => handleOpenHocLieuGdtc(targetImg)}
+              onAnalyzeVision={handleAnalyzeVision}
+              onOpenSmartClean={handleOpenSmartClean}
+              onOpenCloudSync={() => setIsBackupRestoreOpen(true)}
+              cloudSyncConnected={Boolean(cloudGoogleUser && cloudSessionConsented)}
+              cloudSyncing={cloudSyncStatus.phase === 'syncing'}
+              isAdminOwner={isAdminOwner}
+              repoSyncState={repoSyncState}
+              onPublishLibraryToRepo={() =>
+                handlePublishLibraryToRepo({ force: true, notifyToast: true, interactive: true })
+              }
+              showToast={showToast}
+              isGuest={isAccessLocked}
+              canDownloadHighQuality={canDownloadHdHocLieu}
+              onOpenContactUpgrade={() =>
+                openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
+              }
+              onRequireAuth={(feature) => requireAuth(feature)}
+            />
+          )
         )}
 
         {activeTab === 'tab-extract' && (
-          isAccessLocked ? (
+          isEn ? (
+            <EnglishMasterTemplateView
+              plan={englishPrimaryPlan}
+              onGoToPlanner={() => handleTabChange('tab-generator')}
+              onGoToExport={() => handleTabChange('tab-export')}
+            />
+          ) : isAccessLocked ? (
             <LockedFeatureGate
               badgeText={isSubscriptionExpired ? 'Tính Năng Pro · Tab 3' : 'Tab 3 · Sửa Giáo Án Mẫu'}
               title="Tab 3 · Giáo Án Mẫu & Chỉnh Sửa Trực Tiếp 4 Cột"
@@ -4778,39 +5255,70 @@ export default function App() {
         )}
 
         {activeTab === 'tab-library' && (
-          <TabScenarioLibrary
-            scenarios={scenarios}
-            setScenarios={setScenarios}
-            onOpenAddModal={() => {
-              if (isAccessLocked) {
-                requireAuth('Thêm kịch bản giảng dạy mới');
-                return;
-              }
-              setScenarioToEdit(null);
-              setIsScenarioModalOpen(true);
-            }}
-            onEditScenario={(sc) => {
-              if (isAccessLocked) {
-                requireAuth('Chỉnh sửa kịch bản giảng dạy');
-                return;
-              }
-              setScenarioToEdit(sc);
-              setIsScenarioModalOpen(true);
-            }}
-            onInsertToLesson={(sc) => {
-              if (isAccessLocked) {
-                requireAuth('Chèn kịch bản vào giáo án tuần này');
-                return;
-              }
-              handleInsertScenarioToLesson(sc);
-            }}
-            showToast={showToast}
-            isGuest={isAccessLocked}
-            onRequireAuth={(feature) => requireAuth(feature)}
-          />
+          isEn ? (
+            <EnglishScenarioLibrary onInsertScenario={handleInsertEnglishScenario} />
+          ) : (
+            <TabScenarioLibrary
+              scenarios={scenarios}
+              setScenarios={setScenarios}
+              onOpenAddModal={() => {
+                if (isAccessLocked) {
+                  requireAuth('Thêm kịch bản giảng dạy mới');
+                  return;
+                }
+                setScenarioToEdit(null);
+                setIsScenarioModalOpen(true);
+              }}
+              onEditScenario={(sc) => {
+                if (isAccessLocked) {
+                  requireAuth('Chỉnh sửa kịch bản giảng dạy');
+                  return;
+                }
+                setScenarioToEdit(sc);
+                setIsScenarioModalOpen(true);
+              }}
+              onInsertToLesson={(sc) => {
+                if (isAccessLocked) {
+                  requireAuth('Chèn kịch bản vào giáo án tuần này');
+                  return;
+                }
+                handleInsertScenarioToLesson(sc);
+              }}
+              showToast={showToast}
+              isGuest={isAccessLocked}
+              onRequireAuth={(feature) => requireAuth(feature)}
+            />
+          )
         )}
 
         {activeTab === 'tab-generator' && (
+          isEn ? (
+            <EnglishLessonPlanner
+              plan={englishPrimaryPlan}
+              onChangePlan={setEnglishPrimaryPlan}
+              onSelectGradeWeek={handleSelectEnglishGradeWeek}
+              onRegenerate={() => {
+                setEnglishPrimaryPlan(
+                  buildEnglishPrimaryLesson(
+                    englishPrimaryPlan.grade,
+                    englishPrimaryPlan.week,
+                    englishPrimaryPlan.period,
+                    images
+                  )
+                );
+                showToast('Regenerated fresh English PE lesson plan with formations & visuals!');
+              }}
+              onGoToExport={() => handleTabChange('tab-export')}
+              onGoToScenarios={() => handleTabChange('tab-library')}
+              onGoToVisuals={() => handleTabChange('tab-img-library')}
+              onOpenRelaxLounge={handleOpenRelaxLounge}
+              schoolSettings={englishSchoolSettings}
+              activeCountry={activeSeaCountry}
+              onOpenCountrySelector={() => setIsCountryOnboardingOpen(true)}
+              onLoadCountryUnit={handleLoadCountryUnitIntoPlanner}
+              showToast={showToast}
+            />
+          ) : (
           <TabGenerator
             week={week}
             setWeek={setWeek}
@@ -4885,9 +5393,25 @@ export default function App() {
             onRequireAuth={(feature) => requireAuth(feature)}
             onOpenRelaxLounge={handleOpenRelaxLounge}
           />
+          )
         )}
 
         {activeTab === 'tab-export' && (
+          isEn ? (
+            <EnglishExportPrintView
+              plan={englishPrimaryPlan}
+              onChangePlan={setEnglishPrimaryPlan}
+              onSelectGradeWeek={handleSelectEnglishGradeWeek}
+              schoolSettings={englishSchoolSettings}
+              onUpdateSchoolSettings={(newSettings) => {
+                handleSaveEnglishSchoolSettings(newSettings);
+              }}
+              onOpenRelaxLounge={handleOpenRelaxLounge}
+              onGoToPlanner={() => handleTabChange('tab-generator')}
+              activeCountry={activeSeaCountry}
+              showToast={showToast}
+            />
+          ) : (
           <TabExportPrint
             week={week}
             grade={grade}
@@ -4993,10 +5517,16 @@ export default function App() {
             onOpenRelaxLounge={handleOpenRelaxLounge}
             semesterBundleTrigger={semesterBundleTrigger}
           />
+          )
         )}
 
         {activeTab === 'tab-template-lab' && (
-          !canUseTemplateLab ? (
+          isEn ? (
+            <EnglishTemplateLab
+              onGoToExport={() => handleTabChange('tab-export')}
+              showToast={showToast}
+            />
+          ) : !canUseTemplateLab ? (
             <LockedFeatureGate
               badgeText="Tạm khóa bởi Quản trị viên · Thử mẫu"
               title={getAppFeatureDefinition('template_lab').lockedTitle}
@@ -5067,9 +5597,11 @@ export default function App() {
             onOpenOerPlatformSearch={() => setIsOerSearchOpen(true)}
             onOpenHocLieuGdtc={() => handleOpenHocLieuGdtc(null)}
             onOpenFormationLibrary={() =>
-              isAccessLocked
-                ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
-                : setIsGlobalFormationLibraryOpen(true)
+              isEn
+                ? setIsGlobalFormationLibraryOpen(true)
+                : isAccessLocked
+                  ? requireAuth('Kho 32+ sơ đồ đội hình & chèn vào giáo án')
+                  : setIsGlobalFormationLibraryOpen(true)
             }
             onOpenGoogleDrive={() => {
               if (isAccessLocked) {
@@ -5082,12 +5614,19 @@ export default function App() {
             onOpenBackupRestore={() => setIsBackupRestoreOpen(true)}
             onOpenRelaxLounge={(tab) => setRelaxLoungeState({ isOpen: true, tab: tab || 'audio' })}
             onOpenPpctManager={() => {
+              if (isEn) {
+                setIsWeeklyLibraryOpen(true);
+                return;
+              }
               handleTabChange('tab-export');
               showToast('Chuyển đến Xem trước & Rà soát Phân phối chương trình (PPCT) 5 khối!');
             }}
             savedWeeksCount={savedLibraryWeeksCount}
             showToast={showToast}
             isGuest={isAccessLocked}
+            activeSeaCountry={isEn ? activeSeaCountry : undefined}
+            onOpenCountrySelector={() => setIsCountryOnboardingOpen(true)}
+            onLoadCountryUnit={handleLoadCountryUnitIntoPlanner}
             liveStats={{
               imageCount: images.length,
               planCount: Object.keys(allMasterPlans || {}).length,
@@ -5100,12 +5639,23 @@ export default function App() {
         )}
 
         {activeTab === 'tab-feedback' && (
-          <TabFeedback
-            authUser={authUser}
-            defaultTeacherName={schoolSettings.teacherName}
-            defaultSchoolName={schoolSettings.schoolName}
-            showToast={showToast}
-          />
+          isEn ? (
+            <EnglishFeedbackView
+              defaultTeacherName={
+                englishSchoolSettings.teacherName && englishSchoolSettings.teacherName !== 'PE Educator'
+                  ? englishSchoolSettings.teacherName
+                  : ''
+              }
+              showToast={showToast}
+            />
+          ) : (
+            <TabFeedback
+              authUser={authUser}
+              defaultTeacherName={schoolSettings.teacherName}
+              defaultSchoolName={schoolSettings.schoolName}
+              showToast={showToast}
+            />
+          )
         )}
         </Suspense>
         </div>
@@ -5114,8 +5664,8 @@ export default function App() {
 
         <AppFooterBanner
           authUser={authUser}
-          schoolSettings={schoolSettings}
-          currentWeek={week}
+          schoolSettings={isEn ? englishSchoolSettings : schoolSettings}
+          currentWeek={isEn ? englishPrimaryPlan.week : week}
           imageCount={images.length}
           savedWeeksCount={savedLibraryWeeksCount}
           onOpenSettings={handleOpenSettingsCallback}
@@ -5131,11 +5681,25 @@ export default function App() {
           <SettingsModal
             isOpen={isSettingsOpen}
             onClose={() => setIsSettingsOpen(false)}
-            settings={schoolSettings}
+            settings={isEn ? englishSchoolSettings : schoolSettings}
             onSave={(newSettings) => {
-              setSchoolSettings(newSettings);
-              showToast('Đã lưu thông tin nhà trường và giáo viên!');
+              if (isEn) {
+                handleSaveEnglishSchoolSettings(newSettings);
+              } else {
+                setSchoolSettings(newSettings);
+              }
+              showToast(bi('Đã lưu thông tin nhà trường và giáo viên!', 'Saved school & PE educator profile!'));
             }}
+          />
+        )}
+
+        {isEn && isCountryOnboardingOpen && (
+          <CountryOnboardingModal
+            isOpen={isCountryOnboardingOpen}
+            currentCountryCode={selectedSeaCountryCode}
+            canDismiss={Boolean(selectedSeaCountryCode)}
+            onSelectCountry={handleSelectSeaCountry}
+            onClose={() => setIsCountryOnboardingOpen(false)}
           />
         )}
 
@@ -5181,51 +5745,88 @@ export default function App() {
           />
         )}
 
-        {isImportModalOpen && (
-          <ImportLessonModal
-            isOpen={isImportModalOpen}
-            onClose={() => setIsImportModalOpen(false)}
-            onSaveUserTemplate={handleSaveUserTemplate}
-            showToast={showToast}
-          />
-        )}
+        {isImportModalOpen &&
+          (isEn ? (
+            <EnglishImportModal
+              isOpen={isImportModalOpen}
+              onClose={() => setIsImportModalOpen(false)}
+              plan={englishPrimaryPlan}
+              onApplyImportedText={(newTitle, bodyText) => {
+                setEnglishPrimaryPlan((prev) => {
+                  const nextRows = prev.rows.map((r, idx) =>
+                    idx === 2
+                      ? {
+                          ...r,
+                          teacherStudentActivity: `${r.teacherStudentActivity}\n\n[Imported Notes]\n${bodyText}`
+                        }
+                      : r
+                  );
+                  return { ...prev, lessonTitle: newTitle, rows: nextRows };
+                });
+                setActiveTab('tab-generator');
+                setVisualTab('tab-generator');
+                showToast(`Applied imported lesson notes to "${newTitle}"!`);
+              }}
+              showToast={showToast}
+            />
+          ) : (
+            <ImportLessonModal
+              isOpen={isImportModalOpen}
+              onClose={() => setIsImportModalOpen(false)}
+              onSaveUserTemplate={handleSaveUserTemplate}
+              showToast={showToast}
+            />
+          ))}
 
-        {isAuthModalOpen && (
-          <AuthModal
-            isOpen={isAuthModalOpen}
-            onClose={() => {
-              setIsAuthModalOpen(false);
-              setAuthGateReason(null);
-            }}
-            initialMode={authModalMode}
-            gateReason={authGateReason}
-            defaultSchoolName={isGuest ? '' : schoolSettings.schoolName}
-            defaultTeacherName={isGuest ? '' : schoolSettings.teacherName}
-            onAuthSuccess={async (mode) => {
-              setAuthGateReason(null);
-              lastPulledUserIdRef.current = null;
-              if (mode === 'register') {
-                showToast('☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!');
-              } else {
-                showToast('☁️ Đã đăng nhập và đồng bộ thông tin giáo viên & dữ liệu từ tài khoản!');
-              }
-            }}
-            onManualSyncUp={async () => {
-              const ok = await pushWorkspace(buildWorkspaceSnapshot());
-              if (ok) {
-                showToast('☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!');
-              } else {
-                showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
-              }
-            }}
-            onNavigateToFeedback={() => {
-              setIsAuthModalOpen(false);
-              setAuthGateReason(null);
-              handleTabChange('tab-feedback');
-            }}
-            showToast={showToast}
-          />
-        )}
+        {isAuthModalOpen &&
+          (isEn ? (
+            <EnglishAccountModal
+              isOpen={isAuthModalOpen}
+              onClose={() => {
+                setIsAuthModalOpen(false);
+                setAuthGateReason(null);
+              }}
+              schoolSettings={englishSchoolSettings}
+              teacherEmail={null}
+              onOpenSchoolSettings={() => setIsSettingsOpen(true)}
+              onOpenBackupRestore={() => setIsBackupRestoreOpen(true)}
+            />
+          ) : (
+            <AuthModal
+              isOpen={isAuthModalOpen}
+              onClose={() => {
+                setIsAuthModalOpen(false);
+                setAuthGateReason(null);
+              }}
+              initialMode={authModalMode}
+              gateReason={authGateReason}
+              defaultSchoolName={isGuest ? '' : schoolSettings.schoolName}
+              defaultTeacherName={isGuest ? '' : schoolSettings.teacherName}
+              onAuthSuccess={async (mode) => {
+                setAuthGateReason(null);
+                lastPulledUserIdRef.current = null;
+                if (mode === 'register') {
+                  showToast('☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!');
+                } else {
+                  showToast('☁️ Đã đăng nhập và đồng bộ thông tin giáo viên & dữ liệu từ tài khoản!');
+                }
+              }}
+              onManualSyncUp={async () => {
+                const ok = await pushWorkspace(buildWorkspaceSnapshot());
+                if (ok) {
+                  showToast('☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!');
+                } else {
+                  showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
+                }
+              }}
+              onNavigateToFeedback={() => {
+                setIsAuthModalOpen(false);
+                setAuthGateReason(null);
+                handleTabChange('tab-feedback');
+              }}
+              showToast={showToast}
+            />
+          ))}
 
         {isSmartCleanOpen && (
           <SmartCleanModal
@@ -5242,122 +5843,202 @@ export default function App() {
         )}
 
         {/* Global Formation Studio Modal */}
-        {isGlobalStudioOpen && (
-          <FormationStudioModal
-            isOpen={isGlobalStudioOpen}
-            onClose={() => setIsGlobalStudioOpen(false)}
-            targetRowIndex={2}
-            libraryImages={images}
-            grade={grade}
-            onApplyFormationToRow={(rowIdx, customFormation) => {
-              setLessonRows((prev) => {
-                const updated = [...prev];
-                if (updated[rowIdx]) {
-                  updated[rowIdx] = {
-                    ...updated[rowIdx],
-                    hsImgUrl: customFormation.svgDataUrl,
-                    hsImgTitle: customFormation.name,
-                    hsImages: [
-                      ...(updated[rowIdx].hsImages || []),
-                      {
-                        id: `diag_${Date.now()}`,
-                        url: customFormation.svgDataUrl,
-                        title: customFormation.name,
-                        userPinned: true
-                      }
-                    ],
-                    userEditedMedia: true,
-                    userClearedHsImages: false
-                  };
-                }
-                return updated;
-              });
-              saveCustomFormationToStorage(customFormation);
-              setIsGlobalStudioOpen(false);
-              setActiveTab('tab-generator');
-              showToast(`✨ Đã gắn sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
-            }}
-            onSaveToLibrary={(customFormation) => {
-              saveCustomFormationToStorage(customFormation);
-              showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện!`);
-            }}
-          />
-        )}
+        {isGlobalStudioOpen &&
+          (isEn ? (
+            <EnglishFormationStudioModal
+              isOpen={isGlobalStudioOpen}
+              onClose={() => setIsGlobalStudioOpen(false)}
+              plan={englishPrimaryPlan}
+              onApplyFormation={(rowIdx, kind, label) => {
+                setEnglishPrimaryPlan((prev) => ({
+                  ...prev,
+                  rows: prev.rows.map((r, i) =>
+                    i === rowIdx ? { ...r, formationKind: kind, formationLabel: label } : r
+                  )
+                }));
+                setActiveTab('tab-generator');
+                setVisualTab('tab-generator');
+                showToast(`Applied custom formation "${label}" to Phase ${rowIdx + 1}!`);
+              }}
+              showToast={showToast}
+            />
+          ) : (
+            <FormationStudioModal
+              isOpen={isGlobalStudioOpen}
+              onClose={() => setIsGlobalStudioOpen(false)}
+              targetRowIndex={2}
+              libraryImages={images}
+              grade={grade}
+              onApplyFormationToRow={(rowIdx, customFormation) => {
+                setLessonRows((prev) => {
+                  const updated = [...prev];
+                  if (updated[rowIdx]) {
+                    updated[rowIdx] = {
+                      ...updated[rowIdx],
+                      hsImgUrl: customFormation.svgDataUrl,
+                      hsImgTitle: customFormation.name,
+                      hsImages: [
+                        ...(updated[rowIdx].hsImages || []),
+                        {
+                          id: `diag_${Date.now()}`,
+                          url: customFormation.svgDataUrl,
+                          title: customFormation.name,
+                          userPinned: true
+                        }
+                      ],
+                      userEditedMedia: true,
+                      userClearedHsImages: false
+                    };
+                  }
+                  return updated;
+                });
+                saveCustomFormationToStorage(customFormation);
+                setIsGlobalStudioOpen(false);
+                setActiveTab('tab-generator');
+                showToast(`✨ Đã gắn sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+              }}
+              onSaveToLibrary={(customFormation) => {
+                saveCustomFormationToStorage(customFormation);
+                showToast(`💾 Đã lưu sơ đồ "${customFormation.name}" vào thư viện!`);
+              }}
+            />
+          ))}
 
         {/* Integrated Học Liệu GDTC Modal (Built-in AI Image/Video Studio + 300 DPI Extractor) */}
-        {isHocLieuGdtcOpen && (
-          <HocLieuGdtcModal
-            isOpen={isHocLieuGdtcOpen}
-            onClose={() => {
-              setIsHocLieuGdtcOpen(false);
-              setHocLieuRefImage(null);
-            }}
-            defaultGrade={grade}
-            educationLevel={educationLevel}
-            libraryImages={images}
-            initialReferenceImage={hocLieuRefImage}
-            canDownloadHighQuality={canDownloadHdHocLieu}
-            canCreateAiHd={canCreateAiHdHocLieu}
-            canUseImageScan={canUseImageScan}
-            onOpenContactUpgrade={() =>
-              openAuthModal('billing', 'Mở khóa tính năng Học liệu chất lượng cao')
-            }
-            onSaveToLibrary={(newImg) => {
-              handleImageExtracted(newImg);
-            }}
-            onReplaceLibraryImage={(oldId, updatedImg) => {
-              setImages((prev) => prev.map((it) => (it.id === oldId ? updatedImg : it)));
-            }}
-            onSaveAndAttachToLesson={
-              educationLevel === 'primary'
-                ? (newImg) => {
-                    handleImageExtracted(newImg);
-                    handleOpenSelectCellModal(newImg);
-                  }
-                : undefined
-            }
-            showToast={showToast}
-          />
-        )}
+        {isHocLieuGdtcOpen &&
+          (isEn ? (
+            <EnglishPeAiStudioModal
+              isOpen={isHocLieuGdtcOpen}
+              onClose={() => {
+                setIsHocLieuGdtcOpen(false);
+                setHocLieuRefImage(null);
+              }}
+              defaultGrade={englishPrimaryPlan.grade}
+              educationLevel={educationLevel}
+              libraryImages={images}
+              initialReferenceImage={hocLieuRefImage}
+              onSaveToLibrary={(newImg) => {
+                saveImageDB(newImg).catch(() => {});
+                setImages((prev) => [newImg, ...prev.filter((im) => im.id !== newImg.id)]);
+                showToast(`Saved "${newImg.title}" to your PE Visuals Bank!`);
+              }}
+              onInsertImageIntoEnglishPlan={(imgUrl, caption) => {
+                setEnglishPrimaryPlan((prev) => {
+                  const targetIndex =
+                    prev.rows.findIndex((r) => r.phase === 'Skill Exploration') >= 0
+                      ? prev.rows.findIndex((r) => r.phase === 'Skill Exploration')
+                      : 0;
+                  return {
+                    ...prev,
+                    rows: prev.rows.map((r, i) =>
+                      i === targetIndex
+                        ? {
+                            ...r,
+                            imageUrl: imgUrl,
+                            imageCaption: caption
+                          }
+                        : r
+                    )
+                  };
+                });
+                setIsHocLieuGdtcOpen(false);
+                setHocLieuRefImage(null);
+                setActiveTab('tab-generator');
+                showToast(`Inserted "${caption}" into your active English PE lesson plan!`);
+              }}
+              showToast={showToast}
+            />
+          ) : (
+            <HocLieuGdtcModal
+              isOpen={isHocLieuGdtcOpen}
+              onClose={() => {
+                setIsHocLieuGdtcOpen(false);
+                setHocLieuRefImage(null);
+              }}
+              defaultGrade={grade}
+              educationLevel={educationLevel}
+              libraryImages={images}
+              initialReferenceImage={hocLieuRefImage}
+              canDownloadHighQuality={canDownloadHdHocLieu}
+              canCreateAiHd={canCreateAiHdHocLieu}
+              canUseImageScan={canUseImageScan}
+              onOpenContactUpgrade={() =>
+                openAuthModal('billing', 'Mở khóa tính năng Học liệu chất lượng cao')
+              }
+              onSaveToLibrary={(newImg) => {
+                handleImageExtracted(newImg);
+              }}
+              onReplaceLibraryImage={(oldId, updatedImg) => {
+                setImages((prev) => prev.map((it) => (it.id === oldId ? updatedImg : it)));
+              }}
+              onSaveAndAttachToLesson={
+                educationLevel === 'primary'
+                  ? (newImg) => {
+                      handleImageExtracted(newImg);
+                      handleOpenSelectCellModal(newImg);
+                    }
+                  : undefined
+              }
+              showToast={showToast}
+            />
+          ))}
 
         {/* Global Formation Library Modal */}
-        {isGlobalFormationLibraryOpen && (
-          <SelectFormationModal
-            isOpen={isGlobalFormationLibraryOpen}
-            onClose={() => setIsGlobalFormationLibraryOpen(false)}
-            targetRowIndex={2}
-            grade={grade}
-            libraryImages={images}
-            onSelectFormation={(rowIdx, formation) => {
-              setLessonRows((prev) => {
-                const updated = [...prev];
-                if (updated[rowIdx]) {
-                  updated[rowIdx] = {
-                    ...updated[rowIdx],
-                    hsImgUrl: formation.svgDataUrl,
-                    hsImgTitle: formation.name,
-                    hsImages: [
-                      ...(updated[rowIdx].hsImages || []),
-                      {
-                        id: `diag_${Date.now()}`,
-                        url: formation.svgDataUrl,
-                        title: formation.name,
-                        userPinned: true
-                      }
-                    ],
-                    userEditedMedia: true,
-                    userClearedHsImages: false
-                  };
-                }
-                return updated;
-              });
-              saveCustomFormationToStorage(formation);
-              setIsGlobalFormationLibraryOpen(false);
-              setActiveTab('tab-generator');
-              showToast(`✨ Đã chèn sơ đồ "${formation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
-            }}
-          />
-        )}
+        {isGlobalFormationLibraryOpen &&
+          (isEn ? (
+            <EnglishFormationLibraryModal
+              isOpen={isGlobalFormationLibraryOpen}
+              onClose={() => setIsGlobalFormationLibraryOpen(false)}
+              plan={englishPrimaryPlan}
+              onInsertFormation={(rowIdx, kind, label) => {
+                setEnglishPrimaryPlan((prev) => ({
+                  ...prev,
+                  rows: prev.rows.map((r, i) =>
+                    i === rowIdx ? { ...r, formationKind: kind, formationLabel: label } : r
+                  )
+                }));
+                setActiveTab('tab-generator');
+                setVisualTab('tab-generator');
+                showToast(`Inserted formation "${label}" into Phase ${rowIdx + 1}!`);
+              }}
+            />
+          ) : (
+            <SelectFormationModal
+              isOpen={isGlobalFormationLibraryOpen}
+              onClose={() => setIsGlobalFormationLibraryOpen(false)}
+              targetRowIndex={2}
+              grade={grade}
+              libraryImages={images}
+              onSelectFormation={(rowIdx, formation) => {
+                setLessonRows((prev) => {
+                  const updated = [...prev];
+                  if (updated[rowIdx]) {
+                    updated[rowIdx] = {
+                      ...updated[rowIdx],
+                      hsImgUrl: formation.svgDataUrl,
+                      hsImgTitle: formation.name,
+                      hsImages: [
+                        ...(updated[rowIdx].hsImages || []),
+                        {
+                          id: `diag_${Date.now()}`,
+                          url: formation.svgDataUrl,
+                          title: formation.name,
+                          userPinned: true
+                        }
+                      ],
+                      userEditedMedia: true,
+                      userClearedHsImages: false
+                    };
+                  }
+                  return updated;
+                });
+                saveCustomFormationToStorage(formation);
+                setIsGlobalFormationLibraryOpen(false);
+                setActiveTab('tab-generator');
+                showToast(`✨ Đã chèn sơ đồ "${formation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+              }}
+            />
+          ))}
 
         {/* Google Drive Integration Modal */}
         {isGoogleDriveOpen && (
@@ -5487,131 +6168,168 @@ export default function App() {
         )}
 
         {/* Backup and Restore Modal */}
-        {isBackupRestoreOpen && (
-          <BackupRestoreModal
-            isOpen={isBackupRestoreOpen}
-            onClose={() => setIsBackupRestoreOpen(false)}
-            images={images}
-            scenarios={scenarios}
-            schoolSettings={schoolSettings}
-            allMasterPlans={allMasterPlans}
-            currentMasterPlan={currentMasterPlan}
-            lessonRows={lessonRows}
-            planVersionStore={planVersionStore}
-            userCustomTemplates={userCustomTemplates}
-            activeCustomTemplateId={activeCustomTemplateId}
-            activeWeek={week}
-            activeGrade={grade}
-            activeLessonNum={lessonNum}
-            activeTopic={topic}
-            activeTitle={title}
-            cloudGoogleUser={cloudGoogleUser}
-            cloudAutoSyncEnabled={cloudAutoSyncEnabled}
-            cloudSessionConsented={cloudSessionConsented}
-            cloudSyncStatus={cloudSyncStatus}
-            onRunCloudSync={(options) => runTwoWayCloudSync(options)}
-            onToggleCloudAutoSync={handleToggleCloudAutoSync}
-            onDisconnectCloudSync={handleDisconnectCloudSync}
-            onRestoreSuccess={(data) => {
-              if (data.images) setImages(data.images);
-              if (data.scenarios) setScenarios(data.scenarios);
-              if (data.schoolSettings) setSchoolSettings(data.schoolSettings);
-              if (data.allMasterPlans) setAllMasterPlans(data.allMasterPlans);
-              if (data.currentMasterPlan) setCurrentMasterPlan(data.currentMasterPlan);
-              if (data.lessonRows) setLessonRows(data.lessonRows);
-              if (data.planVersionStore) {
-                planVersionStoreRef.current = data.planVersionStore;
-                setPlanVersionStore(data.planVersionStore);
-              }
-              if (data.userCustomTemplates) {
-                userCustomTemplatesRef.current = data.userCustomTemplates;
-                setUserCustomTemplates(data.userCustomTemplates);
-              }
-              if (data.activeCustomTemplateId !== undefined) {
-                setActiveCustomTemplateId(data.activeCustomTemplateId);
-              }
-              if (data.activeWeek) {
-                const restoredGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(data.activeGrade))
-                  ? Number(data.activeGrade)
-                  : safeGradeLevel) as GradeLevel;
-                setWeek(data.activeWeek);
-                setLessonNum(
-                  resolvePpctPeriodForWeek(restoredGrade, data.activeWeek, data.activeLessonNum)
-                );
-              } else if (data.activeLessonNum) {
-                setLessonNum(data.activeLessonNum);
-              }
-              if (data.activeGrade) setGrade(data.activeGrade);
-              if (data.activeTopic) setTopic(data.activeTopic);
-              if (data.activeTitle) setTitle(data.activeTitle);
-              setVersionRefreshNonce((n) => n + 1);
-              setCustomFormationsNonce((n) => n + 1);
-            }}
-            onPruneOldVersions={handlePrunePlanVersions}
-            showToast={showToast}
-          />
-        )}
+        {isBackupRestoreOpen &&
+          (isEn ? (
+            <EnglishBackupRestoreModal
+              isOpen={isBackupRestoreOpen}
+              onClose={() => setIsBackupRestoreOpen(false)}
+              plan={englishPrimaryPlan}
+              schoolSettings={englishSchoolSettings}
+              onRestoreEnglishBackup={(payload) => {
+                if (payload.englishPlan) setEnglishPrimaryPlan(payload.englishPlan);
+                if (payload.schoolSettings) handleSaveEnglishSchoolSettings(payload.schoolSettings);
+              }}
+              showToast={showToast}
+            />
+          ) : (
+            <BackupRestoreModal
+              isOpen={isBackupRestoreOpen}
+              onClose={() => setIsBackupRestoreOpen(false)}
+              images={images}
+              scenarios={scenarios}
+              schoolSettings={schoolSettings}
+              allMasterPlans={allMasterPlans}
+              currentMasterPlan={currentMasterPlan}
+              lessonRows={lessonRows}
+              planVersionStore={planVersionStore}
+              userCustomTemplates={userCustomTemplates}
+              activeCustomTemplateId={activeCustomTemplateId}
+              activeWeek={week}
+              activeGrade={grade}
+              activeLessonNum={lessonNum}
+              activeTopic={topic}
+              activeTitle={title}
+              cloudGoogleUser={cloudGoogleUser}
+              cloudAutoSyncEnabled={cloudAutoSyncEnabled}
+              cloudSessionConsented={cloudSessionConsented}
+              cloudSyncStatus={cloudSyncStatus}
+              onRunCloudSync={(options) => runTwoWayCloudSync(options)}
+              onToggleCloudAutoSync={handleToggleCloudAutoSync}
+              onDisconnectCloudSync={handleDisconnectCloudSync}
+              onRestoreSuccess={(data) => {
+                if (data.images) setImages(data.images);
+                if (data.scenarios) setScenarios(data.scenarios);
+                if (data.schoolSettings) setSchoolSettings(data.schoolSettings);
+                if (data.allMasterPlans) setAllMasterPlans(data.allMasterPlans);
+                if (data.currentMasterPlan) setCurrentMasterPlan(data.currentMasterPlan);
+                if (data.lessonRows) setLessonRows(data.lessonRows);
+                if (data.planVersionStore) {
+                  planVersionStoreRef.current = data.planVersionStore;
+                  setPlanVersionStore(data.planVersionStore);
+                }
+                if (data.userCustomTemplates) {
+                  userCustomTemplatesRef.current = data.userCustomTemplates;
+                  setUserCustomTemplates(data.userCustomTemplates);
+                }
+                if (data.activeCustomTemplateId !== undefined) {
+                  setActiveCustomTemplateId(data.activeCustomTemplateId);
+                }
+                if (data.activeWeek) {
+                  const restoredGrade: GradeLevel = ([1, 2, 3, 4, 5].includes(Number(data.activeGrade))
+                    ? Number(data.activeGrade)
+                    : safeGradeLevel) as GradeLevel;
+                  setWeek(data.activeWeek);
+                  setLessonNum(
+                    resolvePpctPeriodForWeek(restoredGrade, data.activeWeek, data.activeLessonNum)
+                  );
+                } else if (data.activeLessonNum) {
+                  setLessonNum(data.activeLessonNum);
+                }
+                if (data.activeGrade) setGrade(data.activeGrade);
+                if (data.activeTopic) setTopic(data.activeTopic);
+                if (data.activeTitle) setTitle(data.activeTitle);
+                setVersionRefreshNonce((n) => n + 1);
+                setCustomFormationsNonce((n) => n + 1);
+              }}
+              onPruneOldVersions={handlePrunePlanVersions}
+              showToast={showToast}
+            />
+          ))}
 
         {/* Global Standalone Weekly Lesson Plan Library & Direct Downloader */}
-        {isWeeklyLibraryOpen && (
-          <WeeklyPlanLibraryModal
-            isOpen={isWeeklyLibraryOpen}
-            onClose={() => setIsWeeklyLibraryOpen(false)}
-            initialGrade={safeGradeLevel}
-            currentWeek={week}
-            schoolSettings={schoolSettings}
-            planVersionStore={planVersionStore}
-            allMasterPlans={allMasterPlans}
-            weeklyLibraryMeta={weeklyLibraryMeta}
-            resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
-            resolveFullWeekPlans={resolveFullWeekPlansApp}
-            lessonPlanColWidths={getSavedLessonPlanColWidths()}
-            scheduleColWidths={getSavedWeeklyScheduleColWidths()}
-            layoutBlueprint={activeLayoutBlueprint}
-            onOpenWeekInApp={handleOpenWeekFromLibrary}
-            onDeleteSavedWeek={handleDeleteSavedWeek}
-            onTogglePinWeek={handleTogglePinWeek}
-            onRenameWeekNote={handleRenameWeekNote}
-            onImportWeekJson={handleImportWeekJsonToLibrary}
-            onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
-              setAppBundleModalState({
-                isOpen: true,
-                grade: targetGrade,
-                scope: targetScope,
-                week: targetWeek
-              });
-            }}
-            onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
-            onOpenOerSearch={() => setIsOerSearchOpen(true)}
-            showToast={showToast}
-          />
-        )}
+        {isWeeklyLibraryOpen &&
+          (isEn ? (
+            <EnglishWeeklyLibraryModal
+              isOpen={isWeeklyLibraryOpen}
+              onClose={() => setIsWeeklyLibraryOpen(false)}
+              activeGrade={englishPrimaryPlan.grade}
+              activeWeek={englishPrimaryPlan.week}
+              images={images}
+              schoolSettings={schoolSettings}
+              onOpenGradeWeek={(g, w, p) => {
+                handleSelectEnglishGradeWeek(g, w, p);
+                setActiveTab('tab-generator');
+                setVisualTab('tab-generator');
+                showToast(`Loaded Grade ${g} · Week ${w} (Period ${p}) into the Planner!`);
+              }}
+              showToast={showToast}
+            />
+          ) : (
+            <WeeklyPlanLibraryModal
+              isOpen={isWeeklyLibraryOpen}
+              onClose={() => setIsWeeklyLibraryOpen(false)}
+              initialGrade={safeGradeLevel}
+              currentWeek={week}
+              schoolSettings={schoolSettings}
+              planVersionStore={planVersionStore}
+              allMasterPlans={allMasterPlans}
+              weeklyLibraryMeta={weeklyLibraryMeta}
+              resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+              resolveFullWeekPlans={resolveFullWeekPlansApp}
+              lessonPlanColWidths={getSavedLessonPlanColWidths()}
+              scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+              layoutBlueprint={activeLayoutBlueprint}
+              onOpenWeekInApp={handleOpenWeekFromLibrary}
+              onDeleteSavedWeek={handleDeleteSavedWeek}
+              onTogglePinWeek={handleTogglePinWeek}
+              onRenameWeekNote={handleRenameWeekNote}
+              onImportWeekJson={handleImportWeekJsonToLibrary}
+              onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+                setAppBundleModalState({
+                  isOpen: true,
+                  grade: targetGrade,
+                  scope: targetScope,
+                  week: targetWeek
+                });
+              }}
+              onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+              onOpenOerSearch={() => setIsOerSearchOpen(true)}
+              showToast={showToast}
+            />
+          ))}
 
         {/* Search Open Educational Platforms allowing Free / Login-Only Upload */}
-        {isOerSearchOpen && (
-          <OerPlatformSearchModal
-            isOpen={isOerSearchOpen}
-            onClose={() => setIsOerSearchOpen(false)}
-            currentWeek={week}
-            currentGrade={safeGradeLevel}
-            schoolSettings={schoolSettings}
-            resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
-            resolveFullWeekPlans={resolveFullWeekPlansApp}
-            lessonPlanColWidths={getSavedLessonPlanColWidths()}
-            scheduleColWidths={getSavedWeeklyScheduleColWidths()}
-            layoutBlueprint={activeLayoutBlueprint}
-            onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
-              setAppBundleModalState({
-                isOpen: true,
-                grade: targetGrade,
-                scope: targetScope,
-                week: targetWeek
-              });
-            }}
-            onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
-            showToast={showToast}
-          />
-        )}
+        {isOerSearchOpen &&
+          (isEn ? (
+            <EnglishOerResourcesModal
+              isOpen={isOerSearchOpen}
+              onClose={() => setIsOerSearchOpen(false)}
+              showToast={showToast}
+            />
+          ) : (
+            <OerPlatformSearchModal
+              isOpen={isOerSearchOpen}
+              onClose={() => setIsOerSearchOpen(false)}
+              currentWeek={week}
+              currentGrade={safeGradeLevel}
+              schoolSettings={schoolSettings}
+              resolveWeekPlansForGrade={resolveWeekPlansForGradeApp}
+              resolveFullWeekPlans={resolveFullWeekPlansApp}
+              lessonPlanColWidths={getSavedLessonPlanColWidths()}
+              scheduleColWidths={getSavedWeeklyScheduleColWidths()}
+              layoutBlueprint={activeLayoutBlueprint}
+              onOpenPaymentModal={(targetGrade, targetScope, targetWeek) => {
+                setAppBundleModalState({
+                  isOpen: true,
+                  grade: targetGrade,
+                  scope: targetScope,
+                  week: targetWeek
+                });
+              }}
+              onOpenAccountModal={(reason) => openAuthModal('login', reason || null)}
+              showToast={showToast}
+            />
+          ))}
 
         {/* Standalone Semester / Week Unlock & Bundle Download Modal (callable directly from Weekly Library) */}
         {appBundleModalState.isOpen && (
@@ -5641,14 +6359,22 @@ export default function App() {
         )}
 
         {/* Rainy-Day Real Human PE Teacher Interactive TV Prototype Modal */}
-        {isRainyTeacherDemoOpen && (
-          <RealTeacherRainyDemoModal
-            isOpen={isRainyTeacherDemoOpen}
-            onClose={() => setIsRainyTeacherDemoOpen(false)}
-            showToast={showToast}
-            initialGrade={grade}
-          />
-        )}
+        {isRainyTeacherDemoOpen &&
+          (isEn ? (
+            <EnglishVirtualCoachModal
+              isOpen={isRainyTeacherDemoOpen}
+              onClose={() => setIsRainyTeacherDemoOpen(false)}
+              initialGrade={englishPrimaryPlan.grade}
+              images={images}
+            />
+          ) : (
+            <RealTeacherRainyDemoModal
+              isOpen={isRainyTeacherDemoOpen}
+              onClose={() => setIsRainyTeacherDemoOpen(false)}
+              showToast={showToast}
+              initialGrade={grade}
+            />
+          ))}
 
         {/* Safe Performance Cleaner & Turbo Speed Booster Modal (Desktop + Mobile) */}
         {isPerformanceBoosterOpen && (

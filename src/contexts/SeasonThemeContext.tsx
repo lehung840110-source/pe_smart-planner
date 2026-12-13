@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { ambientSoundEngine, SoundTrackId } from '../utils/ambientSoundEngine';
+import enBannerMainImg from '../assets/images/en_pe_banner_main_1797120286998.jpg';
+import enBannerSpringImg from '../assets/images/en_pe_banner_spring_1797120288886.jpg';
+import enBannerSummerImg from '../assets/images/en_pe_banner_summer_1797120288964.jpg';
+import enBannerWinterImg from '../assets/images/en_pe_banner_winter_1797120289743.jpg';
 export const BANNER_PE_SMART_PLAN_MAIN = '/assets/aistudio/Banner_PE_SMART_PLAN_401986ac.webp';
 export const BANNER_PE_SMART_PLAN_XUAN = '/assets/aistudio/T_t_Spring_PE_Smart_Plan_Banner_bd00a662.webp?v=2';
 export const BANNER_PE_SMART_PLAN_HA = '/assets/aistudio/PE_Smart_Plan_2.0_Summer_Sports_Poster_312d40a5.webp?v=2';
@@ -157,6 +161,79 @@ export const HERO_BANNER_SLIDES: HeroBannerSlide[] = [
     objectPosition: 'object-center',
     recommendedTrack: 'dong_piano',
     swatchPrimary: '#3730A3',
+    swatchSecondary: '#1E293B',
+  },
+];
+
+export interface EnglishHeroBannerSlide {
+  id: string;
+  seasonId: SeasonThemeId;
+  kicker: string;
+  headline: string;
+  subtitle: string;
+  shortLabel: string;
+  alt: string;
+  bannerImage: string;
+  recommendedTrack: SoundTrackId;
+  swatchPrimary: string;
+  swatchSecondary: string;
+}
+
+export const ENGLISH_HERO_BANNER_SLIDES: EnglishHeroBannerSlide[] = [
+  {
+    id: 'en_brand',
+    seasonId: 'thu',
+    kicker: 'PE SmartPlan 2.0 · Grades 1–12',
+    headline: 'Physical Education Lesson Planning, Made Effortless',
+    subtitle:
+      'Build differentiated 4-phase lessons with tactical court formations, movement visuals, and one-click A4 Word & PDF exports.',
+    shortLabel: 'PE SmartPlan 2.0',
+    alt: 'PE teacher leading students through outdoor track warm-up stretching with a tablet',
+    bannerImage: enBannerMainImg,
+    recommendedTrack: 'thu_rain',
+    swatchPrimary: '#0F172A',
+    swatchSecondary: '#1E3A8A',
+  },
+  {
+    id: 'en_spring',
+    seasonId: 'xuan',
+    kicker: 'Spring Active · Primary PE (Grades 1–5)',
+    headline: 'Energetic Warm-Ups, Agility & Fundamental Movement',
+    subtitle:
+      'Structured 35-week curriculum featuring obstacle relays, balance games, and inclusive stations for every young learner.',
+    shortLabel: 'Spring Active',
+    alt: 'Elementary students running through colorful spring agility cones and hurdles on a green field',
+    bannerImage: enBannerSpringImg,
+    recommendedTrack: 'xuan_flute',
+    swatchPrimary: '#065F46',
+    swatchSecondary: '#0F766E',
+  },
+  {
+    id: 'en_summer',
+    seasonId: 'ha',
+    kicker: 'Summer Athletics · Middle & High School (Grades 6–12)',
+    headline: 'Multi-Sport Tactics, Team Relays & Court Drills',
+    subtitle:
+      'Ready-to-teach units for Track & Field, Basketball, Soccer, Volleyball, and Badminton with built-in tactical diagrams.',
+    shortLabel: 'Summer Athletics',
+    alt: 'Students practicing basketball passing and sprint relays on a sunlit outdoor multi-sport court',
+    bannerImage: enBannerSummerImg,
+    recommendedTrack: 'ha_waves',
+    swatchPrimary: '#0369A1',
+    swatchSecondary: '#1D4ED8',
+  },
+  {
+    id: 'en_winter',
+    seasonId: 'dong',
+    kicker: 'Indoor Gym Studio · All-Weather PE Readiness',
+    headline: 'Gymnastics, Mobility & Calm Focus Workspace',
+    subtitle:
+      'Polished indoor routines, flexibility progressions, and ambient focus audio designed for effortless weekly prep.',
+    shortLabel: 'Indoor Gym',
+    alt: 'Students practicing gymnastics balance and guided stretching inside a bright wooden school gymnasium',
+    bannerImage: enBannerWinterImg,
+    recommendedTrack: 'dong_piano',
+    swatchPrimary: '#312E81',
     swatchSecondary: '#1E293B',
   },
 ];

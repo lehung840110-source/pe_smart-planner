@@ -24,6 +24,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import {
+  ENGLISH_HERO_BANNER_SLIDES,
   HERO_BANNER_SLIDES,
   HeroBannerSlide,
   SEASON_THEMES,
@@ -31,6 +32,7 @@ import {
   useSeasonTheme
 } from '../contexts/SeasonThemeContext';
 import { SOUND_TRACKS } from '../utils/ambientSoundEngine';
+import { useLanguage } from '../contexts/LanguageContext';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
 import {
@@ -79,6 +81,7 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
   authUser = null,
   authToken = null
 }) => {
+  const { isEn } = useLanguage();
   const {
     season,
     seasonMeta,
@@ -228,22 +231,23 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
   }, []);
 
   useEffect(() => {
+    const activeCount = isEn ? ENGLISH_HERO_BANNER_SLIDES.length : effectiveSlides.length;
     if (
       bannerCollapsed ||
       !isAutoPlaying ||
       isTurboPerfMode ||
       isHovered ||
       isRepositionMode ||
-      effectiveSlides.length <= 1
+      activeCount <= 1
     ) {
       return;
     }
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      setSlideIdx((prev) => (prev + 1) % effectiveSlides.length);
+      setSlideIdx((prev) => (prev + 1) % activeCount);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [bannerCollapsed, isAutoPlaying, isTurboPerfMode, isHovered, isRepositionMode, effectiveSlides.length]);
+  }, [isEn, bannerCollapsed, isAutoPlaying, isTurboPerfMode, isHovered, isRepositionMode, effectiveSlides.length]);
 
   const currentSlide = effectiveSlides[slideIdx] || effectiveSlides[0] || null;
   const targetSeasonMeta =
@@ -406,6 +410,205 @@ export const SeasonalHeroBanner: React.FC<SeasonalHeroBannerProps> = React.memo(
       }
     } catch {}
   };
+
+  // Dedicated 100% Pure English Hero Showcase Banner Carousel when EN mode is active
+  if (isEn) {
+    const enSlide =
+      ENGLISH_HERO_BANNER_SLIDES[slideIdx % ENGLISH_HERO_BANNER_SLIDES.length] ||
+      ENGLISH_HERO_BANNER_SLIDES[0];
+
+    if (bannerCollapsed) {
+      return (
+        <div className="mb-3 rounded-2xl bg-white/95 border border-slate-200 px-3.5 py-2 shadow-2xs flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="/icon.svg"
+              alt="PE SmartPlan 2.0"
+              className="w-6 h-6 rounded-lg object-contain bg-white ring-1 ring-slate-200 shrink-0"
+            />
+            <span className="text-xs font-semibold text-slate-700 truncate tabular-nums">
+              Banner hidden · Expanded workspace (Week {currentWeek})
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenRelaxLounge('audio')}
+              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Music2 className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden sm:inline">{activeSoundTrack ? 'Playing' : 'Focus Music'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                toggleBannerCollapsed();
+                showToast?.('Showcase banner restored.');
+              }}
+              className="min-h-[32px] px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Show Banner</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <section
+        aria-label="PE SmartPlan 2.0 International Showcase Banner"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="mb-5 relative rounded-3xl overflow-hidden border border-slate-200/90 shadow-md no-print bg-slate-900 group select-none"
+      >
+        <div className="relative w-full h-[220px] sm:h-[270px] lg:h-[310px] overflow-hidden">
+          <div
+            key={enSlide.id}
+            className="absolute inset-0 hero-slide-fade"
+            style={{
+              background: `linear-gradient(125deg, ${enSlide.swatchPrimary} 0%, ${enSlide.swatchSecondary} 100%)`
+            }}
+          >
+            {!brokenImages[enSlide.id] && (
+              <img
+                src={enSlide.bannerImage}
+                alt={enSlide.alt}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                fetchPriority={slideIdx === 0 ? 'high' : 'auto'}
+                draggable={false}
+                onError={() => setBrokenImages((prev) => ({ ...prev, [enSlide.id]: true }))}
+                className="w-full h-full object-cover object-center pointer-events-none select-none"
+              />
+            )}
+          </div>
+
+          {/* Measured WCAG AA contrast scrim */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-slate-950/88 via-slate-950/60 to-slate-950/20"
+          />
+
+          {/* Pure English Editorial Copy & Actions */}
+          <div className="relative z-10 h-full flex flex-col justify-between p-5 sm:p-7 lg:p-9 max-w-2xl text-white">
+            <div className="space-y-2">
+              <p className="text-[11px] sm:text-xs font-semibold tracking-wide text-sky-200/95">
+                {enSlide.kicker}
+              </p>
+              <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white [text-wrap:balance]">
+                {enSlide.headline}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed max-w-xl line-clamp-2">
+                {enSlide.subtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              {onQuickActionGenerator && (
+                <button
+                  type="button"
+                  onClick={onQuickActionGenerator}
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Plan Week {currentWeek}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  playSoundTrack(enSlide.recommendedTrack);
+                  const meta = SOUND_TRACKS.find((t) => t.id === enSlide.recommendedTrack);
+                  showToast?.(`Now playing: ${meta?.titleEn || 'Focus Ambient Track'}`);
+                }}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-xs text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Play Focus Audio</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Top-Right Compact Controls (100% English) */}
+          <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsAutoPlaying((v) => !v)}
+              aria-label={isAutoPlaying ? 'Pause banner rotation' : 'Resume banner rotation'}
+              title={isAutoPlaying ? 'Pause slideshow' : 'Play slideshow'}
+              className="w-9 h-9 rounded-full bg-slate-950/60 hover:bg-slate-950/85 text-white border border-white/25 backdrop-blur-xs flex items-center justify-center cursor-pointer transition"
+            >
+              {isAutoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                toggleBannerCollapsed();
+                showToast?.('Banner hidden to expand your workspace.');
+              }}
+              aria-label="Hide showcase banner"
+              title="Hide banner for more workspace"
+              className="min-h-[36px] px-3 rounded-full bg-slate-950/60 hover:bg-slate-950/85 text-white border border-white/25 backdrop-blur-xs flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition whitespace-nowrap"
+            >
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Hide Banner</span>
+            </button>
+          </div>
+
+          {/* Prev / Next Arrows */}
+          <button
+            type="button"
+            onClick={() =>
+              setSlideIdx(
+                (prev) =>
+                  (prev - 1 + ENGLISH_HERO_BANNER_SLIDES.length) % ENGLISH_HERO_BANNER_SLIDES.length
+              )
+            }
+            aria-label="Previous slide"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-950/45 hover:bg-slate-950/75 text-white border border-white/25 flex items-center justify-center cursor-pointer transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlideIdx((prev) => (prev + 1) % ENGLISH_HERO_BANNER_SLIDES.length)}
+            aria-label="Next slide"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-950/45 hover:bg-slate-950/75 text-white border border-white/25 flex items-center justify-center cursor-pointer transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+
+          {/* Bottom-Right Slide Dots */}
+          <div
+            role="tablist"
+            aria-label="Choose showcase banner slide"
+            className="absolute bottom-3.5 right-4 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-xs"
+          >
+            {ENGLISH_HERO_BANNER_SLIDES.map((item, idx) => {
+              const active = idx === slideIdx % ENGLISH_HERO_BANNER_SLIDES.length;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={item.shortLabel}
+                  title={item.shortLabel}
+                  onClick={() => setSlideIdx(idx)}
+                  className={`h-2 rounded-full transition-all cursor-pointer ${
+                    active ? 'w-6 bg-white' : 'w-2 bg-white/55 hover:bg-white/85'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   // If admin deleted all slides and hasn't uploaded any new media yet
   if (!currentSlide) {
