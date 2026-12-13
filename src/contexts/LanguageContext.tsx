@@ -37,8 +37,8 @@ function detectInitialLanguage(): AppLanguage {
   } catch {
     // ignore storage/URL parsing errors
   }
-  // Direct link access defaults to International English; Vietnamese teachers can switch to VI in 1 click or via ?lang=vi
-  return 'en';
+  // Default to Vietnamese ('vi') for all visitors; users can switch to English in 1 click or via ?lang=en
+  return 'vi';
 }
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

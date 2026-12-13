@@ -6708,6 +6708,23 @@ function maskPageId(pageId: string): string {
   return `${pageId.slice(0, 4)}••••${pageId.slice(-3)}`;
 }
 
+// Ultra-lightweight, free-tier-friendly text model for Marketing Hub (Idea Assistant, Bilingual Rewrite, Copywriting, Comments)
+const MARKETING_FREE_TIER_TEXT_MODEL = 'gemini-3.5-flash-lite';
+
+function formatMarketingAiErrorMessage(err: any, fallbackPrefix: string): string {
+  const rawMsg = String(err?.message || 'Lỗi AI');
+  const lower = rawMsg.toLowerCase();
+  if (
+    isQuotaExhaustedError(err) ||
+    lower.includes('spending limit') ||
+    lower.includes('billing') ||
+    lower.includes('quota')
+  ) {
+    return 'API Key hiện tại đã chạm giới hạn chi tiêu hoặc hết hạn mức. Phòng Truyền Thông đã chuyển sang mô hình siêu nhẹ miễn phí (gemini-3.5-flash-lite) — bạn chỉ cần đổi sang API Key thuộc dự án Free Tier (không gắn thẻ thanh toán) hoặc nâng hạn mức trong Settings > Secrets để chạy thử 0đ.';
+  }
+  return `${fallbackPrefix}: ${rawMsg.slice(0, 220)}`;
+}
+
 app.get('/api/admin/marketing/facebook/status', async (req: Request, res: Response) => {
   const adminCheck = await verifyAdminMarketingRequest(req);
   if (!adminCheck.ok) {
@@ -6818,7 +6835,7 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -7123,7 +7140,7 @@ app.post('/api/admin/marketing/rewrite-bilingual', async (req: Request, res: Res
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -7165,7 +7182,7 @@ app.post('/api/admin/marketing/rewrite-bilingual', async (req: Request, res: Res
   } catch (err: any) {
     return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
       success: false,
-      error: `Không thể rút gọn song ngữ lúc này: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+      error: formatMarketingAiErrorMessage(err, 'Không thể rút gọn song ngữ lúc này'),
     });
   }
 });
@@ -7275,7 +7292,7 @@ app.post('/api/admin/marketing/idea-assistant', async (req: Request, res: Respon
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -7380,7 +7397,7 @@ app.post('/api/admin/marketing/idea-assistant', async (req: Request, res: Respon
   } catch (err: any) {
     return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
       success: false,
-      error: `Trợ lý Ý tưởng tạm thời gặp lỗi: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+      error: formatMarketingAiErrorMessage(err, 'Trợ lý Ý tưởng tạm thời gặp lỗi'),
     });
   }
 });
@@ -7438,7 +7455,7 @@ app.post('/api/admin/marketing/analyze-poster', async (req: Request, res: Respon
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -7740,9 +7757,9 @@ app.post('/api/admin/marketing/generate-poster-art', async (req: Request, res: R
     .join('\n');
 
   try {
-    // Step 1: Creative Art Director (gemini-4-hydrogen)
+    // Step 1: Creative Art Director (free-tier lightweight text model)
     const dirResponse = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: artDirectorPrompt,
       config: {
         systemInstruction: artDirectorSystem,
@@ -7969,7 +7986,7 @@ app.post('/api/admin/marketing/analyze-video', async (req: Request, res: Respons
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -8291,7 +8308,7 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -8571,7 +8588,7 @@ app.post('/api/admin/marketing/analyze-cinematic-video', async (req: Request, re
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -9528,7 +9545,7 @@ app.post('/api/admin/marketing/generate-comments', async (req: Request, res: Res
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -9736,7 +9753,7 @@ app.post('/api/admin/marketing/generate-group-reply', async (req: Request, res: 
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
@@ -9820,7 +9837,7 @@ app.post('/api/admin/marketing/analyze-group-feed', async (req: Request, res: Re
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: MARKETING_FREE_TIER_TEXT_MODEL,
       contents: prompt,
       config: {
         systemInstruction,
