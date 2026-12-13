@@ -40,10 +40,10 @@ import {
 // Resilient dynamic-import wrapper: retries transient network / server-restart blips cleanly
 function lazyWithRetry<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>,
-  retries = 3
+  retries = 2
 ) {
   return lazy(async () => {
-    const delays = [400, 1000, 1800];
+    const delays = [350, 900];
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
@@ -51,12 +51,82 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
       } catch (err) {
         lastError = err;
         if (attempt < retries) {
-          await new Promise((resolve) => setTimeout(resolve, delays[attempt] ?? 1500));
+          await new Promise((resolve) => setTimeout(resolve, delays[attempt] ?? 1000));
         }
+      }
+    }
+    const errMsg = lastError instanceof Error ? lastError.message : String(lastError || '');
+    if (
+      typeof window !== 'undefined' &&
+      /Failed to fetch dynamically imported module|Importing a module script failed/i.test(errMsg)
+    ) {
+      try {
+        const lastReload = Number(window.sessionStorage.getItem('gdtc_chunk_reload_ts') || '0');
+        if (Date.now() - lastReload > 10000) {
+          window.sessionStorage.setItem('gdtc_chunk_reload_ts', String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // ignore storage errors
       }
     }
     throw lastError;
   });
+}
+
+class ModalErrorBoundary extends React.Component<
+  { children: React.ReactNode; isEn: boolean },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; isEn: boolean }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.warn('ModalErrorBoundary caught modal load error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 p-5 text-center shadow-xl space-y-3">
+            <h3 className="text-base font-extrabold text-slate-900">
+              {this.props.isEn ? 'Could not open this tool' : 'Không thể mở công cụ lúc này'}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {this.props.isEn
+                ? 'A newer version of the app may be available. Please refresh the page or try again.'
+                : 'Ứng dụng có thể vừa được cập nhật. Vui lòng tải lại trang hoặc thử mở lại.'}
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false })}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                {this.props.isEn ? 'Close' : 'Đóng'}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {this.props.isEn ? 'Reload Page' : 'Tải lại trang'}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 // Lazy-loaded heavy tabs (keeps initial JS bundle lean & fast on mobile + desktop)
@@ -84,17 +154,18 @@ const EnglishScannerWorkspace = lazyWithRetry(() => loadEnglishWorkspaceSuite().
 const EnglishMasterTemplateView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishMasterTemplateView })));
 const EnglishTemplateLab = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishTemplateLab })));
 const EnglishFeedbackView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishFeedbackView })));
-const loadEnglishToolModals = () => import('./components/EnglishToolModals');
-const EnglishFormationLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationLibraryModal })));
-const EnglishFormationStudioModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationStudioModal })));
-const EnglishWeeklyLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishWeeklyLibraryModal })));
-const EnglishOerResourcesModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishOerResourcesModal })));
-const EnglishBackupRestoreModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishBackupRestoreModal })));
-const EnglishVirtualCoachModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishVirtualCoachModal })));
-const EnglishImportModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishImportModal })));
-const EnglishAccountModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishAccountModal })));
+import {
+  EnglishFormationLibraryModal,
+  EnglishFormationStudioModal,
+  EnglishWeeklyLibraryModal,
+  EnglishOerResourcesModal,
+  EnglishBackupRestoreModal,
+  EnglishVirtualCoachModal,
+  EnglishImportModal,
+  EnglishAccountModal
+} from './components/EnglishToolModals';
+import { CountryOnboardingModal } from './components/CountryOnboardingModal';
 const EnglishPeAiStudioModal = lazyWithRetry(() => import('./components/EnglishPeAiStudioModal').then((m) => ({ default: m.EnglishPeAiStudioModal })));
-const CountryOnboardingModal = lazyWithRetry(() => import('./components/CountryOnboardingModal').then((m) => ({ default: m.CountryOnboardingModal })));
 import {
   buildEnglishPrimaryLesson,
   type EnglishLessonPlan,
@@ -5676,6 +5747,7 @@ export default function App() {
       </div>
 
       {/* Lazy-mounted Modals: only downloaded & mounted when actually opened */}
+      <ModalErrorBoundary isEn={isEn}>
       <Suspense fallback={null}>
         {isSettingsOpen && (
           <SettingsModal
@@ -6255,7 +6327,7 @@ export default function App() {
               activeGrade={englishPrimaryPlan.grade}
               activeWeek={englishPrimaryPlan.week}
               images={images}
-              schoolSettings={schoolSettings}
+              schoolSettings={englishSchoolSettings}
               onOpenGradeWeek={(g, w, p) => {
                 handleSelectEnglishGradeWeek(g, w, p);
                 setActiveTab('tab-generator');
@@ -6402,6 +6474,7 @@ export default function App() {
           />
         )}
       </Suspense>
+      </ModalErrorBoundary>
 
       {/* Admin Feature Lock Notice Modal (Quét hình ảnh, Tạo ảnh HD, Học liệu GDTC, GV Ảo, Thử mẫu) */}
       <FeatureLockedNoticeModal

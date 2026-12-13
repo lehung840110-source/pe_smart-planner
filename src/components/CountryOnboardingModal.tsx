@@ -26,6 +26,30 @@ interface CountryOnboardingModalProps {
   onClose: () => void;
 }
 
+function detectSuggestedCountryCode(): SeaCountryCode {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz === 'Asia/Singapore') return 'sg';
+    if (tz === 'Asia/Manila') return 'ph';
+    if (tz === 'Asia/Kuala_Lumpur' || tz === 'Asia/Kuching') return 'my';
+    if (
+      tz === 'Asia/Jakarta' ||
+      tz === 'Asia/Makassar' ||
+      tz === 'Asia/Jayapura' ||
+      tz === 'Asia/Pontianak'
+    ) {
+      return 'id';
+    }
+    if (tz === 'Asia/Bangkok') return 'th';
+    if (tz === 'Asia/Brunei') return 'bn';
+    if (tz === 'Asia/Phnom_Penh') return 'kh';
+    if (tz === 'Asia/Vientiane') return 'la';
+  } catch {
+    // ignore Intl errors
+  }
+  return 'intl';
+}
+
 export const CountryOnboardingModal: React.FC<CountryOnboardingModalProps> = ({
   isOpen,
   currentCountryCode,
@@ -33,11 +57,13 @@ export const CountryOnboardingModal: React.FC<CountryOnboardingModalProps> = ({
   onSelectCountry,
   onClose
 }) => {
-  const [selectedCode, setSelectedCode] = useState<SeaCountryCode>(currentCountryCode || 'sg');
+  const [selectedCode, setSelectedCode] = useState<SeaCountryCode>(
+    () => currentCountryCode || detectSuggestedCountryCode()
+  );
 
   useEffect(() => {
-    if (isOpen && currentCountryCode) {
-      setSelectedCode(currentCountryCode);
+    if (isOpen) {
+      setSelectedCode(currentCountryCode || detectSuggestedCountryCode());
     }
   }, [isOpen, currentCountryCode]);
 

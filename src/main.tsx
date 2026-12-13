@@ -49,21 +49,34 @@ class RootErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      let isEnFallback = true;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlLang = (params.get('lang') || '').toLowerCase();
+        const savedLang = window.localStorage.getItem('pe_smartplan_lang_v1');
+        isEnFallback = !(urlLang === 'vi' || (!urlLang && savedLang === 'vi'));
+      } catch {
+        // ignore storage errors
+      }
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-sm space-y-4">
             <h1 className="text-lg font-extrabold text-slate-900">
-              Ứng dụng vừa được cập nhật phiên bản mới
+              {isEnFallback
+                ? 'PE SmartPlan has been updated'
+                : 'Ứng dụng vừa được cập nhật phiên bản mới'}
             </h1>
             <p className="text-sm text-slate-600">
-              Vui lòng tải lại trang để đồng bộ đầy đủ dữ liệu và giao diện mới nhất.
+              {isEnFallback
+                ? 'Please reload the page to load the latest workspace modules and interface.'
+                : 'Vui lòng tải lại trang để đồng bộ đầy đủ dữ liệu và giao diện mới nhất.'}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer"
             >
-              Tải lại trang ngay
+              {isEnFallback ? 'Reload Page Now' : 'Tải lại trang ngay'}
             </button>
           </div>
         </div>

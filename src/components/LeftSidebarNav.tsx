@@ -276,11 +276,11 @@ export const LeftSidebarNav: React.FC<LeftSidebarNavProps> = React.memo(({
                 onOpenAuth?.();
               }}
               className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer"
-              title={`${bi('Tài khoản', 'Account')}: ${authUser.fullName}`}
+              title={`${bi('Tài khoản', 'Account')}: ${lang === 'en' ? 'PE Educator' : authUser.fullName}`}
             >
               <span className="flex items-center gap-2 min-w-0">
                 <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate">{authUser.fullName}</span>
+                <span className="truncate">{lang === 'en' ? 'PE Educator' : authUser.fullName}</span>
               </span>
               <span className="text-[11px] font-bold text-blue-700 shrink-0">
                 {bi('Tài khoản', 'Account')}

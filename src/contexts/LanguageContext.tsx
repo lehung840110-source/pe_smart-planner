@@ -22,7 +22,7 @@ const LanguageContext = createContext<LanguageContextValue>({
 });
 
 function detectInitialLanguage(): AppLanguage {
-  if (typeof window === 'undefined') return 'vi';
+  if (typeof window === 'undefined') return 'en';
   try {
     const params = new URLSearchParams(window.location.search);
     const urlLang = String(params.get('lang') || '').trim().toLowerCase();
@@ -37,7 +37,8 @@ function detectInitialLanguage(): AppLanguage {
   } catch {
     // ignore storage/URL parsing errors
   }
-  return 'vi';
+  // Direct link access defaults to International English; Vietnamese teachers can switch to VI in 1 click or via ?lang=vi
+  return 'en';
 }
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -54,7 +55,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       document.documentElement.dataset.lang = lang;
       document.title =
         lang === 'en'
-          ? 'PE SmartPlan 2.0 — Physical Education Lesson Planning & Teaching Studio'
+          ? 'PE SmartPlan 2.0 — International Physical Education Lesson Planner & Visual Studio'
           : 'PE SmartPlan 2.0 – Giáo Án GDTC Tiểu Học Kết Nối Tri Thức';
     }
   }, [lang]);
