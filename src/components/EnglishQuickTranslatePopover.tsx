@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   RefreshCw,
+  ScanText,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -41,6 +42,10 @@ export function requestQuickTranslate(
     })
   );
 }
+
+const VI_DIACRITIC_RE =
+  /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const ENGLISH_WORD_RE = /[A-Za-z]{3,}/;
 
 /** Instant local glossary fallback for common PE SmartPlan terms when offline */
 const LOCAL_PE_GLOSSARY_FALLBACK: Array<[RegExp, string]> = [
@@ -99,6 +104,196 @@ async function fetchQuickTranslation(
   };
 }
 
+async function fetchBatchTranslationsEnToVi(texts: string[]): Promise<string[]> {
+  const results: string[] = new Array(texts.length).fill('');
+  const uncachedIndices: number[] = [];
+  const uncachedTexts: string[] = [];
+
+  texts.forEach((raw, idx) => {
+    const cleaned = raw.trim().slice(0, 1400);
+    const key = `en|vi|${cleaned}`;
+    const hit = clientCache.get(key);
+    if (hit) {
+      results[idx] = hit;
+    } else if (cleaned) {
+      uncachedIndices.push(idx);
+      uncachedTexts.push(cleaned);
+    }
+  });
+
+  if (uncachedTexts.length === 0) return results;
+
+  const resp = await fetch('/api/translate-quick-batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: uncachedTexts, from: 'en', to: 'vi' }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.success || !Array.isArray(data?.translations)) {
+    throw new Error(data?.error || 'Không thể dịch tự động màn hình lúc này.');
+  }
+
+  uncachedIndices.forEach((origIdx, i) => {
+    const translated = String(data.translations[i] || uncachedTexts[i]);
+    clientCache.set(`en|vi|${uncachedTexts[i]}`, translated);
+    results[origIdx] = translated;
+  });
+
+  return results;
+}
+
+/* ============================================================================
+ * NON-DESTRUCTIVE IN-PLACE CURRENT-SCREEN VIETNAMESE HINT OVERLAY ENGINE
+ * ============================================================================ */
+
+interface ScreenTranslateTarget {
+  el: HTMLElement;
+  text: string;
+  insertMode: 'after' | 'append';
+  priority: number;
+}
+
+function clearAllScreenViHints(): void {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('[data-pe-vi-hint="true"]').forEach((node) => node.remove());
+}
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 12 && rect.height > 8;
+}
+
+function isUsefulEnglishBlock(text: string, minLen: number): boolean {
+  const cleaned = text.trim();
+  if (cleaned.length < minLen) return false;
+  if (VI_DIACRITIC_RE.test(cleaned)) return false;
+  if (!ENGLISH_WORD_RE.test(cleaned)) return false;
+  if (/^https?:\/\/\S+$/i.test(cleaned)) return false;
+  if (/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(cleaned)) return false;
+  return true;
+}
+
+function findActiveScreenRoot(): HTMLElement {
+  // Prefer an open top-level modal dialog if one is visible (excluding our own translator UI)
+  const fixedOverlays = Array.from(document.querySelectorAll<HTMLElement>('.fixed.inset-0'));
+  for (let i = fixedOverlays.length - 1; i >= 0; i--) {
+    const overlay = fixedOverlays[i];
+    if (overlay.closest('[data-pe-translator-ui="true"]')) continue;
+    if (isElementVisible(overlay)) {
+      return overlay;
+    }
+  }
+  return (document.querySelector('main') as HTMLElement) || document.body;
+}
+
+function collectVisibleEnglishTargets(): ScreenTranslateTarget[] {
+  const root = findActiveScreenRoot();
+  const targets: ScreenTranslateTarget[] = [];
+  const seenElements = new Set<HTMLElement>();
+
+  const shouldSkip = (el: HTMLElement): boolean => {
+    if (el.closest('[data-pe-translator-ui="true"]')) return true;
+    if (el.closest('[data-pe-vi-hint="true"]')) return true;
+    if (el.closest('nav, header, footer, script, style, svg, select')) return true;
+    if (!isElementVisible(el)) return true;
+    return false;
+  };
+
+  // 1. High priority: <textarea> and text <input> values (Lesson Plan rows, objectives, titles)
+  root.querySelectorAll<HTMLTextAreaElement>('textarea').forEach((ta) => {
+    if (shouldSkip(ta)) return;
+    const val = (ta.value || '').trim();
+    if (!isUsefulEnglishBlock(val, 6)) return;
+    seenElements.add(ta);
+    targets.push({ el: ta, text: val, insertMode: 'after', priority: 1 });
+  });
+
+  root.querySelectorAll<HTMLInputElement>('input[type="text"], input:not([type])').forEach((inp) => {
+    if (shouldSkip(inp)) return;
+    const val = (inp.value || '').trim();
+    if (!isUsefulEnglishBlock(val, 10)) return;
+    seenElements.add(inp);
+    targets.push({ el: inp, text: val, insertMode: 'after', priority: 2 });
+  });
+
+  // 2. Visible readable content blocks: headings, paragraphs, table cells, list items
+  const selector = 'h1, h2, h3, h4, p, td, li';
+  root.querySelectorAll<HTMLElement>(selector).forEach((el) => {
+    if (shouldSkip(el)) return;
+    if (el.closest('button, a')) return;
+    // Skip container elements that hold inputs/textareas/buttons or nested target blocks
+    if (el.querySelector('textarea, input, select, table')) return;
+    if (el.tagName === 'TD' && el.querySelector('img, svg') && (el.innerText || '').trim().length < 25) {
+      return;
+    }
+    if (el.tagName === 'LI' && el.querySelector('p, h1, h2, h3, h4')) return;
+    // Skip if an ancestor is already queued
+    let parent = el.parentElement;
+    while (parent && parent !== root) {
+      if (seenElements.has(parent)) return;
+      parent = parent.parentElement;
+    }
+
+    const text = (el.innerText || '').trim();
+    const minLen = el.tagName.startsWith('H') ? 8 : 14;
+    if (!isUsefulEnglishBlock(text, minLen)) return;
+
+    seenElements.add(el);
+    targets.push({
+      el,
+      text,
+      insertMode: el.tagName === 'TD' || el.tagName === 'LI' ? 'append' : 'after',
+      priority: el.tagName === 'TD' ? 1 : el.tagName.startsWith('H') ? 2 : 3,
+    });
+  });
+
+  // Prioritize elements near or inside the current viewport, while keeping reading order
+  const vh = window.innerHeight || 800;
+  const scored = targets.map((t, idx) => {
+    const rect = t.el.getBoundingClientRect();
+    const inViewport = rect.bottom >= -150 && rect.top <= vh + 400;
+    return { t, idx, inViewport };
+  });
+
+  scored.sort((a, b) => {
+    if (a.inViewport !== b.inViewport) return a.inViewport ? -1 : 1;
+    if (a.t.priority !== b.t.priority) return a.t.priority - b.t.priority;
+    return a.idx - b.idx;
+  });
+
+  return scored.slice(0, 42).map((s) => s.t);
+}
+
+function injectViHintElement(target: ScreenTranslateTarget, viText: string): void {
+  if (!viText.trim() || viText.trim() === target.text.trim()) return;
+  const hint = document.createElement('div');
+  hint.setAttribute('data-pe-vi-hint', 'true');
+  hint.setAttribute('data-allow-copy', 'true');
+  hint.className =
+    'no-print mt-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50/90 border-l-[3px] border-indigo-500 text-[11.5px] leading-relaxed text-slate-800 whitespace-pre-line font-normal shadow-[0_1px_2px_rgba(15,23,42,0.05)]';
+
+  const badge = document.createElement('span');
+  badge.className = 'font-extrabold text-indigo-700 mr-1.5 select-none';
+  badge.textContent = '🇻🇳';
+
+  const body = document.createElement('span');
+  body.textContent = viText;
+
+  hint.appendChild(badge);
+  hint.appendChild(body);
+
+  if (target.insertMode === 'append') {
+    target.el.appendChild(hint);
+  } else {
+    target.el.insertAdjacentElement('afterend', hint);
+  }
+}
+
 interface SelectionBubbleState {
   text: string;
   x: number;
@@ -123,12 +318,83 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
 
-  // Draggable popover position (null = centered top-middle on desktop, bottom-sheet style on small mobile)
+  // 1-Click Auto-Translate Current Screen state
+  const [isScreenHintsActive, setIsScreenHintsActive] = useState<boolean>(false);
+  const [isScreenTranslating, setIsScreenTranslating] = useState<boolean>(false);
+  const [screenTranslatedCount, setScreenTranslatedCount] = useState<number>(0);
+  const [screenStatusNote, setScreenStatusNote] = useState<string>('');
+
+  // Draggable popover position
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const bubbleRef = useRef<HTMLButtonElement | null>(null);
   const reqSeqRef = useRef<number>(0);
+  const screenSeqRef = useRef<number>(0);
+
+  // Clean up injected DOM hints when leaving English mode or unmounting
+  useEffect(() => {
+    if (!isEn) {
+      clearAllScreenViHints();
+      setIsScreenHintsActive(false);
+      setScreenTranslatedCount(0);
+      setScreenStatusNote('');
+    }
+    return () => {
+      clearAllScreenViHints();
+    };
+  }, [isEn]);
+
+  const handleAutoTranslateCurrentScreen = useCallback(async () => {
+    const seq = ++screenSeqRef.current;
+    clearAllScreenViHints();
+    setIsScreenTranslating(true);
+    setScreenStatusNote('');
+
+    try {
+      const targets = collectVisibleEnglishTargets();
+      if (targets.length === 0) {
+        setIsScreenHintsActive(false);
+        setScreenTranslatedCount(0);
+        setScreenStatusNote('Không tìm thấy đoạn tiếng Anh mới trên màn hình này.');
+        window.setTimeout(() => setScreenStatusNote(''), 3000);
+        return;
+      }
+
+      const translations = await fetchBatchTranslationsEnToVi(targets.map((t) => t.text));
+      if (seq !== screenSeqRef.current) return;
+
+      let injected = 0;
+      targets.forEach((target, idx) => {
+        if (!document.body.contains(target.el)) return;
+        const vi = translations[idx] || applyLocalGlossaryHint(target.text);
+        if (vi && vi.trim() !== target.text.trim()) {
+          injectViHintElement(target, vi);
+          injected++;
+        }
+      });
+
+      setIsScreenHintsActive(true);
+      setScreenTranslatedCount(injected);
+    } catch (err: any) {
+      if (seq !== screenSeqRef.current) return;
+      setScreenStatusNote(err?.message || 'Tạm thời chưa dịch tự động được màn hình.');
+      window.setTimeout(() => setScreenStatusNote(''), 4000);
+    } finally {
+      if (seq === screenSeqRef.current) {
+        setIsScreenTranslating(false);
+      }
+    }
+  }, []);
+
+  const handleTurnOffScreenHints = useCallback(() => {
+    screenSeqRef.current++;
+    clearAllScreenViHints();
+    setIsScreenHintsActive(false);
+    setIsScreenTranslating(false);
+    setScreenTranslatedCount(0);
+    setScreenStatusNote('');
+  }, []);
 
   const runTranslate = useCallback(
     async (
@@ -287,13 +553,12 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
     };
   }, [isEn]);
 
-  // Close when clicking outside ONLY if unpinned
+  // Close popover when clicking outside ONLY if unpinned
   useEffect(() => {
     if (!isOpen || isPinned) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (popoverRef.current?.contains(target) || bubbleRef.current?.contains(target)) return;
-      // Don't close if user clicked a "Dịch VI" hint trigger button
       if ((target as HTMLElement)?.closest?.('[data-quick-translate-trigger="true"]')) return;
       setIsOpen(false);
     };
@@ -364,7 +629,7 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
   if (!isEn) return null;
 
   return (
-    <>
+    <div data-pe-translator-ui="true">
       {/* 1. Floating Selection Bubble ("Dịch Tiếng Việt") */}
       {selectionBubble && (
         <button
@@ -384,23 +649,79 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
         </button>
       )}
 
-      {/* 2. Subtle Bottom-Right Quick Translator Launcher in English Mode */}
-      {!isOpen && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          title="Mở bảng dịch nhanh & gợi ý Tiếng Việt khi xem bản Tiếng Anh"
-          className="no-print fixed right-4 bottom-20 z-[85] h-10 px-3.5 rounded-full bg-[#1f2128]/95 hover:bg-slate-900 text-white border border-white/15 shadow-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition backdrop-blur-sm"
-        >
-          <Languages className="w-4 h-4 text-sky-400" />
-          <span>Dịch VI</span>
-        </button>
-      )}
+      {/* 2. Floating Bottom-Right Smart Control Dock: 1-Click Auto-Translate Screen + Quick Popover */}
+      <div className="no-print fixed right-3 sm:right-4 bottom-20 z-[88] flex flex-col items-end gap-1.5">
+        {screenStatusNote && (
+          <div className="px-3 py-1.5 rounded-xl bg-slate-900/95 text-amber-200 border border-white/15 text-[11px] font-semibold shadow-lg max-w-[260px]">
+            {screenStatusNote}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 bg-[#1e2028]/95 backdrop-blur-md p-1 rounded-full border border-white/15 shadow-xl">
+          {isScreenHintsActive ? (
+            <>
+              <button
+                type="button"
+                disabled={isScreenTranslating}
+                onClick={handleAutoTranslateCurrentScreen}
+                title="Cập nhật bản dịch tiếng Việt cho màn hình hiện tại (khi vừa chuyển tuần/tab)"
+                className="h-8 px-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"
+              >
+                {isScreenTranslating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>Dịch lại ({screenTranslatedCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTurnOffScreenHints}
+                title="Tắt chú thích dịch Tiếng Việt trên màn hình"
+                className="h-8 px-2.5 rounded-full bg-white/10 hover:bg-rose-600 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Tắt VI</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={isScreenTranslating}
+              onClick={handleAutoTranslateCurrentScreen}
+              title="Bấm 1 chạm để tự động dịch toàn bộ nội dung đang hiển thị trên màn hình sang Tiếng Việt (không làm hỏng bản gốc tiếng Anh)"
+              className="h-8 px-3.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"
+            >
+              {isScreenTranslating ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ScanText className="w-3.5 h-3.5 text-sky-200" />
+              )}
+              <span>{isScreenTranslating ? 'Đang dịch...' : 'Dịch màn hình (VI)'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-quick-translate-trigger="true"
+            onClick={() => setIsOpen((prev) => !prev)}
+            title="Mở khung dịch rời (dịch đoạn bôi đen hoặc nhập tay)"
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition ${
+              isOpen
+                ? 'bg-sky-500 text-white'
+                : 'bg-white/10 hover:bg-white/20 text-sky-300'
+            }`}
+          >
+            <Languages className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
 
       {/* 3. Floating Translucent Dark Translate Popover (Draggable & Pinnable) */}
       {isOpen && (
         <div
           ref={popoverRef}
+          data-allow-copy="true"
           style={
             pos
               ? { left: `${pos.x}px`, top: `${pos.y}px` }
@@ -457,6 +778,36 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* 1-Click Auto-Translate Whole Screen Strip */}
+          <div className="px-4 py-2 bg-indigo-500/15 border-b border-white/10 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-indigo-200 leading-snug">
+              Dịch tự động toàn màn hình hiện tại (hiện chú thích VI ngay dưới mỗi mục)
+            </span>
+            <button
+              type="button"
+              disabled={isScreenTranslating}
+              onClick={() => {
+                if (isScreenHintsActive) {
+                  handleTurnOffScreenHints();
+                } else {
+                  handleAutoTranslateCurrentScreen();
+                }
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                isScreenHintsActive
+                  ? 'bg-rose-500/80 hover:bg-rose-500 text-white'
+                  : 'bg-indigo-500 hover:bg-indigo-400 text-white'
+              }`}
+            >
+              {isScreenTranslating ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <ScanText className="w-3 h-3" />
+              )}
+              <span>{isScreenHintsActive ? 'Tắt dịch trang' : 'Dịch cả trang'}</span>
+            </button>
           </div>
 
           {/* Language Selector Bar */}
@@ -548,13 +899,13 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
                 {translatedText}
               </div>
             ) : (
-              <div className="py-4 text-xs text-slate-400 leading-relaxed space-y-1.5">
+              <div className="py-3 text-xs text-slate-400 leading-relaxed space-y-1.5">
                 <p className="font-semibold text-slate-200">
-                  Mẹo xem nhanh bản Tiếng Anh bằng Tiếng Việt:
+                  3 cách xem bản Tiếng Anh cực nhanh:
                 </p>
-                <p>• Bôi đen bất kỳ dòng tiếng Anh nào trong giáo án rồi bấm <strong>Dịch Tiếng Việt</strong>.</p>
-                <p>• Hoặc bấm nút <strong>Dịch VI</strong> ngay trên từng giai đoạn bài dạy (Warm-up, Skill, Games, Cool-down).</p>
-                <p>• Hoặc dán/nhập trực tiếp vào ô bên dưới để dịch 0đ không tốn hạn mức AI.</p>
+                <p>• Bấm <strong>Dịch cả trang</strong> ở trên (hoặc nút <strong>Dịch màn hình (VI)</strong> góc phải) để tự động hiện chú thích Tiếng Việt dưới toàn bộ nội dung đang xem.</p>
+                <p>• Bấm nút <strong>Dịch VI</strong> ngay trên từng mục giáo án để xem riêng mục đó.</p>
+                <p>• Hoặc bôi đen bất kỳ dòng nào / nhập trực tiếp vào ô bên dưới.</p>
               </div>
             )}
 
@@ -636,6 +987,6 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 };

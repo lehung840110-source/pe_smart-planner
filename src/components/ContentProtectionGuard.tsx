@@ -135,7 +135,7 @@ function isEditableOrCopyAllowedTarget(target: EventTarget | null): boolean {
 
 export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
   isAdminOwner = false,
-  allowAdminBypass = false,
+  allowAdminBypass = true,
   showToast
 }) => {
   const { isEn, bi } = useLanguage();

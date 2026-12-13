@@ -1311,8 +1311,11 @@ interface EnglishAccountModalProps {
   onClose: () => void;
   schoolSettings: SchoolSettings;
   teacherEmail?: string | null;
+  isAdminOwner?: boolean;
   onOpenSchoolSettings: () => void;
   onOpenBackupRestore: () => void;
+  onOpenFullAuth?: () => void;
+  onOpenAdminPanel?: () => void;
 }
 
 export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
@@ -1320,8 +1323,11 @@ export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
   onClose,
   schoolSettings,
   teacherEmail,
+  isAdminOwner = false,
   onOpenSchoolSettings,
-  onOpenBackupRestore
+  onOpenBackupRestore,
+  onOpenFullAuth,
+  onOpenAdminPanel
 }) => {
   if (!isOpen) return null;
 
@@ -1395,6 +1401,31 @@ export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
             >
               Backup / Restore
             </button>
+          </div>
+
+          {/* Account & Admin Sign-In Access in English Mode */}
+          <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
+            {isAdminOwner && onOpenAdminPanel ? (
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <ShieldCheck className="w-4 h-4 text-amber-300" />
+                <span>Admin Control Panel (Quản trị viên)</span>
+              </button>
+            ) : (
+              onOpenFullAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenFullAuth}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-indigo-700 text-white font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition"
+                >
+                  <UserCheck className="w-4 h-4 text-sky-300" />
+                  <span>{teacherEmail ? 'Switch Account / Admin Sign-In' : 'Sign In / Admin Login'}</span>
+                </button>
+              )
+            )}
           </div>
         </div>
       </div>

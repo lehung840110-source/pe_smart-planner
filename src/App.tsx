@@ -680,6 +680,7 @@ export default function App() {
   } | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'billing' | 'admin'>('register');
+  const [forceFullAuthModalInEn, setForceFullAuthModalInEn] = useState<boolean>(false);
   const [authGateReason, setAuthGateReason] = useState<string | null>(null);
   const [activationSuccessBanner, setActivationSuccessBanner] = useState<{
     email?: string;
@@ -5852,23 +5853,34 @@ export default function App() {
           ))}
 
         {isAuthModalOpen &&
-          (isEn ? (
+          (isEn && !forceFullAuthModalInEn && authModalMode !== 'admin' ? (
             <EnglishAccountModal
               isOpen={isAuthModalOpen}
               onClose={() => {
                 setIsAuthModalOpen(false);
+                setForceFullAuthModalInEn(false);
                 setAuthGateReason(null);
               }}
               schoolSettings={englishSchoolSettings}
-              teacherEmail={null}
+              teacherEmail={authUser?.email || null}
+              isAdminOwner={isAdminOwner}
               onOpenSchoolSettings={() => setIsSettingsOpen(true)}
               onOpenBackupRestore={() => setIsBackupRestoreOpen(true)}
+              onOpenFullAuth={() => {
+                setAuthModalMode('login');
+                setForceFullAuthModalInEn(true);
+              }}
+              onOpenAdminPanel={() => {
+                setAuthModalMode('admin');
+                setForceFullAuthModalInEn(true);
+              }}
             />
           ) : (
             <AuthModal
               isOpen={isAuthModalOpen}
               onClose={() => {
                 setIsAuthModalOpen(false);
+                setForceFullAuthModalInEn(false);
                 setAuthGateReason(null);
               }}
               initialMode={authModalMode}
@@ -6505,7 +6517,7 @@ export default function App() {
       />
 
       {/* Global copyright, anti-copy, anti-clone & domain lock guard (auto-bypassed for Admin owner & editable fields) */}
-      <ContentProtectionGuard isAdminOwner={isAdminOwner} showToast={showToast} />
+      <ContentProtectionGuard isAdminOwner={isAdminOwner} allowAdminBypass={true} showToast={showToast} />
 
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />

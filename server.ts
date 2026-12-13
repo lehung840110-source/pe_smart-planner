@@ -12986,6 +12986,80 @@ app.post('/api/translate-quick', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/translate-quick-batch', async (req: Request, res: Response) => {
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (rawItems.length === 0) {
+    return res.status(400).json({ success: false, error: 'Không có nội dung cần dịch.' });
+  }
+
+  const items: string[] = rawItems
+    .slice(0, 45)
+    .map((v: unknown) => String(v || '').trim().slice(0, 1400));
+
+  const rawFrom = String(req.body?.from || 'auto').trim().toLowerCase();
+  const rawTo = String(req.body?.to || 'vi').trim().toLowerCase();
+  const dst: 'en' | 'vi' = rawTo === 'en' ? 'en' : 'vi';
+
+  const translateSingleBlock = async (text: string): Promise<string> => {
+    if (!text) return '';
+    const src: 'en' | 'vi' =
+      rawFrom === 'en' || rawFrom === 'vi'
+        ? rawFrom
+        : VIETNAMESE_DIACRITIC_RE.test(text)
+          ? 'vi'
+          : 'en';
+    if (src === dst) return text;
+
+    const lines = text.split('\n');
+    const outLines: string[] = [];
+    for (const line of lines) {
+      if (!line.trim()) {
+        outLines.push('');
+        continue;
+      }
+      const prefixMatch = line.match(/^(\s*(?:[•\-–—*]|\d+[.)])\s*)/);
+      const prefix = prefixMatch ? prefixMatch[1] : '';
+      const body = line.slice(prefix.length);
+      if (!body.trim()) {
+        outLines.push(line);
+        continue;
+      }
+      const chunks = splitTextForQuickTranslate(body, 400);
+      const translatedChunks = await Promise.all(
+        chunks.map((c) => translateChunkFree(c, src, dst))
+      );
+      outLines.push(`${prefix}${translatedChunks.join(' ')}`);
+    }
+    return outLines.join('\n');
+  };
+
+  try {
+    // Deduplicate identical texts in the batch and process with concurrency limit = 6
+    const uniqueTexts = Array.from(new Set(items.filter(Boolean)));
+    const resultMap = new Map<string, string>();
+    const CONCURRENCY = 6;
+    for (let i = 0; i < uniqueTexts.length; i += CONCURRENCY) {
+      const slice = uniqueTexts.slice(i, i + CONCURRENCY);
+      const translatedSlice = await Promise.all(slice.map((t) => translateSingleBlock(t)));
+      slice.forEach((orig, idx) => {
+        resultMap.set(orig, translatedSlice[idx] || orig);
+      });
+    }
+
+    const translations = items.map((t) => (t ? resultMap.get(t) ?? t : ''));
+    return res.json({
+      success: true,
+      translations,
+      targetLang: dst,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Không thể dịch toàn màn hình lúc này: ${String(err?.message || 'Lỗi mạng').slice(0, 140)}`,
+    });
+  }
+});
+
 // Setup Vite middleware in dev or static files in production
 async function startServer() {
   const distIndex = path.resolve(__dirname, 'dist', 'index.html');
