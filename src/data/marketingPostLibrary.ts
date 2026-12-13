@@ -10,6 +10,7 @@ import imgTeacherFamilyEvening from '../assets/images/teacher_family_evening_179
 import imgAllInOneTechHub from '../assets/images/all_in_one_tech_hub_1796917134588.jpg';
 import imgPeSpecialistField from '../assets/images/pe_specialist_field_1796917139752.jpg';
 import imgFutureMultiSubjectCampus from '../assets/images/future_multi_subject_campus_1796917135190.jpg';
+import { BILINGUAL_LEGACY_LIBRARY_MAP } from './marketingPostLibraryBilingual';
 
 export type MarketingLibraryCategoryId =
   | 'all'
@@ -37,10 +38,20 @@ export interface MarketingLibraryPost {
   illustrationCaption?: string;
   openingQuestion?: string;
   body: string;
+  /** Optional hand-crafted ultra-short English primary block (top) */
+  shortEn?: string;
+  /** Optional hand-crafted ultra-short Vietnamese block (bottom) */
+  shortVi?: string;
+  /** Optional concise English-first title for bilingual mode */
+  bilingualTitle?: string;
+  /** Optional concise bilingual first comment (EN + VI) */
+  bilingualFirstComment?: string;
   hashtags: string[];
   ctaText: string;
   firstComment?: string;
 }
+
+export type LibraryCopyFormatMode = 'bilingual_short' | 'legacy_vi';
 
 export const MARKETING_LIBRARY_CATEGORIES: Array<{
   id: MarketingLibraryCategoryId;
@@ -151,7 +162,151 @@ const CORE_HASHTAGS = [
   '#pesmartapp',
 ];
 
-export const MARKETING_POST_LIBRARY: MarketingLibraryPost[] = [
+const RAW_MARKETING_POST_LIBRARY: MarketingLibraryPost[] = [
+  // ===================== 0. SONG NGỮ NGẮN GỌN (EN CHÍNH · VI DƯỚI · ƯU TIÊN TRẢI NGHIỆM) =====================
+  {
+    id: 'intl_01_try_free_now',
+    category: 'intro',
+    title: 'Try PE SmartPlan 2.0 Free — Built for K–12 PE Teachers',
+    angle: 'Song ngữ EN chính · VI dưới — siêu ngắn, mời bấm trải nghiệm ngay',
+    suggestedMedia: 'Ảnh màn hình chọn 9 quốc gia Đông Nam Á & mẫu giáo án A4 xuất Word',
+    shortEn: `PE Teachers — plan your next class in 60 seconds, not all Sunday. ⚡
+Pick your country, open ready-to-teach PE lessons, court diagrams & Word export — 100% free to try!
+
+Try it now and tell us what you teach! 👇`,
+    shortVi: `Thầy cô Thể dục soạn xong giáo án chỉ trong 1 phút, xuất Word chuẩn A4 kèm sơ đồ đội hình — trải nghiệm miễn phí ngay hôm nay! 👇`,
+    body: `PE Teachers — plan your next class in 60 seconds, not all Sunday. ⚡
+Pick your country, open ready-to-teach PE lessons, court diagrams & Word export — 100% free to try!
+
+🇻🇳 Thầy cô Thể dục soạn xong giáo án chỉ trong 1 phút, xuất Word chuẩn A4 kèm sơ đồ đội hình — trải nghiệm miễn phí ngay hôm nay! 👇`,
+    hashtags: ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC'],
+    ctaText: '👉 Try it free / Trải nghiệm ngay:',
+    firstComment: `👉 Try PE SmartPlan 2.0 free right here: https://pe-smart-planner.vercel.app/\n🇻🇳 Trải nghiệm miễn phí trực tiếp tại đây: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_02_sea_curricula',
+    category: 'highlights',
+    title: '9 Southeast Asia & International PE Curricula in 1 App',
+    angle: 'Song ngữ EN chính · VI dưới — khoe bảng chọn quốc gia Đông Nam Á & Quốc tế',
+    suggestedMedia: 'Ảnh màn hình hộp thoại chọn quốc gia (Singapore, Philippines, Malaysia, Indonesia, Thailand...)',
+    shortEn: `Teaching PE in Singapore, Philippines (MAPEH), Malaysia (PJPK), Indonesia (PJOK), Thailand, or an International school? 🌍
+Select your country on launch and get curriculum-aligned PE lesson plans instantly!`,
+    shortVi: `Hỗ trợ sẵn chương trình GDTC của 8 nước Đông Nam Á, Quốc tế (IB/SHAPE) và GDPT 2018 Việt Nam — mở lên là có ngay giáo án chuẩn để dùng thử!`,
+    body: `Teaching PE in Singapore, Philippines (MAPEH), Malaysia (PJPK), Indonesia (PJOK), Thailand, or an International school? 🌍
+Select your country on launch and get curriculum-aligned PE lesson plans instantly!
+
+🇻🇳 Hỗ trợ sẵn chương trình GDTC của 8 nước Đông Nam Á, Quốc tế (IB/SHAPE) và GDPT 2018 Việt Nam — mở lên là có ngay giáo án chuẩn để dùng thử!`,
+    hashtags: ['#PESmartPlan', '#MAPEH', '#PJOK', '#PJPK', '#PETeacher'],
+    ctaText: '🌍 Pick your country & try now / Chọn quốc gia và thử ngay:',
+    firstComment: `🌍 Which country are you teaching PE in? Try it here: https://pe-smart-planner.vercel.app/\n🇻🇳 Thầy cô chọn quốc gia và trải nghiệm ngay tại: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_03_ai_visual_video_studio',
+    category: 'advanced_features',
+    title: 'Create PE Movement Illustrations & Demo Videos in 1 Click',
+    angle: 'Song ngữ EN chính · VI dưới — giới thiệu AI Visual & Demo Video Studio cho GV không rành prompt',
+    suggestedMedia: 'Ảnh màn hình AI PE Visual & Video Studio + 1 ảnh động tác sắc nét',
+    shortEn: `Need crisp PE movement posters or a 10-second skill demo video? 🎬
+No complex AI prompts needed — just tap a preset in PE SmartPlan 2.0 and insert straight into your lesson!`,
+    shortVi: `Cần ảnh động tác sắc nét hay video thị phạm ngắn? Chọn mẫu sẵn trong PE SmartPlan 2.0, tạo trong 1 chạm không cần biết viết câu lệnh AI!`,
+    body: `Need crisp PE movement posters or a 10-second skill demo video? 🎬
+No complex AI prompts needed — just tap a preset in PE SmartPlan 2.0 and insert straight into your lesson!
+
+🇻🇳 Cần ảnh động tác sắc nét hay video thị phạm ngắn? Chọn mẫu sẵn trong PE SmartPlan 2.0, tạo trong 1 chạm không cần biết viết câu lệnh AI!`,
+    hashtags: ['#PESmartPlan', '#PETeacher', '#PEClass', '#AIinEducation'],
+    ctaText: '✨ Try the AI PE Studio / Trải nghiệm Studio Học liệu AI:',
+    firstComment: `🎬 Try the built-in AI PE Visual & Video Studio here: https://pe-smart-planner.vercel.app/\n🇻🇳 Dùng thử ngay Studio tạo ảnh & video GDTC tại: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_04_court_diagrams',
+    category: 'basic_features',
+    title: 'Clean PE Court Formation Diagrams — Zero Manual Drawing',
+    angle: 'Song ngữ EN chính · VI dưới — sơ đồ đội hình trực quan, xuất Word không vỡ',
+    suggestedMedia: 'Ảnh chụp bảng giáo án có sơ đồ đội hình và nút Export Word',
+    shortEn: `Stop dragging circles and arrows in Word. 🏟️
+Drop clean PE court diagrams directly into your lesson table and export print-ready A4 Word files in one click!`,
+    shortVi: `Không còn cảnh vẽ tay từng chấm tròn, mũi tên trên Word — chèn sẵn sơ đồ đội hình và xuất file A4 chuẩn in chỉ với 1 chạm!`,
+    body: `Stop dragging circles and arrows in Word. 🏟️
+Drop clean PE court diagrams directly into your lesson table and export print-ready A4 Word files in one click!
+
+🇻🇳 Không còn cảnh vẽ tay từng chấm tròn, mũi tên trên Word — chèn sẵn sơ đồ đội hình và xuất file A4 chuẩn in chỉ với 1 chạm!`,
+    hashtags: ['#PESmartPlan', '#PhysicalEducation', '#PETeacher', '#GDTC'],
+    ctaText: '🏟️ Try court diagrams now / Thử sơ đồ đội hình ngay:',
+    firstComment: `🏟️ Try instant PE court diagrams & Word export: https://pe-smart-planner.vercel.app/\n🇻🇳 Trải nghiệm sơ đồ đội hình & xuất Word chuẩn A4 tại: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_05_rainy_day_coach',
+    category: 'advanced_features',
+    title: 'Rainy-Day PE? Turn Your Classroom TV into a Virtual PE Coach',
+    angle: 'Song ngữ EN chính · VI dưới — giải quyết nhanh tiết Thể dục ngày mưa',
+    suggestedMedia: 'Ảnh chế độ Virtual PE Coach hiển thị đồng hồ đếm ngược trên màn hình',
+    shortEn: `Rainy day outside? Keep your PE class active inside in 10 seconds! 🌧️📺
+Open Virtual PE Coach on your classroom TV with timed desk-safe movement stations and safety cues.`,
+    shortVi: `Trời mưa bất chợt? Bật ngay chế độ Giáo viên Ảo trên TV lớp học — có sẵn đồng hồ đếm giây và bài tập an toàn tại chỗ!`,
+    body: `Rainy day outside? Keep your PE class active inside in 10 seconds! 🌧️📺
+Open Virtual PE Coach on your classroom TV with timed desk-safe movement stations and safety cues.
+
+🇻🇳 Trời mưa bất chợt? Bật ngay chế độ Giáo viên Ảo trên TV lớp học — có sẵn đồng hồ đếm giây và bài tập an toàn tại chỗ!`,
+    hashtags: ['#PESmartPlan', '#IndoorPE', '#PETeacher', '#PhysicalEducation'],
+    ctaText: '📺 Try Virtual PE Coach / Thử ngay Giáo viên Ảo ngày mưa:',
+    firstComment: `🌧️ Save this for your next rainy PE day: https://pe-smart-planner.vercel.app/\n🇻🇳 Lưu lại dùng ngay cho những tiết GDTC ngày mưa: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_06_upload_own_library',
+    category: 'basic_features',
+    title: 'Upload Your Own PE Photos, PDFs & Word Plans to One Library',
+    angle: 'Song ngữ EN chính · VI dưới — tải ảnh & tài liệu riêng lên thư viện',
+    suggestedMedia: 'Ảnh màn hình thư viện Visuals Bank với nút Upload Images & Teaching Docs',
+    shortEn: `Keep all your PE photos, PDFs, and Word drills in one organized workspace. 📂
+Upload your own files, extract pages as visuals, and drop them right into your lesson plans!`,
+    shortVi: `Tải trực tiếp ảnh động tác, file PDF và Word cá nhân vào thư viện riêng — trích xuất ảnh và chèn ngay vào giáo án chỉ trong vài giây!`,
+    body: `Keep all your PE photos, PDFs, and Word drills in one organized workspace. 📂
+Upload your own files, extract pages as visuals, and drop them right into your lesson plans!
+
+🇻🇳 Tải trực tiếp ảnh động tác, file PDF và Word cá nhân vào thư viện riêng — trích xuất ảnh và chèn ngay vào giáo án chỉ trong vài giây!`,
+    hashtags: ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#EdTech'],
+    ctaText: '📂 Build your PE library / Tạo thư viện học liệu ngay:',
+    firstComment: `📂 Upload & organize your own PE visuals free here: https://pe-smart-planner.vercel.app/\n🇻🇳 Trải nghiệm kho ảnh & tải tài liệu riêng tại: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_07_sunday_back',
+    category: 'teacher_pain_points',
+    title: 'Get Your Sunday Back — Save Hours of PE Lesson Prep',
+    angle: 'Song ngữ EN chính · VI dưới — cảm xúc nhẹ nhàng, trả lại Chủ nhật',
+    suggestedMedia: 'Ảnh ly cà phê sáng Chủ nhật thảnh thơi (imgSundayCoffeePeace)',
+    illustrationUrl: imgSundayCoffeePeace,
+    illustrationCaption: 'Get your Sunday back — spend your energy on the field, not formatting tables.',
+    shortEn: `You give 100% energy on the field all week. Your Sunday belongs to rest, coffee, and family. ☕
+Let PE SmartPlan 2.0 handle the lesson tables in minutes!`,
+    shortVi: `Cả tuần đứng sân hết mình rồi — Chủ nhật hãy dành để nghỉ ngơi bên gia đình. Giáo án cứ để PE SmartPlan 2.0 lo gọn trong vài phút! ☕`,
+    body: `You give 100% energy on the field all week. Your Sunday belongs to rest, coffee, and family. ☕
+Let PE SmartPlan 2.0 handle the lesson tables in minutes!
+
+🇻🇳 Cả tuần đứng sân hết mình rồi — Chủ nhật hãy dành để nghỉ ngơi bên gia đình. Giáo án cứ để PE SmartPlan 2.0 lo gọn trong vài phút! ☕`,
+    hashtags: ['#PESmartPlan', '#PETeacherLife', '#PhysicalEducation', '#GDTC'],
+    ctaText: '☕ Try it in 1 minute / Dùng thử trong 1 phút:',
+    firstComment: `☕ Reclaim your weekend — try PE SmartPlan 2.0 free: https://pe-smart-planner.vercel.app/\n🇻🇳 Trả lại ngày Chủ nhật thảnh thơi — trải nghiệm tại: https://pe-smart-planner.vercel.app/`,
+  },
+  {
+    id: 'intl_08_quick_question',
+    category: 'discussion_questions',
+    title: 'Quick Check-In: What Takes the Most Time in Your PE Prep?',
+    angle: 'Song ngữ EN chính · VI dưới — 1 câu hỏi ngắn kéo bình luận quốc tế & Việt Nam',
+    suggestedMedia: 'Ảnh sân trường năng động cùng học sinh giờ Thể dục',
+    shortEn: `Quick question for fellow PE teachers 👇
+What slows down your weekly lesson prep the most: formatting Word tables, drawing court diagrams, or finding clear movement visuals?`,
+    shortVi: `Hỏi nhanh quý thầy cô Thể dục 👇
+Khâu nào tốn thời gian nhất mỗi tuần: căn bảng Word, vẽ sơ đồ đội hình hay tìm ảnh động tác sắc nét?`,
+    body: `Quick question for fellow PE teachers 👇
+What slows down your weekly lesson prep the most: formatting Word tables, drawing court diagrams, or finding clear movement visuals?
+
+🇻🇳 Hỏi nhanh quý thầy cô Thể dục 👇
+Khâu nào tốn thời gian nhất mỗi tuần: căn bảng Word, vẽ sơ đồ đội hình hay tìm ảnh động tác sắc nét?`,
+    hashtags: ['#PETeacher', '#PhysicalEducation', '#PESmartPlan', '#GDTC'],
+    ctaText: '👇 Comment below & try our shortcut / Bình luận & thử ngay:',
+    firstComment: `👇 Drop your answer below — or try our 1-click solution here: https://pe-smart-planner.vercel.app/\n🇻🇳 Thầy cô để lại bình luận hoặc trải nghiệm thử giải pháp 1 chạm tại: https://pe-smart-planner.vercel.app/`,
+  },
+
   // ===================== 1. GIỚI THIỆU ỨNG DỤNG =====================
   {
     id: 'intro_01_overview',
@@ -1519,19 +1674,121 @@ Công nghệ sinh ra không phải để làm màu, mà để giải phóng nh�
   },
 ];
 
+export const MARKETING_POST_LIBRARY: MarketingLibraryPost[] = RAW_MARKETING_POST_LIBRARY.map(
+  (post) => {
+    const mapped = BILINGUAL_LEGACY_LIBRARY_MAP[post.id];
+    if (!mapped) return post;
+    return {
+      ...post,
+      bilingualTitle: mapped.title,
+      shortEn: post.shortEn || mapped.shortEn,
+      shortVi: post.shortVi || mapped.shortVi,
+      bilingualFirstComment: mapped.firstComment,
+    };
+  }
+);
+
+const CATEGORY_BILINGUAL_EN_HOOKS: Record<Exclude<MarketingLibraryCategoryId, 'all'>, string> = {
+  intro:
+    'Meet PE SmartPlan 2.0 — ready-to-teach K–12 PE lesson plans, court diagrams, and 1-click Word export. ⚡\nTry it free right in your browser!',
+  basic_features:
+    'Prep cleaner PE lessons in minutes: ready-made court diagrams, crisp movement visuals & instant A4 Word export. ✅\nOpen it and feel the speed today!',
+  advanced_features:
+    'Upgrade every PE class with AI movement visuals, demo videos & a Rainy-Day Virtual PE Coach. 🎬\nOne tap, zero complex setup — try it now!',
+  teacher_pain_points:
+    'Spend less time fixing Word tables and drawing arrows — save your energy for the field and your weekend. ☕\nTry the faster PE workflow today!',
+  highlights:
+    'Built exclusively for Physical Education teachers across Southeast Asia, Vietnam & International schools. 🌍\nAll your lessons, diagrams & visuals in one fast studio!',
+  digital_era:
+    'Bring visual clarity to every PE lesson so students learn skills faster and stay active longer. 🏃‍♂️\nExperience modern PE planning in 1 click!',
+  discussion_questions:
+    'Quick question for fellow PE teachers 👇\nWhat helps you save the most time in weekly PE prep? Share your tip and try our free workspace!',
+  cost_and_comparison:
+    'One simple PE workspace instead of juggling 5 separate apps — lesson plans, diagrams, visuals & Word export all included. ⚡\nTry it free and compare for yourself!',
+  trial_and_collab:
+    'Free to try — open PE SmartPlan 2.0, test real lessons, diagrams & exports with zero risk. 🎉\nTell us what feature you love most!',
+  community_project:
+    'Every PE teacher brings heart to the playground — even with simple equipment. ❤️\nShare your favorite active game and join our growing PE community!',
+  ai_digital_analysis:
+    'Smart AI tools should save PE teachers hours, not add complexity. ⚡\nTry 1-click lesson planning & PE visuals built specifically for real coaches!',
+  founder_story_value:
+    'Built by PE educators to give teachers back their peaceful Sundays and joyful classes. ☕\nTry PE SmartPlan 2.0 today and feel the difference!',
+  teacher_life_business:
+    'Teach with full energy on the field, then go home on time with zero late-night lesson formatting. 🌿\nLet PE SmartPlan 2.0 lighten your weekly prep!',
+};
+
+function buildConciseViSnippet(post: MarketingLibraryPost): string {
+  if (post.shortVi?.trim()) return post.shortVi.trim();
+  const baseLine = (post.openingQuestion || post.title || '').trim();
+  const cleanTitle = baseLine.length > 130 ? `${baseLine.slice(0, 127).trim()}...` : baseLine;
+  return `${cleanTitle}\nTrải nghiệm nhanh giáo án GDTC, sơ đồ đội hình & học liệu AI chỉ trong 1 phút!`;
+}
+
+export function getDisplayLibraryTitle(
+  post: MarketingLibraryPost,
+  mode: LibraryCopyFormatMode = 'bilingual_short'
+): string {
+  if (mode === 'legacy_vi') return post.title;
+  return post.bilingualTitle || post.title;
+}
+
+export function getDisplayLibraryFirstComment(
+  post: MarketingLibraryPost,
+  ctaLink = DEFAULT_MARKETING_LINKS[0],
+  mode: LibraryCopyFormatMode = 'bilingual_short'
+): string {
+  const cleanLink = (ctaLink || DEFAULT_MARKETING_LINKS[0]).trim();
+  if (mode === 'legacy_vi') {
+    return post.firstComment || `${post.ctaText}\n${cleanLink}`;
+  }
+  if (post.bilingualFirstComment) {
+    return post.bilingualFirstComment.replace(/https:\/\/pe-smart-planner\.vercel\.app\//g, cleanLink);
+  }
+  if (post.firstComment && post.firstComment.includes('🇻🇳')) {
+    return post.firstComment.replace(/https:\/\/pe-smart-planner\.vercel\.app\//g, cleanLink);
+  }
+  return `👉 Try PE SmartPlan 2.0 free here: ${cleanLink}\n🇻🇳 Trải nghiệm miễn phí ngay tại: ${cleanLink}`;
+}
+
+export function buildBilingualShortBody(post: MarketingLibraryPost): string {
+  const enBlock = (post.shortEn || CATEGORY_BILINGUAL_EN_HOOKS[post.category] || CATEGORY_BILINGUAL_EN_HOOKS.intro).trim();
+  const viBlock = buildConciseViSnippet(post);
+  return `${enBlock}\n\n🇻🇳 ${viBlock}`;
+}
+
 export function formatLibraryPostForCopy(
   post: MarketingLibraryPost,
   ctaLink: string,
   includeHashtags = true,
-  includeLink = true
+  includeLink = true,
+  mode: LibraryCopyFormatMode = 'bilingual_short'
 ): string {
   const cleanLink = (ctaLink || DEFAULT_MARKETING_LINKS[0]).trim();
-  const blocks: string[] = [post.body.trim()];
-  if (includeHashtags && post.hashtags.length > 0) {
-    blocks.push(post.hashtags.join(' '));
+  const mainBody = mode === 'legacy_vi' ? post.body.trim() : buildBilingualShortBody(post);
+  const blocks: string[] = [mainBody];
+
+  if (includeHashtags) {
+    const tags =
+      mode === 'legacy_vi'
+        ? post.hashtags
+        : Array.from(
+            new Set([
+              '#PESmartPlan',
+              '#PETeacher',
+              '#PhysicalEducation',
+              ...(post.hashtags || []).filter((h) => !/#pesmartplan/i.test(h)).slice(0, 2),
+            ])
+          ).slice(0, 5);
+    if (tags.length > 0) {
+      blocks.push(tags.join(' '));
+    }
   }
   if (includeLink && cleanLink) {
-    blocks.push(`${post.ctaText}\n${cleanLink}`);
+    const ctaLine =
+      mode === 'legacy_vi'
+        ? post.ctaText
+        : '👉 Try it free / Trải nghiệm ngay:';
+    blocks.push(`${ctaLine}\n${cleanLink}`);
   }
   return blocks.join('\n\n');
 }

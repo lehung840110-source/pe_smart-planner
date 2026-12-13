@@ -5,6 +5,7 @@ import {
   MarketingLibraryCategoryId,
   MarketingLibraryPost,
   formatLibraryPostForCopy,
+  getDisplayLibraryTitle,
 } from '../data/marketingPostLibrary';
 
 export type DailyShiftId = 'morning' | 'noon' | 'evening';
@@ -460,8 +461,9 @@ export function build30DayPlanIcsContent(plan: Marketing30DayPlanState): string 
     const catMeta = getCategoryMetaById(slot.category);
     const startUtc = formatIcsUtcTimestamp(slot.scheduledAtMs);
     const endUtc = formatIcsUtcTimestamp(slot.scheduledAtMs + 20 * 60 * 1000);
-    const summary = `[Duyệt & Đăng ${slot.shiftLabel}] Ngày ${slot.dayIndex} · ${catMeta.shortLabel}: ${post.title}`;
-    const fullText = formatLibraryPostForCopy(post, plan.ctaLink, true, true);
+    const displayTitle = getDisplayLibraryTitle(post, 'bilingual_short');
+    const summary = `[Duyệt & Đăng ${slot.shiftLabel}] Ngày ${slot.dayIndex} · ${catMeta.shortLabel}: ${displayTitle}`;
+    const fullText = formatLibraryPostForCopy(post, plan.ctaLink, true, true, 'bilingual_short');
     const description = [
       `Lịch truyền thông PE SmartPlan 2.0 - Ngày ${slot.dayIndex}/30 (${slot.weekdayLabel} ${formatVnDateShort(slot.dateStr)})`,
       `Khung giờ: ${slot.shiftLabel} (${formatVnTimeHHmm(slot.scheduledAtMs)}) | Nhắc kiểm duyệt trước ${lead} phút`,
@@ -481,7 +483,7 @@ export function build30DayPlanIcsContent(plan: Marketing30DayPlanState): string 
     lines.push('BEGIN:VALARM');
     lines.push('ACTION:DISPLAY');
     lines.push(`TRIGGER:-PT${lead}M`);
-    lines.push(`DESCRIPTION:${escapeIcsText(`Đến giờ kiểm duyệt bài ${slot.shiftLabel}: ${post.title}`)}`);
+    lines.push(`DESCRIPTION:${escapeIcsText(`Đến giờ kiểm duyệt bài ${slot.shiftLabel}: ${displayTitle}`)}`);
     lines.push('END:VALARM');
     lines.push('END:VEVENT');
   }

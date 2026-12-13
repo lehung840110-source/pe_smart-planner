@@ -6744,7 +6744,7 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
   const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
   const goal = String(req.body?.goal || 'chia_se_gia_tri').trim().slice(0, 80);
   const tone = String(req.body?.tone || 'gan_gui_dong_nghiep').trim().slice(0, 80);
-  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://giaoan2018.vercel.app');
+  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/');
 
   if (!topic) {
     return res.status(400).json({ success: false, error: 'Vui lòng nhập chủ đề hoặc ý tưởng bài viết.' });
@@ -6754,71 +6754,66 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
   }
 
   const levelLabelMap: Record<string, string> = {
-    primary: 'Giáo dục thể chất Tiểu học (Lớp 1–5, chuẩn Công văn 2345, sách Kết nối tri thức)',
-    thcs: 'Giáo dục thể chất THCS (Lớp 6–9, chuẩn Công văn 5512)',
-    thpt: 'Giáo dục thể chất THPT (Lớp 10–12, chuẩn Công văn 5512)',
-    all: 'Giáo dục thể chất cả 3 cấp học (Tiểu học 1–5 · THCS 6–9 · THPT 10–12)',
+    primary: 'Primary / Elementary PE (Grades 1–5 · SEA & International + GDPT 2018)',
+    thcs: 'Middle School / Lower Secondary PE (Grades 6–9)',
+    thpt: 'High School / Upper Secondary PE (Grades 10–12)',
+    all: 'K–12 Physical Education (Primary, Middle & High School)',
   };
 
   const goalLabelMap: Record<string, string> = {
     ke_chuyen_nghe:
-      'Kể chuyện nghề giáo GDTC chân thực, xúc động (chuyện sân nắng gió, khoảnh khắc đáng yêu với học trò, niềm tự hào thầm lặng của thầy cô thể dục)',
+      'Short, relatable PE teacher moment on the field — warm, human, zero sales pitch',
     kho_khan_met_moi:
-      'Đồng cảm sâu sắc những khó khăn & mệt mỏi trong dạy học (dạy nhiều khối, khản tiếng ngoài sân, tối cuối tuần ngập sổ sách/sơ đồ, trời mưa bất chợt) rồi mở ra lối thoát nhẹ nhàng',
+      'Empathize briefly with PE teacher fatigue & weekend lesson prep, then invite a lighter way',
     giai_phap_ai:
-      'Chia sẻ giải pháp ứng dụng AI thực tế trong dạy học GDTC (soạn nhanh chuẩn CV 2345 & 5512, tự động gộp bảng, vẽ sơ đồ đội hình, Giáo viên Ảo chiếu TV ngày mưa) giúp thầy cô bớt áp lực',
+      'Highlight quick hands-on AI PE lesson planning, court diagrams & PE visuals — invite teachers to try it directly',
     tich_cuc_truyen_cam_hung:
-      'Lan tỏa năng lượng tích cực, niềm vui và cảm hứng nghề giáo (mẹo khởi động vui nhộn, giữ sức khỏe & giữ lửa yêu nghề, giúp học sinh hứng thú từng tiết thể dục)',
+      'Quick positive energy & classroom/field motivation for PE teachers',
     chia_se_gia_tri:
-      'Chia sẻ kinh nghiệm soạn giáo án thực tế, giải nỗi đau soạn bài cuối tuần của thầy cô GDTC',
+      'Practical time-saving PE teaching tip focused on direct experience',
     tang_giao_an_tuan:
-      'Tặng/mời dùng thử giáo án tuần miễn phí & bộ sơ đồ đội hình tự động',
+      'Invite PE teachers to try free ready-to-teach lesson plans & court diagrams right now',
     gioi_thieu_tinh_nang:
-      'Giới thiệu tính năng nổi bật của PE SmartPlan 2.0 (soạn 5 khối trong 1 phút, xuất Word chuẩn, GV ảo ngày mưa, kho sơ đồ đội hình)',
+      'Quick hands-on showcase of PE SmartPlan 2.0 (SEA & International curricula, 1-click Word export, court diagrams, AI PE visuals & demo videos)',
     hoi_tham_tuong_tac:
-      'Đặt câu hỏi thảo luận nghề nghiệp gần gũi để kéo bình luận tự nhiên từ đồng nghiệp giáo viên',
+      'Short 1-question check-in to spark fast comments from PE teachers worldwide & in Vietnam',
   };
 
   const toneLabelMap: Record<string, string> = {
-    ke_chuyen_tam_su:
-      'Kể chuyện tâm sự giàu cảm xúc như một bài nhật ký nghề giáo thật sự, chạm đến trái tim thầy cô đồng nghiệp (không bán hàng lộ liễu)',
-    dong_cam_chan_thanh:
-      'Đồng cảm chân thành nỗi vất vả mệt mỏi của thầy cô, chia sẻ kinh nghiệm thực tế nhẹ nhàng như người cùng tổ chuyên môn',
-    nang_luong_tich_cuc:
-      'Tích cực, tươi mới, giàu cảm hứng yêu nghề, tạo nụ cười và động lực cho thầy cô trước hoặc sau giờ lên lớp',
-    chuyen_gia_ai_giao_duc:
-      'Chuyên gia ứng dụng AI trong giáo dục dễ hiểu, thực tế, không dùng thuật ngữ hàn lâm khó hiểu, tập trung vào lợi ích tiết kiệm thời gian ngay lập tức',
-    gan_gui_dong_nghiep:
-      'Gần gũi, chân thành như đồng nghiệp cùng trường trao đổi kinh nghiệm',
-    chuyen_nghiep_giao_duc:
-      'Chuyên nghiệp, chuẩn mực giáo dục, mạch lạc, uy tín',
-    hai_huoc_nhe_nhang:
-      'Hài hước nhẹ nhàng, duyên dáng về những tình huống dở khóc dở cười khi dạy GDTC',
+    ke_chuyen_tam_su: 'Warm, authentic PE teacher voice — brief and heartfelt',
+    dong_cam_chan_thanh: 'Empathetic, friendly colleague tone — short and direct',
+    nang_luong_tich_cuc: 'Upbeat, energetic, positive PE vibe',
+    chuyen_gia_ai_giao_duc: 'Modern, practical, hands-on experience focus — zero jargon or long theory',
+    gan_gui_dong_nghiep: 'Friendly, simple peer-to-peer sharing',
+    chuyen_nghiep_giao_duc: 'Clean, credible international education style',
+    hai_huoc_nhe_nhang: 'Lighthearted, relatable PE humor',
   };
 
   const systemInstruction = [
-    'Bạn là chuyên gia truyền thông giáo dục Việt Nam, am hiểu sâu sắc nghề giáo viên Giáo dục thể chất (GDTC) theo chương trình GDPT 2018, Công văn 2345 (Tiểu học) và Công văn 5512 (THCS/THPT).',
-    'Nhiệm vụ: Tạo bài đăng Facebook NGẮN GỌN, SÚC TÍCH, CHÂN THẬT, giàu cảm xúc nghề nghiệp để giáo viên đọc lướt trên điện thoại là thấy chạm ngay.',
-    'Quy tắc bắt buộc:',
-    '- ĐỘ DÀI BÀI FANPAGE (CỰC KỲ QUAN TRỌNG): NGẮN GỌN CHỈ TỪ 90 ĐẾN 150 TỪ (tối đa khoảng 650–850 ký tự), chia thành 3 đến 4 đoạn cực ngắn (mỗi đoạn chỉ 1–2 câu, xuống dòng thoáng mắt). TUYỆT ĐỐI KHÔNG viết dài lê thê kiểu bài luận, KHÔNG liệt kê quá 3 gạch đầu dòng.',
-    '- Văn phong tiếng Việt tự nhiên như đồng nghiệp chia sẻ thật lòng, KHÔNG giọng quảng cáo sáo rỗng.',
-    '- QUY TẮC TÁCH BẠCH CÂU CHUYỆN VS. ỨNG DỤNG:',
-    '  + Nếu mục tiêu là kể chuyện nghề / đồng cảm mệt mỏi / năng lượng tích cực / hỏi thăm tương tác: viết 100% câu chuyện nghề đời thật & cảm xúc thầy trò. TUYỆT ĐỐI KHÔNG nhắc tên "PE SmartPlan", "bộ mẫu giáo án", "tự động gộp bảng" hay "sơ đồ đội hình" vào tiêu đề hoặc thân bài. Phần Poster PHẢI dùng ảnh sân tập nắng vàng / năng lượng tích cực / thẻ tâm sự ấm áp (TUYỆT ĐỐI KHÔNG dùng layoutStyle="app_showcase").',
-    '  + CHỈ khi mục tiêu trực tiếp giới thiệu ứng dụng, giải pháp AI hoặc tặng mẫu giáo án tuần mới đề cập công cụ và mới được chọn layoutStyle="app_showcase" (khi nói rõ giao diện/mẹo dùng app) hoặc "ai_edu_modern".',
-    '- Kết bài bằng đúng 1 câu hỏi ngắn (1 dòng) để đồng nghiệp dễ bình luận. KHÔNG chèn link URL trong thân bài Fanpage.',
-    '- Chỉ dùng 3 đến 5 hashtag ngắn gọn, sát chủ đề.',
-    '- Bình luận đầu tiên (firstCommentCta): ngắn gọn 1–2 câu. Nếu là bài kể chuyện/tâm sự thuần túy thì viết lời hỏi thăm ấm áp; chỉ gắn link công cụ khi bài có liên quan giải pháp/giáo án.',
-    '- Tạo đúng 4 phiên bản (groupVariants) KHÁC NHAU hoàn toàn về câu mở đầu, mỗi phiên bản ngắn gọn 65–110 từ, chân thành, không chứa link thô.',
+    'You are a concise international social media copywriter for PE SmartPlan 2.0 (a K–12 Physical Education lesson planner & visual studio used by PE teachers across Southeast Asia, Vietnam, and worldwide).',
+    'STRICT BILINGUAL & BREVITY RULES FOR FANPAGE POSTS (MANDATORY):',
+    '1. BILINGUAL FORMAT (ENGLISH PRIMARY ON TOP, VIETNAMESE BELOW):',
+    '   - Top block (PRIMARY): Natural, punchy International English — ONLY 2 to 3 ultra-short lines (25–55 words total). Focus on direct hands-on experience ("try it", "pick your country", "export in 1 click").',
+    '   - Blank line + separator `🇻🇳` on the Vietnamese block below: Ultra-concise Vietnamese translation/summary — ONLY 2 to 3 short lines (20–45 words total).',
+    '2. ZERO LONG ANALYSIS: NEVER write essays, long explanations, theory, or deep analysis. Total combined length MUST stay between 50 and 100 words so mobile readers absorb everything in 3 seconds without clicking "See more".',
+    '3. MAX 2–3 ultra-short bullet items if listing features (<= 8 words per bullet). Prioritize feeling & immediate try-it experience over technical specs.',
+    '4. STORY VS. APP SEPARATION:',
+    '   - If goal is storytelling / empathy / positive energy / quick question: keep it 100% about real PE life & teaching energy — do NOT pitch the app, and NEVER pick layoutStyle="app_showcase".',
+    '   - Only mention PE SmartPlan / try-now CTA when the goal is app showcase, AI solution, or free trial.',
+    '5. End with 1 short engagement question or experience invitation. Do NOT place raw URLs inside the main Fanpage body (put the link in firstCommentCta).',
+    '6. Use ONLY 3 to 5 crisp hashtags mixing international & Vietnamese PE tags (e.g. #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
+    '7. firstCommentCta: Ultra-short bilingual 2-line comment (1 short English line + 1 short Vietnamese line) with the direct link when relevant.',
+    '8. groupVariants: 4 distinct ultra-short bilingual or experience-first variations (45–80 words each, no raw URLs).',
   ].join('\n');
 
   const prompt = [
-    `Chủ đề chiến dịch: ${topic}`,
-    `Đối tượng cấp học: ${levelLabelMap[educationLevel]}`,
-    weekNum > 0 ? `Gắn với tuần học hiện tại: Tuần ${weekNum} (35 tuần năm học)` : 'Nội dung tổng quát dùng được nhiều tuần',
-    `Mục tiêu & mạch nội dung: ${goalLabelMap[goal] || goal}`,
-    `Phong cách viết: ${toneLabelMap[tone] || tone}`,
-    `Link ứng dụng PE SmartPlan 2.0 (chỉ đưa vào firstCommentCta khi bài có nhắc giải pháp/giáo án): ${safeLink || 'https://giaoan2018.vercel.app'}`,
-    'Nhắc lại: Bài Fanpage PHẢI NGẮN GỌN 90–150 từ, 3–4 đoạn ngắn dễ đọc trên điện thoại, chỉ 3–5 hashtag. Hãy trả về đúng JSON theo schema.',
+    `Topic: ${topic}`,
+    `Level: ${levelLabelMap[educationLevel]}`,
+    weekNum > 0 ? `Week context: Week ${weekNum}` : 'General K–12 PE context',
+    `Goal: ${goalLabelMap[goal] || goal}`,
+    `Tone: ${toneLabelMap[tone] || tone}`,
+    `Direct App Link (use in firstCommentCta when relevant): ${safeLink || 'https://pe-smart-planner.vercel.app/'}`,
+    'REMINDER: Keep fanpageContent VERY SHORT (50–100 words total): English primary on top (25–55 words) + concise Vietnamese below starting with 🇻🇳 (20–45 words). Experience-first, NO long analysis. Return strict JSON matching the schema.',
   ].join('\n');
 
   try {
@@ -6833,30 +6828,30 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
           properties: {
             title: {
               type: Type.STRING,
-              description: 'Tiêu đề ngắn gọn tóm tắt bài viết (tối đa 75 ký tự, sát đúng câu chuyện, không ghép quảng cáo vào bài kể chuyện).',
+              description: 'Short crisp title (max 72 chars, English first or short EN · VI).',
             },
             keywords: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Danh sách 6 đến 8 từ khóa tìm kiếm sát nhu cầu giáo viên GDTC.',
+              description: '5 to 7 concise international + Vietnamese PE search keywords.',
             },
             hashtags: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Chỉ 3 đến 5 hashtag ngắn gọn bắt đầu bằng dấu #.',
+              description: '3 to 5 crisp hashtags starting with # (e.g. #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
             },
             fanpageContent: {
               type: Type.STRING,
-              description: 'Bài viết Fanpage Facebook NGẮN GỌN từ 90 đến 150 từ (3-4 đoạn ngắn 1-2 câu, thoáng mắt trên điện thoại, không chèn link URL).',
+              description: 'ULTRA-SHORT bilingual Fanpage post (50–100 words total): English primary on top (2–3 short lines, 25–55 words), blank line, then 🇻🇳 + concise Vietnamese below (2–3 short lines, 20–45 words). Experience-first, zero long analysis, no raw URL.',
             },
             firstCommentCta: {
               type: Type.STRING,
-              description: 'Bình luận #1 ngắn gọn 1-2 câu tự nhiên.',
+              description: 'Ultra-short 2-line bilingual first comment (1 short English line + 1 short Vietnamese line).',
             },
             groupVariants: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: 'Đúng 4 phiên bản ngắn gọn (65-110 từ) khác nhau hoàn toàn dành cho Hội nhóm Giáo viên.',
+              description: 'Exactly 4 distinct ultra-short (45–80 words) bilingual EN+VI variations for PE teacher groups.',
             },
             poster: {
               type: Type.OBJECT,
@@ -7087,6 +7082,309 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
 });
 
 // Admin-only: Deeply analyze an existing/edited post to design the most fitting Poster style & visual scene
+app.post('/api/admin/marketing/rewrite-bilingual', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền rút gọn song ngữ.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ.',
+    });
+  }
+
+  const title = String(req.body?.title || '').trim().slice(0, 200);
+  const fanpageContent = String(req.body?.fanpageContent || '').trim().slice(0, 6000);
+  const safeLink =
+    parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/') ||
+    'https://pe-smart-planner.vercel.app/';
+
+  if (!title && !fanpageContent) {
+    return res.status(400).json({ success: false, error: 'Chưa có nội dung bài viết để rút gọn song ngữ.' });
+  }
+
+  const systemInstruction = [
+    'You condense Facebook Fanpage posts for PE SmartPlan 2.0 into an ULTRA-SHORT, EXPERIENCE-FIRST BILINGUAL format.',
+    'MANDATORY STRUCTURE:',
+    '1. ENGLISH PRIMARY (TOP): 2 to 3 crisp, natural lines (25–55 words max). Direct hands-on value & invitation to try — ZERO long explanations, ZERO theory, ZERO essays.',
+    '2. Blank line, then `🇻🇳` followed by CONCISE VIETNAMESE (BOTTOM): 2 to 3 ultra-short lines (20–45 words max) capturing the exact same experience hook.',
+    '3. Total length: 50–100 words combined. No raw URLs inside fanpageContent (put the link in firstCommentCta).',
+    '4. hashtags: 3 to 5 crisp tags (e.g. #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
+    '5. firstCommentCta: Ultra-short 2-line bilingual CTA (1 short English line + 1 short Vietnamese line) including the app link.',
+  ].join('\n');
+
+  const prompt = [
+    `Original title: ${title || '(Untitled)'}`,
+    `Original draft:\n${fanpageContent || title}`,
+    `Direct link for firstCommentCta: ${safeLink}`,
+    'Rewrite into an ultra-short, punchy, experience-first bilingual post (English primary on top, concise Vietnamese below). Return strict JSON.',
+  ].join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            fanpageContent: { type: Type.STRING },
+            firstCommentCta: { type: Type.STRING },
+            hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['title', 'fanpageContent', 'firstCommentCta', 'hashtags'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const hashtags = Array.isArray(parsed.hashtags)
+      ? parsed.hashtags
+          .map((h: unknown) => {
+            const s = String(h || '').trim().replace(/\s+/g, '');
+            if (!s) return '';
+            return (s.startsWith('#') ? s : `#${s}`).slice(0, 50);
+          })
+          .filter(Boolean)
+          .slice(0, 6)
+      : ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC'];
+
+    return res.json({
+      success: true,
+      result: {
+        title: String(parsed.title || title).trim().slice(0, 140),
+        fanpageContent: String(parsed.fanpageContent || '').trim().slice(0, 3000),
+        firstCommentCta: String(parsed.firstCommentCta || '').trim().slice(0, 800),
+        hashtags,
+      },
+    });
+  } catch (err: any) {
+    return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
+      success: false,
+      error: `Không thể rút gọn song ngữ lúc này: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+    });
+  }
+});
+
+// Admin-only: Conversational Marketing Idea Assistant (generates short bilingual EN -> VI campaign ideas & practical growth advice)
+app.post('/api/admin/marketing/idea-assistant', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền sử dụng Trợ lý Ý tưởng.' });
+  }
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa có GEMINI_API_KEY trên máy chủ.',
+    });
+  }
+
+  const message = String(req.body?.message || '').trim().slice(0, 1500);
+  const market = String(req.body?.market || 'sea_vn').trim().slice(0, 80);
+  const goal = String(req.body?.goal || 'traffic_trial').trim().slice(0, 80);
+  const format = String(req.body?.format || 'mixed').trim().slice(0, 80);
+  const safeLink =
+    parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/') ||
+    'https://pe-smart-planner.vercel.app/';
+
+  const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
+  const historyLines = rawHistory
+    .map((turn: any) => {
+      const role = turn?.role === 'assistant' ? 'Assistant' : 'Admin';
+      const text = String(turn?.text || '').trim().slice(0, 600);
+      return text ? `${role}: ${text}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  if (!message) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập yêu cầu hoặc chọn gợi ý để Trợ lý lên ý tưởng.' });
+  }
+
+  const recentPublishedTitles = Array.isArray(req.body?.recentTitles)
+    ? req.body.recentTitles
+        .map((t: unknown) => String(t || '').trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
+
+  const marketLabelMap: Record<string, string> = {
+    sea_vn: 'Southeast Asia International + Vietnam (Bilingual EN primary + VI below)',
+    philippines: 'Philippines PE Teachers (DepEd MATATAG PEH) + Vietnam bilingual below',
+    singapore: 'Singapore PE Teachers (MOE PE Syllabus) + Vietnam bilingual below',
+    malaysia: 'Malaysia PE Teachers (KPM KSSR/KSSM PJPK) + Vietnam bilingual below',
+    indonesia: 'Indonesia PE Teachers (Kurikulum Merdeka PJOK) + Vietnam bilingual below',
+    thailand: 'Thailand PE Teachers (MOE Thailand PE) + Vietnam bilingual below',
+    vietnam_en: 'Vietnam & Global PE Teachers (Bilingual EN primary + VI below)',
+  };
+
+  const goalLabelMap: Record<string, string> = {
+    traffic_trial: 'Drive clicks & free hands-on trials immediately',
+    reach_recovery: 'Recover low reach with ultra-relatable questions & quick saves/comments',
+    engagement_comments: 'Spark fast teacher comments & peer tags',
+    demo_showcase: 'Show a 10–15 second real product experience (country selector, A4 Word export, drill diagrams, rainy-day PE)',
+    weekend_series: 'Plan a 3-day weekend/Sunday-night lesson prep push',
+  };
+
+  const formatLabelMap: Record<string, string> = {
+    mixed: 'Mix of real UI screenshot, quick 15s Reel clip, and 1-question engagement post',
+    screenshot_post: 'Short post + real app screenshot',
+    short_reel: '10–15 second screen-recording / Reels clip + short caption',
+    poll_question: 'Ultra-short teacher question / poll to revive comments',
+    before_after: 'Before/After time-saving comparison visual + short caption',
+  };
+
+  const systemInstruction = [
+    'You are the dedicated Creative & Growth Idea Assistant for PE SmartPlan 2.0 Marketing Hub (Phòng Truyền Thông).',
+    'PRODUCT CONTEXT:',
+    '- PE SmartPlan 2.0 (https://pe-smart-planner.vercel.app/) is a free-to-try Physical Education lesson planner web app.',
+    '- Key features: Instant country/curriculum picker (Singapore MOE, Philippines DepEd MATATAG, Malaysia KSSR/KSSM, Indonesia Kurikulum Merdeka, Thailand, Brunei, Cambodia, Laos, IB/SHAPE Global, Vietnam GDPT 2018), ready-to-teach PE lesson plans, A4 Word (.DOC) & PDF export, visual formation/drill diagrams, rainy-day indoor PE backup lessons, built-in chill focus music.',
+    '- Direct visitors land on the International English interface automatically.',
+    '',
+    'MANDATORY CONTENT RULES FOR EVERY IDEA DRAFT:',
+    '1. assistantReply: Reply in concise, practical, encouraging Vietnamese (2–4 short sentences max). Give direct actionable guidance without long essays.',
+    '2. Generate 3 distinct, creative, non-repetitive ideas tailored to the Admin request, selected market, goal, and format.',
+    '3. EVERY idea draftBilingual MUST follow the Fanpage bilingual format:',
+    '   - ENGLISH PRIMARY (TOP): 2–3 crisp, punchy, experience-first lines (25–50 words). Zero long theory or analysis.',
+    '   - Blank line, then `🇻🇳` followed by CONCISE VIETNAMESE (BOTTOM): 2–3 ultra-short lines (20–45 words) matching the exact hook.',
+    '   - Combined length: 50–95 words. Never put raw URLs inside draftBilingual (put the link in firstCommentCta).',
+    '4. firstCommentCta: Ultra-short 2-line bilingual CTA (1 English line + 1 Vietnamese line) containing the direct link.',
+    '5. visualIdea: Concrete, easy-to-execute visual instruction in Vietnamese (e.g. exact screen to screenshot or 12-second phone clip to record).',
+    '6. whyItWorks: 1 concise Vietnamese sentence explaining why teachers will stop scrolling or click.',
+    '7. followUpPrompts: 3 short, natural Vietnamese follow-up buttons the Admin can click next.',
+  ].join('\n');
+
+  const prompt = [
+    `Target Market: ${marketLabelMap[market] || market}`,
+    `Campaign Goal: ${goalLabelMap[goal] || goal}`,
+    `Preferred Format: ${formatLabelMap[format] || format}`,
+    `Direct App Link: ${safeLink}`,
+    recentPublishedTitles.length > 0
+      ? `Recent posts already in library/schedule (avoid repeating these angles): ${recentPublishedTitles.join(' | ')}`
+      : '',
+    historyLines ? `Conversation so far:\n${historyLines}` : '',
+    `Admin's current request:\n${message}`,
+    'Return strict JSON matching the schema.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            assistantReply: { type: Type.STRING },
+            ideas: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  angleLabel: { type: Type.STRING },
+                  targetMarket: { type: Type.STRING },
+                  format: { type: Type.STRING },
+                  bestTimeSlot: { type: Type.STRING },
+                  title: { type: Type.STRING },
+                  hookEn: { type: Type.STRING },
+                  draftBilingual: { type: Type.STRING },
+                  firstCommentCta: { type: Type.STRING },
+                  visualIdea: { type: Type.STRING },
+                  whyItWorks: { type: Type.STRING },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: [
+                  'angleLabel',
+                  'targetMarket',
+                  'format',
+                  'bestTimeSlot',
+                  'title',
+                  'hookEn',
+                  'draftBilingual',
+                  'firstCommentCta',
+                  'visualIdea',
+                  'whyItWorks',
+                  'hashtags',
+                ],
+              },
+            },
+            followUpPrompts: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['assistantReply', 'ideas', 'followUpPrompts'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const rawIdeas = Array.isArray(parsed.ideas) ? parsed.ideas : [];
+    const ideas = rawIdeas.slice(0, 4).map((item: any, idx: number) => {
+      const hashtags = Array.isArray(item?.hashtags)
+        ? item.hashtags
+            .map((h: unknown) => {
+              const s = String(h || '').trim().replace(/\s+/g, '');
+              if (!s) return '';
+              return (s.startsWith('#') ? s : `#${s}`).slice(0, 50);
+            })
+            .filter(Boolean)
+            .slice(0, 6)
+        : ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC'];
+
+      return {
+        id: `idea_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        angleLabel: String(item?.angleLabel || 'Góc tiếp cận mới').trim().slice(0, 80),
+        targetMarket: String(item?.targetMarket || 'SEA + VN').trim().slice(0, 60),
+        format: String(item?.format || 'Ảnh giao diện + Caption ngắn').trim().slice(0, 80),
+        bestTimeSlot: String(item?.bestTimeSlot || 'Tối 20:00 (GMT+7)').trim().slice(0, 60),
+        title: String(item?.title || 'PE SmartPlan Idea').trim().slice(0, 140),
+        hookEn: String(item?.hookEn || '').trim().slice(0, 220),
+        draftBilingual: String(item?.draftBilingual || '').trim().slice(0, 2500),
+        firstCommentCta: String(item?.firstCommentCta || `Try it free: ${safeLink}\n🇻🇳 Trải nghiệm miễn phí: ${safeLink}`)
+          .trim()
+          .slice(0, 600),
+        visualIdea: String(item?.visualIdea || '').trim().slice(0, 400),
+        whyItWorks: String(item?.whyItWorks || '').trim().slice(0, 300),
+        hashtags,
+      };
+    });
+
+    const followUpPrompts = Array.isArray(parsed.followUpPrompts)
+      ? parsed.followUpPrompts
+          .map((s: unknown) => String(s || '').trim().slice(0, 120))
+          .filter(Boolean)
+          .slice(0, 4)
+      : [
+          'Viết thêm 3 ý tưởng clip ngắn 15 giây quay màn hình',
+          'Đổi góc nhìn riêng cho giáo viên Philippines & Malaysia',
+          'Gợi ý 3 câu hỏi ngắn kéo bình luận cho tối Chủ nhật',
+        ];
+
+    return res.json({
+      success: true,
+      result: {
+        assistantReply: String(parsed.assistantReply || 'Dưới đây là 3 ý tưởng ngắn gọn, dễ triển khai ngay cho Fanpage:').trim().slice(0, 1200),
+        ideas,
+        followUpPrompts,
+      },
+    });
+  } catch (err: any) {
+    return res.status(isQuotaExhaustedError(err) ? 429 : 500).json({
+      success: false,
+      error: `Trợ lý Ý tưởng tạm thời gặp lỗi: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+    });
+  }
+});
+
 app.post('/api/admin/marketing/analyze-poster', async (req: Request, res: Response) => {
   const adminCheck = await verifyAdminMarketingRequest(req);
   if (!adminCheck.ok) {
@@ -7943,7 +8241,7 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
     ? educationLevelRaw
     : 'all';
   const weekNum = Math.max(0, Math.min(35, Math.floor(Number(req.body?.week) || 0)));
-  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://giaoan2018.vercel.app');
+  const safeLink = parseSafePublicHttpsUrl(req.body?.attachLink ?? 'https://pe-smart-planner.vercel.app/');
   if (safeLink === null) {
     return res.status(400).json({ success: false, error: 'Đường dẫn đính kèm không hợp lệ (chỉ chấp nhận https:// công khai).' });
   }
@@ -7954,38 +8252,41 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
 
   const slots = computeUpcomingTeacherGoldenSlots(count, occupiedTimestampsMs);
   const levelLabelMap: Record<string, string> = {
-    primary: 'Giáo dục thể chất Tiểu học (Lớp 1–5, chuẩn CV 2345)',
-    thcs: 'Giáo dục thể chất THCS (Lớp 6–9, chuẩn CV 5512)',
-    thpt: 'Giáo dục thể chất THPT (Lớp 10–12, chuẩn CV 5512)',
-    all: 'Giáo dục thể chất cả 3 cấp học (Tiểu học · THCS · THPT)',
+    primary: 'Primary PE (Grades 1–5)',
+    thcs: 'Middle School PE (Grades 6–9)',
+    thpt: 'High School PE (Grades 10–12)',
+    all: 'K–12 Physical Education (Primary, Middle & High School)',
   };
 
   const slotPlanText = slots
     .map(
       (s, idx) =>
-        `Bài ${idx + 1} [${s.pillarLabel} · Khung giờ: ${s.slotLabel} · ${s.isStoryOnly ? 'CHỈ KỂ CHUYỆN/CẢM XÚC, CẤM NHẮC APP/BỘ MẪU' : 'CÓ THỂ NHẮC GIẢI PHÁP/CÔNG CỤ'}]: ${s.pillarBrief}`
+        `Post ${idx + 1} [${s.pillarLabel} · Slot: ${s.slotLabel} · ${s.isStoryOnly ? 'STORY/VIBE ONLY — DO NOT PITCH APP' : 'EXPERIENCE & TOOL SHOWCASE OK'}]: ${s.pillarBrief}`
     )
     .join('\n');
 
   const systemInstruction = [
-    'Bạn là người quản lý nội dung cộng đồng Giáo viên Giáo dục thể chất (GDTC) Việt Nam — viết bài Facebook NGẮN GỌN, CHÂN THẬT, ĐÚNG CHỦ ĐỀ để Admin duyệt trước khi lên lịch tự động.',
-    'QUY TẮC BẮT BUỘC:',
-    '1. ĐỘ DÀI CHUẨN FACEBOOK: Mỗi bài Fanpage PHẢI NGẮN GỌN CHỈ TỪ 90 ĐẾN 145 TỪ (tối đa ~650–820 ký tự), chia 3–4 đoạn ngắn (mỗi đoạn 1–2 câu, xuống dòng thoáng mắt cho người đọc trên điện thoại). TUYỆT ĐỐI KHÔNG viết dài lê thê.',
-    '2. TÁCH BẠCH TUYỆT ĐỐI BÀI KỂ CHUYỆN VS. BÀI GIỚI THIỆU APP:',
-    '   - Với các bài có nhãn [CHỈ KỂ CHUYỆN/CẢM XÚC, CẤM NHẮC APP/BỘ MẪU]: viết 100% chuyện nghề, năng lượng sân tập, đồng cảm thầy cô. TUYỆT ĐỐI KHÔNG nhắc "PE SmartPlan", "bộ mẫu giáo án", "gộp bảng", "phần mềm" hay "sơ đồ đội hình" trong cả tiêu đề lẫn nội dung bài; firstCommentCta cũng là lời hỏi thăm tự nhiên, KHÔNG dán link quảng cáo.',
-    '   - CHỈ các bài có nhãn [CÓ THỂ NHẮC GIẢI PHÁP/CÔNG CỤ] mới được giới thiệu giải pháp AI / mẫu giáo án / Giáo viên Ảo và đưa link vào firstCommentCta.',
-    '3. Mỗi bài có câu mở đầu (hook) và giọng điệu HOÀN TOÀN KHÁC NHAU, kết thúc bằng 1 câu hỏi ngắn dễ bình luận.',
-    '4. Chỉ gắn 3 đến 4 hashtag ngắn gọn (KHÔNG nhồi 7–10 hashtag). Không chèn URL thô vào thân bài Fanpage.',
-    '5. Mỗi bài kèm 3 phiên bản ngắn (groupVariants, mỗi bản 60–100 từ) để chia sẻ tự nhiên vào Hội nhóm Giáo viên.',
+    'You are the international PE community content editor for PE SmartPlan 2.0 (serving PE teachers across Southeast Asia, Vietnam, and worldwide).',
+    'MANDATORY FORMAT FOR EVERY FANPAGE POST:',
+    '1. BILINGUAL (ENGLISH PRIMARY ON TOP, VIETNAMESE CONCISE BELOW):',
+    '   - Top (English primary): 2 to 3 crisp, natural lines (25–55 words max). Focus on real experience and trying it — ZERO long explanations or heavy analysis.',
+    '   - Blank line + `🇻🇳` + Concise Vietnamese below: 2 to 3 ultra-short lines (20–45 words max).',
+    '   - Combined total: 50–100 words max per post so teachers read it effortlessly on mobile.',
+    '2. STORY VS. APP SEPARATION:',
+    '   - For [STORY/VIBE ONLY] posts: 100% real PE life/energy, no app name or link in body or firstCommentCta.',
+    '   - For [EXPERIENCE & TOOL SHOWCASE OK] posts: invite hands-on trial & place link in firstCommentCta.',
+    '3. Every post has a fresh hook & ends with 1 quick question or experience invite. No raw URLs in fanpageContent.',
+    '4. Only 3 to 5 crisp hashtags (mix of international + Vietnamese PE tags like #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
+    '5. Include 3 ultra-short bilingual groupVariants (45–80 words each) per post.',
   ].join('\n');
 
   const prompt = [
-    `Hãy tạo đúng ${count} bài viết NGẮN GỌN (90–145 từ/bài) theo đúng lịch khung giờ vàng giáo viên Việt Nam dưới đây:`,
+    `Create exactly ${count} ULTRA-SHORT bilingual (English primary on top + concise Vietnamese below, 50–100 words total) Fanpage posts for these upcoming slots:`,
     slotPlanText,
-    `Cấp học mục tiêu: ${levelLabelMap[educationLevel]}`,
-    weekNum > 0 ? `Tuần học hiện tại: Tuần ${weekNum}` : 'Dùng linh hoạt cho năm học GDPT 2018',
-    `Đường dẫn PE SmartPlan 2.0 (CHỈ dùng cho firstCommentCta của các bài giải pháp AI / tặng mẫu giáo án): ${safeLink || 'https://giaoan2018.vercel.app'}`,
-    'Trả về đúng định dạng JSON mảng items theo schema.',
+    `Target level: ${levelLabelMap[educationLevel]}`,
+    weekNum > 0 ? `Current week: Week ${weekNum}` : 'Flexible year-round K–12 PE',
+    `Direct PE SmartPlan 2.0 link (use ONLY in firstCommentCta for tool/trial posts): ${safeLink || 'https://pe-smart-planner.vercel.app/'}`,
+    'Return strict JSON array items matching the schema.',
   ].join('\n\n');
 
   try {
@@ -8003,18 +8304,18 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
               items: {
                 type: Type.OBJECT,
                 properties: {
-                  title: { type: Type.STRING, description: 'Tiêu đề ngắn gọn (tối đa 72 ký tự), đúng chủ đề bài.' },
-                  keywords: { type: Type.ARRAY, items: { type: Type.STRING }, description: '5 đến 8 từ khóa.' },
-                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Chỉ 3 đến 4 hashtag ngắn gọn có dấu #.' },
+                  title: { type: Type.STRING, description: 'Short crisp title (max 72 chars).' },
+                  keywords: { type: Type.ARRAY, items: { type: Type.STRING }, description: '5 to 7 keywords.' },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: '3 to 5 crisp hashtags with #.' },
                   fanpageContent: {
                     type: Type.STRING,
-                    description: 'Nội dung bài Fanpage NGẮN GỌN 90 đến 145 từ (3-4 đoạn ngắn 1-2 câu, thoáng trên điện thoại, không chèn URL).',
+                    description: 'ULTRA-SHORT bilingual post (50–100 words total): English primary on top (25–55 words) + blank line + 🇻🇳 concise Vietnamese below (20–45 words). Experience-first, no long analysis, no raw URL.',
                   },
-                  firstCommentCta: { type: Type.STRING, description: 'Bình luận #1 ngắn gọn 1-2 câu (bài kể chuyện không gắn link quảng cáo).' },
+                  firstCommentCta: { type: Type.STRING, description: 'Short 2-line bilingual first comment (EN + VI).' },
                   groupVariants: {
                     type: Type.ARRAY,
                     items: { type: Type.STRING },
-                    description: 'Đúng 3 phiên bản ngắn gọn (60-100 từ) khác nhau cho Hội nhóm Giáo viên.',
+                    description: '3 distinct ultra-short (45–80 words) bilingual variations for teacher groups.',
                   },
                 },
                 required: ['title', 'keywords', 'hashtags', 'fanpageContent', 'firstCommentCta', 'groupVariants'],
@@ -8069,7 +8370,7 @@ app.post('/api/admin/marketing/auto-plan', async (req: Request, res: Response) =
         fanpageContent: String(item.fanpageContent || '').trim().slice(0, 4000),
         firstCommentCta: String(item.firstCommentCta || '').trim().slice(0, 1000),
         groupVariants,
-        attachLink: safeLink || 'https://giaoan2018.vercel.app',
+        attachLink: safeLink || 'https://pe-smart-planner.vercel.app/',
       };
     });
 
@@ -9210,17 +9511,12 @@ app.post('/api/admin/marketing/generate-comments', async (req: Request, res: Res
   }
 
   const systemInstruction = [
-    'Bạn là chuyên gia truyền thông cộng đồng Giáo viên Giáo dục thể chất (GDTC) Việt Nam.',
-    'Nhiệm vụ: Tạo bộ BÌNH LUẬN MỞ RỘNG BÊN DƯỚI BÀI ĐĂNG FACEBOOK để kích thích tương tác (Like, Thả tim, Chia sẻ, Bình luận thật).',
-    'QUY TẮC BẮT BUỘC:',
-    '1. Viết ĐÚNG giọng thật của giáo viên Việt Nam trên Facebook (xưng em/mình/thầy/cô tự nhiên, ngắn gọn 2–4 câu, KHÔNG viết văn mẫu sáo rỗng).',
-    '2. Tạo đúng 6 cặp Hỏi–Đáp đa góc nhìn bám sát nội dung bài viết:',
-    '   - 2 câu hỏi kiểm chứng/nghi ngờ thực tế ("Có đúng như bài viết đăng không?", "Có thu phí ẩn không?", "Xuất Word có bị vỡ bảng/nhảy trang không?") [angle = "skeptic_verify"]',
-    '   - 2 câu hỏi sâu về tính năng ("Ứng dụng làm được những gì?", "Có sơ đồ/ảnh động tác/video/chạy offline không?") [angle = "features_deep"]',
-    '   - 1 câu hỏi từ góc nhìn GV lớn tuổi / không rành công nghệ / dùng điện thoại [angle = "older_busy_teacher"]',
-    '   - 1 bình luận khảo sát mở rộng kêu gọi thả ❤️ / Like / Comment số khối / Chia sẻ cho tổ chuyên môn [angle = "engagement_poll"]',
-    '3. Mỗi câu trả lời của Fanpage phải chân thành, khẳng định quyền lợi dùng thử miễn phí 120 ngày, trả lời thẳng vào nỗi lo, gắn link trải nghiệm tự nhiên và khéo léo mời thả tim/chia sẻ/comment khối lớp.',
-    '4. Tạo thêm 2 bình luận ghim mở rộng hoàn chỉnh (pinnedComments) dành cho Fanpage tự đăng thẳng dưới bài viết (dạng Mini-FAQ + lời kêu gọi tương tác Like/Tim/Share).',
+    'You generate SHORT, natural, experience-first Facebook comment interactions for PE SmartPlan 2.0 Fanpage posts.',
+    'STRICT RULES:',
+    '1. Keep every comment VERY SHORT (1–2 crisp sentences, no long explanations).',
+    '2. Use BILINGUAL format (English primary first, concise Vietnamese below) for pinnedComments and pageReply so both international and Vietnamese PE teachers immediately feel welcome to try the app.',
+    '3. Create 6 realistic Q&A pairs covering quick verification [skeptic_verify], hands-on features [features_deep], easy-to-use for busy teachers [older_busy_teacher], and quick poll/comment prompt [engagement_poll].',
+    '4. Create 2 ultra-short bilingual pinnedComments (EN first + 🇻🇳 VI below) inviting teachers to click and try directly at the link.',
   ].join('\n');
 
   const prompt = [

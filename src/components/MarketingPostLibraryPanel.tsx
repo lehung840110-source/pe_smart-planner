@@ -17,11 +17,15 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_MARKETING_LINKS,
+  LibraryCopyFormatMode,
   MARKETING_LIBRARY_CATEGORIES,
   MARKETING_POST_LIBRARY,
   MarketingLibraryCategoryId,
   MarketingLibraryPost,
+  buildBilingualShortBody,
   formatLibraryPostForCopy,
+  getDisplayLibraryFirstComment,
+  getDisplayLibraryTitle,
 } from '../data/marketingPostLibrary';
 
 const POSTED_IDS_STORAGE_KEY = 'pe_smartplan_marketing_library_posted_v1';
@@ -50,6 +54,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unposted' | 'posted'>('all');
   const [ctaLink, setCtaLink] = useState<string>(DEFAULT_MARKETING_LINKS[0]);
+  const [formatMode, setFormatMode] = useState<LibraryCopyFormatMode>('bilingual_short');
   const [includeHashtags, setIncludeHashtags] = useState<boolean>(true);
   const [includeLink, setIncludeLink] = useState<boolean>(true);
   const [postedIds, setPostedIds] = useState<string[]>(() => loadPostedIds());
@@ -79,7 +84,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
       if (statusFilter === 'posted' && !postedSet.has(post.id)) return false;
       if (statusFilter === 'unposted' && postedSet.has(post.id)) return false;
       if (!q) return true;
-      const haystack = `${post.title} ${post.angle} ${post.body} ${post.openingQuestion || ''} ${post.suggestedMedia} ${post.hashtags.join(' ')}`.toLowerCase();
+      const haystack = `${post.title} ${post.bilingualTitle || ''} ${post.angle} ${post.shortEn || ''} ${post.shortVi || ''} ${post.body} ${post.openingQuestion || ''} ${post.suggestedMedia} ${post.hashtags.join(' ')}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [selectedCategory, searchQuery, statusFilter, postedSet]);
@@ -136,7 +141,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
               </span>
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Biên soạn đồng bộ văn phong gần gũi <em>“Xin chào Quý thầy cô! … #Pesmartplan trả lại ngày chủ nhật thảnh thơi”</em> — bấm <strong>Sao chép 1 chạm</strong> để đăng thủ công lên Facebook hoặc đưa sang trình tạo Poster/Video.
+              Mặc định định dạng <strong>Song ngữ ngắn gọn (Tiếng Anh chính ở trên · Tiếng Việt súc tích ở dưới)</strong> ưu tiên trải nghiệm ngay, không dài dòng — bấm <strong>Sao chép 1 chạm</strong> hoặc đưa sang Trình soạn Fanpage.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700 shrink-0">
@@ -182,7 +187,31 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
             </div>
           </div>
 
-          <div className="lg:col-span-6 flex flex-wrap items-center justify-start lg:justify-end gap-3 text-xs">
+          <div className="lg:col-span-6 flex flex-wrap items-center justify-start lg:justify-end gap-2.5 text-xs">
+            <div className="inline-flex rounded-lg border border-blue-200 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setFormatMode('bilingual_short')}
+                className={`px-2 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition ${
+                  formatMode === 'bilingual_short'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:bg-blue-50'
+                }`}
+              >
+                EN → VI ngắn
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormatMode('legacy_vi')}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition ${
+                  formatMode === 'legacy_vi'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Bản gốc VI
+              </button>
+            </div>
             <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
@@ -199,7 +228,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                 onChange={(e) => setIncludeLink(e.target.checked)}
                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
-              <span>Kèm Link trải nghiệm</span>
+              <span>Kèm Link</span>
             </label>
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
               {(
@@ -284,7 +313,17 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
             const catMeta = getCategoryMeta(post.category);
             const isPosted = postedSet.has(post.id);
             const isExpanded = Boolean(expandedIds[post.id]);
-            const fullCopyText = formatLibraryPostForCopy(post, ctaLink, includeHashtags, includeLink);
+            const displayTitle = getDisplayLibraryTitle(post, formatMode);
+            const displayFirstComment = getDisplayLibraryFirstComment(post, ctaLink, formatMode);
+            const previewBody =
+              formatMode === 'legacy_vi' ? post.body : buildBilingualShortBody(post);
+            const fullCopyText = formatLibraryPostForCopy(
+              post,
+              ctaLink,
+              includeHashtags,
+              includeLink,
+              formatMode
+            );
             const isCopiedFull = copiedId === `full_${post.id}`;
             const isCopiedComment = copiedId === `cmt_${post.id}`;
 
@@ -305,6 +344,11 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                         >
                           {catMeta.label}
                         </span>
+                        {formatMode === 'bilingual_short' && (
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-extrabold">
+                            EN → VI ngắn
+                          </span>
+                        )}
                         {post.illustrationUrl && (
                           <span className="px-2 py-0.5 rounded-md bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-extrabold inline-flex items-center gap-1">
                             <ImageIcon className="w-3 h-3" />
@@ -319,7 +363,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                         )}
                       </div>
                       <h4 className="text-sm font-extrabold text-slate-900 leading-snug">
-                        {post.title}
+                        {displayTitle}
                       </h4>
                       <p className="text-[11px] text-slate-500 font-medium">{post.angle}</p>
                     </div>
@@ -403,7 +447,7 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                         isExpanded ? '' : 'line-clamp-8'
                       }`}
                     >
-                      {post.body}
+                      {previewBody}
                     </div>
                     <button
                       type="button"
@@ -440,13 +484,13 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                         {post.suggestedMedia}
                       </span>
                     </div>
-                    {post.firstComment && (
+                    {displayFirstComment && (
                       <div className="flex items-start justify-between gap-2 text-slate-700 bg-indigo-50/60 border border-indigo-200/70 rounded-lg px-2.5 py-1.5">
                         <div className="flex items-start gap-1.5 min-w-0">
                           <MessageSquare className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                          <span>
+                          <span className="whitespace-pre-line">
                             <strong className="text-indigo-900">Bình luận kéo tương tác:</strong>{' '}
-                            {post.firstComment}
+                            {displayFirstComment}
                           </span>
                         </div>
                         <button
@@ -454,8 +498,8 @@ export const MarketingPostLibraryPanel: React.FC<MarketingPostLibraryPanelProps>
                           onClick={() =>
                             copyText(
                               `cmt_${post.id}`,
-                              post.firstComment || '',
-                              'Đã sao chép bình luận gợi mở!'
+                              displayFirstComment,
+                              'Đã sao chép bình luận song ngữ!'
                             )
                           }
                           className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-100 shrink-0 cursor-pointer"

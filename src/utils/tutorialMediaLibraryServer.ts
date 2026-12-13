@@ -481,7 +481,7 @@ export async function analyzeTutorialMediaWithAI(params: {
         `3. summary: 2-3 câu tóm tắt tính năng & lợi ích tiết kiệm thời gian cho giáo viên GDTC.`,
         `4. steps: Mảng 4–7 bước thao tác liên tiếp phủ trọn từ 0s đến ${Math.round(durationSec)}s. Mỗi bước gồm: timeRange (VD "00:00 - 00:22"), startSec (số giây bắt đầu), endSec (số giây kết thúc), stepTitle (tên bước ngắn gọn), actionDetail (mô tả chính xác thao tác bấm nút nào trên PE SmartPlan 2.0), và narrationVi (lời thuyết minh giọng đọc tiếng Việt tự nhiên, ấm áp, dễ hiểu đúng độ dài bước đó — KHÔNG dấu ngoặc, KHÔNG emoji, KHÔNG markdown).`,
         `5. fullVoiceoverScriptVi: Lời bình tiếng Việt hoàn chỉnh ghép mượt mà các bước trên (khoảng ${targetWordCount} từ, tốc độ đọc vừa phải tự nhiên cho video dài ${Math.round(durationSec)}s), xưng hô lịch sự "quý thầy cô", đọc rõ tên tính năng PE SmartPlan 2.0, kết thúc bằng lời mời dùng thử nhẹ nhàng. TUYỆT ĐỐI không dùng markdown/emoji/ký tự đặc biệt.`,
-        `6. suggestedFacebookPost: Một bài đăng Facebook hoàn chỉnh (180–280 từ) giới thiệu tính năng & hướng dẫn thao tác theo đúng video này, giọng văn chân thành đồng nghiệp, có gạch đầu dòng rõ ràng và 4–5 hashtag (#PESmartPlan #GiaoDucTheChat #SoanGiaoAnGDTC...).`,
+        `6. suggestedFacebookPost: Bài đăng Facebook SONG NGỮ CỰC NGẮN GỌN (55–95 từ tổng cộng, ưu tiên trải nghiệm, KHÔNG diễn đạt dài dòng phân tích): Tiếng Anh chính ở trên (2–3 dòng ngắn, 30–50 từ), cách 1 dòng rồi 🇻🇳 + Tiếng Việt súc tích ở dưới (2–3 dòng ngắn, 25–45 từ), kèm 3–4 hashtag (#PESmartPlan #PETeacher #PhysicalEducation #GDTC).`,
         `7. suggestedHighlights: Đúng 3 gạch đầu dòng ngắn gọn đắt giá nhất (mỗi dòng <= 54 ký tự) để làm điểm nhấn trên Poster hoặc tiêu đề.`,
       ].join('\n'),
     });
@@ -498,7 +498,7 @@ export async function analyzeTutorialMediaWithAI(params: {
         'Bạn đang phân tích một HÌNH ẢNH CHỤP MÀN HÌNH TÍNH NĂNG của ứng dụng PE SMARTPLAN 2.0 dành cho Giáo viên Giáo dục Thể chất.',
         `Tiêu đề hiện tại: ${item.title}`,
         userNote ? `Ghi chú thêm của Quản trị viên: ${userNote}` : '',
-        'Hãy đọc kỹ giao diện, nút chức năng, biểu mẫu trong ảnh và trả về JSON gồm: title, featureCategory (tong_quan | soan_giao_an | kho_anh_sgk | so_do_doi_hinh | hoc_lieu_ai | xuat_word | truyen_thong), summary, steps (2-4 bước thao tác tương ứng trên màn hình này, startSec=0, endSec=0, timeRange="Bước 1"...), fullVoiceoverScriptVi (đoạn giới thiệu ngắn ~50 từ đọc tự nhiên nếu dùng làm thuyết minh ảnh), suggestedFacebookPost (bài Facebook giới thiệu tính năng hấp dẫn kèm hashtag), suggestedHighlights (3 điểm nổi bật ngắn <= 54 ký tự).',
+        'Hãy đọc kỹ giao diện, nút chức năng, biểu mẫu trong ảnh và trả về JSON gồm: title, featureCategory (tong_quan | soan_giao_an | kho_anh_sgk | so_do_doi_hinh | hoc_lieu_ai | xuat_word | truyen_thong), summary, steps (2-4 bước thao tác tương ứng trên màn hình này, startSec=0, endSec=0, timeRange="Bước 1"...), fullVoiceoverScriptVi (đoạn giới thiệu ngắn ~50 từ đọc tự nhiên nếu dùng làm thuyết minh ảnh), suggestedFacebookPost (bài Facebook SONG NGỮ CỰC NGẮN 55–95 từ ưu tiên trải nghiệm, KHÔNG dài dòng: Tiếng Anh chính 2–3 dòng ngắn ở trên + cách dòng + 🇻🇳 Tiếng Việt 2–3 dòng ngắn ở dưới + 3–4 hashtag #PESmartPlan #PETeacher #PhysicalEducation #GDTC), suggestedHighlights (3 điểm nổi bật ngắn <= 54 ký tự).',
       ]
         .filter(Boolean)
         .join('\n'),

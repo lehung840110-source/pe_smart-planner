@@ -311,6 +311,83 @@ export async function generateMarketingPackWithAI(
   return data.result as GeneratedMarketingPack;
 }
 
+export interface RewrittenBilingualPostResult {
+  title: string;
+  fanpageContent: string;
+  firstCommentCta: string;
+  hashtags: string[];
+}
+
+export async function rewritePostToShortBilingualWithAI(
+  params: {
+    title: string;
+    fanpageContent: string;
+    attachLink: string;
+  },
+  authToken?: string | null
+): Promise<RewrittenBilingualPostResult> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/rewrite-bilingual', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result) {
+    throw new Error(data?.error || 'Không thể rút gọn song ngữ lúc này.');
+  }
+  return data.result as RewrittenBilingualPostResult;
+}
+
+export interface MarketingIdeaCard {
+  id: string;
+  angleLabel: string;
+  targetMarket: string;
+  format: string;
+  bestTimeSlot: string;
+  title: string;
+  hookEn: string;
+  draftBilingual: string;
+  firstCommentCta: string;
+  visualIdea: string;
+  whyItWorks: string;
+  hashtags: string[];
+  savedAtMs?: number;
+}
+
+export interface MarketingIdeaAssistantResponse {
+  assistantReply: string;
+  ideas: MarketingIdeaCard[];
+  followUpPrompts: string[];
+}
+
+export async function askMarketingIdeaAssistantWithAI(
+  params: {
+    message: string;
+    market: string;
+    goal: string;
+    format: string;
+    attachLink: string;
+    history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+    recentTitles?: string[];
+  },
+  authToken?: string | null
+): Promise<MarketingIdeaAssistantResponse> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/idea-assistant', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.result) {
+    throw new Error(data?.error || 'Không thể kết nối Trợ lý Ý tưởng AI lúc này.');
+  }
+  return data.result as MarketingIdeaAssistantResponse;
+}
+
 export async function analyzePostAndBuildPosterWithAI(
   params: {
     title: string;

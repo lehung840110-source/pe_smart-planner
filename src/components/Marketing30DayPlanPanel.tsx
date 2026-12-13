@@ -25,6 +25,7 @@ import {
   MARKETING_POST_LIBRARY,
   MarketingLibraryPost,
   formatLibraryPostForCopy,
+  getDisplayLibraryTitle,
 } from '../data/marketingPostLibrary';
 import {
   DEFAULT_DAILY_SHIFTS,
@@ -213,7 +214,7 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
     };
     updatePlan(next);
     setSwapPickerSlotId(null);
-    onNotify?.('info', `Đã đổi bài ${slot.shiftLabel} Ngày ${slot.dayIndex} sang "${picked.title}".`);
+    onNotify?.('info', `Đã đổi bài ${slot.shiftLabel} Ngày ${slot.dayIndex} sang "${getDisplayLibraryTitle(picked, 'bilingual_short')}".`);
   };
 
   const handleCopySlotPost = async (slot: Marketing30DaySlot) => {
@@ -238,7 +239,7 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    onNotify?.('success', `Đã tải ảnh minh họa bài "${post.title}"!`);
+    onNotify?.('success', `Đã tải ảnh minh họa bài "${getDisplayLibraryTitle(post, 'bilingual_short')}"!`);
   };
 
   const handleDownloadIcsCalendar = () => {
@@ -269,7 +270,7 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
       ? `PE SmartPlan · Kiểm duyệt ${sampleSlot.shiftLabel} (${formatVnTimeHHmm(sampleSlot.scheduledAtMs)})`
       : 'PE SmartPlan · Thông báo kiểm duyệt bài truyền thông';
     const body = post
-      ? `Ngày ${sampleSlot.dayIndex}/30 · [${catMeta?.shortLabel}] ${post.title}`
+      ? `Ngày ${sampleSlot.dayIndex}/30 · [${catMeta?.shortLabel}] ${getDisplayLibraryTitle(post, 'bilingual_short')}`
       : 'Hệ thống nhắc kiểm duyệt bài đăng 3 khung giờ/ngày đang hoạt động!';
 
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -557,7 +558,9 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
                         {catMeta.shortLabel}
                       </span>
                     </div>
-                    <h4 className="text-xs font-extrabold text-slate-900 line-clamp-2">{post.title}</h4>
+                    <h4 className="text-xs font-extrabold text-slate-900 line-clamp-2">
+                      {getDisplayLibraryTitle(post, 'bilingual_short')}
+                    </h4>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -812,10 +815,10 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
                           {/* Title & Snippet */}
                           <div className="space-y-1">
                             <h5 className="text-xs font-extrabold text-slate-900 leading-snug line-clamp-2">
-                              {post.title}
+                              {getDisplayLibraryTitle(post, 'bilingual_short')}
                             </h5>
-                            <p className="text-[11px] text-slate-600 line-clamp-3 whitespace-pre-line leading-relaxed">
-                              {post.body}
+                            <p className="text-[11px] text-slate-600 line-clamp-4 whitespace-pre-line leading-relaxed">
+                              {formatLibraryPostForCopy(post, plan.ctaLink, false, false, 'bilingual_short')}
                             </p>
                           </div>
 
@@ -849,7 +852,7 @@ export const Marketing30DayPlanPanel: React.FC<Marketing30DayPlanPanelProps> = (
                                 <option value="">-- Chọn bài viết từ thư viện ({swapCandidates.length}) --</option>
                                 {swapCandidates.map((cand) => (
                                   <option key={cand.id} value={cand.id}>
-                                    [{getCategoryMetaById(cand.category).shortLabel}] {cand.title}
+                                    [{getCategoryMetaById(cand.category).shortLabel}] {getDisplayLibraryTitle(cand, 'bilingual_short')}
                                   </option>
                                 ))}
                               </select>

@@ -48,6 +48,7 @@ import {
   ZoomIn,
   ZoomOut,
   Layers,
+  Lightbulb,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -76,11 +77,13 @@ import {
   normalizeFacebookGroupUrl,
   pickNextAvailableTeacherGoldenSlot,
   publishToFacebookFanpage,
+  rewritePostToShortBilingualWithAI,
   sanitizeAttachLink,
   saveAdminMarketingPost,
   saveAdminTeacherGroup,
   verifyFacebookFanpageConnection,
   fetchTutorialMediaLibrary,
+  type MarketingIdeaCard,
   type TutorialMediaLibraryItem,
 } from '../services/adminMarketingService';
 import type { SgkImageItem } from '../types/gdtc';
@@ -122,6 +125,8 @@ import {
   MARKETING_POST_LIBRARY,
   MarketingLibraryPost,
   formatLibraryPostForCopy,
+  getDisplayLibraryFirstComment,
+  getDisplayLibraryTitle,
 } from '../data/marketingPostLibrary';
 import { MarketingPostLibraryPanel } from './MarketingPostLibraryPanel';
 import {
@@ -132,6 +137,7 @@ import { Marketing30DayPlanPanel } from './Marketing30DayPlanPanel';
 import { MarketingExtendedCommentsPanel } from './MarketingExtendedCommentsPanel';
 import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
 import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
+import { MarketingIdeaAssistantPanel } from './MarketingIdeaAssistantPanel';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -174,7 +180,7 @@ interface AdminMarketingHubModalProps {
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'ideas' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -359,7 +365,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [week, setWeek] = useState<number>(currentWeek);
   const [goal, setGoal] = useState<string>('chia_se_gia_tri');
   const [tone, setTone] = useState<string>('gan_gui_dong_nghiep');
-  const [attachLink, setAttachLink] = useState<string>('https://giaoan2018.vercel.app');
+  const [attachLink, setAttachLink] = useState<string>('https://pe-smart-planner.vercel.app/');
   const [includeLinkInPost, setIncludeLinkInPost] = useState<boolean>(false);
   const [autoFirstComment, setAutoFirstComment] = useState<boolean>(true);
   const [title, setTitle] = useState<string>('');
@@ -373,6 +379,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     toDatetimeLocalValue(getQuickTeacherGoldenSlots()[0].timestampMs)
   );
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isRewritingBilingual, setIsRewritingBilingual] = useState<boolean>(false);
+  const [convertingSavedPostId, setConvertingSavedPostId] = useState<string | null>(null);
+  const [batchBilingualProgress, setBatchBilingualProgress] = useState<string>('');
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
   const [isPublishingFb, setIsPublishingFb] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -392,7 +401,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     visualMotif: 'sunny_playground',
     aspectRatio: '4:5',
     brandName: 'PE SMARTPLAN 2.0',
-    websiteLabel: 'giaoan2018.vercel.app',
+    websiteLabel: 'pe-smart-planner.vercel.app',
     customImageDataUrl: '',
   }));
   const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>('');
@@ -795,7 +804,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           week,
           goal,
           tone,
-          attachLink: sanitizeAttachLink(attachLink) || 'https://giaoan2018.vercel.app',
+          attachLink: sanitizeAttachLink(attachLink) || 'https://pe-smart-planner.vercel.app/',
         },
         authToken
       );
@@ -812,13 +821,149 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setVideoAnalysisNote('');
       notify(
         'success',
-        `Đã tạo xong bài Fanpage, ${pack.keywords.length} từ khóa, bình luận #1 và ${pack.groupVariants.length} mẫu Hội nhóm! Nhấn "Phân tích bài viết để tạo ảnh" hoặc "Tạo Video Reels (0đ)" bên dưới.`
+        `Đã tạo xong bài Fanpage song ngữ ngắn (EN chính · VI dưới), bình luận #1 và ${pack.groupVariants.length} mẫu Hội nhóm!`
       );
     } catch (err: any) {
       notify('error', String(err?.message || 'Không thể sinh nội dung AI.'));
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleRewriteBilingualShort = async () => {
+    if (!fanpageContent.trim() && !title.trim()) {
+      notify('error', 'Vui lòng nhập hoặc chọn 1 bài viết trước khi rút gọn song ngữ.');
+      return;
+    }
+    setIsRewritingBilingual(true);
+    setStatusMessage(null);
+    try {
+      const result = await rewritePostToShortBilingualWithAI(
+        {
+          title: title.trim() || topic.trim(),
+          fanpageContent: fanpageContent.trim() || title.trim(),
+          attachLink: sanitizeAttachLink(attachLink) || 'https://pe-smart-planner.vercel.app/',
+        },
+        authToken
+      );
+      if (result.title) setTitle(result.title);
+      if (result.fanpageContent) setFanpageContent(result.fanpageContent);
+      if (result.firstCommentCta) setFirstCommentCta(result.firstCommentCta);
+      if (result.hashtags.length > 0) setHashtags(result.hashtags);
+      setPosterNeedsAnalysis(true);
+      notify('success', 'Đã rút gọn sang chuẩn Song ngữ ngắn gọn (Tiếng Anh chính ở trên · Tiếng Việt súc tích ở dưới)!');
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể rút gọn song ngữ lúc này.'));
+    } finally {
+      setIsRewritingBilingual(false);
+    }
+  };
+
+  const isAlreadyBilingualShort = (content: string): boolean => {
+    const c = String(content || '').trim();
+    return c.includes('🇻🇳') && c.length <= 950;
+  };
+
+  const handleConvertSavedPostToBilingual = async (targetPost: AdminMarketingPost) => {
+    setConvertingSavedPostId(targetPost.id);
+    setStatusMessage(null);
+    try {
+      const linkToUse = sanitizeAttachLink(targetPost.attachLink || attachLink) || 'https://pe-smart-planner.vercel.app/';
+      const rewritten = await rewritePostToShortBilingualWithAI(
+        {
+          title: targetPost.title,
+          fanpageContent: targetPost.fanpageContent || targetPost.title,
+          attachLink: linkToUse,
+        },
+        authToken
+      );
+      const { post: saved } = await saveAdminMarketingPost(
+        {
+          id: targetPost.id,
+          title: rewritten.title || targetPost.title,
+          topic: targetPost.topic,
+          educationLevel: targetPost.educationLevel,
+          week: targetPost.week,
+          targetChannel: targetPost.targetChannel,
+          keywords: targetPost.keywords,
+          hashtags: rewritten.hashtags.length > 0 ? rewritten.hashtags : targetPost.hashtags,
+          fanpageContent: rewritten.fanpageContent || targetPost.fanpageContent,
+          firstCommentCta: rewritten.firstCommentCta || targetPost.firstCommentCta,
+          groupVariants: targetPost.groupVariants,
+          attachLink: linkToUse,
+          scheduledAtMs: targetPost.scheduledAtMs,
+          status: targetPost.status,
+          fbPostId: targetPost.fbPostId,
+          fbPublishMode: targetPost.fbPublishMode,
+          publishedAtMs: targetPost.publishedAtMs,
+          lastError: targetPost.lastError,
+          postedGroupIds: targetPost.postedGroupIds,
+        },
+        true
+      );
+      setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      notify('success', `Đã chuyển bài "${saved.title}" sang Song ngữ ngắn gọn (EN chính · VI dưới)!`);
+    } catch (err: any) {
+      notify('error', String(err?.message || 'Không thể chuyển bài sang song ngữ lúc này.'));
+    } finally {
+      setConvertingSavedPostId(null);
+    }
+  };
+
+  const handleConvertAllUnpublishedToBilingual = async () => {
+    const targets = posts.filter(
+      (p) => p.status !== 'published' && !isAlreadyBilingualShort(p.fanpageContent)
+    );
+    if (targets.length === 0) {
+      notify('info', 'Tất cả bài chưa đăng trong Kho bài đã ở định dạng Song ngữ ngắn gọn EN → VI!');
+      return;
+    }
+    let converted = 0;
+    for (let i = 0; i < targets.length; i++) {
+      const targetPost = targets[i];
+      setBatchBilingualProgress(`Đang chuyển ${i + 1}/${targets.length}...`);
+      try {
+        const linkToUse = sanitizeAttachLink(targetPost.attachLink || attachLink) || 'https://pe-smart-planner.vercel.app/';
+        const rewritten = await rewritePostToShortBilingualWithAI(
+          {
+            title: targetPost.title,
+            fanpageContent: targetPost.fanpageContent || targetPost.title,
+            attachLink: linkToUse,
+          },
+          authToken
+        );
+        const { post: saved } = await saveAdminMarketingPost(
+          {
+            id: targetPost.id,
+            title: rewritten.title || targetPost.title,
+            topic: targetPost.topic,
+            educationLevel: targetPost.educationLevel,
+            week: targetPost.week,
+            targetChannel: targetPost.targetChannel,
+            keywords: targetPost.keywords,
+            hashtags: rewritten.hashtags.length > 0 ? rewritten.hashtags : targetPost.hashtags,
+            fanpageContent: rewritten.fanpageContent || targetPost.fanpageContent,
+            firstCommentCta: rewritten.firstCommentCta || targetPost.firstCommentCta,
+            groupVariants: targetPost.groupVariants,
+            attachLink: linkToUse,
+            scheduledAtMs: targetPost.scheduledAtMs,
+            status: targetPost.status,
+            fbPostId: targetPost.fbPostId,
+            fbPublishMode: targetPost.fbPublishMode,
+            publishedAtMs: targetPost.publishedAtMs,
+            lastError: targetPost.lastError,
+            postedGroupIds: targetPost.postedGroupIds,
+          },
+          true
+        );
+        setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+        converted += 1;
+      } catch {
+        // continue converting remaining items
+      }
+    }
+    setBatchBilingualProgress('');
+    notify('success', `Đã chuyển đổi thành công ${converted}/${targets.length} bài trong Kho bài sang Song ngữ ngắn gọn (EN → VI)!`);
   };
 
   const buildComposedFanpageMessage = () => {
@@ -1829,15 +1974,17 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     ctaLink: string,
     scheduledAtMs?: number
   ) => {
-    const fullText = formatLibraryPostForCopy(libPost, ctaLink, false, false);
+    const displayTitle = getDisplayLibraryTitle(libPost, 'bilingual_short');
+    const displayFirstComment = getDisplayLibraryFirstComment(libPost, ctaLink, 'bilingual_short');
+    const fullText = formatLibraryPostForCopy(libPost, ctaLink, false, false, 'bilingual_short');
     setEditingPostId(null);
-    setTitle(libPost.title);
-    setTopic(libPost.title);
+    setTitle(displayTitle);
+    setTopic(displayTitle);
     setEducationLevel('all');
     setKeywords([]);
-    setHashtags(libPost.hashtags);
+    setHashtags(['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC']);
     setFanpageContent(fullText);
-    setFirstCommentCta(libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`);
+    setFirstCommentCta(displayFirstComment);
     setGroupVariants([]);
     setAttachLink(ctaLink);
     setIncludeLinkInPost(true);
@@ -1875,6 +2022,57 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     );
   };
 
+  const handleLoadIdeaIntoComposer = (idea: MarketingIdeaCard) => {
+    const ctaLink = attachLink || 'https://pe-smart-planner.vercel.app/';
+    setEditingPostId(null);
+    setTitle(idea.title);
+    setTopic(idea.angleLabel ? `${idea.angleLabel}: ${idea.title}` : idea.title);
+    setEducationLevel('all');
+    setKeywords([]);
+    setHashtags(
+      idea.hashtags.length > 0
+        ? idea.hashtags
+        : ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC']
+    );
+    setFanpageContent(idea.draftBilingual);
+    setFirstCommentCta(
+      idea.firstCommentCta ||
+        `Try it free: ${ctaLink}\n🇻🇳 Trải nghiệm miễn phí: ${ctaLink}`
+    );
+    setGroupVariants([]);
+    setAttachLink(ctaLink);
+    setIncludeLinkInPost(true);
+    setActiveVariantIdx(0);
+    const derived = derivePosterDraftFromContent({
+      title: idea.title,
+      topic: idea.title,
+      fanpageContent: idea.draftBilingual,
+      week,
+      educationLevel: 'all',
+    });
+    setPosterConfig((prev) => ({
+      ...prev,
+      ...derived,
+      customImageDataUrl: '',
+    }));
+    setPosterNeedsAnalysis(true);
+    setPosterAnalysisNote('');
+    setVideoConfig((prev) => ({
+      ...deriveVideoStoryboardFromContent({
+        title: idea.title,
+        topic: idea.title,
+        fanpageContent: idea.draftBilingual,
+      }),
+      aspectRatio: prev.aspectRatio,
+    }));
+    setVideoAnalysisNote('');
+    setActiveTab('composer');
+    notify(
+      'success',
+      `Đã nạp ý tưởng "${idea.title}" vào Trình soạn!${idea.visualIdea ? ` Gợi ý ảnh/clip: ${idea.visualIdea}` : ''}`
+    );
+  };
+
   const handleUseTutorialInComposer = async (
     item: TutorialMediaLibraryItem,
     preferDubbed: boolean
@@ -1890,16 +2088,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     const generatedPost =
       item.suggestedFacebookPost?.trim() ||
       [
-        `🎯 HƯỚNG DẪN TÍNH NĂNG PE SMARTPLAN: ${item.title}`,
+        `⚡ ${item.title} — try it in seconds with PE SmartPlan 2.0!`,
+        'Open, tap, and get ready-to-teach K–12 PE lessons & visuals without complex setup.',
         '',
-        item.description || 'Thao tác thực tế giúp quý thầy cô GDTC tiết kiệm hàng giờ soạn giáo án mỗi tuần.',
-        stepSummary ? `\n${stepSummary}` : '',
-        '',
-        '👇 Quý thầy cô xem chi tiết hướng dẫn ngay bên dưới và trải nghiệm miễn phí PE SmartPlan 2.0 tại bình luận đầu tiên nhé!',
-        '#PESmartPlan #GiaoDucTheChat #SoanGiaoAnAI #GVGDTC #ChuyenDoiSoGiaoDuc',
-      ]
-        .filter((line) => line !== undefined)
-        .join('\n');
+        `🇻🇳 ${item.title} — thao tác 1 chạm, trải nghiệm ngay trên PE SmartPlan 2.0!`,
+        '#PESmartPlan #PETeacher #PhysicalEducation #GDTC',
+      ].join('\n');
 
     setEditingPostId(null);
     setTitle(item.title);
@@ -1907,8 +2101,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     setEducationLevel('all');
     setFanpageContent(generatedPost);
     if (!firstCommentCta.trim()) {
+      const targetUrl = sanitizeAttachLink(attachLink) || 'https://pe-smart-planner.vercel.app/';
       setFirstCommentCta(
-        `👉 Thầy cô trải nghiệm miễn phí PE SmartPlan 2.0 ngay tại đây:\n${attachLink || 'https://pesmartplan.com'}`
+        `👉 Try PE SmartPlan 2.0 free here: ${targetUrl}\n🇻🇳 Trải nghiệm miễn phí ngay tại: ${targetUrl}`
       );
     }
 
@@ -1979,20 +2174,22 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       const isExisting = Boolean(
         slot.linkedMarketingPostId && posts.some((p) => p.id === slot.linkedMarketingPostId)
       );
-      const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true);
+      const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true, 'bilingual_short');
+      const displayTitle = getDisplayLibraryTitle(libPost, 'bilingual_short');
+      const displayFirstComment = getDisplayLibraryFirstComment(libPost, ctaLink, 'bilingual_short');
       try {
         const { post: saved } = await saveAdminMarketingPost(
           {
             id: docId,
-            title: libPost.title,
+            title: displayTitle,
             topic: `Kế hoạch 30N · N${slot.dayIndex} (${slot.shiftLabel}) · ${catMeta.shortLabel}`,
             educationLevel: 'all',
             week,
             targetChannel: 'both',
             keywords: [catMeta.shortLabel, slot.shiftLabel, `Ngày ${slot.dayIndex}`],
-            hashtags: libPost.hashtags,
+            hashtags: ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC'],
             fanpageContent: fullContent,
-            firstCommentCta: libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`,
+            firstCommentCta: displayFirstComment,
             groupVariants: [],
             attachLink: sanitizeAttachLink(ctaLink),
             scheduledAtMs: slot.scheduledAtMs,
@@ -2038,20 +2235,22 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     const isExisting = Boolean(
       slot.linkedMarketingPostId && posts.some((p) => p.id === slot.linkedMarketingPostId)
     );
-    const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true);
+    const fullContent = formatLibraryPostForCopy(libPost, ctaLink, false, true, 'bilingual_short');
+    const displayTitle = getDisplayLibraryTitle(libPost, 'bilingual_short');
+    const displayFirstComment = getDisplayLibraryFirstComment(libPost, ctaLink, 'bilingual_short');
 
     const { post: savedPending } = await saveAdminMarketingPost(
       {
         id: docId,
-        title: libPost.title,
+        title: displayTitle,
         topic: `Kế hoạch 30N · N${slot.dayIndex} (${slot.shiftLabel}) · ${catMeta.shortLabel}`,
         educationLevel: 'all',
         week,
         targetChannel: 'both',
         keywords: [catMeta.shortLabel, slot.shiftLabel, `Ngày ${slot.dayIndex}`],
-        hashtags: libPost.hashtags,
+        hashtags: ['#PESmartPlan', '#PETeacher', '#PhysicalEducation', '#GDTC'],
         fanpageContent: fullContent,
-        firstCommentCta: libPost.firstComment || `${libPost.ctaText}\n${ctaLink}`,
+        firstCommentCta: displayFirstComment,
         groupVariants: [],
         attachLink: sanitizeAttachLink(ctaLink),
         scheduledAtMs: slot.scheduledAtMs,
@@ -2376,6 +2575,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         <div className="px-4 sm:px-6 pt-3 pb-2.5 border-b border-slate-200 bg-slate-50/95 flex flex-wrap items-center gap-2 shrink-0">
           {[
             { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
+            { id: 'ideas' as const, label: 'Trợ Lý Ý Tưởng AI', icon: Lightbulb, badge: 0 },
             {
               id: 'library' as const,
               label: `Thư viện Bài Mẫu (${MARKETING_POST_LIBRARY.length})`,
@@ -2648,7 +2848,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       value={attachLink}
                       onChange={(e) => setAttachLink(e.target.value)}
                       maxLength={400}
-                      placeholder="https://giaoan2018.vercel.app"
+                      placeholder="https://pe-smart-planner.vercel.app/"
                       className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
                     />
                   </div>
@@ -2663,12 +2863,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       {isGenerating ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Đang viết bài &amp; tạo từ khóa...</span>
+                          <span>Đang viết bài song ngữ ngắn...</span>
                         </>
                       ) : (
                         <>
                           <Sparkles className="w-4 h-4" />
-                          <span>Sinh Bộ Nội Dung AI</span>
+                          <span>Sinh Bài Song Ngữ (EN → VI)</span>
                         </>
                       )}
                     </button>
@@ -2681,26 +2881,42 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 {/* Left Column: Keywords, Fanpage Content & First Comment */}
                 <div className="lg:col-span-7 space-y-3.5">
                   <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                         <FileText className="w-4 h-4 text-blue-600" />
-                        Bài đăng Fanpage Facebook
+                        <span>Bài đăng Fanpage (EN chính → VI dưới)</span>
                       </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyTextWithFeedback(
-                            buildComposedFanpageMessage(),
-                            'copy_fp',
-                            'Đã sao chép bài đăng Fanpage kèm Hashtag!'
-                          )
-                        }
-                        disabled={!fanpageContent.trim()}
-                        className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                      >
-                        {copiedKey === 'copy_fp' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy bài</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleRewriteBilingualShort}
+                          disabled={isRewritingBilingual || (!fanpageContent.trim() && !title.trim())}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-40 transition"
+                          title="Rút gọn ngắn gọn 50–100 từ: Tiếng Anh chính ở trên, Tiếng Việt súc tích ở dưới"
+                        >
+                          {isRewritingBilingual ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isRewritingBilingual ? 'Đang rút gọn...' : 'Rút gọn EN → VI'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyTextWithFeedback(
+                              buildComposedFanpageMessage(),
+                              'copy_fp',
+                              'Đã sao chép bài đăng Fanpage song ngữ kèm Hashtag!'
+                            )
+                          }
+                          disabled={!fanpageContent.trim()}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          {copiedKey === 'copy_fp' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>Copy bài</span>
+                        </button>
+                      </div>
                     </div>
 
                     <input
@@ -3932,6 +4148,17 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             </div>
           )}
 
+          {/* ===================== TAB 1.2: AI MARKETING IDEA ASSISTANT ===================== */}
+          {activeTab === 'ideas' && (
+            <MarketingIdeaAssistantPanel
+              authToken={authToken}
+              defaultAttachLink={attachLink || 'https://pe-smart-planner.vercel.app/'}
+              recentPostTitles={posts.slice(0, 10).map((p) => p.title)}
+              onLoadIdeaIntoComposer={handleLoadIdeaIntoComposer}
+              onNotify={notify}
+            />
+          )}
+
           {/* ===================== TAB 1.5: CURATED MARKETING POST LIBRARY ===================== */}
           {activeTab === 'library' && (
             <MarketingPostLibraryPanel
@@ -4034,6 +4261,21 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     >
                       <Bell className="w-3.5 h-3.5 text-amber-600" />
                       <span>{browserNotifyGranted ? 'Đã bật nhắc duyệt' : 'Bật nhắc duyệt'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleConvertAllUnpublishedToBilingual}
+                      disabled={Boolean(batchBilingualProgress) || Boolean(convertingSavedPostId)}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title="Chuyển tất cả bài cũ chưa đăng trong Kho bài sang Song ngữ ngắn gọn (EN chính · VI dưới)"
+                    >
+                      {batchBilingualProgress ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{batchBilingualProgress || 'Chuyển bài cũ → Song ngữ EN/VI'}</span>
                     </button>
 
                     {pendingApprovalPosts.length > 0 && (
@@ -4246,6 +4488,21 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                                   <CheckCheck className="w-3.5 h-3.5" />
                                 )}
                                 <span>Duyệt &amp; Hẹn giờ tự động (kèm Poster)</span>
+                              </button>
+                            )}
+                            {post.status !== 'published' && !isAlreadyBilingualShort(post.fanpageContent) && (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertSavedPostToBilingual(post)}
+                                disabled={convertingSavedPostId === post.id || Boolean(batchBilingualProgress)}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                {convertingSavedPostId === post.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                )}
+                                <span>Song ngữ EN → VI</span>
                               </button>
                             )}
                             <button
