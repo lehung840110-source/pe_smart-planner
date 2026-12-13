@@ -190,7 +190,7 @@
         <img src="/icon.svg" alt="PE SmartPlan 2.0" style="width:72px;height:72px;border-radius:18px;box-shadow:0 4px 14px rgba(0,104,217,0.16)" />
         <div id="app-boot-spinner"></div>
         <div style="font-weight:800;font-size:16px;letter-spacing:-0.01em">PE SmartPlan 2.0</div>
-        <div id="app-boot-subtitle" style="font-size:12.5px;color:#475569">Loading Physical Education Teaching Studio...</div>
+        <div id="app-boot-subtitle" style="font-size:12.5px;color:#475569">Đang tải không gian soạn giáo án GDTC...</div>
       </div>
     </div>
     <script>
@@ -199,10 +199,10 @@
           var params = new URLSearchParams(window.location.search);
           var urlLang = (params.get('lang') || '').toLowerCase();
           var savedLang = localStorage.getItem('pe_smartplan_lang_v1');
-          var isVi = urlLang === 'vi' || (!urlLang && savedLang === 'vi');
-          if (isVi) {
+          var isEn = urlLang === 'en' || (!urlLang && savedLang === 'en');
+          if (isEn) {
             var sub = document.getElementById('app-boot-subtitle');
-            if (sub) sub.textContent = 'Đang tải không gian soạn giáo án GDTC...';
+            if (sub) sub.textContent = 'Loading Physical Education Teaching Studio...';
           }
         } catch (e) {}
       })();

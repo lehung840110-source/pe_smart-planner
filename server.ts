@@ -13060,29 +13060,125 @@ app.post('/api/translate-quick-batch', async (req: Request, res: Response) => {
   }
 });
 
-// Setup Vite middleware in dev or static files in production
+// Fast recursive mtime check so AI Studio preview can serve prebuilt, minified dist/
+// immediately (<1s boot vs 24MB+ unbundled dev waterfall) while automatically falling
+// back to live Vite dev middleware the instant any source file is edited without a rebuild.
+function getLatestMtimeMs(targetPath: string): number {
+  try {
+    const stat = fs.statSync(targetPath);
+    if (!stat.isDirectory()) return stat.mtimeMs;
+    let latest = stat.mtimeMs;
+    const entries = fs.readdirSync(targetPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'dist') {
+        continue;
+      }
+      const childPath = path.join(targetPath, entry.name);
+      const childMtime = entry.isDirectory()
+        ? getLatestMtimeMs(childPath)
+        : fs.statSync(childPath).mtimeMs;
+      if (childMtime > latest) latest = childMtime;
+    }
+    return latest;
+  } catch {
+    return 0;
+  }
+}
+
+// Setup Vite middleware in dev or static files in production / fresh AI Studio build
 async function startServer() {
-  const distIndex = path.resolve(__dirname, 'dist', 'index.html');
-  const isProd =
-    process.env.NODE_ENV === 'production' ||
-    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndex));
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.resolve(distDir, 'index.html');
+  const srcDir = path.resolve(__dirname, 'src');
+  const rootIndexHtml = path.resolve(__dirname, 'index.html');
+  const disableHmr = process.env.DISABLE_HMR === 'true';
+  const forceProd = process.env.NODE_ENV === 'production';
+
+  let cachedDistFresh = false;
+  let lastFreshCheckAt = 0;
+
+  const isDistFresh = (forceCheck = false): boolean => {
+    if (forceProd) return fs.existsSync(distIndex);
+    const now = Date.now();
+    if (!forceCheck && now - lastFreshCheckAt < 2500) {
+      return cachedDistFresh;
+    }
+    lastFreshCheckAt = now;
+    try {
+      if (!fs.existsSync(distIndex)) {
+        cachedDistFresh = false;
+        return false;
+      }
+      const distMtime = fs.statSync(distIndex).mtimeMs;
+      const rootHtmlMtime = fs.existsSync(rootIndexHtml) ? fs.statSync(rootIndexHtml).mtimeMs : 0;
+      if (rootHtmlMtime > distMtime + 500) {
+        cachedDistFresh = false;
+        return false;
+      }
+      const srcLatestMtime = getLatestMtimeMs(srcDir);
+      cachedDistFresh = distMtime + 500 >= srcLatestMtime;
+      return cachedDistFresh;
+    } catch {
+      cachedDistFresh = false;
+      return false;
+    }
+  };
+
+  const canUsePrebuiltFastPath = forceProd || (disableHmr && isDistFresh(true));
   const httpServer = http.createServer(app);
 
-  if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const enableHmr = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        ws: enableHmr ? undefined : false,
-        hmr: enableHmr ? { server: httpServer } : false,
+  // Always serve runtime-updated audio & SGK library files first in both dev and prebuilt modes
+  app.use(
+    '/audio/intro-tts',
+    express.static(PERMANENT_INTRO_TTS_DIR, {
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (path.basename(filePath) === 'manifest.json') {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=2592000');
+        }
       },
-      appType: 'spa',
-    });
+    })
+  );
 
-    if (!enableHmr) {
-      app.get('/@vite/client', (_req, res) => {
-        res.type('application/javascript; charset=utf-8').send(`
+  app.use(
+    '/sgk-library',
+    express.static(PUBLIC_SGK_LIB_DIR, {
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (path.basename(filePath) === 'catalog.json') {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    })
+  );
+
+  let viteMiddlewarePromise: Promise<any> | null = null;
+  const getViteMiddlewares = () => {
+    if (!viteMiddlewarePromise) {
+      viteMiddlewarePromise = (async () => {
+        const { createServer: createViteServer } = await import('vite');
+        const enableHmr = process.env.ENABLE_HMR === 'true' && !disableHmr;
+        const vite = await createViteServer({
+          server: {
+            middlewareMode: true,
+            ws: enableHmr ? undefined : false,
+            hmr: enableHmr ? { server: httpServer } : false,
+          },
+          appType: 'spa',
+        });
+        return vite.middlewares;
+      })();
+    }
+    return viteMiddlewarePromise;
+  };
+
+  if (disableHmr && !forceProd) {
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript; charset=utf-8').send(`
 const sheetsMap = new Map();
 export function updateStyle(id, content) {
   if (typeof document === 'undefined') return;
@@ -13128,99 +13224,97 @@ export function injectQuery(url, queryToInject) {
 const BaseErrorOverlay = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
 export class ErrorOverlay extends BaseErrorOverlay {}
 `);
-      });
-    }
-
-    // Serve public media assets with browser caching so banners & SGK images never re-download on repeat visits
-    app.use(
-      '/assets',
-      express.static(path.resolve(__dirname, 'public', 'assets'), {
-        maxAge: '7d',
-        etag: true,
-      })
-    );
-
-    // Serve permanently saved AI intro/demo audio files (zero API quota usage even when quota is exhausted)
-    app.use(
-      '/audio/intro-tts',
-      express.static(PERMANENT_INTRO_TTS_DIR, {
-        etag: true,
-        setHeaders: (res, filePath) => {
-          if (path.basename(filePath) === 'manifest.json') {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=2592000');
-          }
-        },
-      })
-    );
-
-    // Serve synced SGK library catalog (always fresh) & static image files (immutable edge cache)
-    app.use(
-      '/sgk-library',
-      express.static(PUBLIC_SGK_LIB_DIR, {
-        etag: true,
-        setHeaders: (res, filePath) => {
-          if (path.basename(filePath) === 'catalog.json') {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          }
-        },
-      })
-    );
-
-    app.use(vite.middlewares);
-  } else {
-    // Serve permanently saved AI audio from public/audio/intro-tts first so runtime-saved clips are immediately reachable
-    app.use(
-      '/audio/intro-tts',
-      express.static(PERMANENT_INTRO_TTS_DIR, {
-        etag: true,
-        setHeaders: (res, filePath) => {
-          if (path.basename(filePath) === 'manifest.json') {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=2592000');
-          }
-        },
-      })
-    );
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(
-      express.static(distDir, {
-        etag: true,
-        setHeaders: (res, filePath) => {
-          const base = path.basename(filePath);
-          if (
-            base === 'index.html' ||
-            base === 'sw.js' ||
-            base === 'registerSW.js' ||
-            base === 'manifest.webmanifest' ||
-            base === 'catalog.json' ||
-            base === 'manifest.json'
-          ) {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          } else if (
-            filePath.includes(`${path.sep}sgk-library${path.sep}files${path.sep}`) ||
-            (filePath.includes(`${path.sep}assets${path.sep}`) && !filePath.includes(`${path.sep}aistudio${path.sep}`))
-          ) {
-            // Content-hashed JS/CSS chunks & content-hashed SGK image binaries cache aggressively
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=604800');
-          }
-        },
-      })
-    );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-      res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
 
+  const distStaticMiddleware = express.static(distDir, {
+    etag: true,
+    setHeaders: (res, filePath) => {
+      const base = path.basename(filePath);
+      if (
+        base === 'index.html' ||
+        base === 'sw.js' ||
+        base === 'registerSW.js' ||
+        base === 'manifest.webmanifest' ||
+        base === 'catalog.json' ||
+        base === 'manifest.json'
+      ) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      } else if (
+        filePath.includes(`${path.sep}sgk-library${path.sep}files${path.sep}`) ||
+        (filePath.includes(`${path.sep}assets${path.sep}`) && !filePath.includes(`${path.sep}aistudio${path.sep}`))
+      ) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      }
+    },
+  });
+
+  const publicAssetsStaticMiddleware = express.static(path.resolve(__dirname, 'public', 'assets'), {
+    maxAge: '7d',
+    etag: true,
+  });
+
+  if (forceProd) {
+    app.use(distStaticMiddleware);
+    app.use('/assets', publicAssetsStaticMiddleware);
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.sendFile(distIndex);
+    });
+  } else if (disableHmr) {
+    // AI Studio container mode: serve fast prebuilt dist/ whenever it's up-to-date,
+    // and seamlessly switch to lazy Vite dev middleware if source files are edited live.
+    if (!canUsePrebuiltFastPath) {
+      // Pre-warm Vite middleware in background only when dist/ is missing or stale
+      void getViteMiddlewares();
+    }
+    app.use((req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      if (isDistFresh()) {
+        distStaticMiddleware(req, res, () => {
+          if (req.path.startsWith('/assets/')) {
+            publicAssetsStaticMiddleware(req, res, () => next());
+            return;
+          }
+          if (req.method === 'GET' && !path.extname(req.path)) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            res.sendFile(distIndex);
+            return;
+          }
+          next();
+        });
+        return;
+      }
+      // Fallback to Vite dev middleware when source files are newer than dist/
+      if (req.path.startsWith('/assets/')) {
+        publicAssetsStaticMiddleware(req, res, () => {
+          getViteMiddlewares()
+            .then((mw) => mw(req, res, next))
+            .catch(next);
+        });
+        return;
+      }
+      getViteMiddlewares()
+        .then((mw) => mw(req, res, next))
+        .catch(next);
+    });
+  } else {
+    const viteMiddlewares = await getViteMiddlewares();
+    app.use('/assets', publicAssetsStaticMiddleware);
+    app.use(viteMiddlewares);
+  }
+
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`PE SmartPlan 2.0 server running on http://0.0.0.0:${PORT}`);
+    console.log(
+      `PE SmartPlan 2.0 server running on http://0.0.0.0:${PORT} (${
+        forceProd ? 'production' : canUsePrebuiltFastPath ? 'prebuilt-fast' : 'vite-dev'
+      })`
+    );
   });
 }
 

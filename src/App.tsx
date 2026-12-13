@@ -5,7 +5,6 @@ import { TabGenerator } from './components/TabGenerator';
 import type { VisionAnalysisResult } from './components/VisionAnalysisModal';
 import { LockedFeatureGate } from './components/LockedFeatureGate';
 import { GlobalFloatingTextCaseBar } from './components/TextCaseToolbar';
-import { EnglishQuickTranslatePopover } from './components/EnglishQuickTranslatePopover';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalParticlesOverlay } from './components/SeasonalParticlesOverlay';
 import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
@@ -27,16 +26,23 @@ import {
   standardFormationDiagrams
 } from './data/formationDiagrams';
 import { ParsedLessonFileResult, customTemplateToMasterPlan } from './utils/documentParser';
-import {
-  MARKETING_30DAY_UPDATED_EVENT,
-  Marketing30DaySlot,
-  formatVnTimeHHmm,
-  getCategoryMetaById,
-  getDueReviewSlots,
-  getLibraryPostById,
-  load30DayMarketingPlan,
-  mark30DaySlotsNotified,
-} from './utils/marketing30DayPlan';
+import type { Marketing30DaySlot } from './utils/marketing30DayPlan';
+
+const MARKETING_30DAY_UPDATED_EVENT_NAME = 'gdtc:marketing-30day-plan-updated';
+
+function formatVnTimeHHmmLocal(tsMs: number): string {
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(tsMs));
+  } catch {
+    const d = new Date(tsMs);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+}
 
 // Resilient dynamic-import wrapper: retries transient network / server-restart blips cleanly
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -155,17 +161,17 @@ const EnglishScannerWorkspace = lazyWithRetry(() => loadEnglishWorkspaceSuite().
 const EnglishMasterTemplateView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishMasterTemplateView })));
 const EnglishTemplateLab = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishTemplateLab })));
 const EnglishFeedbackView = lazyWithRetry(() => loadEnglishWorkspaceSuite().then((m) => ({ default: m.EnglishFeedbackView })));
-import {
-  EnglishFormationLibraryModal,
-  EnglishFormationStudioModal,
-  EnglishWeeklyLibraryModal,
-  EnglishOerResourcesModal,
-  EnglishBackupRestoreModal,
-  EnglishVirtualCoachModal,
-  EnglishImportModal,
-  EnglishAccountModal
-} from './components/EnglishToolModals';
-import { CountryOnboardingModal } from './components/CountryOnboardingModal';
+const loadEnglishToolModals = () => import('./components/EnglishToolModals');
+const EnglishFormationLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationLibraryModal })));
+const EnglishFormationStudioModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishFormationStudioModal })));
+const EnglishWeeklyLibraryModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishWeeklyLibraryModal })));
+const EnglishOerResourcesModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishOerResourcesModal })));
+const EnglishBackupRestoreModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishBackupRestoreModal })));
+const EnglishVirtualCoachModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishVirtualCoachModal })));
+const EnglishImportModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishImportModal })));
+const EnglishAccountModal = lazyWithRetry(() => loadEnglishToolModals().then((m) => ({ default: m.EnglishAccountModal })));
+const CountryOnboardingModal = lazyWithRetry(() => import('./components/CountryOnboardingModal').then((m) => ({ default: m.CountryOnboardingModal })));
+const EnglishQuickTranslatePopover = lazyWithRetry(() => import('./components/EnglishQuickTranslatePopover').then((m) => ({ default: m.EnglishQuickTranslatePopover })));
 const EnglishPeAiStudioModal = lazyWithRetry(() => import('./components/EnglishPeAiStudioModal').then((m) => ({ default: m.EnglishPeAiStudioModal })));
 import {
   buildEnglishPrimaryLesson,
@@ -484,48 +490,54 @@ export default function App() {
         // Ignore background refresh errors
       });
 
-    // Background 30-day marketing review notification watcher (client-only, zero Firestore reads)
+    // Background 30-day marketing review notification watcher (dynamically loaded only for Admin)
     const check30DayDueReviews = () => {
-      try {
-        const plan = load30DayMarketingPlan();
-        if (!plan || !plan.notificationsEnabled) {
-          setDue30DayReviewSlots([]);
-          return;
-        }
-        const due = getDueReviewSlots(plan, Date.now());
-        setDue30DayReviewSlots(due);
+      import('./utils/marketing30DayPlan')
+        .then((mod) => {
+          if (cancelled) return;
+          try {
+            const plan = mod.load30DayMarketingPlan();
+            if (!plan || !plan.notificationsEnabled) {
+              setDue30DayReviewSlots([]);
+              return;
+            }
+            const due = mod.getDueReviewSlots(plan, Date.now());
+            setDue30DayReviewSlots(due);
 
-        const unnotified = due.filter((s) => !s.notifiedAtMs);
-        if (unnotified.length > 0) {
-          setDismissedMarketingApprovalBar(false);
-          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            const first = unnotified[0];
-            const post = getLibraryPostById(first.postId);
-            const cat = getCategoryMetaById(first.category);
-            try {
-              new Notification(
-                `PE SmartPlan · Đến giờ kiểm duyệt ${first.shiftLabel} (${formatVnTimeHHmm(first.scheduledAtMs)})`,
-                {
-                  body:
-                    unnotified.length === 1 && post
-                      ? `Ngày ${first.dayIndex}/30 · [${cat.shortLabel}] ${post.title}`
-                      : `Có ${unnotified.length} bài trong Kế hoạch 30 Ngày đến khung giờ kiểm duyệt!`,
-                }
-              );
-            } catch {}
-          }
-          mark30DaySlotsNotified(unnotified.map((s) => s.slotId));
-        }
-      } catch {}
+            const unnotified = due.filter((s) => !s.notifiedAtMs);
+            if (unnotified.length > 0) {
+              setDismissedMarketingApprovalBar(false);
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                const first = unnotified[0];
+                const post = mod.getLibraryPostById(first.postId);
+                const cat = mod.getCategoryMetaById(first.category);
+                try {
+                  new Notification(
+                    `PE SmartPlan · Đến giờ kiểm duyệt ${first.shiftLabel} (${mod.formatVnTimeHHmm(first.scheduledAtMs)})`,
+                    {
+                      body:
+                        unnotified.length === 1 && post
+                          ? `Ngày ${first.dayIndex}/30 · [${cat.shortLabel}] ${post.title}`
+                          : `Có ${unnotified.length} bài trong Kế hoạch 30 Ngày đến khung giờ kiểm duyệt!`,
+                    }
+                  );
+                } catch {}
+              }
+              mod.mark30DaySlotsNotified(unnotified.map((s) => s.slotId));
+            }
+          } catch {}
+        })
+        .catch(() => {});
     };
 
-    check30DayDueReviews();
-    window.addEventListener(MARKETING_30DAY_UPDATED_EVENT, check30DayDueReviews);
+    const initialCheckTimer = window.setTimeout(check30DayDueReviews, 1200);
+    window.addEventListener(MARKETING_30DAY_UPDATED_EVENT_NAME, check30DayDueReviews);
     const intervalId = window.setInterval(check30DayDueReviews, 60000);
 
     return () => {
       cancelled = true;
-      window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT, check30DayDueReviews);
+      window.clearTimeout(initialCheckTimer);
+      window.removeEventListener(MARKETING_30DAY_UPDATED_EVENT_NAME, check30DayDueReviews);
       window.clearInterval(intervalId);
     };
   }, [isAdminOwner, authUser]);
@@ -4604,7 +4616,7 @@ export default function App() {
               <span>
                 {due30DayReviewSlots.length > 0 ? (
                   <>
-                    Thông báo kiểm duyệt khung giờ vàng: Có {due30DayReviewSlots.length} bài trong Kế hoạch 30 Ngày đến giờ kiểm duyệt ({due30DayReviewSlots[0].shiftLabel} {formatVnTimeHHmm(due30DayReviewSlots[0].scheduledAtMs)})
+                    Thông báo kiểm duyệt khung giờ vàng: Có {due30DayReviewSlots.length} bài trong Kế hoạch 30 Ngày đến giờ kiểm duyệt ({due30DayReviewSlots[0].shiftLabel} {formatVnTimeHHmmLocal(due30DayReviewSlots[0].scheduledAtMs)})
                     {pendingMarketingApprovalCount > 0
                       ? ` · và ${pendingMarketingApprovalCount} bài đang chờ duyệt Cloud.`
                       : '.'}
@@ -6522,7 +6534,11 @@ export default function App() {
       {/* Global quick uppercase/lowercase bar on text selection + Shift+F3 shortcut */}
       <GlobalFloatingTextCaseBar />
       {/* Floating EN -> VI quick translator & Vietnamese reading hints in English mode */}
-      <EnglishQuickTranslatePopover />
+      {isEn && (
+        <Suspense fallback={null}>
+          <EnglishQuickTranslatePopover />
+        </Suspense>
+      )}
       <OfflineIndicator />
       <FloatingMiniAudioBar
         onOpenLounge={() => setRelaxLoungeState({ isOpen: true, tab: 'audio' })}

@@ -4,13 +4,16 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  const isBuild = command === 'build';
   return {
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
+      ...(isBuild
+        ? [
+            VitePWA({
+              registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -187,17 +190,34 @@ export default defineConfig(() => {
             },
           ],
         },
-        devOptions: {
-          enabled: false,
-          type: 'module',
-        },
-      }),
+              devOptions: {
+                enabled: false,
+                type: 'module',
+              },
+            }),
+          ]
+        : []),
     ],
+    css: {
+      devSourcemap: false,
+    },
     build: {
       target: 'es2020',
       sourcemap: false,
       cssCodeSplit: true,
       chunkSizeWarningLimit: 1200,
+      modulePreload: {
+        polyfill: true,
+        resolveDependencies(_filename, deps) {
+          return deps.filter(
+            (dep) =>
+              !dep.includes('vendor-pptx') &&
+              !dep.includes('vendor-jszip') &&
+              !dep.includes('vendor-pdf') &&
+              !dep.includes('vendor-mammoth')
+          );
+        },
+      },
       rollupOptions: {
         output: {
           manualChunks(id: string) {
@@ -231,7 +251,7 @@ export default defineConfig(() => {
       },
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'pptxgenjs'],
+      include: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'lucide-react'],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
