@@ -1124,9 +1124,11 @@ export function buildCountryAlignedLesson(
   week: number,
   images: SgkImageItem[] = []
 ): EnglishLessonPlan {
-  const warmupImg = pickMatchingVisual(images, ['khởi động', 'vươn thở', 'xoay'], week);
-  const skillImg = pickMatchingVisual(images, unit.imageKeywords, week + grade);
-  const gameImg = pickMatchingVisual(images, ['trò chơi', 'tiếp sức', 'bóng', 'nhảy'], week + 2);
+  // For international/country curricula, do not pull Vietnamese textbook illustrations by default (leave image slots clean/blank until user's own country visuals are uploaded)
+  const isVietnamVi = country.code === 'intl' && false; // strictly blank by default for international
+  const warmupImg = isVietnamVi ? pickMatchingVisual(images, ['khởi động', 'vươn thở', 'xoay'], week) : undefined;
+  const skillImg = isVietnamVi ? pickMatchingVisual(images, unit.imageKeywords, week + grade) : undefined;
+  const gameImg = isVietnamVi ? pickMatchingVisual(images, ['trò chơi', 'tiếp sức', 'bóng', 'nhảy'], week + 2) : undefined;
 
   return {
     id: `en-${country.code}-${unit.id}-g${grade}-w${week}`,
