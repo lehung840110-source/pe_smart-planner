@@ -91,9 +91,20 @@ initEarlyPwaListeners();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason as { code?: string; message?: string } | undefined;
+    const reason = event.reason as { name?: string; code?: string; message?: string } | undefined;
+    const name = typeof reason?.name === 'string' ? reason.name : '';
     const code = typeof reason?.code === 'string' ? reason.code : '';
     const msg = typeof reason?.message === 'string' ? reason.message : String(reason || '');
+    if (
+      name === 'AbortError' ||
+      code === 'ABORT_ERR' ||
+      /\bAbortError\b|signal is aborted|The user aborted a request|The play\(\) request was interrupted/i.test(
+        msg
+      )
+    ) {
+      event.preventDefault();
+      return;
+    }
     if (
       code === 'auth/network-request-failed' ||
       msg.includes('auth/network-request-failed')

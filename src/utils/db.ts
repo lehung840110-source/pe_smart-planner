@@ -375,6 +375,7 @@ export async function getAppStateDB<T>(key: string, defaultValue: T): Promise<T>
         }
       };
       req.onerror = () => resolve(defaultValue);
+      tx.onabort = () => resolve(defaultValue);
     });
   } catch {
     return defaultValue;
@@ -387,16 +388,17 @@ export async function setAppStateDB<T>(key: string, value: T): Promise<void> {
   }
   try {
     const db = await openDatabase();
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve) => {
       const tx = db.transaction(STORES.APP_STATE, 'readwrite');
       const store = tx.objectStore(STORES.APP_STATE);
       const req = store.put({ key, value });
       req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      req.onerror = () => resolve();
+      tx.onabort = () => resolve();
     });
     lastPersistedAppStateRefs.set(key, value);
-  } catch (e) {
-    console.warn('Error saving state to IndexedDB', e);
+  } catch {
+    // Ignore transient IndexedDB abort/quota errors
   }
 }
 

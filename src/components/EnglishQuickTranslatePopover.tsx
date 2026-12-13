@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUp,
+  BookOpen,
   Check,
   Copy,
   Eye,
@@ -11,10 +12,20 @@ import {
   PinOff,
   RefreshCw,
   ScanText,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import {
+  PE_ACADEMIC_GLOSSARY,
+  PE_GLOSSARY_CATEGORY_META,
+  type PeAcademicTerm,
+  type PeGlossaryCategory,
+  findAcademicTermsInText,
+  findExactAcademicTerm,
+  scanVisibleScreenForAcademicTerms,
+} from '../data/peAcademicGlossary';
 
 export const QUICK_TRANSLATE_EVENT = 'pe:quick-translate';
 
@@ -107,12 +118,11 @@ function splitLineIntoChunks(line: string, maxLen = 390): string[] {
 
 /** Direct browser Google Translate public GTX (works fast with full CORS on residential IPs like Vercel users) */
 async function tryDirectGoogleGtx(text: string, src: 'en' | 'vi', dst: 'en' | 'vi'): Promise<string | null> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 5000);
   try {
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 5000);
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${src}&tl=${dst}&dt=t&q=${encodeURIComponent(text)}`;
     const resp = await fetch(url, { signal: ctrl.signal });
-    window.clearTimeout(timer);
     if (!resp.ok) return null;
     const parsed = await resp.json().catch(() => null);
     if (Array.isArray(parsed?.[0])) {
@@ -124,6 +134,8 @@ async function tryDirectGoogleGtx(text: string, src: 'en' | 'vi', dst: 'en' | 'v
     }
   } catch {
     // fall through
+  } finally {
+    window.clearTimeout(timer);
   }
   return null;
 }
@@ -135,12 +147,11 @@ async function tryDirectMyMemoryChunk(chunk: string, src: 'en' | 'vi', dst: 'en'
   const hit = clientCache.get(cacheKey);
   if (hit) return hit;
 
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 5500);
   try {
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 5500);
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=${src}|${dst}`;
     const resp = await fetch(url, { signal: ctrl.signal });
-    window.clearTimeout(timer);
     if (!resp.ok) return null;
     const json: any = await resp.json().catch(() => null);
     const translated = String(json?.responseData?.translatedText || '').trim();
@@ -151,6 +162,8 @@ async function tryDirectMyMemoryChunk(chunk: string, src: 'en' | 'vi', dst: 'en'
     }
   } catch {
     // fall through
+  } finally {
+    window.clearTimeout(timer);
   }
   return null;
 }
@@ -422,6 +435,22 @@ function injectViHintElement(target: ScreenTranslateTarget, viText: string): voi
   hint.appendChild(badge);
   hint.appendChild(body);
 
+  // Append plain-Vietnamese academic term notes when tricky PE terms appear in the original English text
+  const academicHits = findAcademicTermsInText(target.text, 4);
+  if (academicHits.length > 0) {
+    const glossLine = document.createElement('div');
+    glossLine.style.marginTop = '3px';
+    glossLine.style.paddingTop = '3px';
+    glossLine.style.borderTop = '1px dashed rgba(217, 119, 6, 0.35)';
+    glossLine.style.fontSize = '11px';
+    glossLine.style.color = '#92400e';
+    glossLine.style.lineHeight = '1.4';
+    glossLine.textContent =
+      'Thuật ngữ: ' +
+      academicHits.map((t) => `${t.term} = ${t.viShort}`).join(' · ');
+    hint.appendChild(glossLine);
+  }
+
   if (target.insertMode === 'append') {
     target.el.appendChild(hint);
   } else {
@@ -458,6 +487,44 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
   const [isScreenTranslating, setIsScreenTranslating] = useState<boolean>(false);
   const [screenTranslatedCount, setScreenTranslatedCount] = useState<number>(0);
   const [screenStatusNote, setScreenStatusNote] = useState<string>('');
+
+  // Built-in International PE Academic Glossary state
+  const [activePopoverTab, setActivePopoverTab] = useState<'translate' | 'glossary'>('translate');
+  const [screenAcademicTerms, setScreenAcademicTerms] = useState<PeAcademicTerm[]>([]);
+  const [glossarySearch, setGlossarySearch] = useState<string>('');
+  const [glossaryFilter, setGlossaryFilter] = useState<'screen' | 'all' | PeGlossaryCategory>('screen');
+
+  const detectedTermsInPassage = useMemo(
+    () => findAcademicTermsInText(sourceText, 8),
+    [sourceText]
+  );
+
+  const refreshScreenAcademicTerms = useCallback(() => {
+    const found = scanVisibleScreenForAcademicTerms();
+    setScreenAcademicTerms(found);
+    return found;
+  }, []);
+
+  const filteredGlossaryTerms = useMemo(() => {
+    const q = glossarySearch.trim().toLowerCase();
+    const baseList =
+      glossaryFilter === 'screen'
+        ? screenAcademicTerms.length > 0
+          ? screenAcademicTerms
+          : PE_ACADEMIC_GLOSSARY
+        : glossaryFilter === 'all'
+          ? PE_ACADEMIC_GLOSSARY
+          : PE_ACADEMIC_GLOSSARY.filter((item) => item.category === glossaryFilter);
+
+    if (!q) return baseList;
+    return PE_ACADEMIC_GLOSSARY.filter(
+      (item) =>
+        item.term.toLowerCase().includes(q) ||
+        item.viShort.toLowerCase().includes(q) ||
+        item.viExplain.toLowerCase().includes(q) ||
+        item.patterns.some((p) => p.toLowerCase().includes(q))
+    );
+  }, [glossaryFilter, glossarySearch, screenAcademicTerms]);
 
   // Draggable popover position
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
@@ -545,8 +612,20 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
       setContextLabel(opts?.label || '');
       setSourceText(cleaned);
       setErrorMsg('');
+      setActivePopoverTab('translate');
       setIsOpen(true);
       setSelectionBubble(null);
+
+      // Instant 0ms expert PE Vietnamese explanation when user selects/types a known academic term
+      const exactTerm = to === 'vi' ? findExactAcademicTerm(cleaned) : null;
+      if (exactTerm) {
+        setIsLoading(false);
+        setTranslatedText(
+          `${exactTerm.viShort}\n\nGiải thích dễ hiểu: ${exactTerm.viExplain}\n${exactTerm.example}`
+        );
+        return;
+      }
+
       setIsLoading(true);
 
       const seq = ++reqSeqRef.current;
@@ -566,6 +645,14 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
     },
     [sourceLang, targetLang]
   );
+
+  const handleOpenAcademicGlossary = useCallback(() => {
+    const found = refreshScreenAcademicTerms();
+    setGlossaryFilter(found.length > 0 ? 'screen' : 'all');
+    setActivePopoverTab('glossary');
+    setIsOpen(true);
+    setSelectionBubble(null);
+  }, [refreshScreenAcademicTerms]);
 
   // Listen for 1-click "Dịch VI" events from English Lesson Planner & A4 Preview
   useEffect(() => {
@@ -839,10 +926,32 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
           <button
             type="button"
             data-quick-translate-trigger="true"
-            onClick={() => setIsOpen((prev) => !prev)}
+            onClick={handleOpenAcademicGlossary}
+            title="Giải nghĩa các từ học thuật GDTC quốc tế trên màn hình bằng tiếng Việt dễ hiểu"
+            className={`h-8 px-2.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              isOpen && activePopoverTab === 'glossary'
+                ? 'bg-amber-500 text-slate-950'
+                : 'bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/30'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Từ học thuật</span>
+          </button>
+
+          <button
+            type="button"
+            data-quick-translate-trigger="true"
+            onClick={() => {
+              if (isOpen && activePopoverTab === 'translate') {
+                setIsOpen(false);
+              } else {
+                setActivePopoverTab('translate');
+                setIsOpen(true);
+              }
+            }}
             title="Mở khung dịch rời (dịch đoạn bôi đen hoặc nhập tay)"
             className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition ${
-              isOpen
+              isOpen && activePopoverTab === 'translate'
                 ? 'bg-sky-500 text-white'
                 : 'bg-white/10 hover:bg-white/20 text-sky-300'
             }`}
@@ -915,211 +1024,408 @@ export const EnglishQuickTranslatePopover: React.FC = () => {
             </div>
           </div>
 
-          {/* 1-Click Auto-Translate Whole Screen Strip */}
-          <div className="px-4 py-2 bg-indigo-500/15 border-b border-white/10 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-indigo-200 leading-snug">
-              Dịch tự động toàn màn hình hiện tại (hiện chú thích VI ngay dưới mỗi mục)
-            </span>
+          {/* Mode Switcher Tabs: Quick Translate vs Academic PE Glossary */}
+          <div className="px-4 py-2 bg-white/[0.03] border-b border-white/10 flex items-center gap-1.5">
             <button
               type="button"
-              disabled={isScreenTranslating}
-              onClick={() => {
-                if (isScreenHintsActive) {
-                  handleTurnOffScreenHints();
-                } else {
-                  handleAutoTranslateCurrentScreen();
-                }
-              }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
-                isScreenHintsActive
-                  ? 'bg-rose-500/80 hover:bg-rose-500 text-white'
-                  : 'bg-indigo-500 hover:bg-indigo-400 text-white'
+              onClick={() => setActivePopoverTab('translate')}
+              className={`flex-1 h-8 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                activePopoverTab === 'translate'
+                  ? 'bg-indigo-500 text-white shadow-sm'
+                  : 'bg-white/5 hover:bg-white/10 text-slate-300'
               }`}
             >
-              {isScreenTranslating ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <ScanText className="w-3 h-3" />
-              )}
-              <span>{isScreenHintsActive ? 'Tắt dịch trang' : 'Dịch cả trang'}</span>
+              <Languages className="w-3.5 h-3.5" />
+              <span>Dịch nhanh</span>
             </button>
-          </div>
-
-          {/* Language Selector Bar */}
-          <div className="px-4 py-2.5 flex items-center gap-2 border-b border-white/8 bg-white/[0.02]">
-            <select
-              value={sourceLang}
-              onChange={(e) => {
-                const next = e.target.value as 'auto' | 'en' | 'vi';
-                setSourceLang(next);
-                if (sourceText.trim()) {
-                  runTranslate(sourceText, { label: contextLabel, from: next, to: targetLang });
-                }
-              }}
-              aria-label="Ngôn ngữ nguồn"
-              className="flex-1 h-9 px-3 rounded-xl bg-white/10 border border-white/10 text-xs font-semibold text-slate-100 focus:outline-none focus:border-indigo-400 cursor-pointer"
-            >
-              <option value="auto" className="bg-slate-900 text-white">
-                Auto Detect (Tự nhận diện)
-              </option>
-              <option value="en" className="bg-slate-900 text-white">
-                English
-              </option>
-              <option value="vi" className="bg-slate-900 text-white">
-                Tiếng Việt
-              </option>
-            </select>
-
             <button
               type="button"
-              onClick={handleSwapLanguages}
-              title="Đổi chiều dịch EN ⇄ VI"
-              className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
-            </button>
-
-            <select
-              value={targetLang}
-              onChange={(e) => {
-                const next = e.target.value as 'vi' | 'en';
-                setTargetLang(next);
-                if (sourceText.trim()) {
-                  runTranslate(sourceText, { label: contextLabel, from: sourceLang, to: next });
-                }
+              onClick={() => {
+                const found = refreshScreenAcademicTerms();
+                setGlossaryFilter(found.length > 0 ? 'screen' : 'all');
+                setActivePopoverTab('glossary');
               }}
-              aria-label="Ngôn ngữ đích"
-              className="flex-1 h-9 px-3 rounded-xl bg-white/10 border border-white/10 text-xs font-semibold text-slate-100 focus:outline-none focus:border-indigo-400 cursor-pointer"
+              className={`flex-1 h-8 px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                activePopoverTab === 'glossary'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'bg-white/5 hover:bg-white/10 text-amber-200'
+              }`}
             >
-              <option value="vi" className="bg-slate-900 text-white">
-                Tiếng Việt
-              </option>
-              <option value="en" className="bg-slate-900 text-white">
-                English
-              </option>
-            </select>
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>
+                Từ học thuật
+                {screenAcademicTerms.length > 0 ? ` (${screenAcademicTerms.length})` : ''}
+              </span>
+            </button>
           </div>
 
-          {/* Translation Output Area */}
-          <div className="px-4 py-3.5 overflow-y-auto flex-1 space-y-2.5 min-h-[120px]">
-            {contextLabel && (
-              <div className="text-[11px] font-bold text-sky-300/90 flex items-center justify-between gap-2">
-                <span className="truncate">{contextLabel}</span>
-                {sourceText && (
+          {activePopoverTab === 'glossary' ? (
+            <div className="flex flex-col flex-1 min-h-0">
+              {/* Glossary Search & Scan Header */}
+              <div className="px-4 py-2.5 border-b border-white/10 space-y-2 bg-white/[0.02]">
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1 flex items-center gap-2 rounded-xl bg-white/10 border border-white/10 px-2.5 h-8 focus-within:border-amber-400/70">
+                    <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <input
+                      type="text"
+                      value={glossarySearch}
+                      onChange={(e) => setGlossarySearch(e.target.value)}
+                      placeholder="Tìm từ học thuật (VD: Locomotor, RPE, TGfU, Invasion...)"
+                      className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none min-w-0"
+                    />
+                    {glossarySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setGlossarySearch('')}
+                        className="text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setShowOriginal((v) => !v)}
-                    className="text-[10.5px] font-semibold text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    onClick={() => {
+                      const found = refreshScreenAcademicTerms();
+                      setGlossarySearch('');
+                      setGlossaryFilter(found.length > 0 ? 'screen' : 'all');
+                    }}
+                    title="Quét lại các từ học thuật đang xuất hiện trên màn hình này"
+                    className="h-8 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/30 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition"
                   >
-                    <Eye className="w-3 h-3" />
-                    <span>{showOriginal ? 'Ẩn bản gốc' : 'Xem bản gốc'}</span>
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Quét trang</span>
                   </button>
+                </div>
+
+                {/* Category Filter Pills */}
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setGlossaryFilter('screen')}
+                    className={`px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition ${
+                      glossaryFilter === 'screen'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-white/8 hover:bg-white/15 text-slate-300'
+                    }`}
+                  >
+                    Trên màn hình ({screenAcademicTerms.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGlossaryFilter('all')}
+                    className={`px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition ${
+                      glossaryFilter === 'all'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-white/8 hover:bg-white/15 text-slate-300'
+                    }`}
+                  >
+                    Tất cả ({PE_ACADEMIC_GLOSSARY.length})
+                  </button>
+                  {(['movement', 'games', 'pedagogy', 'science'] as PeGlossaryCategory[]).map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setGlossaryFilter(cat)}
+                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition ${
+                          glossaryFilter === cat
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-white/8 hover:bg-white/15 text-slate-300'
+                        }`}
+                      >
+                        {PE_GLOSSARY_CATEGORY_META[cat].shortLabel}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Academic Terms List */}
+              <div className="px-4 py-3 overflow-y-auto flex-1 space-y-2.5 min-h-[200px]">
+                {glossaryFilter === 'screen' && !glossarySearch.trim() && (
+                  <p className="text-[11px] text-amber-200/90 leading-snug">
+                    {screenAcademicTerms.length > 0
+                      ? `Đã phát hiện ${screenAcademicTerms.length} thuật ngữ GDTC quốc tế trên màn hình hiện tại — giải thích bằng tiếng Việt đời thường cho giáo viên GDTC:`
+                      : 'Chưa thấy từ học thuật nào trên màn hình này — đang hiển thị trọn bộ từ điển GDTC quốc tế bên dưới:'}
+                  </p>
+                )}
+
+                {filteredGlossaryTerms.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-400 space-y-2">
+                    <p>Không tìm thấy thuật ngữ "{glossarySearch}" trong từ điển sẵn có.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = glossarySearch.trim();
+                        if (q) runTranslate(q, { label: 'Tra nhanh từ học thuật' });
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Dịch nhanh "{glossarySearch}" ngay
+                    </button>
+                  </div>
+                ) : (
+                  filteredGlossaryTerms.map((item) => {
+                    const catMeta = PE_GLOSSARY_CATEGORY_META[item.category];
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl bg-white/[0.05] border border-white/10 p-3 space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-extrabold text-[12.5px] text-amber-300 leading-snug">
+                            {item.term}
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border shrink-0 ${catMeta.badgeClass}`}
+                          >
+                            {catMeta.shortLabel}
+                          </span>
+                        </div>
+                        <div className="text-[12px] font-bold text-white leading-snug">
+                          → {item.viShort}
+                        </div>
+                        <p className="text-[11.5px] text-slate-300 leading-relaxed">
+                          {item.viExplain}
+                        </p>
+                        <p className="text-[11px] text-emerald-300/90 leading-relaxed">
+                          {item.example}
+                        </p>
+                      </div>
+                    );
+                  })
                 )}
               </div>
-            )}
-
-            {showOriginal && sourceText && (
-              <div className="rounded-xl bg-white/5 border border-white/10 p-2.5 text-[11.5px] text-slate-300 whitespace-pre-line leading-relaxed">
-                {sourceText}
+            </div>
+          ) : (
+            <>
+              {/* 1-Click Auto-Translate Whole Screen Strip */}
+              <div className="px-4 py-2 bg-indigo-500/15 border-b border-white/10 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-indigo-200 leading-snug">
+                  Dịch tự động toàn màn hình + tự chú thích từ học thuật khó
+                </span>
+                <button
+                  type="button"
+                  disabled={isScreenTranslating}
+                  onClick={() => {
+                    if (isScreenHintsActive) {
+                      handleTurnOffScreenHints();
+                    } else {
+                      handleAutoTranslateCurrentScreen();
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                    isScreenHintsActive
+                      ? 'bg-rose-500/80 hover:bg-rose-500 text-white'
+                      : 'bg-indigo-500 hover:bg-indigo-400 text-white'
+                  }`}
+                >
+                  {isScreenTranslating ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <ScanText className="w-3 h-3" />
+                  )}
+                  <span>{isScreenHintsActive ? 'Tắt dịch trang' : 'Dịch cả trang'}</span>
+                </button>
               </div>
-            )}
 
-            {isLoading ? (
-              <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-300">
-                <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-                <span>Đang dịch nhanh sang {targetLang === 'vi' ? 'Tiếng Việt' : 'English'}...</span>
-              </div>
-            ) : translatedText ? (
-              <div className="text-[13px] text-slate-100 whitespace-pre-line leading-relaxed font-normal">
-                {translatedText}
-              </div>
-            ) : (
-              <div className="py-3 text-xs text-slate-400 leading-relaxed space-y-1.5">
-                <p className="font-semibold text-slate-200">
-                  3 cách xem bản Tiếng Anh cực nhanh:
-                </p>
-                <p>• Bấm <strong>Dịch cả trang</strong> ở trên (hoặc nút <strong>Dịch màn hình (VI)</strong> góc phải) để tự động hiện chú thích Tiếng Việt dưới toàn bộ nội dung đang xem.</p>
-                <p>• Bấm nút <strong>Dịch VI</strong> ngay trên từng mục giáo án để xem riêng mục đó.</p>
-                <p>• Hoặc bôi đen bất kỳ dòng nào / nhập trực tiếp vào ô bên dưới.</p>
-              </div>
-            )}
+              {/* Language Selector Bar */}
+              <div className="px-4 py-2.5 flex items-center gap-2 border-b border-white/8 bg-white/[0.02]">
+                <select
+                  value={sourceLang}
+                  onChange={(e) => {
+                    const next = e.target.value as 'auto' | 'en' | 'vi';
+                    setSourceLang(next);
+                    if (sourceText.trim()) {
+                      runTranslate(sourceText, { label: contextLabel, from: next, to: targetLang });
+                    }
+                  }}
+                  aria-label="Ngôn ngữ nguồn"
+                  className="flex-1 h-9 px-3 rounded-xl bg-white/10 border border-white/10 text-xs font-semibold text-slate-100 focus:outline-none focus:border-indigo-400 cursor-pointer"
+                >
+                  <option value="auto" className="bg-slate-900 text-white">
+                    Auto Detect (Tự nhận diện)
+                  </option>
+                  <option value="en" className="bg-slate-900 text-white">
+                    English
+                  </option>
+                  <option value="vi" className="bg-slate-900 text-white">
+                    Tiếng Việt
+                  </option>
+                </select>
 
-            {errorMsg && (
-              <p className="text-[11px] text-amber-300/90">{errorMsg}</p>
-            )}
-          </div>
-
-          {/* Action Toolbar + Quick Input */}
-          <div className="px-4 pt-2 pb-3.5 border-t border-white/10 space-y-2.5 bg-white/[0.02]">
-            <div className="flex items-center justify-between gap-2 text-slate-400">
-              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={handleSwapLanguages}
-                  title="Đổi chiều dịch"
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition"
+                  title="Đổi chiều dịch EN ⇄ VI"
+                  className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCopyTranslation}
-                  disabled={!translatedText}
-                  title="Sao chép bản dịch"
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition disabled:opacity-40"
-                >
-                  {copied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+
+                <select
+                  value={targetLang}
+                  onChange={(e) => {
+                    const next = e.target.value as 'vi' | 'en';
+                    setTargetLang(next);
                     if (sourceText.trim()) {
-                      clientCache.delete(`${sourceLang}|${targetLang}|${sourceText.trim().slice(0, 2400)}`);
-                      runTranslate(sourceText, { label: contextLabel, from: sourceLang, to: targetLang });
+                      runTranslate(sourceText, { label: contextLabel, from: sourceLang, to: next });
                     }
                   }}
-                  disabled={!sourceText || isLoading}
-                  title="Dịch lại"
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition disabled:opacity-40"
+                  aria-label="Ngôn ngữ đích"
+                  className="flex-1 h-9 px-3 rounded-xl bg-white/10 border border-white/10 text-xs font-semibold text-slate-100 focus:outline-none focus:border-indigo-400 cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                </button>
+                  <option value="vi" className="bg-slate-900 text-white">
+                    Tiếng Việt
+                  </option>
+                  <option value="en" className="bg-slate-900 text-white">
+                    English
+                  </option>
+                </select>
               </div>
-              <span className="text-[10.5px] text-slate-400">
-                {copied ? 'Đã sao chép!' : 'Miễn phí · Không tốn hạn mức AI'}
-              </span>
-            </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!quickInput.trim()) return;
-                runTranslate(quickInput, { label: 'Dịch nhanh trực tiếp' });
-                setQuickInput('');
-              }}
-              className="flex items-center gap-2 rounded-full bg-white/10 border border-white/12 pl-3.5 pr-1.5 py-1 focus-within:border-indigo-400/70"
-            >
-              <input
-                type="text"
-                value={quickInput}
-                onChange={(e) => setQuickInput(e.target.value)}
-                placeholder="Nhập hoặc dán đoạn tiếng Anh để dịch nhanh..."
-                className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none min-w-0"
-              />
-              <button
-                type="submit"
-                disabled={!quickInput.trim() || isLoading}
-                aria-label="Dịch ngay"
-                className="w-7 h-7 rounded-full bg-white/15 hover:bg-indigo-500 text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </div>
+              {/* Translation Output Area */}
+              <div className="px-4 py-3.5 overflow-y-auto flex-1 space-y-2.5 min-h-[120px]">
+                {contextLabel && (
+                  <div className="text-[11px] font-bold text-sky-300/90 flex items-center justify-between gap-2">
+                    <span className="truncate">{contextLabel}</span>
+                    {sourceText && (
+                      <button
+                        type="button"
+                        onClick={() => setShowOriginal((v) => !v)}
+                        className="text-[10.5px] font-semibold text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>{showOriginal ? 'Ẩn bản gốc' : 'Xem bản gốc'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {showOriginal && sourceText && (
+                  <div className="rounded-xl bg-white/5 border border-white/10 p-2.5 text-[11.5px] text-slate-300 whitespace-pre-line leading-relaxed">
+                    {sourceText}
+                  </div>
+                )}
+
+                {isLoading ? (
+                  <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-300">
+                    <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+                    <span>Đang dịch nhanh sang {targetLang === 'vi' ? 'Tiếng Việt' : 'English'}...</span>
+                  </div>
+                ) : translatedText ? (
+                  <>
+                    <div className="text-[13px] text-slate-100 whitespace-pre-line leading-relaxed font-normal">
+                      {translatedText}
+                    </div>
+                    {detectedTermsInPassage.length > 0 && !findExactAcademicTerm(sourceText) && (
+                      <div className="mt-3 rounded-xl bg-amber-500/12 border border-amber-400/25 p-2.5 space-y-2">
+                        <div className="text-[11px] font-extrabold text-amber-300 flex items-center gap-1.5">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                          <span>Giải nghĩa {detectedTermsInPassage.length} từ học thuật trong đoạn này:</span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {detectedTermsInPassage.map((term) => (
+                            <div key={term.id} className="text-[11.5px] leading-snug">
+                              <span className="font-bold text-amber-200">{term.term}:</span>{' '}
+                              <span className="text-white font-semibold">{term.viShort}.</span>{' '}
+                              <span className="text-slate-300">{term.viExplain}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="py-3 text-xs text-slate-400 leading-relaxed space-y-1.5">
+                    <p className="font-semibold text-slate-200">
+                      Cách hiểu nhanh giáo án Tiếng Anh & từ học thuật:
+                    </p>
+                    <p>• Bấm tab <strong>Từ học thuật</strong> ở trên (hoặc nút <strong>Từ học thuật</strong> góc phải) để quét và giải thích ngay các thuật ngữ GDTC lạ trên màn hình bằng tiếng Việt dễ hiểu.</p>
+                    <p>• Bấm <strong>Dịch cả trang</strong> để hiện bản dịch Tiếng Việt kèm chú thích thuật ngữ ngay dưới từng mục.</p>
+                    <p>• Hoặc bôi đen bất kỳ từ khó nào (VD: <em>Locomotor, RPE, FITT, TGfU, Invasion</em>) để xem giải thích + ví dụ sân tập ngay lập tức.</p>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <p className="text-[11px] text-amber-300/90">{errorMsg}</p>
+                )}
+              </div>
+
+              {/* Action Toolbar + Quick Input */}
+              <div className="px-4 pt-2 pb-3.5 border-t border-white/10 space-y-2.5 bg-white/[0.02]">
+                <div className="flex items-center justify-between gap-2 text-slate-400">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleSwapLanguages}
+                      title="Đổi chiều dịch"
+                      className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyTranslation}
+                      disabled={!translatedText}
+                      title="Sao chép bản dịch"
+                      className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition disabled:opacity-40"
+                    >
+                      {copied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (sourceText.trim()) {
+                          clientCache.delete(`${sourceLang}|${targetLang}|${sourceText.trim().slice(0, 2400)}`);
+                          runTranslate(sourceText, { label: contextLabel, from: sourceLang, to: targetLang });
+                        }
+                      }}
+                      disabled={!sourceText || isLoading}
+                      title="Dịch lại"
+                      className="w-8 h-8 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center cursor-pointer transition disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                  <span className="text-[10.5px] text-slate-400">
+                    {copied ? 'Đã sao chép!' : 'Miễn phí · Có sẵn Từ điển GDTC Quốc tế'}
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!quickInput.trim()) return;
+                    runTranslate(quickInput, { label: 'Dịch nhanh trực tiếp' });
+                    setQuickInput('');
+                  }}
+                  className="flex items-center gap-2 rounded-full bg-white/10 border border-white/12 pl-3.5 pr-1.5 py-1 focus-within:border-indigo-400/70"
+                >
+                  <input
+                    type="text"
+                    value={quickInput}
+                    onChange={(e) => setQuickInput(e.target.value)}
+                    placeholder="Nhập từ học thuật hoặc đoạn tiếng Anh để dịch & giải thích..."
+                    className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none min-w-0"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!quickInput.trim() || isLoading}
+                    aria-label="Dịch ngay"
+                    className="w-7 h-7 rounded-full bg-white/15 hover:bg-indigo-500 text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
