@@ -5,7 +5,7 @@ import App from './App.tsx';
 import { AuthProvider } from './contexts/AuthContext';
 import { SeasonThemeProvider } from './contexts/SeasonThemeContext';
 import { AppConfigProvider } from './contexts/AppConfigContext';
-import { LanguageProvider } from './contexts/LanguageContext';
+import { LanguageProvider, detectInitialLanguage } from './contexts/LanguageContext';
 import {
   initEarlyPwaListeners,
   notifyPwaNeedRefresh,
@@ -52,10 +52,7 @@ class RootErrorBoundary extends React.Component<
     if (this.state.hasError) {
       let isEnFallback = true;
       try {
-        const params = new URLSearchParams(window.location.search);
-        const urlLang = (params.get('lang') || '').toLowerCase();
-        const savedLang = window.localStorage.getItem('pe_smartplan_lang_v1');
-        isEnFallback = !(urlLang === 'vi' || (!urlLang && savedLang === 'vi'));
+        isEnFallback = detectInitialLanguage() === 'en';
       } catch {
         // ignore storage errors
       }

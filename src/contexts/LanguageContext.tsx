@@ -2,7 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 export type AppLanguage = 'vi' | 'en';
 
-const LANG_STORAGE_KEY = 'pe_smartplan_lang_v1';
+const LEGACY_LANG_STORAGE_KEY = 'pe_smartplan_lang_v1';
+const MANUAL_LANG_STORAGE_KEY = 'pe_smartplan_lang_manual_v2';
 
 interface LanguageContextValue {
   lang: AppLanguage;
@@ -21,24 +22,47 @@ const LanguageContext = createContext<LanguageContextValue>({
   bi: (vi) => vi,
 });
 
-function detectInitialLanguage(): AppLanguage {
+export function detectDomainDefaultLanguage(): AppLanguage | null {
+  if (typeof window === 'undefined') return null;
+  const host = String(window.location.hostname || '').trim().toLowerCase();
+  if (host === 'pe-smart-planner.vercel.app' || host.includes('pe-smart-planner')) {
+    return 'en';
+  }
+  if (host === 'giaoan2018.vercel.app' || host.includes('giaoan2018')) {
+    return 'vi';
+  }
+  return null;
+}
+
+export function detectInitialLanguage(): AppLanguage {
   if (typeof window === 'undefined') return 'en';
+  const domainDefault = detectDomainDefaultLanguage();
   try {
     const params = new URLSearchParams(window.location.search);
     const urlLang = String(params.get('lang') || '').trim().toLowerCase();
     if (urlLang === 'en' || urlLang === 'vi') {
-      localStorage.setItem(LANG_STORAGE_KEY, urlLang);
+      localStorage.setItem(MANUAL_LANG_STORAGE_KEY, urlLang);
+      localStorage.setItem(LEGACY_LANG_STORAGE_KEY, urlLang);
       return urlLang;
     }
-    const stored = localStorage.getItem(LANG_STORAGE_KEY);
-    if (stored === 'en' || stored === 'vi') {
-      return stored;
+
+    const manualStored = localStorage.getItem(MANUAL_LANG_STORAGE_KEY);
+    if (manualStored === 'en' || manualStored === 'vi') {
+      return manualStored;
+    }
+
+    if (domainDefault) {
+      return domainDefault;
+    }
+
+    const legacyStored = localStorage.getItem(LEGACY_LANG_STORAGE_KEY);
+    if (legacyStored === 'en' || legacyStored === 'vi') {
+      return legacyStored;
     }
   } catch {
     // ignore storage/URL parsing errors
   }
-  // Default to Vietnamese ('vi') for all visitors; users can switch to English in 1 click or via ?lang=en
-  return 'vi';
+  return domainDefault || 'vi';
 }
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -46,7 +70,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     try {
-      localStorage.setItem(LANG_STORAGE_KEY, lang);
+      localStorage.setItem(LEGACY_LANG_STORAGE_KEY, lang);
     } catch {
       // ignore storage quota errors
     }
@@ -61,11 +85,26 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [lang]);
 
   const setLang = useCallback((next: AppLanguage) => {
+    try {
+      localStorage.setItem(MANUAL_LANG_STORAGE_KEY, next);
+      localStorage.setItem(LEGACY_LANG_STORAGE_KEY, next);
+    } catch {
+      // ignore storage quota errors
+    }
     setLangState(next);
   }, []);
 
   const toggleLang = useCallback(() => {
-    setLangState((prev) => (prev === 'vi' ? 'en' : 'vi'));
+    setLangState((prev) => {
+      const next: AppLanguage = prev === 'vi' ? 'en' : 'vi';
+      try {
+        localStorage.setItem(MANUAL_LANG_STORAGE_KEY, next);
+        localStorage.setItem(LEGACY_LANG_STORAGE_KEY, next);
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
   }, []);
 
   const bi = useCallback(
