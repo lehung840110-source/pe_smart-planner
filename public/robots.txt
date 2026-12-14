@@ -1,3 +1,30 @@
+# Allow all major search engines & AI search crawlers
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+
+User-agent: facebookexternalhit
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
 # Block offline website copier & site-cloning bots
 User-agent: HTTrack
 Disallow: /
@@ -26,10 +53,10 @@ Disallow: /
 User-agent: Wget
 Disallow: /
 
-# Allow legitimate search engines (Google, Bing, etc.)
+# Default rule for all other legitimate crawlers
 User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: /sitemap.xml
-
+Sitemap: https://pe-smart-planner.vercel.app/sitemap.xml
+Sitemap: https://giaoan2018.vercel.app/sitemap-vi.xml

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:xhtml="http://www.w3.org/1999/xhtml"
+>
+  <url>
+    <loc>https://giaoan2018.vercel.app/</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pe-smart-planner.vercel.app/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=intro</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=intro" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=intro" />
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=generator</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=generator" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=generator" />
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=export</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=export" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=export" />
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=scan</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=extract</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=library</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+</urlset>

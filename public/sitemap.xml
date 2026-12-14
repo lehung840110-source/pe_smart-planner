@@ -1,29 +1,56 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>/?tab=intro</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>/?tab=generator</loc><changefreq>weekly</changefreq><priority>0.95</priority></url>
-  <url><loc>/?tab=export</loc><changefreq>weekly</changefreq><priority>0.95</priority></url>
-  <url><loc>/?tab=scan</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=extract</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=library</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
-  <url><loc>/?tab=export&amp;khoi=1&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=1&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=1&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=2&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=2&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=2&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=3&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=3&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=3&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=4&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=4&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=4&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=5&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=5&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=export&amp;khoi=5&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>/?tab=scan&amp;khoi=1</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
-  <url><loc>/?tab=scan&amp;khoi=2</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
-  <url><loc>/?tab=scan&amp;khoi=3</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
-  <url><loc>/?tab=scan&amp;khoi=4</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
-  <url><loc>/?tab=scan&amp;khoi=5</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:xhtml="http://www.w3.org/1999/xhtml"
+>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pe-smart-planner.vercel.app/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=intro</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=intro" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=intro" />
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=generator</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=generator" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=generator" />
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=export</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=export" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=export" />
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=scan</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=scan" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=scan" />
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=extract</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=extract" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=extract" />
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://pe-smart-planner.vercel.app/?tab=library</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=library" />
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=library" />
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
 </urlset>

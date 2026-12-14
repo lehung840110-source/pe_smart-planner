@@ -10,7 +10,11 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self' https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+          "value": "frame-ancestors 'self' https://pe-smart-planner.vercel.app https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "index, follow"
         },
         {
           "key": "X-Content-Type-Options",
@@ -23,6 +27,15 @@
         {
           "key": "Permissions-Policy",
           "value": "camera=(self), microphone=(self), geolocation=()"
+        }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     },
@@ -91,7 +104,7 @@
       "destination": "/api/admin/marketing?route=:path*"
     },
     {
-      "source": "/((?!api/|sgk-library/|assets/|audio/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*|favicon\\.ico|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api/|sgk-library/|assets/|audio/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*|favicon\\.ico|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|robots\\.txt|sitemap\\.xml|sitemap-vi\\.xml|llms\\.txt).*)",
       "destination": "/index.html"
     }
   ]

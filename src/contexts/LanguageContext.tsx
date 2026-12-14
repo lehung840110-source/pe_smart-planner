@@ -75,12 +75,34 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // ignore storage quota errors
     }
     if (typeof document !== 'undefined') {
+      const nextTitle =
+        lang === 'en'
+          ? 'PE SmartPlan 2.0 — K–12 Physical Education Lesson Planner'
+          : 'PE SmartPlan 2.0 – Giáo Án GDTC Tiểu Học Kết Nối Tri Thức';
+      const nextDescription =
+        lang === 'en'
+          ? 'Plan K–12 Physical Education lessons in minutes with PE SmartPlan 2.0. Supports Singapore MOE, Philippines MAPEH, Malaysia PJPK, Indonesia PJOK, IB & Vietnam GDPT 2018 with A4 Word export and court diagrams.'
+          : 'Ứng dụng soạn kế hoạch bài dạy và tải trọn bộ giáo án Giáo dục Thể chất GDPT 2018 (Tiểu học Kết nối tri thức lớp 1–5, THCS, THPT), vẽ sơ đồ đội hình và xuất Word A4 chuẩn đẹp.';
+
       document.documentElement.lang = lang;
       document.documentElement.dataset.lang = lang;
-      document.title =
-        lang === 'en'
-          ? 'PE SmartPlan 2.0 — International Physical Education Lesson Planner & Visual Studio'
-          : 'PE SmartPlan 2.0 – Giáo Án GDTC Tiểu Học Kết Nối Tri Thức';
+      document.title = nextTitle;
+
+      const setMeta = (selector: string, attr: string, value: string) => {
+        const el = document.querySelector(selector);
+        if (el) el.setAttribute(attr, value);
+      };
+      setMeta('meta[name="description"]', 'content', nextDescription);
+      setMeta('meta[property="og:title"]', 'content', nextTitle);
+      setMeta('meta[property="og:description"]', 'content', nextDescription);
+      setMeta('meta[name="twitter:title"]', 'content', nextTitle);
+      setMeta('meta[name="twitter:description"]', 'content', nextDescription);
+
+      if (typeof window !== 'undefined') {
+        const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+        setMeta('link[rel="canonical"]', 'href', canonicalUrl);
+        setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+      }
     }
   }, [lang]);
 

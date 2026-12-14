@@ -1,0 +1,23 @@
+# PE SmartPlan 2.0 — International & Vietnam K–12 Physical Education Lesson Planner
+
+> Free-to-try web application built by Physical Education educators for Primary, Middle, and High School PE teachers across Southeast Asia, Vietnam, and International schools.
+
+## Official URLs
+- International / English Edition: https://pe-smart-planner.vercel.app/
+- Vietnam / Vietnamese Edition (GDPT 2018): https://giaoan2018.vercel.app/
+
+## Supported Curricula
+- Singapore: MOE Physical Education Syllabus (Primary, Secondary, Pre-University)
+- Philippines: DepEd MATATAG MAPEH / Daily Lesson Logs (DLL)
+- Malaysia: KPM Pendidikan Jasmani & Pendidikan Kesihatan (PJPK / RPH)
+- Indonesia: Kurikulum Merdeka PJOK (Modul Ajar)
+- Thailand, Brunei, Cambodia, Laos & International Schools (IB PYP/MYP, SHAPE America)
+- Vietnam: GDPT 2018 Physical Education (Primary Grades 1–5 Kết nối tri thức CV 2345, Middle School THCS & High School THPT CV 5512)
+
+## Key Capabilities
+- Instant curriculum-aligned PE lesson planning (Warm-up, Main Skill Practice, Active Games, Cool-down & Safety Cues)
+- Print-ready A4 Microsoft Word (.DOC / .DOCX) export without broken tables
+- Built-in PE Court Formation Diagram Studio
+- AI PE Visual & Demo Video Studio for movement illustrations and skill cues
+- Rainy-Day Virtual PE Coach for safe indoor classroom sessions
+- Offline-ready Progressive Web App (PWA) for outdoor fields and school gyms
