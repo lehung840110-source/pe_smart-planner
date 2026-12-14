@@ -6854,7 +6854,7 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
     '   - If goal is storytelling / empathy / positive energy / quick question: keep it 100% about real PE life & teaching energy — do NOT pitch the app, and NEVER pick layoutStyle="app_showcase".',
     '   - Only mention PE SmartPlan / try-now CTA when the goal is app showcase, AI solution, or free trial.',
     '5. End with 1 short engagement question or experience invitation. Do NOT place raw URLs inside the main Fanpage body (put the link in firstCommentCta).',
-    '6. Use ONLY 3 to 5 crisp hashtags mixing international & Vietnamese PE tags (e.g. #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
+    '6. Use 6 to 8 targeted hashtags to reach Primary, Middle School, and High School PE teachers across Southeast Asia (mix matching school-level + ASEAN tags such as #PrimaryPE #MiddleSchoolPE #HighSchoolPE #SEAPETeachers #PETeacher #PhysicalEducation #MAPEHTeacher #GuruPJOK #CikguPJK #SingaporePE #GDTC #PESmartPlan).',
     '7. firstCommentCta: Ultra-short bilingual 2-line comment (1 short English line + 1 short Vietnamese line) with the direct link when relevant.',
     '8. groupVariants: 4 distinct ultra-short bilingual or experience-first variations (45–80 words each, no raw URLs).',
   ].join('\n');
@@ -6891,7 +6891,7 @@ app.post('/api/admin/marketing/generate', async (req: Request, res: Response) =>
             hashtags: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: '3 to 5 crisp hashtags starting with # (e.g. #PESmartPlan #PETeacher #PhysicalEducation #GDTC).',
+              description: '6 to 8 Southeast Asia PE teacher hashtags starting with # matching the school level (#PrimaryPE, #MiddleSchoolPE, #HighSchoolPE, #SEAPETeachers, #PETeacher, #MAPEHTeacher, #GuruPJOK, #CikguPJK, #GDTC).',
             },
             fanpageContent: {
               type: Type.STRING,

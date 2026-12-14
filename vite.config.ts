@@ -4,16 +4,13 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({ command }) => {
-  const isBuild = command === 'build';
+export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
-      ...(isBuild
-        ? [
-            VitePWA({
-              registerType: 'autoUpdate',
+      VitePWA({
+        registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -190,13 +187,11 @@ export default defineConfig(({ command }) => {
             },
           ],
         },
-              devOptions: {
-                enabled: false,
-                type: 'module',
-              },
-            }),
-          ]
-        : []),
+        devOptions: {
+          enabled: false,
+          type: 'module',
+        },
+      }),
     ],
     css: {
       devSourcemap: false,

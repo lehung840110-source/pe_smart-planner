@@ -151,6 +151,54 @@ export const GROUP_REPLY_SCENARIOS: GroupReplyScenario[] = [
     zaloShort:
       'Khâm phục tâm huyết của thầy/cô quá ạ ❤️ Cộng đồng PE SmartPlan ({{FANPAGE_LINK}}) đang có chương trình lan tỏa hình ảnh sân tập vượt khó & tặng thiết bị tập luyện, mời thầy/cô kết nối cùng mọi người nhé!',
   },
+  {
+    id: 'rep_intl_polite_cold_comment_class',
+    categoryLabel: '🌍 Quốc tế: Bình luận lịch sự trên bài chia sẻ tiết dạy / sân tập',
+    triggerExample: 'Great PE session with my Grade 5 / secondary students today! Fun relay and teamwork drills on the field.',
+    keywords: ['pe class', 'physed', 'students', 'drill', 'warm up', 'primary pe', 'high school pe', 'mapeh', 'pjok', 'lesson'],
+    pureHelpful:
+      'Hello from a fellow PE teacher in Vietnam! 👋 Apologies for jumping into your post — I just wanted to say your students look super engaged and well-organized out there. How long do you usually spend on the warm-up transition before starting the main drill?',
+    valueWithLink:
+      'Hi there! Apologies for dropping in out of the blue — I’m a fellow PE teacher from Vietnam and really admire the energy in your class! 🙌 On a side note, I recently built a free visual PE lesson-plan & formation-diagram web tool for K–12 teachers across Southeast Asia (works for Primary, Middle & High School). If it’s ever helpful for your weekly prep, you’re warmly welcome to try it free here: {{APP_LINK}} — and please feel free to ignore or remove this if links aren’t appropriate here. Wishing you and your students a wonderful week! 🙏',
+    zaloShort:
+      'Hi fellow PE teacher! 👋 Apologies for jumping in — love your PE session! I built a small free PE lesson-plan & formation-diagram tool for ASEAN teachers ({{APP_LINK}}). No pressure at all, just sharing teacher-to-teacher. Have a great week ahead! 🙏',
+  },
+  {
+    id: 'rep_intl_polite_lesson_plan_help',
+    categoryLabel: '🌍 Quốc tế: Khi GV nước ngoài hỏi xin giáo án / sơ đồ đội hình',
+    triggerExample: 'Does anyone have a clean template for PE lesson plans or simple movement diagrams for primary/secondary?',
+    keywords: ['template', 'lesson plan', 'diagram', 'formation', 'resources', 'prep', 'worksheet', 'curriculum'],
+    pureHelpful:
+      'Hi! Fellow PE teacher here 👋 One layout trick that saves me hours every week is splitting every lesson into 3 visual blocks: 5-min Activation (with simple cone arrows), 20-min Skill Progression (3 key cues max), and 10-min Small-Sided Game. Happy to share how I structure mine for Primary or Secondary if you’d like!',
+    valueWithLink:
+      'Hello! Apologies for chiming in unexpectedly — as a fellow PE teacher, I used to spend every Sunday night formatting tables and drawing drill arrows too. I put together a free browser tool (PE SmartPlan) that lets you build K–12 PE lesson plans, drag-and-drop formation diagrams, and export clean Word/PDF sheets in minutes: {{APP_LINK}}. Totally free to try and happy to remove this comment if links aren’t allowed. Hope it saves you some weekend prep time! 😊',
+    zaloShort:
+      'Hi! Fellow PE teacher sharing a quick free helper: I made {{APP_LINK}} to generate clean K–12 PE lesson plans & drag-and-drop drill diagrams (exports cleanly to Word). Hope it helps lighten your prep! 🙏',
+  },
+  {
+    id: 'rep_intl_polite_rainy_indoor',
+    categoryLabel: '🌍 Quốc tế: Đồng cảm khi GV quốc tế hỏi dạy ngày mưa / lớp hẹp',
+    triggerExample: 'Rainy week again and no indoor gym! Any quick classroom PE ideas for elementary or middle school?',
+    keywords: ['rainy', 'indoor', 'no gym', 'classroom pe', 'small space', 'rain', 'weather'],
+    pureHelpful:
+      'Sending empathy from Vietnam — rainy season without a gym is every PE teacher’s real test! 🌧️ Two zero-equipment favorites that work safely between desks are "Mirror Reaction" (students mirror slow-to-fast upper-body cues) and "Silent Sports Charades" by team rows. Wishing you dry courts soon!',
+    valueWithLink:
+      'Hi fellow PE teacher! Sorry for jumping in — rainy days without an indoor gym are so tough! We often run 15-minute desk-safe mobility + visual skill breakdowns on the classroom screen so students still learn proper form. If you ever need quick visual movement diagrams or animated drill cues for rainy days, I made a free tool for PE teachers here: {{APP_LINK}} (feel free to skip if not needed). Wishing you sunny weather soon! ☀️',
+    zaloShort:
+      'Rainy days with no gym are tough! Sending fellow PE teacher support 🌧️ If visual drill diagrams on the classroom TV ever help, here’s a free tool I built for PE teachers: {{APP_LINK}} — hope the sun comes back soon!',
+  },
+  {
+    id: 'rep_intl_polite_feedback_ask',
+    categoryLabel: '🌍 Quốc tế: Mở lời cực lịch sự xin góp ý đồng nghiệp (không gây phản cảm)',
+    triggerExample: 'Looking for new EdTech or AI tools that actually help Physical Education teachers.',
+    keywords: ['ai', 'edtech', 'tool', 'app', 'software', 'feedback', 'southeast asia', 'asean'],
+    pureHelpful:
+      'Great topic! Most EdTech tools are designed for desk subjects and forget that PE teachers work outdoors on courts and fields. The best ones for us are simple visual tools that save Sunday paperwork so we can focus on students.',
+    valueWithLink:
+      'Hello! Please excuse the sudden comment — I’m a PE teacher from Vietnam who built a small passion project specifically for K–12 PE teachers (lesson plans, formation diagram studio & animated drills) because most AI tools ignore Physical Education. I’m hoping to make it genuinely useful for colleagues across Southeast Asia & internationally, so if you ever have 2 minutes to peek and share honest feedback, I’d be truly grateful: {{APP_LINK}}. Thank you kindly! 🙏',
+    zaloShort:
+      'Hi! Excuse the sudden message — I’m a PE teacher in Vietnam building a free K–12 PE lesson & diagram tool ({{APP_LINK}}) and would genuinely love honest feedback from international PE colleagues whenever you have a spare minute. Thank you! 🙏',
+  },
 ];
 
 export const GROUP_VALUE_POST_TEMPLATES: GroupValuePostTemplate[] = [
@@ -288,6 +336,319 @@ Gửi tặng thầy cô link tra cứu nhanh PPCT 35 tuần, kho ảnh động t
 Thầy cô cần hỗ trợ khối nào cứ nhắn lên nhóm để anh em chia sẻ thêm nhé! 🏃‍♂️💙`,
     hashtags: ['#ChaoTuanMoi', '#GiaoVienGDTC', '#PESmartPlan'],
   },
+  {
+    id: 'val_post_7_intl_polite_intro',
+    badge: '🌍 Quốc tế & ĐNÁ · Lịch sự, tôn trọng cộng đồng',
+    title: '[EN · Lịch sự] Fellow PE Teacher Sharing a Free Lesson Plan & Drill Diagram Tool (ASEAN K–12)',
+    benefitSummary: 'Bài đăng tiếng Anh lịch sự, khiêm tốn cho nhóm GV Thể dục quốc tế / Đông Nam Á (không phản cảm)',
+    recommendedChannel: 'facebook',
+    facebookContent: `Hello fellow PE teachers across Southeast Asia & around the world! 👋
+
+Apologies in advance if this is a bit sudden — I’m a Physical Education teacher from Vietnam. Like many of us teaching Primary, Middle, and High School PE, I love being out on the court with students, but I used to spend every Sunday evening wrestling with Word tables and hand-drawing formation arrows.
+
+Over the past year, I built a simple, visual web tool called PE SmartPlan specifically for PE teachers to:
+• Draft structured K–12 PE lesson plans in minutes (clean Word/PDF export)
+• Drag-and-drop court/field formation diagrams & animated movement demos
+• Save prep time for rainy-day indoor lessons and weekly units
+
+It’s free to try — I’d be genuinely honored to hear honest feedback from colleagues in Singapore, the Philippines, Malaysia, Indonesia, Thailand, and beyond so we can make it even better for real PE teachers.
+
+(I’ll leave the link gently in the first comment to keep the feed clean — moderators, please feel free to remove if not allowed. Wishing everyone a joyful, energetic week on the field! 🙏🏃‍♂️)`,
+    facebookFirstComment: `🙏 Thank you for letting me share! You can try PE SmartPlan free here (supports English & Vietnamese, works on desktop & mobile): {{APP_LINK}}\n💬 Which grade levels do you teach (Primary, Middle, or High School)? I’d love to learn what prep task takes up most of your time!`,
+    zaloContent: `Hello fellow PE teachers! 👋 Apologies for dropping in — I’m a PE teacher from Vietnam sharing a free K–12 PE lesson-plan & formation-diagram tool I built to save Sunday prep time: {{APP_LINK}}. Would truly appreciate any honest feedback from fellow teachers! 🙏`,
+    hashtags: [
+      '#PETeacher',
+      '#PhysicalEducation',
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#MAPEHTeacher',
+      '#GuruPJOK',
+      '#CikguPJK',
+    ],
+  },
+  {
+    id: 'val_post_8_intl_rainy_warmup_gift',
+    badge: '🌍 Quốc tế · Trao giá trị trước (3 mẹo sân tập)',
+    title: '[EN · Trao giá trị] 3 Zero-Equipment PE Warm-Ups (Primary–High School) + Free Diagram Helper',
+    benefitSummary: 'Tặng 3 hoạt động khởi động dùng được ngay cho GV quốc tế rồi mới chia sẻ nhẹ link ở bình luận #1',
+    recommendedChannel: 'facebook',
+    facebookContent: `Greetings fellow PE & Sports teachers! 🏃‍♀️☀️
+
+Hope your week on the court is going smoothly! Sharing 3 quick zero-equipment warm-ups that work well across Primary, Middle, and High School classes (even in tight spaces or rainy days):
+
+1️⃣ Traffic Light Balance (Primary): Green = light jog, Yellow = quick skips, Red = freeze on 1 foot for 3 seconds.
+2️⃣ Mirror Footwork (Middle School): Pairs face each other 2m apart — Partner A leads lateral shuffles for 20s, Partner B mirrors without crossing feet.
+3️⃣ Whistle Grouping + Core Hold (High School): Light jog around the perimeter; blow the whistle and call a number (e.g., "4!") — groups form instantly and hold a 10-second plank together.
+
+What’s your go-to 3-minute warm-up when you have zero cones or balls ready? Drop yours below so we can all learn from each other! 👇
+
+(P.S. If anyone ever needs a quick free tool to sketch formation diagrams or clean PE lesson tables, I’ll drop a fellow-teacher link quietly in the first comment.)`,
+    facebookFirstComment: `🎯 Free visual PE formation diagram & K–12 lesson planner (built by a PE teacher): {{APP_LINK}}\nFeel free to try it anytime — wishing all teachers a healthy, voice-saving week! 🙏`,
+    zaloContent: `3 quick zero-equipment PE warm-ups for Primary–High School:\n1) Traffic Light Balance\n2) Mirror Footwork\n3) Whistle Grouping + 10s Plank\nFree PE diagram & lesson planner helper for fellow teachers: {{APP_LINK}} 🏃‍♂️`,
+    hashtags: [
+      '#PhysEd',
+      '#PETeacher',
+      '#PrimaryPE',
+      '#SecondaryPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#PendidikanJasmani',
+    ],
+  },
+  {
+    id: 'val_post_9_intl_question_poll',
+    badge: '🌍 Quốc tế · Hỏi thăm nhẹ nhàng kéo bình luận',
+    title: '[EN · Khảo sát nhẹ] Fellow PE Teachers in Southeast Asia: What Takes Most of Your Prep Time?',
+    benefitSummary: 'Mở cuộc trò chuyện cực tự nhiên với GV quốc tế (100% lịch sự, không bán hàng, dễ kết bạn đồng nghiệp)',
+    recommendedChannel: 'facebook',
+    facebookContent: `Quick friendly question for fellow Primary, Middle, and High School PE teachers across Southeast Asia! 🌏🤝
+
+Between outdoor classes, sports days, and school duties, which paperwork task takes up the most of your weekend right now?
+
+A) Writing & formatting weekly PE lesson plans
+B) Drawing clear drill / formation diagrams for students
+C) Planning backup indoor lessons for sudden heavy rain
+D) Tracking student fitness assessments
+
+I’m a PE teacher in Vietnam working on free digital resources to make PE teachers’ weekends a little lighter, so I’d genuinely love to hear what’s toughest at your school. Thank you so much for sharing! 🙏`,
+    facebookFirstComment: `Thank you to everyone who replies! 🙏 If you’d like to see the free K–12 PE lesson & diagram workspace I’m building based on teachers’ feedback, here it is: {{APP_LINK}} (always happy to adapt it to your local curriculum!).`,
+    zaloContent: `Friendly question for fellow PE teachers: Which takes up more of your weekend — formatting PE lesson plans, drawing drill diagrams, or planning rainy-day indoor classes? Would love to hear your thoughts! 🙏`,
+    hashtags: [
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PETeacher',
+      '#PhysicalEducation',
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#ThaiPETeacher',
+      '#GuruPJOK',
+    ],
+  },
+  {
+    id: 'val_post_10_intl_admin_paperwork_collab',
+    badge: '🌍 Quốc tế · Hỏi thăm khó khăn hành chính & Mời hợp tác',
+    title: '[EN · Lắng nghe & Hợp tác] What Software Do You Use for PE Admin & Lesson Paperwork?',
+    benefitSummary: 'Hỏi chân thành về khó khăn tìm công cụ soạn thảo hành chính, phần mềm đang dùng, ngỏ ý kết nối hợp tác phát triển & gửi lời chúc ấm áp',
+    recommendedChannel: 'facebook',
+    facebookContent: `Hello fellow PE teachers across Primary, Middle, and High Schools in Southeast Asia! 👋🌏
+
+One thing many PE teachers quietly struggle with is administrative paperwork — weekly lesson plans, curriculum mapping, drill/formation diagrams, fitness tracking, and term reports. Most general education tools are built for classroom subjects, so finding software that truly fits Physical Education can be surprisingly difficult.
+
+I’d genuinely love to learn from colleagues in your school:
+1️⃣ What is the hardest part for you when searching for tools to handle PE lesson planning & administrative paperwork?
+2️⃣ Which software or apps are you currently using (Word, Excel, Google Docs, Canva, or a school platform), and what do you wish they did better?
+
+As a PE teacher from Vietnam who is building a dedicated digital workspace for PE educators, I truly hope to connect and collaborate with fellow teachers across Southeast Asia so we can co-design software that genuinely fits real PE teaching needs.
+
+Wishing you, your colleagues, and your students good health, sunny courts, and peaceful, paperwork-free weekends ahead! 🙏☀️🏃‍♂️`,
+    facebookFirstComment: `🤝 Thank you so much for sharing your experience! If you’d like to connect or take a look at the early PE workspace we’re developing together with teachers, feel free to reply here or check it out anytime: {{APP_LINK}} — every suggestion from your school context is deeply appreciated!`,
+    zaloContent: `Hello fellow PE teachers! 👋 Curious to learn from your school: what difficulties do you face finding tools for PE administrative & lesson paperwork, and which software are you currently using? I’d truly love to connect and collaborate to build a tool that fits PE teachers better. Wishing you good health and peaceful weekends ahead! 🙏`,
+    hashtags: [
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PETeacher',
+      '#PhysicalEducation',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#GuruPJOK',
+      '#CikguPJK',
+      '#ThaiPETeacher',
+    ],
+  },
+  {
+    id: 'val_post_11_bilingual_sea_tools_survey',
+    badge: '🌏 Song ngữ EN–VI · Hỏi phần mềm đang dùng & Kết nối hợp tác',
+    title: '[Song ngữ EN · VI] Hỏi Thăm Công Cụ Soạn Thảo Hành Chính GV Thể Dục & Mong Muốn Hợp Tác Phát Triển',
+    benefitSummary: 'Bài song ngữ Anh – Việt cực lịch sự, dễ tiếp cận cả GV Đông Nam Á lẫn GV trường quốc tế tại Việt Nam',
+    recommendedChannel: 'both',
+    facebookContent: `Hello fellow PE teachers in Southeast Asia! 🌏
+Do you find it difficult to search for software designed specifically for PE administrative paperwork (lesson plans, formation diagrams, fitness records)? What tools are you currently using at your school?
+I would truly love to connect and collaborate with fellow teachers to develop a tool that fits real PE workflows even better. Wishing you great health, joyful classes, and relaxing weekends! 🙏☀️
+
+🇻🇳 Chào quý thầy cô Giáo dục thể chất các cấp Tiểu học, THCS và THPT!
+Thực tế đa số phần mềm hiện nay đều thiết kế cho các môn văn hóa, nên việc tìm một công cụ hỗ trợ soạn thảo hồ sơ hành chính, giáo án, sơ đồ đội hình và theo dõi thể lực riêng cho giáo viên Thể dục vẫn còn rất nhiều khó khăn.
+Thầy cô hiện đang dùng phần mềm nào (Word, Excel, Canva, Google Docs...) và thấy bất tiện nhất ở khâu nào ạ?
+Mình rất mong được lắng nghe, kết nối và hợp tác cùng quý thầy cô để hoàn thiện một phần mềm thật sự gọn nhẹ và phù hợp hơn với đặc thù nghề Thể dục của chúng ta.
+Kính chúc quý thầy cô luôn dồi dào sức khỏe, sân tập luôn rộn ràng tiếng cười và có thật nhiều ngày cuối tuần thảnh thơi bên gia đình! ❤️🏃‍♂️`,
+    facebookFirstComment: `🤝 Rất mong được kết nối và nhận góp ý trực tiếp từ quý thầy cô! / Truly grateful to connect and co-develop with fellow PE teachers: {{APP_LINK}} 🙏`,
+    zaloContent: `Chào quý thầy cô GDTC! 👋 Thầy cô hiện đang dùng phần mềm nào để soạn giáo án và hồ sơ hành chính bộ môn, có gặp khó khăn khi tìm công cụ phù hợp cho môn Thể dục không ạ? Mình rất mong được kết nối và hợp tác cùng thầy cô để hoàn thiện phần mềm sát thực tế hơn. Chúc quý thầy cô luôn khỏe mạnh, giảng dạy vui vẻ và cuối tuần thật thảnh thơi! ❤️`,
+    hashtags: [
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PETeacher',
+      '#GDTC',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#GuruPJOK',
+      '#CikguPJK',
+      '#ThaiPETeacher',
+    ],
+  },
+  {
+    id: 'val_post_12_vn_hanh_chinh_hop_tac',
+    badge: '🇻🇳 Đồng nghiệp VN · Lắng nghe & Hợp tác phát triển phần mềm',
+    title: '[VN · Chân thành] Thầy Cô Đang Dùng Phần Mềm Nào Để Soạn Hồ Sơ Hành Chính GDTC? Mong Được Kết Nối Hợp Tác',
+    benefitSummary: 'Hỏi thăm chân thành nỗi khó tìm công cụ soạn thảo hành chính, khảo sát phần mềm đang dùng, mời đồng hành góp ý phát triển & lời chúc ấm áp',
+    recommendedChannel: 'both',
+    facebookContent: `Chào quý thầy cô Giáo dục thể chất các cấp Tiểu học, THCS và THPT! 👋🏃‍♂️
+
+Bên cạnh giờ đứng sân nắng gió, công việc soạn thảo hành chính của giáo viên Thể dục mình cũng không hề ít: từ kế hoạch bài dạy, lịch báo giảng, sổ theo dõi thể lực, vẽ sơ đồ đội hình cho tới báo cáo hội khỏe, thi đấu... Thế nhưng tìm được một công cụ hỗ trợ đúng đặc thù môn Thể dục lại rất khó vì hầu hết phần mềm đều làm cho các môn học trong lớp.
+
+Mình rất muốn hỏi thăm thực tế từ quý thầy cô:
+1️⃣ Thầy cô có gặp khó khăn khi tìm công cụ hỗ trợ soạn thảo hồ sơ, giáo án hành chính cho môn GDTC không?
+2️⃣ Hiện tại thầy cô đang dùng phần mềm nào (Word, Excel, Canva, AI...) và khâu nào khiến thầy cô tốn thời gian nhất mỗi tuần?
+
+Bản thân mình cũng là người trong nghề nên rất mong muốn được kết nối, lắng nghe và hợp tác cùng quý thầy cô ở các trường để cùng xây dựng một phần mềm hỗ trợ thật sự sát thực tế, dễ dùng và giảm tải tối đa sổ sách cho anh em GDTC.
+
+Cuối bài, xin kính chúc quý thầy cô luôn thật nhiều sức khỏe, giữ giọng khỏe, tràn đầy năng lượng trên sân tập và có những ngày cuối tuần thật bình an, thảnh thơi bên gia đình! ❤️🙏`,
+    facebookFirstComment: `🤝 Cảm ơn quý thầy cô đã chia sẻ góc nhìn thực tế! Thầy cô nào muốn trải nghiệm trước bản thử nghiệm và góp ý cùng phát triển phần mềm phù hợp hơn thì nhắn mình hoặc xem tại đây nhé: {{APP_LINK}} ❤️`,
+    zaloContent: `Chào quý thầy cô GDTC! 👋
+Mình muốn hỏi thăm chút thực tế: hiện tại thầy cô đang dùng phần mềm nào để soạn giáo án và hồ sơ hành chính môn Thể dục, có thấy khó tìm công cụ phù hợp cho đặc thù bộ môn mình không ạ?
+Mình rất mong được kết nối và hợp tác cùng quý thầy cô để phát triển phần mềm ngày càng phù hợp, gọn nhẹ hơn cho anh em trong nghề.
+Kính chúc quý thầy cô luôn dồi dào sức khỏe, công tác tốt và cuối tuần thật thảnh thơi bên gia đình! ❤️🙏`,
+    hashtags: [
+      '#GDTC',
+      '#GiaoVienGDTC',
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PETeacher',
+    ],
+  },
+  {
+    id: 'val_post_13_intl_why_app_and_market_tools_en',
+    badge: '🌍 International · Founder Why & Market Tools Survey',
+    title: '[EN · Authentic] Why We Built This PE App (Real Field Needs) — What Market Apps Do You Use? 🙏',
+    benefitSummary: 'Nói thật lý do tạo ứng dụng từ nhu cầu thực tế của GV nước ngoài (lớp đông, trời mưa, 5 app rời rạc, hồ sơ theo từng nước), hỏi ứng dụng thị trường họ đang dùng để cải tiến tương lai + cảm ơn & lời chúc',
+    recommendedChannel: 'facebook',
+    facebookContent: `Hello fellow Primary, Middle & High School PE teachers across Southeast Asia and around the world! 👋
+
+I’d like to share honestly why we started building a dedicated PE app — not from a tech office guessing features on paper, but from real everyday life on the school court:
+
+1️⃣ Real classes aren’t textbook-perfect: We manage 35–50 mixed-ability students, shared courts, limited equipment, and sudden rain requiring instant safe indoor swaps.
+2️⃣ Real PE paperwork never stops: Country-aligned lesson plans (DLL / RPH / Modul Ajar / MOE / IB / SHAPE), court diagrams, safety cues, and student fitness assessments eat up our weekends.
+3️⃣ Generic office apps weren’t made for PE: Most of us juggle 5 separate tools (Word/Docs, Excel/Sheets, Canva/PowerPoint, YouTube, chat apps) just to prepare one clear lesson.
+
+Because we want to keep building for real needs — never guesswork — may I kindly ask:
+👉 Which apps or software on the market are you currently using for PE planning, diagrams, assessment, or admin (e.g., Google Docs, Word, Excel, Canva, iDoceo, PE Central, ClassDojo, Sworkit, or local templates)?
+👉 What do you love about them, and what is still missing that you wish a future PE app would solve?
+
+Thank you so much for sharing your real experience to help us build a better tool for our PE community. Wishing you great health, joyful & safe classes, and peaceful weekends with your loved ones! 🙏🌿🤝`,
+    facebookFirstComment: `🙏 Thank you sincerely for every honest comment! If you’d like to test what we’ve built so far and tell us candidly what should be improved for real schools, you’re always welcome here: {{APP_LINK}}`,
+    zaloContent: `Hello fellow PE teachers! 👋
+We built a dedicated PE workspace from real schoolyard struggles (large classes, rainy-day swaps, heavy paperwork & juggling 5 separate apps).
+Could you kindly share which apps on the market you currently use for PE planning or admin, so we can learn and improve this tool for the future?
+Thank you so much — wishing you good health, joyful classes & restful weekends! 🙏🌿`,
+    hashtags: [
+      '#PrimaryPE',
+      '#ElementaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PhysicalEducation',
+      '#PETeacher',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#GuruPJOK',
+      '#CikguPJK',
+      '#ThaiPETeacher',
+      '#GDTC',
+      '#PESmartPlan',
+    ],
+  },
+  {
+    id: 'val_post_14_bilingual_why_and_market_tools',
+    badge: '🌏 Song ngữ EN–VI · Lý do ra đời & Hỏi ứng dụng thị trường',
+    title: '[EN–VI] Lý Do Ra Đời Ứng Dụng Từ Nhu Cầu Thật · Thầy Cô Đang Dùng Ứng Dụng Nào Trên Thị Trường?',
+    benefitSummary: 'Bài song ngữ chân thành giải thích lý do làm ứng dụng từ nhu cầu thực tế trên sân, hỏi thẳng ứng dụng thị trường đang dùng để học hỏi phát triển tương lai + cảm ơn & lời chúc',
+    recommendedChannel: 'both',
+    facebookContent: `Warm greetings to fellow Primary, Middle & High School PE teachers! 🌏
+
+Why did we build this PE app? Not to draw fancy features on paper — but because real PE teachers juggle large classes, shared courts, sudden rainy days, country-specific paperwork (DLL, RPH, Modul Ajar, MOE, IB, GDPT 2018), and 4–5 disconnected apps every week.
+
+👉 Which apps on the market are you currently using for PE lessons, diagrams, or admin? Sharing what works well (and what still feels clunky) will help us build a much better tool for the future.
+Thank you warmly — wishing you good health, joyful classes, and peaceful weekends! 🙏🌿
+
+---
+
+🇻🇳 Thân chào quý thầy cô Giáo dục Thể chất các cấp Tiểu học, THCS & THPT!
+Lý do ứng dụng này ra đời hoàn toàn xuất phát từ nhu cầu thực tế của người đứng sân — không phải vẽ ra trên giấy:
+• Dạy lớp đông, học sinh nhiều mức thể lực, thường xuyên cần phương án thay thế khi trời mưa hoặc thiếu sân bãi.
+• Hồ sơ hành chính, giáo án, sơ đồ sân tập và theo dõi thể lực mất nhiều giờ mỗi tuần vì phải chắp vá 4–5 phần mềm rời rạc (Word, Excel, Canva, YouTube…).
+
+👉 Hiện trên thị trường thầy cô đang dùng loại ứng dụng nào? Rất mong thầy cô chia sẻ để giúp ứng dụng phát triển sát thực tế và tốt hơn trong tương lai.
+Xin chân thành cảm ơn và kính chúc quý thầy cô luôn dồi dào sức khỏe, vững tay nghề và bình an bên gia đình! 🙏🌿🤝`,
+    facebookFirstComment: `🙏 Thank you for sharing your real tools & feedback! Explore our current build & share what we should improve next: {{APP_LINK}}\n🇻🇳 Chân thành cảm ơn mọi chia sẻ của thầy cô — mời thầy cô xem qua bản hiện tại và góp ý thêm tại: {{APP_LINK}}`,
+    zaloContent: `Thân chào quý thầy cô GDTC! 🌏
+Ứng dụng này ra đời từ nhu cầu thực tế của người đứng sân (lớp đông, đổi phương án khi trời mưa, giảm cảnh chắp vá 4–5 phần mềm Word/Excel/Canva cho hồ sơ hành chính).
+👉 Hiện trên thị trường thầy cô đang dùng loại ứng dụng nào có thể chia sẻ để giúp ứng dụng phát triển tốt hơn trong tương lai không ạ?
+Xin chân thành cảm ơn và kính chúc thầy cô thật nhiều sức khỏe, bình an! 🙏🌿`,
+    hashtags: [
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PhysicalEducation',
+      '#PETeacher',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#GuruPJOK',
+      '#CikguPJK',
+      '#ThaiPETeacher',
+      '#GDTC',
+      '#PESmartPlan',
+    ],
+  },
+  {
+    id: 'val_post_15_vn_why_and_market_tools',
+    badge: '🇻🇳 Tâm sự người làm nghề · Nhu cầu thật & Góp ý tương lai',
+    title: '[VN · Tâm sự] Vì Sao Ứng Dụng Này Ra Đời? Thầy Cô Đang Dùng Ứng Dụng Nào Trên Thị Trường?',
+    benefitSummary: 'Tâm sự chân thành lý do tạo app từ nỗi vất vả thật trên sân, hỏi ứng dụng thị trường thầy cô đang dùng để cùng cải tiến tương lai + lời cảm ơn & lời chúc ấm áp',
+    recommendedChannel: 'both',
+    facebookContent: `Thân chào quý thầy cô Giáo dục Thể chất Tiểu học, THCS & THPT! 👋
+
+Hôm nay mình muốn chia sẻ thật lòng về lý do vì sao ứng dụng này ra đời — không phải vẽ ra tính năng cho đẹp, mà từ chính những nhu cầu thực tế hằng ngày của người đứng sân:
+1️⃣ Lớp đông 35–50 học sinh, sân tập dùng chung, trời mưa bất chợt cần có ngay bài tập thay thế an toàn.
+2️⃣ Hồ sơ hành chính, giáo án, sơ đồ đội hình trực quan và phiếu theo dõi thể lực ngốn hàng giờ cuối tuần.
+3️⃣ Phần mềm văn phòng (Word, Excel, Canva…) không sinh ra cho môn Thể dục nên thầy cô phải tự chắp vá nhiều công cụ rời rạc.
+
+👉 Hiện trên thị trường thầy cô đang dùng loại ứng dụng nào để hỗ trợ giảng dạy và làm hồ sơ hành chính? Thầy cô có thể chia sẻ điểm hay cũng như điều còn bất tiện để giúp chúng tôi phát triển ứng dụng phù hợp hơn trong tương lai không ạ?
+
+Xin chân thành cảm ơn quý thầy cô đã lắng nghe và chia sẻ. Kính chúc thầy cô luôn mạnh khỏe, giữ giọng khỏe, mỗi tiết dạy đều an toàn – nhiều niềm vui và cuối tuần thật thảnh thơi bên gia đình! 🙏🌿🤝`,
+    facebookFirstComment: `🙏 Chân thành cảm ơn mọi chia sẻ quý báu của quý thầy cô! Mời thầy cô xem qua bản hiện tại và góp ý thẳng thắn những gì cần cải thiện thêm tại: {{APP_LINK}}`,
+    zaloContent: `Thân chào quý thầy cô GDTC! 👋
+Lý do mình làm ứng dụng này không phải vẽ ra cho đẹp, mà vì muốn giảm bớt cảnh chắp vá Word/Excel/Canva và đỡ tốn cuối tuần cho hồ sơ hành chính môn Thể dục.
+👉 Hiện trên thị trường thầy cô đang dùng loại ứng dụng nào có thể chia sẻ để giúp ứng dụng phát triển sát nhu cầu hơn trong tương lai không ạ?
+Xin chân thành cảm ơn và kính chúc quý thầy cô luôn dồi dào sức khỏe, bình an! 🙏🌿`,
+    hashtags: [
+      '#GDTC',
+      '#GiaoVienTheDuc',
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#PhysicalEducation',
+      '#PETeacher',
+      '#PESmartPlan',
+    ],
+  },
 ];
 
 export const COLLEAGUE_INVITE_TEMPLATES: ColleagueInviteTemplate[] = [
@@ -336,6 +697,28 @@ Mời thầy/cô ghé bấm Theo dõi Fanpage để tiện cập nhật tài li�
 📌 {{FANPAGE_LINK}}
 🎁 Link dùng thử ứng dụng miễn phí 120 ngày: {{APP_LINK}}
 Cảm ơn thầy/cô đã ủng hộ ạ! 🙏❤️`,
+  },
+  {
+    id: 'inv_intl_polite_intro',
+    title: '🌍 [English] Lời chào lịch sự gửi đồng nghiệp GV Thể dục quốc tế (Email / Messenger)',
+    channel: 'email',
+    emailSubject: 'Hello from a fellow PE teacher — sharing a free K–12 PE lesson & diagram tool',
+    messageBody: `Dear {{NAME}},
+
+Please excuse this unexpected message — I came across your inspiring Physical Education work and wanted to say hello as a fellow PE teacher from Vietnam.
+
+Because most education software overlooks Physical Education, I built a free browser workspace called PE SmartPlan 2.0 to help Primary, Middle, and High School PE teachers spend less time on Sunday paperwork and more time enjoying teaching:
+- Clean K–12 PE lesson plan builder (exports neatly to Word/PDF)
+- Drag-and-drop court/field formation diagram studio & animated drill demos
+- Works smoothly on desktop & mobile, with English and Vietnamese support
+
+There is no obligation at all — if you ever have a spare moment to explore it or share a quick suggestion from your teaching context, I would be deeply appreciative:
+👉 {{APP_LINK}}
+
+Thank you kindly for your time, and wishing you and your students a healthy, energetic school term!
+
+Warm regards,
+Le Quoc Hung — PE Teacher & Creator of PE SmartPlan`,
   },
 ];
 

@@ -47,10 +47,16 @@ import {
 import { getCachedAccessTokenSync, googleGmailReadAndSendSignIn } from '../services/googleAuth';
 import { sendEmailViaGmailApi } from '../services/googleGmailService';
 import { MarketingTeacherRadarPanel } from './MarketingTeacherRadarPanel';
+import { getAutoSeaSchoolHashtags, mergeHashtagList } from '../data/seaPeHashtags';
+import { InternationalPostingTimeWidget } from './InternationalPostingTimeWidget';
+import type { InternationalTargetRegionId } from '../data/internationalPostingTimes';
 
 interface MarketingGroupEngagementPanelProps {
   authToken?: string | null;
   verifiedPageLink?: string;
+  selectedIntlRegion?: InternationalTargetRegionId;
+  onChangeIntlRegion?: (region: InternationalTargetRegionId) => void;
+  onScheduleInternationalSlot?: (timestampMs: number, summaryLabel: string) => void;
   onEnsureCloudAdminAuth?: () => Promise<void>;
   onLoadIntoComposer: (payload: {
     title: string;
@@ -129,10 +135,19 @@ function getTodayVnDateStr(): string {
 export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPanelProps> = ({
   authToken,
   verifiedPageLink,
+  selectedIntlRegion,
+  onChangeIntlRegion,
+  onScheduleInternationalSlot,
   onEnsureCloudAdminAuth,
   onLoadIntoComposer,
   onNotify,
 }) => {
+  const [localIntlRegion, setLocalIntlRegion] = useState<InternationalTargetRegionId>('sea_plus8');
+  const activeIntlRegion = selectedIntlRegion ?? localIntlRegion;
+  const handleSelectIntlRegion = (reg: InternationalTargetRegionId) => {
+    setLocalIntlRegion(reg);
+    onChangeIntlRegion?.(reg);
+  };
   const [subTab, setSubTab] = useState<SubTabId>('radar');
   const [presenceStats, setPresenceStats] = useState<DailyPresenceStats>(() => loadDailyPresenceStats());
 
@@ -282,11 +297,12 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
   }, [valueChannelFilter]);
 
   const handleLoadValuePostToComposer = (tpl: GroupValuePostTemplate) => {
+    const mergedTags = mergeHashtagList(tpl.hashtags, getAutoSeaSchoolHashtags('all'), 15);
     onLoadIntoComposer({
       title: tpl.title,
       fanpageContent: fillTemplatePlaceholders(tpl.facebookContent),
       firstCommentCta: fillTemplatePlaceholders(tpl.facebookFirstComment),
-      hashtags: tpl.hashtags,
+      hashtags: mergedTags,
       attachLink: appLink,
     });
   };
@@ -439,6 +455,14 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
 
   return (
     <div className="space-y-4">
+      {/* Live International Polite Posting Time Bar */}
+      <InternationalPostingTimeWidget
+        compact
+        selectedRegion={activeIntlRegion}
+        onChangeRegion={handleSelectIntlRegion}
+        onPickScheduleTimestamp={onScheduleInternationalSlot}
+      />
+
       {/* Top Compliance & Daily Presence Banner */}
       <div className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50/90 via-emerald-50/70 to-sky-50/80 p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -812,6 +836,8 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
               const fbText = fillTemplatePlaceholders(tpl.facebookContent);
               const fbComment = fillTemplatePlaceholders(tpl.facebookFirstComment);
               const zaloText = fillTemplatePlaceholders(tpl.zaloContent);
+              const mergedSeaTags = mergeHashtagList(tpl.hashtags, getAutoSeaSchoolHashtags('all'), 14);
+              const fbTextWithTags = `${fbText}\n\n${mergedSeaTags.join(' ')}`.trim();
 
               return (
                 <div
@@ -861,6 +887,9 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
                     <div className="space-y-2 flex-1">
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 whitespace-pre-line leading-relaxed max-h-56 overflow-y-auto">
                         {fbText}
+                        <div className="mt-2 pt-2 border-t border-slate-200 text-[11px] font-bold text-blue-700">
+                          {mergedSeaTags.join(' ')}
+                        </div>
                       </div>
                       <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 text-[11px] text-blue-950 whitespace-pre-line leading-relaxed">
                         <span className="font-black text-blue-800 block mb-0.5">
@@ -884,15 +913,15 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
                           onClick={() =>
                             copyWithFeedback(
                               `vp_fb_${tpl.id}`,
-                              `${fbText}\n\n${tpl.hashtags.join(' ')}`.trim(),
+                              fbTextWithTags,
                               'valuePostsShared',
-                              `Đã copy bài Facebook "${tpl.title}" — dán vào nhóm ngay!`
+                              `Đã copy bài Facebook "${tpl.title}" (kèm bộ Hashtag GV Đông Nam Á) — dán ngay!`
                             )
                           }
                           className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
                         >
                           {copiedKey === `vp_fb_${tpl.id}` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedKey === `vp_fb_${tpl.id}` ? 'Đã copy bài FB!' : 'Copy bài FB'}</span>
+                          <span>{copiedKey === `vp_fb_${tpl.id}` ? 'Đã copy bài + Hashtag ĐNÁ!' : 'Copy bài + Hashtag ĐNÁ'}</span>
                         </button>
                         <button
                           type="button"

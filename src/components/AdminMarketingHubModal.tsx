@@ -138,6 +138,12 @@ import {
 import { Marketing30DayPlanPanel } from './Marketing30DayPlanPanel';
 import { MarketingExtendedCommentsPanel } from './MarketingExtendedCommentsPanel';
 import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
+import { InternationalPostingTimeWidget } from './InternationalPostingTimeWidget';
+import {
+  InternationalTargetRegionId,
+  evaluatePoliteWindow,
+  getInternationalRegionById,
+} from '../data/internationalPostingTimes';
 import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
 import { MarketingIdeaAssistantPanel } from './MarketingIdeaAssistantPanel';
 import { MarketingPartnerOutreachPanel } from './MarketingPartnerOutreachPanel';
@@ -156,6 +162,14 @@ import {
   getDuePartnerReminders,
   loadPartnerOutreachState,
 } from '../utils/partnerOutreachPlan';
+import {
+  QUICK_ALL_SEA_COMBO_HASHTAGS,
+  SEA_PE_HASHTAG_GROUPS,
+  SeaPeHashtagGroupId,
+  getAutoSeaSchoolHashtags,
+  getSeaGroupIdForLevel,
+  mergeHashtagList,
+} from '../data/seaPeHashtags';
 
 const VIDEO_ACCENT_SWATCHES: Array<{ id: VideoAccentTheme; label: string; color: string }> = [
   { id: 'golden', label: 'Nắng vàng', color: '#F59E0B' },
@@ -379,7 +393,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [autoFirstComment, setAutoFirstComment] = useState<boolean>(true);
   const [title, setTitle] = useState<string>('');
   const [keywords, setKeywords] = useState<string[]>([]);
-  const [hashtags, setHashtags] = useState<string[]>([]);
+  const [hashtags, setHashtags] = useState<string[]>(() => getAutoSeaSchoolHashtags('all'));
+  const [seaHashtagTab, setSeaHashtagTab] = useState<SeaPeHashtagGroupId>('asean');
+  const [autoAttachSeaHashtags, setAutoAttachSeaHashtags] = useState<boolean>(true);
   const [fanpageContent, setFanpageContent] = useState<string>('');
   const [firstCommentCta, setFirstCommentCta] = useState<string>('');
   const [groupVariants, setGroupVariants] = useState<string[]>([]);
@@ -545,6 +561,18 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [isVerifyingPage, setIsVerifyingPage] = useState<boolean>(false);
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(true);
   const [fanpageUnansweredCount, setFanpageUnansweredCount] = useState<number>(0);
+  const [internationalTimeRegion, setInternationalTimeRegion] =
+    useState<InternationalTargetRegionId>('sea_plus8');
+  const [isInternationalScheduleMode, setIsInternationalScheduleMode] = useState<boolean>(false);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeTab]);
+
+  useEffect(() => {
+    setSeaHashtagTab(getSeaGroupIdForLevel(educationLevel));
+  }, [educationLevel]);
 
   const notify = useCallback(
     (type: 'success' | 'error' | 'info', text: string) => {
@@ -1008,13 +1036,22 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     notify('success', `Đã chuyển đổi thành công ${converted}/${targets.length} bài trong Kho bài sang Song ngữ ngắn gọn (EN → VI)!`);
   };
 
+  const effectiveHashtags = useMemo(
+    () =>
+      autoAttachSeaHashtags
+        ? mergeHashtagList(hashtags, getAutoSeaSchoolHashtags(educationLevel), 15)
+        : hashtags,
+    [autoAttachSeaHashtags, hashtags, educationLevel]
+  );
+
   const buildComposedFanpageMessage = () => {
     const body = fanpageContent.trim();
-    const tags = hashtags.length > 0 ? `\n\n${hashtags.join(' ')}` : '';
     if (!body) return '';
-    // Avoid duplicating hashtags if user already pasted them into body
-    const alreadyHasTag = hashtags.length > 0 && body.includes(hashtags[0]);
-    return (alreadyHasTag ? body : `${body}${tags}`).slice(0, 7800);
+    const missingTags = effectiveHashtags.filter(
+      (tag) => !body.toLowerCase().includes(tag.toLowerCase())
+    );
+    const tagsBlock = missingTags.length > 0 ? `\n\n${missingTags.join(' ')}` : '';
+    return `${body}${tagsBlock}`.slice(0, 7800);
   };
 
   const handleSavePostToLibrary = async (override?: Partial<AdminMarketingPost>): Promise<AdminMarketingPost | null> => {
@@ -1034,7 +1071,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         week,
         targetChannel: (override?.targetChannel ?? 'both') as AdminMarketingPost['targetChannel'],
         keywords,
-        hashtags,
+        hashtags: effectiveHashtags,
         fanpageContent,
         firstCommentCta,
         groupVariants,
@@ -1079,11 +1116,12 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     const message = targetPost
       ? (() => {
           const base = targetPost.fanpageContent.trim();
-          const tags = targetPost.hashtags.length > 0 ? `\n\n${targetPost.hashtags.join(' ')}` : '';
-          return (targetPost.hashtags.length > 0 && base.includes(targetPost.hashtags[0]) ? base : `${base}${tags}`).slice(
-            0,
-            7800
-          );
+          const mergedPostTags = autoAttachSeaHashtags
+            ? mergeHashtagList(targetPost.hashtags, getAutoSeaSchoolHashtags(targetPost.educationLevel), 15)
+            : targetPost.hashtags;
+          const missing = mergedPostTags.filter((tag) => !base.toLowerCase().includes(tag.toLowerCase()));
+          const tags = missing.length > 0 ? `\n\n${missing.join(' ')}` : '';
+          return `${base}${tags}`.slice(0, 7800);
         })()
       : buildComposedFanpageMessage();
 
@@ -1106,17 +1144,21 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         notify('error', 'Giờ hẹn đăng tự động trên Facebook phải sau thời điểm hiện tại ít nhất 11 phút.');
         return;
       }
-      const existingScheduledOnly = posts
-        .filter((p) => p.status === 'scheduled' && p.scheduledAtMs > 0 && p.id !== (targetPost?.id || editingPostId))
-        .map((p) => p.scheduledAtMs);
-      const picked = pickNextAvailableTeacherGoldenSlot(existingScheduledOnly, parsedMs, {
-        minGapHours: 18,
-        enforceGoldenWindow: true,
-      });
-      scheduledAtMs = picked.timestampMs;
-      if (picked.adjusted) {
-        setScheduleDatetime(toDatetimeLocalValue(scheduledAtMs));
-        scheduleAutoAdjustedNote = ` (${picked.reason} → ${formatViDateTime(scheduledAtMs)})`;
+      if (isInternationalScheduleMode) {
+        scheduledAtMs = parsedMs;
+      } else {
+        const existingScheduledOnly = posts
+          .filter((p) => p.status === 'scheduled' && p.scheduledAtMs > 0 && p.id !== (targetPost?.id || editingPostId))
+          .map((p) => p.scheduledAtMs);
+        const picked = pickNextAvailableTeacherGoldenSlot(existingScheduledOnly, parsedMs, {
+          minGapHours: 18,
+          enforceGoldenWindow: true,
+        });
+        scheduledAtMs = picked.timestampMs;
+        if (picked.adjusted) {
+          setScheduleDatetime(toDatetimeLocalValue(scheduledAtMs));
+          scheduleAutoAdjustedNote = ` (${picked.reason} → ${formatViDateTime(scheduledAtMs)})`;
+        }
       }
     }
 
@@ -1275,15 +1317,22 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       return;
     }
     const parsedMs = new Date(scheduleDatetime).getTime();
-    const occupiedForQueue = posts
-      .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0 && p.id !== editingPostId)
-      .map((p) => p.scheduledAtMs);
-    const picked = pickNextAvailableTeacherGoldenSlot(occupiedForQueue, Number.isFinite(parsedMs) ? parsedMs : undefined, {
-      minGapHours: 18,
-      enforceGoldenWindow: true,
-    });
-    const safeScheduledMs = picked.timestampMs;
-    setScheduleDatetime(toDatetimeLocalValue(safeScheduledMs));
+    let safeScheduledMs = parsedMs;
+    let adjustedNote = '';
+    if (isInternationalScheduleMode && Number.isFinite(parsedMs) && parsedMs > Date.now() + 11 * 60 * 1000) {
+      safeScheduledMs = parsedMs;
+    } else {
+      const occupiedForQueue = posts
+        .filter((p) => (p.status === 'scheduled' || p.status === 'pending_approval') && p.scheduledAtMs > 0 && p.id !== editingPostId)
+        .map((p) => p.scheduledAtMs);
+      const picked = pickNextAvailableTeacherGoldenSlot(occupiedForQueue, Number.isFinite(parsedMs) ? parsedMs : undefined, {
+        minGapHours: 18,
+        enforceGoldenWindow: true,
+      });
+      safeScheduledMs = picked.timestampMs;
+      if (picked.adjusted) adjustedNote = ` (${picked.reason})`;
+      setScheduleDatetime(toDatetimeLocalValue(safeScheduledMs));
+    }
 
     const saved = await handleSavePostToLibrary({
       status: 'pending_approval',
@@ -1294,7 +1343,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       setActiveTab('calendar');
       notify(
         'success',
-        `Đã đưa bài "${saved.title}" vào Hàng chờ duyệt cho khung giờ vàng ${formatViDateTime(safeScheduledMs)}${picked.adjusted ? ` (${picked.reason})` : ''}. Hãy kiểm tra và bấm Duyệt để lên lịch tự động trên Facebook!`
+        `Đã đưa bài "${saved.title}" vào Hàng chờ duyệt cho khung giờ ${formatViDateTime(safeScheduledMs)}${adjustedNote}. Hãy kiểm tra và bấm Duyệt để lên lịch tự động trên Facebook!`
       );
     }
   };
@@ -2515,27 +2564,27 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-              <Megaphone className="w-6 h-6 text-white" />
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-slate-200 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Megaphone className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-xl font-extrabold truncate">
+                <h2 className="text-sm sm:text-xl font-extrabold truncate">
                   Phòng Truyền Thông Facebook (0 Đồng)
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
                   Chỉ Quản trị viên
                 </span>
               </div>
-              <p className="text-xs text-blue-100 truncate">
+              <p className="hidden sm:block text-xs text-blue-100 truncate">
                 Tạo từ khóa AI · Viết bài Fanpage &amp; 4 biến thể Hội nhóm chống spam · Đăng thẳng &amp; Hẹn giờ Fanpage
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
             {/* Large-print Font Size Control (for nearsightedness / easy reading) */}
             <div
               className="flex items-center rounded-xl bg-white/15 border border-white/25 p-0.5"
@@ -2613,9 +2662,9 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
           </div>
         </div>
 
-        {/* Navigation Tabs (wraps cleanly on wide screens so every tab is visible at a glance) */}
-        <div className="px-4 sm:px-6 pt-3 pb-2.5 border-b border-slate-200 bg-slate-50/95 flex flex-wrap items-center gap-2 shrink-0">
-          {[
+        {/* Navigation Tabs: single-row swipeable + quick dropdown on mobile so body ALWAYS stays visible; wraps cleanly on desktop */}
+        {(() => {
+          const navTabs = [
             { id: 'composer' as const, label: 'Tạo Bài & Poster AI', icon: Sparkles, badge: 0 },
             { id: 'ideas' as const, label: 'Trợ Lý Ý Tưởng AI', icon: Lightbulb, badge: 0 },
             {
@@ -2677,44 +2726,78 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               icon: Link2,
               badge: 0,
             },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            const isHighlight = Boolean('highlight' in tab && tab.highlight);
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setStatusMessage(null);
-                }}
-                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
-                  active
-                    ? isHighlight
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'bg-blue-600 text-white shadow-sm'
-                    : isHighlight
-                      ? 'bg-emerald-50 text-emerald-900 border border-emerald-400 hover:bg-emerald-100'
-                      : 'bg-white text-slate-800 border border-slate-300 hover:bg-blue-50 hover:text-blue-800'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{tab.label}</span>
-                {isHighlight && !active && tab.badge === 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-black">
-                    MỚI
-                  </span>
-                )}
-                {tab.badge > 0 && (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
-                    {tab.badge} {'badgeLabel' in tab && tab.badgeLabel ? tab.badgeLabel : 'duyệt'}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+          ];
+
+          return (
+            <div className="border-b border-slate-200 bg-slate-50/95 shrink-0">
+              {/* Mobile quick tab switcher so user can jump to any tab in 1 tap without scrolling */}
+              <div className="sm:hidden px-3 pt-2 pb-1 flex items-center gap-2">
+                <label htmlFor="marketing-mobile-tab-select" className="text-[11px] font-black text-slate-600 shrink-0">
+                  Mục đang xem:
+                </label>
+                <select
+                  id="marketing-mobile-tab-select"
+                  value={activeTab}
+                  onChange={(e) => {
+                    setActiveTab(e.target.value as MarketingTabId);
+                    setStatusMessage(null);
+                  }}
+                  className="flex-1 min-w-0 h-9 px-2.5 rounded-xl border border-blue-300 bg-white text-xs font-extrabold text-slate-900 shadow-sm"
+                >
+                  {navTabs.map((tab) => (
+                    <option key={tab.id} value={tab.id}>
+                      {tab.label}
+                      {tab.badge > 0
+                        ? ` (${tab.badge} ${'badgeLabel' in tab && tab.badgeLabel ? tab.badgeLabel : 'duyệt'})`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Swipeable horizontal strip on mobile/tablet; multi-row wrap on xl desktop */}
+              <div className="px-3 sm:px-6 py-2 sm:py-2.5 flex flex-nowrap xl:flex-wrap items-center gap-2 overflow-x-auto xl:overflow-x-visible overscroll-x-contain">
+                {navTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  const isHighlight = Boolean('highlight' in tab && tab.highlight);
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        setStatusMessage(null);
+                      }}
+                      className={`min-h-[38px] sm:min-h-[42px] px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? isHighlight
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-blue-600 text-white shadow-sm'
+                          : isHighlight
+                            ? 'bg-emerald-50 text-emerald-900 border border-emerald-400 hover:bg-emerald-100'
+                            : 'bg-white text-slate-800 border border-slate-300 hover:bg-blue-50 hover:text-blue-800'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{tab.label}</span>
+                      {isHighlight && !active && tab.badge === 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-black">
+                          MỚI
+                        </span>
+                      )}
+                      {tab.badge > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black">
+                          {tab.badge} {'badgeLabel' in tab && tab.badgeLabel ? tab.badgeLabel : 'duyệt'}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pending Admin Approval Alert Banner (always visible inside modal when > 0) */}
         {pendingApprovalPosts.length > 0 && activeTab !== 'calendar' && (
@@ -2771,7 +2854,10 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         )}
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8 space-y-5">
+        <div
+          ref={bodyScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-6 lg:px-8 space-y-5"
+        >
           {/* ===================== TAB 1: AI COMPOSER ===================== */}
           {activeTab === 'composer' && (
             <div className="space-y-4">
@@ -3008,6 +3094,38 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
 
+                    {/* Live Preview of Southeast Asia School PE Hashtags auto-attached at the bottom of the post */}
+                    {effectiveHashtags.length > 0 && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10.5px] font-black text-blue-900 block">
+                            🌏 Đang tự động đính kèm cuối bài ({effectiveHashtags.length} hashtag GV trường học Đông Nam Á):
+                          </span>
+                          <p className="text-[11px] font-bold text-blue-800 leading-snug break-words mt-0.5">
+                            {effectiveHashtags.join(' ')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const tagsLine = effectiveHashtags.join(' ');
+                            setFanpageContent((prev) => {
+                              const trimmed = prev.trim();
+                              if (!trimmed) return tagsLine;
+                              const missing = effectiveHashtags.filter(
+                                (t) => !trimmed.toLowerCase().includes(t.toLowerCase())
+                              );
+                              return missing.length > 0 ? `${trimmed}\n\n${missing.join(' ')}` : prev;
+                            });
+                            notify('success', 'Đã chèn thẳng bộ Hashtag GV Đông Nam Á vào trong khung nội dung bài viết!');
+                          }}
+                          className="shrink-0 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-extrabold cursor-pointer transition"
+                        >
+                          Chèn vào khung bài
+                        </button>
+                      </div>
+                    )}
+
                     {/* Step 2 CTA right after post creation/editing: Analyze post to build matching Poster or Video Reels */}
                     <div
                       className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition ${
@@ -3113,57 +3231,207 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
                 {/* Right Column: Keywords, Hashtags & 4 Group Variants */}
                 <div className="lg:col-span-5 space-y-3.5">
-                  {/* Keywords & Hashtags */}
-                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                  {/* Keywords & Hashtags (with Southeast Asia PE Teacher Hashtag Packs) */}
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                         <Hash className="w-4 h-4 text-indigo-600" />
-                        Từ khóa SEO &amp; Hashtag
+                        Từ khóa SEO &amp; Hashtag ({effectiveHashtags.length})
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyTextWithFeedback(
-                            [keywords.join(', '), hashtags.join(' ')].filter(Boolean).join('\n'),
-                            'copy_tags',
-                            'Đã sao chép Từ khóa & Hashtag!'
-                          )
-                        }
-                        disabled={keywords.length === 0 && hashtags.length === 0}
-                        className="text-[11px] font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                      >
-                        {copiedKey === 'copy_tags' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                        Copy tất cả
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyTextWithFeedback(
+                              effectiveHashtags.join(' '),
+                              'copy_only_hashtags',
+                              'Đã sao chép bộ Hashtag GV trường học Đông Nam Á!'
+                            )
+                          }
+                          disabled={effectiveHashtags.length === 0}
+                          className="text-[11px] font-bold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          {copiedKey === 'copy_only_hashtags' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          Copy Hashtag
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyTextWithFeedback(
+                              [keywords.join(', '), effectiveHashtags.join(' ')].filter(Boolean).join('\n'),
+                              'copy_tags',
+                              'Đã sao chép Từ khóa & Hashtag!'
+                            )
+                          }
+                          disabled={keywords.length === 0 && effectiveHashtags.length === 0}
+                          className="text-[11px] font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          {copiedKey === 'copy_tags' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          Copy tất cả
+                        </button>
+                      </div>
                     </div>
-                    {keywords.length > 0 ? (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap gap-1.5">
-                          {keywords.map((kw, idx) => (
-                            <span
-                              key={idx}
-                              className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-semibold border border-slate-200"
-                            >
-                              {kw}
-                            </span>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
-                          {hashtags.map((tag, idx) => (
-                            <span
-                              key={idx}
-                              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-bold border border-blue-200"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
+
+                    <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-950 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={autoAttachSeaHashtags}
+                        onChange={(e) => setAutoAttachSeaHashtags(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-emerald-400 text-emerald-600"
+                      />
+                      <span>Tự động đính kèm bộ Hashtag GV trường học Đông Nam Á vào mọi bài đăng</span>
+                    </label>
+
+                    {keywords.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {keywords.map((kw, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-semibold border border-slate-200"
+                          >
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Attached Hashtags (click X to remove) */}
+                    {effectiveHashtags.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                        {effectiveHashtags.map((tag, idx) => (
+                          <button
+                            key={`${tag}_${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setAutoAttachSeaHashtags(false);
+                              setHashtags(effectiveHashtags.filter((_, i) => i !== idx));
+                            }}
+                            title="Bấm để gỡ hashtag này khỏi bài đăng"
+                            className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-rose-50 text-blue-800 hover:text-rose-700 text-[11px] font-bold border border-blue-200 hover:border-rose-300 transition flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>{tag}</span>
+                            <X className="w-3 h-3 opacity-70" />
+                          </button>
+                        ))}
                       </div>
                     ) : (
                       <p className="text-xs text-slate-500">
-                        Từ khóa SEO và hashtag sẽ tự động tạo khi bạn bấm <strong>Sinh Bộ Nội Dung AI</strong>.
+                        Chưa gắn hashtag nào — bật tùy chọn tự động đính kèm hoặc chọn nhanh bộ Hashtag GV Thể dục Đông Nam Á bên dưới.
                       </p>
                     )}
+
+                    {/* Southeast Asia PE Teacher Hashtag Picker (Primary / THCS / THPT / ASEAN) */}
+                    {(() => {
+                      const activeGroup =
+                        SEA_PE_HASHTAG_GROUPS.find((g) => g.id === seaHashtagTab) || SEA_PE_HASHTAG_GROUPS[3];
+                      const activeLowerSet = new Set(effectiveHashtags.map((h) => h.toLowerCase()));
+                      return (
+                        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-[11px] font-black text-indigo-950">
+                              🌏 Hashtag tìm GV Thể dục Đông Nam Á
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHashtags((prev) => mergeHashtagList(prev, QUICK_ALL_SEA_COMBO_HASHTAGS, 15));
+                                notify('success', 'Đã gắn bộ Hashtag 3 cấp (Tiểu học · THCS · THPT) Đông Nam Á vào bài!');
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-extrabold cursor-pointer transition"
+                            >
+                              + Gắn nhanh 3 cấp ĐNÁ
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1">
+                            {SEA_PE_HASHTAG_GROUPS.map((g) => {
+                              const selected = g.id === seaHashtagTab;
+                              return (
+                                <button
+                                  key={g.id}
+                                  type="button"
+                                  onClick={() => setSeaHashtagTab(g.id)}
+                                  className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold transition cursor-pointer ${
+                                    selected
+                                      ? 'bg-blue-600 text-white shadow-xs'
+                                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-blue-50'
+                                  }`}
+                                >
+                                  {g.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <p className="text-[10.5px] text-slate-600 leading-snug">{activeGroup.description}</p>
+
+                          <div className="flex flex-wrap gap-1">
+                            {activeGroup.hashtags.map((tag) => {
+                              const isAdded = activeLowerSet.has(tag.toLowerCase());
+                              return (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() => {
+                                    if (isAdded) {
+                                      setAutoAttachSeaHashtags(false);
+                                      setHashtags(
+                                        effectiveHashtags.filter((h) => h.toLowerCase() !== tag.toLowerCase())
+                                      );
+                                    } else {
+                                      setHashtags((prev) => mergeHashtagList(prev, [tag], 15));
+                                    }
+                                  }}
+                                  className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition cursor-pointer ${
+                                    isAdded
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-white text-indigo-900 border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50'
+                                  }`}
+                                >
+                                  {isAdded ? '✓ ' : '+ '}
+                                  {tag}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-100">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHashtags((prev) => mergeHashtagList(prev, activeGroup.hashtags, 15));
+                                notify('success', `Đã gắn bộ Hashtag "${activeGroup.shortLabel}" vào bài đăng!`);
+                              }}
+                              className="text-[11px] font-extrabold text-emerald-700 hover:underline cursor-pointer"
+                            >
+                              + Gắn cả nhóm "{activeGroup.shortLabel}" vào bài
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyTextWithFeedback(
+                                  activeGroup.hashtags.join(' '),
+                                  `copy_sea_${activeGroup.id}`,
+                                  `Đã copy bộ Hashtag ${activeGroup.shortLabel}!`
+                                )
+                              }
+                              className="text-[11px] font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedKey === `copy_sea_${activeGroup.id}` ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              Copy nhóm này
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* 4 Anti-Spam Teacher Group Variants */}
@@ -4126,24 +4394,56 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
               {/* Publish & Schedule Action Bar with Teacher Golden Time Slots */}
               <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
-                {/* Quick Teacher Golden Hours */}
+                {/* Quick Teacher Golden Hours (Vietnam) */}
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-extrabold text-indigo-900 mr-1 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-indigo-600" />
-                    Khung giờ vàng giáo viên:
+                    Khung giờ vàng GV Việt Nam:
                   </span>
                   {goldenSlotOptions.map((slot) => (
                     <button
                       key={slot.id}
                       type="button"
-                      onClick={() => setScheduleDatetime(toDatetimeLocalValue(slot.timestampMs))}
+                      onClick={() => {
+                        setIsInternationalScheduleMode(false);
+                        setScheduleDatetime(toDatetimeLocalValue(slot.timestampMs));
+                      }}
                       className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[11px] font-bold cursor-pointer transition"
                       title={slot.fullLabel}
                     >
                       {slot.shortLabel}
                     </button>
                   ))}
+                  {isInternationalScheduleMode && (
+                    <span className="px-2 py-0.5 rounded-md bg-teal-600 text-white text-[10px] font-extrabold">
+                      Đang giữ giờ quốc tế ({getInternationalRegionById(internationalTimeRegion).shortLabel})
+                    </span>
+                  )}
                 </div>
+
+                {/* International Polite Posting Hours (Converted to Vietnam Time) */}
+                <InternationalPostingTimeWidget
+                  selectedRegion={internationalTimeRegion}
+                  onChangeRegion={(reg) => setInternationalTimeRegion(reg)}
+                  scheduledDatetimeLocal={scheduleDatetime}
+                  onPickScheduleTimestamp={(tsMs, summaryLabel) => {
+                    setScheduleDatetime(toDatetimeLocalValue(tsMs));
+                    setIsInternationalScheduleMode(true);
+                    notify(
+                      'success',
+                      `Đã đặt khung giờ lịch sự quốc tế: ${summaryLabel}. Bấm "Hẹn giờ Fanpage" để Facebook tự đăng đúng giờ!`
+                    );
+                  }}
+                />
+
+                {evaluatePoliteWindow(new Date(), internationalTimeRegion).level === 'quiet_night' && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-semibold text-rose-900 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>
+                      Nếu bài này dành cho giáo viên {getInternationalRegionById(internationalTimeRegion).label}, hiện bên đó đang là đêm khuya — khuyên chọn 1 khung giờ vàng bên trên rồi bấm <strong>Hẹn giờ Fanpage</strong> thay vì đăng ngay để tránh làm phiền.
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -4702,6 +5002,17 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             <MarketingGroupEngagementPanel
               authToken={authToken}
               verifiedPageLink={verifiedPage?.link || ''}
+              selectedIntlRegion={internationalTimeRegion}
+              onChangeIntlRegion={setInternationalTimeRegion}
+              onScheduleInternationalSlot={(tsMs, summaryLabel) => {
+                setScheduleDatetime(toDatetimeLocalValue(tsMs));
+                setIsInternationalScheduleMode(true);
+                setActiveTab('composer');
+                notify(
+                  'success',
+                  `Đã hẹn sẵn khung giờ lịch sự quốc tế (${summaryLabel}) trong trình soạn Fanpage!`
+                );
+              }}
               onEnsureCloudAdminAuth={async () => {
                 if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
                   const fbUser = await signInFirebaseAdminPopup();

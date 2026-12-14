@@ -675,7 +675,7 @@ async function handleGeneratePost(body: any, aiClient: GoogleGenAI): Promise<Res
         `Chủ đề bài viết Facebook cho Giáo viên GDTC: ${topic}`,
         `Cấp học: ${educationLevel} | Tuần: ${weekNum || 'linh hoạt'} | Mục tiêu: ${goal} | Giọng điệu: ${tone}`,
         `Link đặt ở bình luận #1 (không dán vào thân bài): ${safeLink || 'https://giaoan2018.vercel.app'}`,
-        'Viết bài Fanpage ngắn gọn (100–165 từ), tự nhiên, kèm 3–4 hashtag và 4 biến thể cho Hội nhóm Giáo viên.',
+        'Viết bài Fanpage ngắn gọn (100–165 từ), tự nhiên, kèm 6–8 hashtag tìm giáo viên Thể dục Đông Nam Á đúng cấp học (phối hợp tiếng Anh quốc tế + ASEAN + Việt Nam như #PrimaryPE #MiddleSchoolPE #HighSchoolPE #SEAPETeachers #PETeacher #MAPEHTeacher #GuruPJOK #CikguPJK #GDTC) và 4 biến thể cho Hội nhóm Giáo viên.',
       ].join('\n'),
       config: {
         responseMimeType: 'application/json',
@@ -700,7 +700,7 @@ async function handleGeneratePost(body: any, aiClient: GoogleGenAI): Promise<Res
       result: {
         title: String(parsed.title || topic).trim().slice(0, 140),
         keywords: Array.isArray(parsed.keywords) ? parsed.keywords.slice(0, 12) : [],
-        hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags.slice(0, 6) : [],
+        hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags.slice(0, 10) : [],
         fanpageContent: String(parsed.fanpageContent || '').trim().slice(0, 4000),
         firstCommentCta: String(parsed.firstCommentCta || '').trim().slice(0, 1000),
         groupVariants: Array.isArray(parsed.groupVariants) ? parsed.groupVariants.slice(0, 4) : [],
