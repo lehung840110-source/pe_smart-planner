@@ -1535,6 +1535,429 @@ async function handleFacebookComment(body: any): Promise<Response> {
   }
 }
 
+const FB_GRAPH_OBJECT_ID_REGEX = /^[0-9]{5,40}(_[0-9]{5,40})?$/;
+
+function toSafeHttpsFacebookUrl(raw: unknown, fallback = ''): string {
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return fallback;
+    return u.toString().slice(0, 500);
+  } catch {
+    return fallback;
+  }
+}
+
+async function handleFacebookFeed(body: any): Promise<Response> {
+  const creds = resolveFacebookCredentials(body);
+  if (!creds.pageAccessToken) {
+    return jsonResponse(
+      {
+        success: false,
+        code: 'MISSING_TOKEN',
+        error: 'Chưa kết nối Page Access Token của Fanpage. Vui lòng thiết lập ở tab "Kết Nối Fanpage" trước.',
+      },
+      400
+    );
+  }
+
+  const limitNum = Math.max(5, Math.min(25, Math.floor(Number(body?.limit) || 12)));
+
+  try {
+    const resolved = await resolveLiveFacebookPageContext(creds.pageAccessToken, creds.pageId);
+    if (!resolved.ok) {
+      return jsonResponse({ success: false, error: resolved.error }, 400);
+    }
+
+    const richFields = [
+      'id',
+      'message',
+      'story',
+      'created_time',
+      'permalink_url',
+      'full_picture',
+      'from{id,name}',
+      'likes.summary(true).limit(0)',
+      'comments.order(reverse_chronological).limit(20).summary(true){id,message,created_time,like_count,user_likes,from{id,name},comments.limit(5){id,message,created_time,from{id,name}}}',
+    ].join(',');
+
+    const fallbackFields = [
+      'id',
+      'message',
+      'story',
+      'created_time',
+      'permalink_url',
+      'full_picture',
+      'likes.summary(true).limit(0)',
+      'comments.order(reverse_chronological).limit(20).summary(true){id,message,created_time,like_count,comments.limit(5){id,message,created_time}}',
+    ].join(',');
+
+    const fetchFeed = async (fields: string) => {
+      const url = `https://graph.facebook.com/v22.0/${resolved.effectivePageId}/feed?fields=${encodeURIComponent(fields)}&limit=${limitNum}`;
+      const r = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${resolved.effectivePageToken}` },
+      });
+      const d: any = await r.json().catch(() => ({}));
+      return { res: r, data: d };
+    };
+
+    let permissionHint = '';
+    let attempt = await fetchFeed(richFields);
+    if (!attempt.res.ok || attempt.data?.error) {
+      const firstErrMsg = String(attempt.data?.error?.message || '');
+      const firstCode = Number(attempt.data?.error?.code || 0);
+      if (firstCode !== 190) {
+        const fallbackAttempt = await fetchFeed(fallbackFields);
+        if (fallbackAttempt.res.ok && !fallbackAttempt.data?.error) {
+          attempt = fallbackAttempt;
+          permissionHint =
+            'Đang đọc bài viết & bình luận ở chế độ cơ bản. Nếu muốn hiển thị đầy đủ tên người bình luận và bài khách đăng lên Trang, hãy cấp thêm quyền "pages_read_user_content" khi tạo Token.';
+        } else if (firstErrMsg) {
+          attempt = fallbackAttempt;
+        }
+      }
+    }
+
+    if (!attempt.res.ok || attempt.data?.error) {
+      const fbCode = Number(attempt.data?.error?.code || 0);
+      const fbErr = String(attempt.data?.error?.message || `Facebook trả về mã lỗi ${attempt.res.status}`);
+      if (fbCode === 190) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'TOKEN_EXPIRED',
+            error: 'Mã Page Access Token đã hết hạn hoặc bị thu hồi. Vui lòng vào tab "Kết Nối Fanpage" để lấy mã mới.',
+          },
+          401
+        );
+      }
+      if (fbCode === 10 || fbCode === 200 || /pages_read_engagement|pages_read_user_content|permission/i.test(fbErr)) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'MISSING_READ_PERMISSION',
+            error:
+              'Mã Token Fanpage chưa đủ quyền đọc bài viết & bình luận. Hãy vào Graph API Explorer → chọn thêm quyền "pages_read_engagement", "pages_read_user_content" và "pages_manage_engagement" → Generate Access Token → chọn lại Fanpage và dán vào tab "Kết Nối Fanpage".',
+          },
+          400
+        );
+      }
+      return jsonResponse(
+        { success: false, error: `Facebook không trả về danh sách bài đăng: ${fbErr.slice(0, 260)}` },
+        400
+      );
+    }
+
+    const rawPosts: any[] = Array.isArray(attempt.data?.data) ? attempt.data.data : [];
+    const pageId = resolved.effectivePageId;
+    const pageName = resolved.page.name;
+
+    let visitorPostsCount = 0;
+    let totalComments = 0;
+    let unansweredCommentsCount = 0;
+
+    const posts = rawPosts
+      .filter((p) => p && typeof p.id === 'string' && FB_GRAPH_OBJECT_ID_REGEX.test(p.id.trim()))
+      .map((p) => {
+        const postId = String(p.id).trim();
+        const authorId = String(p.from?.id || '').trim();
+        const authorName = String(p.from?.name || (authorId && authorId !== pageId ? 'Giáo viên / Khách truy cập' : pageName)).trim();
+        const isFromVisitor = Boolean(authorId && authorId !== pageId);
+        if (isFromVisitor) visitorPostsCount += 1;
+
+        const rawComments: any[] = Array.isArray(p.comments?.data) ? p.comments.data : [];
+        const comments = rawComments
+          .filter((c) => c && typeof c.id === 'string' && FB_GRAPH_OBJECT_ID_REGEX.test(c.id.trim()))
+          .map((c) => {
+            const cId = String(c.id).trim();
+            const cAuthorId = String(c.from?.id || '').trim();
+            const isFromPage = Boolean(cAuthorId && cAuthorId === pageId);
+            const cAuthorName = String(c.from?.name || (isFromPage ? pageName : 'Thầy/Cô (Khách Fanpage)')).trim();
+
+            const rawReplies: any[] = Array.isArray(c.comments?.data) ? c.comments.data : [];
+            const pageReplies = rawReplies
+              .filter((r) => r && typeof r.id === 'string')
+              .map((r) => ({
+                id: String(r.id).trim(),
+                message: String(r.message || '').trim().slice(0, 1500),
+                createdTime: String(r.created_time || ''),
+                authorName: String(r.from?.name || (String(r.from?.id || '') === pageId ? pageName : 'Phản hồi')).trim(),
+                isFromPage: String(r.from?.id || '') === pageId,
+              }));
+
+            const alreadyRepliedByPage = pageReplies.some((r) => r.isFromPage);
+            if (!isFromPage) {
+              totalComments += 1;
+              if (!alreadyRepliedByPage) unansweredCommentsCount += 1;
+            }
+
+            return {
+              id: cId,
+              postId,
+              message: String(c.message || '').trim().slice(0, 2000),
+              createdTime: String(c.created_time || ''),
+              authorId: cAuthorId,
+              authorName: cAuthorName.slice(0, 120),
+              isFromPage,
+              likesCount: Math.max(0, Number(c.like_count) || 0),
+              userLikes: Boolean(c.user_likes),
+              alreadyRepliedByPage,
+              pageReplies,
+            };
+          });
+
+        return {
+          id: postId,
+          message: String(p.message || '').trim().slice(0, 4000),
+          story: String(p.story || '').trim().slice(0, 300),
+          createdTime: String(p.created_time || ''),
+          permalinkUrl: toSafeHttpsFacebookUrl(p.permalink_url, `https://www.facebook.com/${postId}`),
+          fullPicture: toSafeHttpsFacebookUrl(p.full_picture, ''),
+          authorId: authorId || pageId,
+          authorName: authorName.slice(0, 120),
+          isFromVisitor,
+          likesCount: Math.max(0, Number(p.likes?.summary?.total_count) || 0),
+          commentsCount: Math.max(comments.length, Number(p.comments?.summary?.total_count) || 0),
+          comments,
+        };
+      });
+
+    return jsonResponse({
+      success: true,
+      page: resolved.page,
+      scannedAtMs: Date.now(),
+      permissionHint,
+      summary: {
+        totalPosts: posts.length,
+        visitorPostsCount,
+        totalComments,
+        unansweredCommentsCount,
+      },
+      posts,
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      {
+        success: false,
+        error: `Không thể quét bài viết Fanpage từ Facebook: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
+      },
+      502
+    );
+  }
+}
+
+async function handleFacebookInteract(body: any): Promise<Response> {
+  const creds = resolveFacebookCredentials(body);
+  if (!creds.pageAccessToken) {
+    return jsonResponse(
+      {
+        success: false,
+        error: 'Chưa có Page Access Token của Fanpage. Vui lòng kết nối ở tab "Kết Nối Fanpage" trước.',
+      },
+      400
+    );
+  }
+
+  const objectId = String(body?.objectId || '').trim();
+  if (!FB_GRAPH_OBJECT_ID_REGEX.test(objectId)) {
+    return jsonResponse(
+      { success: false, error: 'Mã bài viết hoặc bình luận Facebook không hợp lệ.' },
+      400
+    );
+  }
+
+  const actionRaw = String(body?.action || '').trim().toLowerCase();
+  if (actionRaw !== 'like' && actionRaw !== 'unlike' && actionRaw !== 'comment') {
+    return jsonResponse(
+      { success: false, error: 'Hành động tương tác không hợp lệ (chỉ hỗ trợ like, unlike, comment).' },
+      400
+    );
+  }
+
+  const message = String(body?.message || '').trim();
+  if (actionRaw === 'comment' && (!message || message.length > 2000)) {
+    return jsonResponse(
+      { success: false, error: 'Nội dung bình luận cần từ 1 đến 2.000 ký tự.' },
+      400
+    );
+  }
+
+  try {
+    const resolved = await resolveLiveFacebookPageContext(creds.pageAccessToken, creds.pageId);
+    if (!resolved.ok) {
+      return jsonResponse({ success: false, error: resolved.error }, 400);
+    }
+
+    let fbRes: globalThis.Response;
+    if (actionRaw === 'like' || actionRaw === 'unlike') {
+      fbRes = await fetch(`https://graph.facebook.com/v22.0/${objectId}/likes`, {
+        method: actionRaw === 'like' ? 'POST' : 'DELETE',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+        },
+      });
+    } else {
+      const form = new URLSearchParams();
+      form.set('message', message);
+      fbRes = await fetch(`https://graph.facebook.com/v22.0/${objectId}/comments`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resolved.effectivePageToken}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: form.toString(),
+      });
+    }
+
+    const fbData: any = await fbRes.json().catch(() => ({}));
+    if (!fbRes.ok || fbData?.error) {
+      const fbCode = Number(fbData?.error?.code || 0);
+      const fbErr = String(fbData?.error?.message || `Facebook trả về mã lỗi ${fbRes.status}`);
+      if (fbCode === 190) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'TOKEN_EXPIRED',
+            error: 'Mã Page Access Token đã hết hạn. Vui lòng cập nhật lại ở tab "Kết Nối Fanpage".',
+          },
+          401
+        );
+      }
+      if (fbCode === 10 || fbCode === 200 || /pages_manage_engagement|permission/i.test(fbErr)) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'MISSING_ENGAGEMENT_PERMISSION',
+            error:
+              'Mã Token Fanpage chưa có quyền "pages_manage_engagement" để Thích / Trả lời bình luận trực tiếp. Hãy cấp thêm quyền này trong Graph API Explorer và cập nhật Token ở tab "Kết Nối Fanpage".',
+          },
+          400
+        );
+      }
+      return jsonResponse(
+        { success: false, error: `Facebook từ chối thao tác tương tác: ${fbErr.slice(0, 260)}` },
+        400
+      );
+    }
+
+    const commentId = actionRaw === 'comment' ? String(fbData?.id || '').trim() : '';
+    return jsonResponse({
+      success: true,
+      action: actionRaw,
+      objectId,
+      commentId,
+      permalink: commentId ? `https://www.facebook.com/${commentId}` : `https://www.facebook.com/${objectId}`,
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      {
+        success: false,
+        error: `Không thể gửi tương tác tới Facebook Graph API: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
+      },
+      502
+    );
+  }
+}
+
+async function handleFacebookSuggestReply(body: any, aiClient: GoogleGenAI): Promise<Response> {
+  const mode = String(body?.mode || 'reply_comment').trim() === 'comment_post' ? 'comment_post' : 'reply_comment';
+  const postText = String(body?.postText || '').trim().slice(0, 1800);
+  const commentText = String(body?.commentText || '').trim().slice(0, 1200);
+  const authorName = String(body?.authorName || 'Thầy/Cô').trim().slice(0, 80);
+  const pageName = String(body?.pageName || 'Fanpage Giáo dục thể chất').trim().slice(0, 100);
+  const includeSoftMention = Boolean(body?.includeSoftMention);
+
+  if (mode === 'reply_comment' && !commentText && !postText) {
+    return jsonResponse({ success: false, error: 'Cần có nội dung bình luận hoặc bài viết để AI gợi ý phản hồi.' }, 400);
+  }
+  if (mode === 'comment_post' && !postText) {
+    return jsonResponse({ success: false, error: 'Cần có nội dung bài viết để AI gợi ý bình luận.' }, 400);
+  }
+
+  const systemInstruction = [
+    `Bạn là chủ Fanpage "${pageName}" — một giáo viên Giáo dục thể chất (GDTC) Việt Nam chân thành, thân thiện đang tự tay tương tác lại với đồng nghiệp trên chính Fanpage của mình.`,
+    'Hãy viết 3 phương án phản hồi tiếng Việt TỰ NHIÊN NHƯ NGƯỜI THẬT GÕ TAY (2–3 câu ngắn gọn, ấm áp, xưng hô lễ phép "thầy/cô" - "mình/em/ad"), KHÔNG dùng giọng máy móc hay quảng cáo lộ liễu:',
+    '1. tone="chan_thanh": Cảm ơn ấm áp, đồng cảm chân thành với chia sẻ/câu hỏi của đồng nghiệp.',
+    '2. tone="chuyen_mon": Hỏi thăm nhẹ nhàng hoặc trao đổi thêm một ý chuyên môn sân tập / dạy học GDTC rất thực tế để kéo dài cuộc trò chuyện.',
+    '3. tone="gan_gui": Ngắn gọn (1–2 câu), gần gũi, dễ mến như đồng nghiệp cùng tổ chuyên môn đang trò chuyện.',
+    includeSoftMention
+      ? 'Chỉ ở phương án "chuyen_mon", có thể nhắc rất khéo và nhẹ nhàng rằng thầy cô có thể trải nghiệm miễn phí trên PE SmartPlan nếu cần hỗ trợ soạn giáo án/sơ đồ — tuyệt đối không bán hàng gay gắt.'
+      : 'TUYỆT ĐỐI KHÔNG chèn link, KHÔNG quảng cáo, KHÔNG nhắc tên phần mềm hay bán hàng — 100% tương tác tự nhiên như làm thủ công.',
+  ].join('\n');
+
+  const prompt =
+    mode === 'reply_comment'
+      ? [
+          `Ngữ cảnh bài viết trên Fanpage:\n"""${postText || '(Bài viết trên Fanpage)'}"""`,
+          `Bình luận của ${authorName}:\n"""${commentText}"""`,
+          'Hãy gợi ý đúng 3 câu trả lời bình luận tự nhiên dưới dạng JSON.',
+        ].join('\n\n')
+      : [
+          `Bài đăng trên Fanpage (từ ${authorName}):\n"""${postText}"""`,
+          'Hãy gợi ý đúng 3 bình luận tương tác tự nhiên của chủ Fanpage dành cho bài viết này dưới dạng JSON.',
+        ].join('\n\n');
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            suggestions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  tone: { type: Type.STRING, description: 'chan_thanh | chuyen_mon | gan_gui' },
+                  label: { type: Type.STRING },
+                  text: { type: Type.STRING },
+                },
+                required: ['tone', 'label', 'text'],
+              },
+            },
+          },
+          required: ['suggestions'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text || '{}').trim());
+    const validTones = new Set(['chan_thanh', 'chuyen_mon', 'gan_gui']);
+    const suggestions = (Array.isArray(parsed?.suggestions) ? parsed.suggestions : [])
+      .slice(0, 3)
+      .map((s: any, idx: number) => ({
+        tone: validTones.has(String(s?.tone)) ? String(s.tone) : idx === 0 ? 'chan_thanh' : idx === 1 ? 'chuyen_mon' : 'gan_gui',
+        label: String(s?.label || (idx === 0 ? 'Chân thành & ấm áp' : idx === 1 ? 'Trao đổi chuyên môn' : 'Ngắn gọn gần gũi'))
+          .trim()
+          .slice(0, 60),
+        text: String(s?.text || '').trim().slice(0, 1200),
+      }))
+      .filter((s: { text: string }) => s.text.length > 0);
+
+    if (suggestions.length === 0) {
+      return jsonResponse({ success: false, error: 'AI chưa tạo được gợi ý phản hồi. Vui lòng thử lại.' }, 502);
+    }
+
+    return jsonResponse({ success: true, suggestions });
+  } catch (err: any) {
+    return jsonResponse(
+      {
+        success: false,
+        error: isQuotaExhaustedError(err)
+          ? 'Hạn mức AI tạm hết lượt trong phút này. Vui lòng thử lại sau ít phút.'
+          : `Không thể gợi ý câu trả lời bằng AI: ${String(err?.message || 'Lỗi AI').slice(0, 220)}`,
+      },
+      isQuotaExhaustedError(err) ? 429 : 500
+    );
+  }
+}
+
 async function handleGenerateGroupReply(body: any, aiClient: GoogleGenAI): Promise<Response> {
   const memberPost = String(body?.memberPost || '').trim().slice(0, 3500);
   const platform = String(body?.platform || 'facebook').trim() === 'zalo' ? 'zalo' : 'facebook';
@@ -2009,6 +2432,12 @@ async function handleRequest(request: Request): Promise<Response> {
   if (route === 'facebook/comment') {
     return handleFacebookComment(body);
   }
+  if (route === 'facebook/feed') {
+    return handleFacebookFeed(body);
+  }
+  if (route === 'facebook/interact') {
+    return handleFacebookInteract(body);
+  }
 
   const aiClient = getAiClient();
   if (!aiClient) {
@@ -2021,6 +2450,9 @@ async function handleRequest(request: Request): Promise<Response> {
     );
   }
 
+  if (route === 'facebook/suggest-reply') {
+    return handleFacebookSuggestReply(body, aiClient);
+  }
   if (route === 'auto-plan') {
     return handleAutoPlan(body, aiClient);
   }

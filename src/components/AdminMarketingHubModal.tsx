@@ -50,6 +50,7 @@ import {
   Layers,
   Lightbulb,
   Handshake,
+  Radio,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -140,6 +141,7 @@ import { MarketingGroupEngagementPanel } from './MarketingGroupEngagementPanel';
 import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
 import { MarketingIdeaAssistantPanel } from './MarketingIdeaAssistantPanel';
 import { MarketingPartnerOutreachPanel } from './MarketingPartnerOutreachPanel';
+import { MarketingFanpageInteractPanel } from './MarketingFanpageInteractPanel';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -187,7 +189,7 @@ interface AdminMarketingHubModalProps {
   onPendingCountChange?: (count: number) => void;
 }
 
-export type MarketingTabId = 'composer' | 'ideas' | 'partners' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'engagement' | 'groups' | 'connect';
+export type MarketingTabId = 'composer' | 'ideas' | 'partners' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'fanpage_feed' | 'engagement' | 'groups' | 'connect';
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -542,6 +544,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [verifiedSource, setVerifiedSource] = useState<'server_env' | 'session_input' | null>(null);
   const [isVerifyingPage, setIsVerifyingPage] = useState<boolean>(false);
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(true);
+  const [fanpageUnansweredCount, setFanpageUnansweredCount] = useState<number>(0);
 
   const notify = useCallback(
     (type: 'success' | 'error' | 'info', text: string) => {
@@ -2654,6 +2657,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               badge: 0,
             },
             {
+              id: 'fanpage_feed' as const,
+              label: 'Tương Tác Fanpage',
+              icon: Radio,
+              badge: fanpageUnansweredCount,
+              badgeLabel: 'chưa trả lời',
+              highlight: true,
+            },
+            {
               id: 'engagement' as const,
               label: 'Tương Tác FB & Zalo',
               icon: HeartHandshake,
@@ -4661,6 +4672,28 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               }}
               onOpenConnectTab={() => setActiveTab('connect')}
               onNotify={notify}
+            />
+          )}
+
+          {/* ===================== TAB 2.6: FANPAGE POSTS & DIRECT INTERACTION ===================== */}
+          {activeTab === 'fanpage_feed' && (
+            <MarketingFanpageInteractPanel
+              authToken={authToken}
+              hasAnyFbCredsReady={hasAnyFbCredsReady}
+              sessionPageId={sessionPageId}
+              sessionPageToken={sessionPageToken}
+              verifiedPage={verifiedPage}
+              onEnsureCloudAdminAuth={async () => {
+                if ((!authToken || authToken.startsWith('local_')) && !isFirebaseAdminUser(auth.currentUser)) {
+                  const fbUser = await signInFirebaseAdminPopup();
+                  if (isFirebaseAdminUser(fbUser)) {
+                    setCloudConnected(true);
+                  }
+                }
+              }}
+              onOpenConnectTab={() => setActiveTab('connect')}
+              onNotify={notify}
+              onUnansweredCountChange={setFanpageUnansweredCount}
             />
           )}
 

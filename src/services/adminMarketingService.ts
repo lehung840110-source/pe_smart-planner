@@ -1038,6 +1038,149 @@ export async function postCommentToFacebookPost(
   };
 }
 
+export interface FanpageCommentReplyItem {
+  id: string;
+  message: string;
+  createdTime: string;
+  authorName: string;
+  isFromPage: boolean;
+}
+
+export interface FanpageCommentItem {
+  id: string;
+  postId: string;
+  message: string;
+  createdTime: string;
+  authorId: string;
+  authorName: string;
+  isFromPage: boolean;
+  likesCount: number;
+  userLikes: boolean;
+  alreadyRepliedByPage: boolean;
+  pageReplies: FanpageCommentReplyItem[];
+}
+
+export interface FanpageFeedPost {
+  id: string;
+  message: string;
+  story: string;
+  createdTime: string;
+  permalinkUrl: string;
+  fullPicture: string;
+  authorId: string;
+  authorName: string;
+  isFromVisitor: boolean;
+  likesCount: number;
+  commentsCount: number;
+  comments: FanpageCommentItem[];
+}
+
+export interface FanpageFeedResponse {
+  page: VerifiedFacebookPage;
+  scannedAtMs: number;
+  permissionHint: string;
+  summary: {
+    totalPosts: number;
+    visitorPostsCount: number;
+    totalComments: number;
+    unansweredCommentsCount: number;
+  };
+  posts: FanpageFeedPost[];
+}
+
+export interface FanpageReplySuggestion {
+  tone: 'chan_thanh' | 'chuyen_mon' | 'gan_gui';
+  label: string;
+  text: string;
+}
+
+export async function fetchFanpageFeedAndComments(
+  params: {
+    pageId?: string;
+    pageAccessToken?: string;
+    limit?: number;
+  },
+  authToken?: string | null
+): Promise<FanpageFeedResponse> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/facebook/feed', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !Array.isArray(data?.posts)) {
+    throw new Error(data?.error || 'Không thể quét bài đăng và bình luận từ Fanpage lúc này.');
+  }
+  return {
+    page: data.page as VerifiedFacebookPage,
+    scannedAtMs: Number(data.scannedAtMs) || Date.now(),
+    permissionHint: String(data.permissionHint || ''),
+    summary: {
+      totalPosts: Number(data.summary?.totalPosts) || data.posts.length,
+      visitorPostsCount: Number(data.summary?.visitorPostsCount) || 0,
+      totalComments: Number(data.summary?.totalComments) || 0,
+      unansweredCommentsCount: Number(data.summary?.unansweredCommentsCount) || 0,
+    },
+    posts: data.posts as FanpageFeedPost[],
+  };
+}
+
+export async function interactWithFanpageObject(
+  params: {
+    objectId: string;
+    action: 'like' | 'unlike' | 'comment';
+    message?: string;
+    pageId?: string;
+    pageAccessToken?: string;
+  },
+  authToken?: string | null
+): Promise<{ action: 'like' | 'unlike' | 'comment'; objectId: string; commentId: string; permalink: string }> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/facebook/interact', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không thể gửi thao tác tương tác lên Fanpage lúc này.');
+  }
+  return {
+    action: data.action === 'unlike' ? 'unlike' : data.action === 'comment' ? 'comment' : 'like',
+    objectId: String(data.objectId || params.objectId),
+    commentId: String(data.commentId || ''),
+    permalink: String(data.permalink || ''),
+  };
+}
+
+export async function suggestFanpageRepliesWithAI(
+  params: {
+    mode: 'reply_comment' | 'comment_post';
+    postText: string;
+    commentText?: string;
+    authorName?: string;
+    pageName?: string;
+    includeSoftMention?: boolean;
+  },
+  authToken?: string | null
+): Promise<FanpageReplySuggestion[]> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/facebook/suggest-reply', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !Array.isArray(data?.suggestions)) {
+    throw new Error(data?.error || 'Không thể gợi ý câu trả lời bằng AI lúc này.');
+  }
+  return data.suggestions as FanpageReplySuggestion[];
+}
+
 // ============================================================================
 // FIRESTORE PERSISTENCE (Strictly Admin-only, Bounded Queries, Local Fallback)
 // ============================================================================
