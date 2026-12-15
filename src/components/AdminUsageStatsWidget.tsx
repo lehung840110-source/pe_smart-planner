@@ -43,7 +43,11 @@ import {
   Gift,
   Unlock,
   Minus,
-  RotateCcw
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import {
@@ -90,6 +94,27 @@ const THANK_YOU_SENT_STORAGE_KEY_V1 = 'smartplan_thankyou_sent_v1';
 const THANK_YOU_RECORDS_STORAGE_KEY_V2 = 'smartplan_thankyou_records_v2';
 const QUOTA_INQUIRY_SENT_STORAGE_KEY = 'smartplan_quota_inquiry_sent_v1';
 const FEEDBACK_LOCAL_STORAGE_KEY = 'smartplan_gdtc_feedback_v1';
+const ADMIN_ZOOM_STORAGE_KEY = 'pe_smartplan_admin_zoom_pct_v1';
+const ADMIN_ZOOM_STEPS = [100, 115, 125, 140, 155] as const;
+type AdminZoomPct = (typeof ADMIN_ZOOM_STEPS)[number];
+
+const ADMIN_ZOOM_CLASS_MAP: Record<AdminZoomPct, string> = {
+  100: '',
+  115: '[zoom:1.15]',
+  125: '[zoom:1.25]',
+  140: '[zoom:1.4]',
+  155: '[zoom:1.55]'
+};
+
+function loadAdminZoomPct(): AdminZoomPct {
+  try {
+    const raw = Number(localStorage.getItem(ADMIN_ZOOM_STORAGE_KEY));
+    if (ADMIN_ZOOM_STEPS.includes(raw as AdminZoomPct)) {
+      return raw as AdminZoomPct;
+    }
+  } catch {}
+  return 125;
+}
 
 interface ThankYouMailRecord {
   sent: boolean;
@@ -183,9 +208,23 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [unsyncedLocalCount, setUnsyncedLocalCount] = useState<number>(0);
   const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [adminZoomPct, setAdminZoomPct] = useState<AdminZoomPct>(() => loadAdminZoomPct());
+  const [isFullscreenModal, setIsFullscreenModal] = useState<boolean>(false);
   const [modalFilter, setModalFilter] = useState<
     'all' | 'unsent_mail' | 'sent_mail' | 'replied_mail' | 'mobile' | 'low_quota' | 'today'
   >('all');
+
+  const handleAdjustAdminZoom = (delta: -1 | 1) => {
+    setAdminZoomPct((curr) => {
+      const idx = ADMIN_ZOOM_STEPS.indexOf(curr);
+      const nextIdx = Math.max(0, Math.min(ADMIN_ZOOM_STEPS.length - 1, (idx < 0 ? 2 : idx) + delta));
+      const next = ADMIN_ZOOM_STEPS[nextIdx];
+      try {
+        localStorage.setItem(ADMIN_ZOOM_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sendingNoticeEmail, setSendingNoticeEmail] = useState<string | null>(null);
   const [copiedNoticeEmail, setCopiedNoticeEmail] = useState<string | null>(null);
@@ -1218,24 +1257,30 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] bg-slate-900/55 flex items-center justify-center p-2.5 sm:p-4 no-print"
+            className={`fixed inset-0 z-[70] bg-slate-900/60 flex items-center justify-center no-print ${
+              isFullscreenModal ? 'p-0' : 'p-1 sm:p-2.5'
+            }`}
             onClick={() => setIsModalOpen(false)}
           >
             <div
-              className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+              className={`bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all ${
+                isFullscreenModal
+                  ? 'w-screen h-[100dvh] rounded-none border-0'
+                  : 'w-[98vw] max-w-[1720px] h-[96dvh] rounded-2xl'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}
-              <div className="px-4 py-3.5 border-b border-slate-200 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5 text-white" />
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-6 h-6 text-white" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-extrabold truncate">
+                    <h3 className="text-base sm:text-xl font-extrabold truncate">
                       Thống Kê Thiết Bị, Lượt Tạo/Tải &amp; Giới Hạn 4 Tuần (Vercel)
                     </h3>
-                    <p className="text-[11px] text-indigo-100 truncate">
+                    <p className="text-xs sm:text-sm text-indigo-100 truncate">
                       {stats ? `${stats.totalVisits.toLocaleString('vi-VN')} lượt ĐN` : '0 lượt ĐN'} ·{' '}
                       {stats
                         ? `${stats.mobileDevicesCount + stats.tabletDevicesCount} Điện thoại/MTB · ${stats.desktopDevicesCount} Máy tính`
@@ -1244,26 +1289,75 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {/* Zoom / Font Size Controls for Easy Reading */}
+                  <div
+                    className="flex items-center bg-slate-950/25 border border-white/25 rounded-xl p-0.5"
+                    role="group"
+                    aria-label="Phóng lớn cỡ chữ màn hình quản trị"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustAdminZoom(-1)}
+                      disabled={adminZoomPct <= ADMIN_ZOOM_STEPS[0]}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg hover:bg-white/20 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center gap-1 transition cursor-pointer"
+                      title="Thu nhỏ cỡ chữ"
+                    >
+                      <ZoomOut className="w-4 h-4" />
+                    </button>
+                    <span className="px-2 text-xs sm:text-sm font-extrabold tabular-nums text-white select-none">
+                      {adminZoomPct}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustAdminZoom(1)}
+                      disabled={adminZoomPct >= ADMIN_ZOOM_STEPS[ADMIN_ZOOM_STEPS.length - 1]}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg hover:bg-white/20 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center gap-1 transition cursor-pointer"
+                      title="Phóng lớn cỡ chữ dễ đọc"
+                    >
+                      <ZoomIn className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreenModal((v) => !v)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    title={isFullscreenModal ? 'Thu gọn khung cửa sổ' : 'Phóng lớn toàn màn hình'}
+                  >
+                    {isFullscreenModal ? (
+                      <Minimize2 className="w-4 h-4" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" />
+                    )}
+                    <span className="hidden md:inline">
+                      {isFullscreenModal ? 'Thu gọn' : 'Toàn màn hình'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={loadStats}
                     disabled={isLoading}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-60"
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
                     <span className="hidden sm:inline">Cập nhật</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
                     aria-label="Đóng"
-                    className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer"
+                    className="w-9 h-9 rounded-xl bg-white/15 hover:bg-rose-500 text-white flex items-center justify-center transition cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
               </div>
+
+              {/* Unified Smoothly Scrollable & Zoomable Admin Body */}
+              <div className="flex-1 overflow-y-auto bg-white">
+                <div className={ADMIN_ZOOM_CLASS_MAP[adminZoomPct]}>
 
               {/* Cloud Admin 1-click Connect Banner (when viewing on Vercel before Google Admin popup auth) */}
               {needsCloudAuth && (
@@ -1969,7 +2063,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
               </div>
 
               {/* Accounts List */}
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              <div className="p-3.5 space-y-2.5">
                 {modalAccounts.length === 0 ? (
                   <div className="py-10 text-center text-slate-500 text-sm">
                     {searchQuery.trim()
@@ -2559,6 +2653,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     );
                   })
                 )}
+              </div>
+                </div>
               </div>
             </div>
           </div>,

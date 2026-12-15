@@ -530,6 +530,8 @@ service cloud.firestore {
         'allowFreeHocLieuGdtc',
         'allowFreeVirtualTeacher',
         'allowFreeTemplateLab',
+        'enableFreeAiMediaMode',
+        'enablePaidAiMediaMode',
         'appName',
         'appVersionBadge',
         'appSubtitle',
@@ -569,6 +571,8 @@ service cloud.firestore {
         'allowFreeHocLieuGdtc',
         'allowFreeVirtualTeacher',
         'allowFreeTemplateLab',
+        'enableFreeAiMediaMode',
+        'enablePaidAiMediaMode',
         'appName',
         'appVersionBadge',
         'appSubtitle',
@@ -609,6 +613,8 @@ service cloud.firestore {
       data.allowFreeHocLieuGdtc is bool &&
       data.allowFreeVirtualTeacher is bool &&
       data.allowFreeTemplateLab is bool &&
+      data.enableFreeAiMediaMode is bool &&
+      data.enablePaidAiMediaMode is bool &&
       data.appName is string &&
       data.appName.size() >= 1 &&
       data.appName.size() <= 60 &&
@@ -696,6 +702,8 @@ service cloud.firestore {
           'allowFreeHocLieuGdtc',
           'allowFreeVirtualTeacher',
           'allowFreeTemplateLab',
+          'enableFreeAiMediaMode',
+          'enablePaidAiMediaMode',
           'appName',
           'appVersionBadge',
           'appSubtitle',

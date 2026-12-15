@@ -60,6 +60,10 @@ import {
   type TeacherCustomAudioClip,
 } from './TeacherVoiceInputControl';
 import { TacticalMotionDiagramStudio } from './TacticalMotionDiagramStudio';
+import { renderFreePeStoryboardVideo } from '../utils/freePeVideoRenderer';
+import { useAppConfig } from '../contexts/AppConfigContext';
+
+const HOC_LIEU_TIER_STORAGE_KEY = 'pe_smartplan_hoclieu_tier_mode_v1';
 
 export const HOC_LIEU_GDTC_URL = 'https://x-ng-in-40-60-ng-t-c-ph-i-h-p.ai.studio/';
 const HISTORY_DB_KEY = 'hoc_lieu_ai_history_v1';
@@ -231,6 +235,8 @@ interface HocLieuGdtcModalProps {
   canDownloadHighQuality?: boolean;
   canCreateAiHd?: boolean;
   canUseImageScan?: boolean;
+  isAdminOwner?: boolean;
+  authToken?: string | null;
   onOpenContactUpgrade?: () => void;
   onSaveToLibrary?: (newImg: SgkImageItem) => void;
   onReplaceLibraryImage?: (oldId: string, updatedImg: SgkImageItem) => void;
@@ -705,12 +711,30 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   canDownloadHighQuality = false,
   canCreateAiHd = true,
   canUseImageScan = true,
+  isAdminOwner = false,
+  authToken = null,
   onOpenContactUpgrade,
   onSaveToLibrary,
   onReplaceLibraryImage,
   onSaveAndAttachToLesson,
   showToast,
 }) => {
+  const { appConfig, updateAppConfig } = useAppConfig();
+  const isFreeModeEnabledByAdmin = appConfig.enableFreeAiMediaMode !== false;
+  const isPaidModeEnabledByAdmin = appConfig.enablePaidAiMediaMode !== false;
+  const [isUpdatingAdminMediaMode, setIsUpdatingAdminMediaMode] = useState<boolean>(false);
+  const [hocLieuMode, setHocLieuMode] = useState<'free' | 'paid'>(() => {
+    try {
+      const saved = localStorage.getItem(HOC_LIEU_TIER_STORAGE_KEY);
+      if (saved === 'paid' && appConfig.enablePaidAiMediaMode !== false) return 'paid';
+      if (saved === 'free' && appConfig.enableFreeAiMediaMode !== false) return 'free';
+    } catch {
+      // ignore storage errors
+    }
+    if (appConfig.enableFreeAiMediaMode !== false) return 'free';
+    return 'paid';
+  });
+
   const [activeTab, setActiveTab] = useState<StudioTab>('ai');
   const [stageView, setStageView] = useState<StageView>('detail');
   const [lockedDownloadTarget, setLockedDownloadTarget] = useState<{
@@ -757,6 +781,75 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   const [imageStyle, setImageStyle] = useState<ImageStylePreset>('sgk_vector');
   const [imageAspectRatio, setImageAspectRatio] = useState<ImageAspectRatio>('4:3');
   const [imageResolution, setImageResolution] = useState<ImageResolution>('2K');
+  const [imageEngine, setImageEngine] = useState<'free_vector' | 'lite_image'>(() =>
+    hocLieuMode === 'paid' && isPaidModeEnabledByAdmin ? 'lite_image' : 'free_vector'
+  );
+  const [videoEngine, setVideoEngine] = useState<'free_anim' | 'omni_pro'>(() =>
+    hocLieuMode === 'paid' && isPaidModeEnabledByAdmin ? 'omni_pro' : 'free_anim'
+  );
+
+  // Synchronize active engines when Admin globally toggles Free or Paid mode
+  useEffect(() => {
+    if (!isFreeModeEnabledByAdmin && isPaidModeEnabledByAdmin) {
+      setHocLieuMode('paid');
+      setImageEngine('lite_image');
+      setVideoEngine('omni_pro');
+    } else if (!isPaidModeEnabledByAdmin && isFreeModeEnabledByAdmin) {
+      setHocLieuMode('free');
+      setImageEngine('free_vector');
+      setVideoEngine('free_anim');
+    }
+  }, [isFreeModeEnabledByAdmin, isPaidModeEnabledByAdmin]);
+
+  const handleSwitchHocLieuMode = (nextMode: 'free' | 'paid') => {
+    if (nextMode === 'free' && !isFreeModeEnabledByAdmin) {
+      showToast?.('Quản trị viên hiện tạm tắt chế độ tạo Học liệu Miễn phí (0đ).');
+      return;
+    }
+    if (nextMode === 'paid' && !isPaidModeEnabledByAdmin) {
+      showToast?.('Quản trị viên hiện tạm tắt chế độ Chất lượng cao Có trả phí (Pro).');
+      return;
+    }
+    setHocLieuMode(nextMode);
+    setImageEngine(nextMode === 'free' ? 'free_vector' : 'lite_image');
+    setVideoEngine(nextMode === 'free' ? 'free_anim' : 'omni_pro');
+    try {
+      localStorage.setItem(HOC_LIEU_TIER_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+    if (nextMode === 'free') {
+      showToast?.('Đã chuyển sang chế độ Miễn phí (0đ): Ảnh Vector SGK & Video 4 nhịp.');
+    } else {
+      showToast?.(
+        canCreateAiHd
+          ? 'Đã chuyển sang chế độ Chất lượng cao Trả phí (Pro): Ảnh AI Flash Lite & Video Omni Pro.'
+          : 'Đã bật chế độ Trả phí (Pro) — cần tài khoản bản quyền để xuất Ảnh/Video Pro (có thể chuyển lại Miễn phí 0đ bất cứ lúc nào).'
+      );
+    }
+  };
+
+  const handleAdminToggleGlobalMediaMode = async (
+    target: 'enableFreeAiMediaMode' | 'enablePaidAiMediaMode',
+    nextVal: boolean
+  ) => {
+    if (!isAdminOwner || isUpdatingAdminMediaMode) return;
+    setIsUpdatingAdminMediaMode(true);
+    try {
+      const res = await updateAppConfig({ [target]: nextVal }, authToken);
+      if (res.success) {
+        const label =
+          target === 'enableFreeAiMediaMode'
+            ? 'Chế độ Miễn phí (0đ)'
+            : 'Chế độ Chất lượng cao Trả phí (Pro)';
+        showToast?.(`${nextVal ? 'Đã BẬT' : 'Đã TẮT'} toàn hệ thống: ${label}`);
+      } else {
+        showToast?.(res.error || 'Không thể lưu cấu hình quản trị lúc này.');
+      }
+    } finally {
+      setIsUpdatingAdminMediaMode(false);
+    }
+  };
 
   const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('standard_demo');
   const [videoAspectRatio, setVideoAspectRatio] = useState<VideoAspectRatio>('16:9');
@@ -1213,7 +1306,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   // --- AI Reference Analysis ---
   const handleAnalyzeReference = async (overrideImgUrl?: string) => {
-    if (!canCreateAiHd) {
+    const canAnalyzeInFreeMode = isFreeModeEnabledByAdmin && hocLieuMode === 'free';
+    if (!canCreateAiHd && !canAnalyzeInFreeMode) {
       setLockedStudioFeature('ai_hd_create');
       return;
     }
@@ -1397,6 +1491,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           sportTopic,
           aspectRatio: imageAspectRatio,
           imageSize: imageResolution,
+          imageEngine,
         }),
       });
       const contentType = (resp.headers.get('content-type') || '').toLowerCase();
@@ -1409,7 +1504,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           imageDataUrl,
           resolution: resp.headers.get('x-hoclieu-resolution') || imageResolution,
           aspectRatio: resp.headers.get('x-hoclieu-aspectratio') || imageAspectRatio,
-          model: resp.headers.get('x-hoclieu-model') || 'gemini-nano-banana-3',
+          model: resp.headers.get('x-hoclieu-model') || (imageEngine === 'free_vector' ? 'gemini-4-hydrogen (Miễn phí)' : 'gemini-3.1-flash-lite-image'),
           notes: '',
         };
       } else {
@@ -1592,6 +1687,91 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         `${aiTitle} ${finalPrompt}`,
         videoContentCategory
       );
+
+      // FREE-TIER ANIMATED VIDEO MODE (0đ · Gemini 4 Hydrogen + Client Canvas HD Renderer)
+      if (videoEngine === 'free_anim') {
+        setVideoProgressLabel('Đang vẽ 4 nhịp chuyển động bằng AI Miễn phí (0đ)...');
+        const freeResp = await fetch('/api/hoc-lieu/generate-free-video', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            referenceImage: normalizedRef,
+            prompt: finalPrompt,
+            title: aiTitle.trim() || `Video thị phạm ${sportTopic}`,
+            educationLevel: aiLevel,
+            performerType,
+            sportTopic,
+            aspectRatio: videoAspectRatio,
+            duration: videoDuration,
+            language: 'vi',
+          }),
+        });
+        const freeData = await parseJsonResponseSafely(freeResp);
+        if (!freeResp.ok || !freeData.success || !Array.isArray(freeData.frames) || freeData.frames.length === 0) {
+          throw new Error(freeData.error || 'Không thể khởi tạo khung hình Video miễn phí.');
+        }
+
+        const selectedCustomBgmUrl =
+          uploadedBgmTracks.find((t) => t.id === selectedBgmTrackId)?.dataUrl ||
+          uploadedBgmTracks[0]?.dataUrl ||
+          null;
+        const audioUrlToMix =
+          teacherVoice === 'custom' && singleCustomAudio?.dataUrl
+            ? singleCustomAudio.dataUrl
+            : bgmMood === 'custom_file' && selectedCustomBgmUrl
+              ? selectedCustomBgmUrl
+              : bgmMood !== 'none'
+                ? FEATURED_PE_BGM_URL
+                : null;
+
+        const rendered = await renderFreePeStoryboardVideo({
+          title: freeData.videoTitle || aiTitle.trim() || `Video thị phạm ${sportTopic}`,
+          frames: freeData.frames,
+          aspectRatio: videoAspectRatio,
+          durationSec: freeData.durationSec || 10,
+          language: 'vi',
+          audioUrl: audioUrlToMix,
+          onProgress: (pct, label) => {
+            if (!isMountedRef.current) return;
+            setVideoElapsedSec(Math.max(1, Math.round(pct / 10)));
+            setVideoProgressLabel(label);
+          },
+        });
+
+        if (!isMountedRef.current) return;
+        const vidAsset: GeneratedVideoAsset = {
+          id: `vid_free_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          jobId: `free_anim_${Date.now()}`,
+          title: `${freeData.videoTitle || aiTitle.trim() || `Video thị phạm ${sportTopic}`} (Miễn phí · 4 nhịp)`,
+          videoUrl: rendered.videoUrl,
+          resolution: '720p',
+          aspectRatio: videoAspectRatio,
+          duration: `${rendered.durationSec}s` as VideoDuration,
+          motionPreset: videoMotion,
+          watermarked: true,
+          hasVoiceover: Boolean(teacherVoice === 'custom' && singleCustomAudio?.dataUrl),
+          hasBgm: Boolean(rendered.hasAudio && bgmMood !== 'none'),
+          sceneCount: freeData.frames.length,
+          durationSec: rendered.durationSec,
+          canExtend: false,
+          voiceLabel:
+            teacherVoice === 'custom' && singleCustomAudio?.dataUrl
+              ? 'Giọng thật GV'
+              : rendered.hasAudio
+                ? 'Nhạc nền GDTC'
+                : undefined,
+          createdAt: Date.now(),
+        };
+        setGeneratedVideos((prev) => [vidAsset, ...prev].slice(0, 8));
+        setActiveVideoId(vidAsset.id);
+        setIsGeneratingVideo(false);
+        setVideoProgressLabel('');
+        showToast?.(
+          `Đã tạo xong Video trải nghiệm Miễn phí (${rendered.durationSec}s · 4 nhịp có phụ đề & logo PE SmartPlan)!`
+        );
+        return;
+      }
+
       const effectiveTeacherScript =
         teacherVoice === 'none'
           ? ''
@@ -1695,6 +1875,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   // --- Seamless Native Multi-Turn Video Extension (+10s, up to 30s single continuous video) ---
   const handleExtendActiveVideo = async (video: GeneratedVideoAsset) => {
+    if (!isPaidModeEnabledByAdmin) {
+      setAiError('Quản trị viên hiện tạm tắt chế độ Video Chất lượng cao Trả phí (Pro).');
+      return;
+    }
     if (!canCreateAiHd) {
       setLockedStudioFeature('ai_hd_create');
       return;
@@ -1847,6 +2031,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   };
 
   const handleGenerateSingleStoryboardScene = async (sceneId: string) => {
+    if (!isPaidModeEnabledByAdmin) {
+      setAiError('Quản trị viên hiện tạm tắt chế độ Video Chất lượng cao Trả phí (Pro).');
+      return;
+    }
     if (!canCreateAiHd) {
       setLockedStudioFeature('ai_hd_create');
       return;
@@ -1885,6 +2073,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   // --- Multi-Scene Storyboard: Generate Pending Scenes (optional) & Stitch Smooth Master Video ---
   const handleComposeStoryboardMaster = async (autoGenerateMissing = false) => {
+    if (!isPaidModeEnabledByAdmin) {
+      setAiError('Quản trị viên hiện tạm tắt chế độ Video Chất lượng cao Trả phí (Pro).');
+      return;
+    }
     if (!canCreateAiHd) {
       setLockedStudioFeature('ai_hd_create');
       return;
@@ -2179,7 +2371,32 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   };
 
   const handleGeneratePrimary = async () => {
-    if (!canCreateAiHd) {
+    if (!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin) {
+      setAiError('Quản trị viên hiện đang tạm tắt cả chế độ tạo Ảnh & Video AI miễn phí và trả phí.');
+      return;
+    }
+    const needsPaidImage =
+      (generateMode === 'image' || generateMode === 'both') && imageEngine === 'lite_image';
+    const needsPaidVideo =
+      (generateMode === 'video' || generateMode === 'both') && videoEngine === 'omni_pro';
+    const needsFreeImage =
+      (generateMode === 'image' || generateMode === 'both') && imageEngine === 'free_vector';
+    const needsFreeVideo =
+      (generateMode === 'video' || generateMode === 'both') && videoEngine === 'free_anim';
+
+    if ((needsPaidImage || needsPaidVideo) && !isPaidModeEnabledByAdmin) {
+      setAiError(
+        'Quản trị viên hiện tạm tắt chế độ Chất lượng cao Trả phí (Pro). Vui lòng chuyển sang chế độ Miễn phí (0đ).'
+      );
+      return;
+    }
+    if ((needsFreeImage || needsFreeVideo) && !isFreeModeEnabledByAdmin) {
+      setAiError(
+        'Quản trị viên hiện tạm tắt chế độ Miễn phí (0đ). Vui lòng chuyển sang chế độ Chất lượng cao Trả phí (Pro).'
+      );
+      return;
+    }
+    if (!canCreateAiHd && (needsPaidImage || needsPaidVideo)) {
       setLockedStudioFeature('ai_hd_create');
       return;
     }
@@ -2200,16 +2417,16 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     if (generateMode === 'image') {
       await runImageGeneration(refImageUrl);
     } else if (generateMode === 'video') {
-      if (videoWorkflowMode === 'storyboard') {
-        await handleComposeStoryboardMaster(true);
-      } else {
+      if (videoEngine === 'free_anim' || videoWorkflowMode !== 'storyboard') {
         await runVideoGeneration(refImageUrl);
+      } else {
+        await handleComposeStoryboardMaster(true);
       }
     } else {
-      if (videoWorkflowMode === 'storyboard') {
-        await Promise.all([runImageGeneration(refImageUrl), handleComposeStoryboardMaster(true)]);
-      } else {
+      if (videoEngine === 'free_anim' || videoWorkflowMode !== 'storyboard') {
         await Promise.all([runImageGeneration(refImageUrl), runVideoGeneration(refImageUrl)]);
+      } else {
+        await Promise.all([runImageGeneration(refImageUrl), handleComposeStoryboardMaster(true)]);
       }
     }
   };
@@ -2499,6 +2716,52 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Master Free (0đ) <-> Paid (Pro) Mode Switcher */}
+            {activeTab === 'ai' && (
+              <div
+                className="flex items-center bg-slate-950/35 border border-white/15 rounded-xl p-0.5 shrink-0"
+                role="group"
+                aria-label="Chuyển chế độ học liệu miễn phí và trả phí"
+              >
+                <button
+                  type="button"
+                  disabled={!isFreeModeEnabledByAdmin}
+                  onClick={() => handleSwitchHocLieuMode('free')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    hocLieuMode === 'free' && isFreeModeEnabledByAdmin
+                      ? 'bg-emerald-500 text-white shadow-xs'
+                      : 'text-emerald-100 hover:bg-white/10'
+                  }`}
+                  title={
+                    isFreeModeEnabledByAdmin
+                      ? 'Chế độ Miễn phí 0đ — Ảnh Vector SGK 2K/4K & Video 4 nhịp không tốn phí'
+                      : 'Quản trị viên hiện đang tạm tắt chế độ Miễn phí (0đ)'
+                  }
+                >
+                  {!isFreeModeEnabledByAdmin && <Lock className="w-3 h-3" />}
+                  <span>Miễn phí (0đ)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!isPaidModeEnabledByAdmin}
+                  onClick={() => handleSwitchHocLieuMode('paid')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    hocLieuMode === 'paid' && isPaidModeEnabledByAdmin
+                      ? 'bg-indigo-500 text-white shadow-xs'
+                      : 'text-indigo-100 hover:bg-white/10'
+                  }`}
+                  title={
+                    isPaidModeEnabledByAdmin
+                      ? 'Chế độ Chất lượng cao Trả phí (Pro) — Ảnh màu AI Flash Lite & Video Điện Ảnh Omni Pro'
+                      : 'Quản trị viên hiện đang tạm tắt chế độ Trả phí (Pro)'
+                  }
+                >
+                  {(!isPaidModeEnabledByAdmin || !canCreateAiHd) && <Lock className="w-3 h-3" />}
+                  <span>Trả phí (Pro)</span>
+                </button>
+              </div>
+            )}
+
             {activeTab === 'extractor' && onSaveToLibrary && (
               <button
                 type="button"
@@ -2569,6 +2832,99 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
             {/* LEFT CONTROL PANEL */}
             <aside className="w-full lg:w-[435px] xl:w-[465px] bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-0 shrink-0">
               <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* Active Usage Mode Strip (Free 0đ <-> Paid Pro) + Quick Admin Global Controls */}
+                <div
+                  className={`rounded-xl border p-2.5 space-y-2 ${
+                    !isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin
+                      ? 'bg-rose-50 border-rose-200'
+                      : hocLieuMode === 'free'
+                        ? 'bg-emerald-50/80 border-emerald-200'
+                        : 'bg-indigo-50/80 border-indigo-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-slate-900 leading-tight">
+                        {!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin
+                          ? 'Quản trị viên hiện tạm tắt tạo Ảnh & Video AI'
+                          : hocLieuMode === 'free'
+                            ? 'Đang bật: Chế độ Miễn phí (0đ)'
+                            : 'Đang bật: Chế độ Chất lượng cao Trả phí (Pro)'}
+                      </div>
+                      <div className="text-[10px] text-slate-600 leading-tight mt-0.5">
+                        {!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin
+                          ? 'Vui lòng liên hệ quản trị viên hoặc chờ mở lại chế độ tạo học liệu.'
+                          : hocLieuMode === 'free'
+                            ? 'Tạo ảnh Vector SGK 2K/4K & Video 4 nhịp trải nghiệm miễn phí.'
+                            : canCreateAiHd
+                              ? 'Tạo ảnh màu AI Flash Lite & Video Điện Ảnh Omni Pro, ghép phân cảnh.'
+                              : 'Cần mở gói bản quyền để xuất Ảnh/Video Pro (bấm Miễn phí 0đ để dùng ngay).'}
+                      </div>
+                    </div>
+                    {isFreeModeEnabledByAdmin && isPaidModeEnabledByAdmin && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSwitchHocLieuMode(hocLieuMode === 'free' ? 'paid' : 'free')
+                        }
+                        className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border shrink-0 transition cursor-pointer ${
+                          hocLieuMode === 'free'
+                            ? 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
+                            : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {hocLieuMode === 'free' ? 'Đổi sang Trả phí' : 'Đổi sang Miễn phí'}
+                      </button>
+                    )}
+                  </div>
+
+                  {isAdminOwner && (
+                    <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wide">
+                        Quản trị toàn hệ thống:
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isUpdatingAdminMediaMode}
+                          onClick={() =>
+                            handleAdminToggleGlobalMediaMode(
+                              'enableFreeAiMediaMode',
+                              !isFreeModeEnabledByAdmin
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer disabled:opacity-50 ${
+                            isFreeModeEnabledByAdmin
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              : 'bg-slate-400 hover:bg-slate-500 text-white'
+                          }`}
+                          title="Quản trị viên bật/tắt chế độ Miễn phí (0đ) cho tất cả người dùng"
+                        >
+                          Miễn phí: {isFreeModeEnabledByAdmin ? 'BẬT' : 'TẮT'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingAdminMediaMode}
+                          onClick={() =>
+                            handleAdminToggleGlobalMediaMode(
+                              'enablePaidAiMediaMode',
+                              !isPaidModeEnabledByAdmin
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer disabled:opacity-50 ${
+                            isPaidModeEnabledByAdmin
+                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                              : 'bg-amber-600 hover:bg-amber-700 text-white'
+                          }`}
+                          title="Quản trị viên bật/tắt chế độ Chất lượng cao Trả phí (Pro) cho tất cả người dùng"
+                        >
+                          Trả phí Pro: {isPaidModeEnabledByAdmin ? 'BẬT' : 'TẮT'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* 1. Reference Image Input */}
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -2948,6 +3304,55 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       </div>
 
                       <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!isFreeModeEnabledByAdmin}
+                          onClick={() => {
+                            if (!isFreeModeEnabledByAdmin) return;
+                            setImageEngine('free_vector');
+                            if (videoEngine === 'free_anim') setHocLieuMode('free');
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            imageEngine === 'free_vector' && isFreeModeEnabledByAdmin
+                              ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold text-emerald-900 leading-tight">
+                            Miễn phí 0đ · Vector SGK
+                          </div>
+                          <div className="text-[9.5px] text-emerald-700 leading-tight mt-0.5">
+                            {isFreeModeEnabledByAdmin
+                              ? 'Gemini 4 Hydrogen · Ổn định, nét 2K/4K'
+                              : 'Quản trị viên đang tạm tắt'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isPaidModeEnabledByAdmin}
+                          onClick={() => {
+                            if (!isPaidModeEnabledByAdmin) return;
+                            setImageEngine('lite_image');
+                            setHocLieuMode('paid');
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            imageEngine === 'lite_image' && isPaidModeEnabledByAdmin
+                              ? 'bg-blue-50 border-blue-600 ring-1 ring-blue-500/30'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold text-blue-900 leading-tight">
+                            AI Ảnh nhẹ (Flash Lite)
+                          </div>
+                          <div className="text-[9.5px] text-slate-500 leading-tight mt-0.5">
+                            {isPaidModeEnabledByAdmin
+                              ? 'Ảnh màu/sân thực tế · Bản trả phí'
+                              : 'Quản trị viên đang tạm tắt'}
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
                         {IMAGE_STYLE_PRESETS.map((preset) => (
                           <button
                             key={preset.id}
@@ -3061,6 +3466,56 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             : 'Thời gian kết xuất sẽ lâu hơn bản 720p.'}
                         </div>
                       )}
+
+                      {/* Video Engine Selector: Free 0đ Experience vs Paid Omni Pro */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!isFreeModeEnabledByAdmin}
+                          onClick={() => {
+                            if (!isFreeModeEnabledByAdmin) return;
+                            setVideoEngine('free_anim');
+                            if (imageEngine === 'free_vector') setHocLieuMode('free');
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            videoEngine === 'free_anim' && isFreeModeEnabledByAdmin
+                              ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30'
+                              : 'bg-white border-indigo-100 hover:border-indigo-300'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold text-emerald-900 leading-tight">
+                            Miễn phí 0đ · Video 4 Nhịp
+                          </div>
+                          <div className="text-[9.5px] text-emerald-700 leading-tight mt-0.5">
+                            {isFreeModeEnabledByAdmin
+                              ? 'Trải nghiệm ngay · Phụ đề & nhạc nền'
+                              : 'Quản trị viên đang tạm tắt'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isPaidModeEnabledByAdmin}
+                          onClick={() => {
+                            if (!isPaidModeEnabledByAdmin) return;
+                            setVideoEngine('omni_pro');
+                            setHocLieuMode('paid');
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            videoEngine === 'omni_pro' && isPaidModeEnabledByAdmin
+                              ? 'bg-indigo-50 border-indigo-600 ring-1 ring-indigo-500/30'
+                              : 'bg-white border-indigo-100 hover:border-indigo-300'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold text-indigo-950 leading-tight">
+                            Video Điện Ảnh (Omni Pro)
+                          </div>
+                          <div className="text-[9.5px] text-slate-500 leading-tight mt-0.5">
+                            {isPaidModeEnabledByAdmin
+                              ? 'Chuyển động thật · Bản trả phí'
+                              : 'Quản trị viên đang tạm tắt'}
+                          </div>
+                        </button>
+                      </div>
 
                       {/* Single Scene vs Multi-Scene Storyboard Stitch Mode */}
                       <div className="grid grid-cols-2 gap-1.5 bg-white/80 p-1 rounded-lg border border-indigo-200">
@@ -3558,15 +4013,19 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                 <button
                   type="button"
                   onClick={handleGeneratePrimary}
-                  disabled={isBusy}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
+                  disabled={isBusy || (!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin)}
+                  className={`w-full py-2.5 px-4 rounded-xl disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition cursor-pointer ${
+                    hocLieuMode === 'free'
+                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800'
+                      : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800'
+                  }`}
                 >
                   {isBusy ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
                       <span>
                         {isGeneratingImage && isGeneratingVideo
-                          ? `Đang tạo Ảnh HD & Video (${videoElapsedSec}s)...`
+                          ? `Đang tạo Ảnh & Video (${videoElapsedSec}s)...`
                           : isGeneratingImage
                             ? 'Đang tạo & lưu Ảnh học liệu GDTC...'
                             : `Đang dựng Video thị phạm (${videoElapsedSec}s)...`}
@@ -3577,12 +4036,18 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       <Sparkles className="w-4 h-4 text-amber-300" />
                       <span>
                         {generateMode === 'image'
-                          ? `Tạo & Lưu Ảnh GDTC (${imageResolution})`
+                          ? imageEngine === 'free_vector'
+                            ? `Tạo Ảnh Miễn Phí 0đ (${imageResolution})`
+                            : `Tạo Ảnh Pro Trả Phí (${imageResolution})`
                           : generateMode === 'video'
-                            ? videoWorkflowMode === 'storyboard'
-                              ? `Tạo & Ghép ${storyboardScenes.length} Phân Cảnh (${videoResolution.toUpperCase()} · ~${storyboardScenes.reduce((s, sc) => s + parseInt(sc.duration, 10), 0)}s)`
-                              : `Tạo Video Thị Phạm (${videoResolution.toUpperCase()} · ${videoDuration})`
-                            : `Tạo Ảnh ${imageResolution} & Video ${videoResolution.toUpperCase()}`}
+                            ? videoEngine === 'free_anim'
+                              ? 'Tạo Video 4 Nhịp Miễn Phí (0đ)'
+                              : videoWorkflowMode === 'storyboard'
+                                ? `Tạo & Ghép ${storyboardScenes.length} Phân Cảnh Pro (${videoResolution.toUpperCase()} · ~${storyboardScenes.reduce((s, sc) => s + parseInt(sc.duration, 10), 0)}s)`
+                                : `Tạo Video Omni Pro (${videoResolution.toUpperCase()} · ${videoDuration})`
+                            : hocLieuMode === 'free'
+                              ? `Tạo Ảnh ${imageResolution} & Video Miễn Phí (0đ)`
+                              : `Tạo Ảnh ${imageResolution} & Video Pro (${videoResolution.toUpperCase()})`}
                       </span>
                     </>
                   )}
@@ -4062,9 +4527,20 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
                                 <button
                                   type="button"
-                                  disabled={isGeneratingVideo}
+                                  disabled={
+                                    isGeneratingVideo ||
+                                    (!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin)
+                                  }
                                   onClick={() => {
-                                    if (!canCreateAiHd) {
+                                    const canBuildFreeVideo =
+                                      isFreeModeEnabledByAdmin && videoEngine === 'free_anim';
+                                    if (!canBuildFreeVideo && !isPaidModeEnabledByAdmin) {
+                                      setAiError(
+                                        'Quản trị viên hiện tạm tắt chế độ Video Chất lượng cao Trả phí (Pro).'
+                                      );
+                                      return;
+                                    }
+                                    if (!canBuildFreeVideo && !canCreateAiHd) {
                                       setLockedStudioFeature('ai_hd_create');
                                       return;
                                     }
@@ -4074,17 +4550,22 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                   }}
                                   className="py-2 px-3 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 disabled:opacity-50 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                                   title={
-                                    canCreateAiHd
-                                      ? 'Dùng chính ảnh HD này để dựng Video thị phạm'
-                                      : 'Dựng Video thị phạm AI đang tạm khóa với tài khoản trải nghiệm'
+                                    isFreeModeEnabledByAdmin && videoEngine === 'free_anim'
+                                      ? 'Dùng chính ảnh này để dựng Video 4 nhịp miễn phí (0đ)'
+                                      : canCreateAiHd && isPaidModeEnabledByAdmin
+                                        ? 'Dùng chính ảnh HD này để dựng Video thị phạm Pro'
+                                        : 'Dựng Video thị phạm Pro đang tạm khóa'
                                   }
                                 >
-                                  {canCreateAiHd ? (
+                                  {(isFreeModeEnabledByAdmin && videoEngine === 'free_anim') ||
+                                  (canCreateAiHd && isPaidModeEnabledByAdmin) ? (
                                     <Film className="w-3.5 h-3.5" />
                                   ) : (
                                     <Lock className="w-3.5 h-3.5 text-amber-600" />
                                   )}
-                                  <span>Dựng Video</span>
+                                  <span>
+                                    {videoEngine === 'free_anim' ? 'Dựng Video 0đ' : 'Dựng Video Pro'}
+                                  </span>
                                 </button>
                               </div>
                             </div>

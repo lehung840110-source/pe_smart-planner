@@ -18,7 +18,6 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
-    <link rel="canonical" id="canonical-link" href="https://pe-smart-planner.vercel.app/" />
     <link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/" />
     <link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/" />
     <link rel="alternate" hreflang="x-default" href="https://pe-smart-planner.vercel.app/" />
@@ -220,13 +219,30 @@
   </head>
   <body class="antialiased font-sans">
     <div id="root">
-      <main id="app-boot-splash" aria-label="Loading PE SmartPlan 2.0">
+      <main id="app-boot-splash" aria-label="PE SmartPlan 2.0 — Physical Education Lesson Planner">
         <img src="/icon.svg" alt="PE SmartPlan 2.0 Logo" style="width:72px;height:72px;border-radius:18px;box-shadow:0 4px 14px rgba(0,104,217,0.16)" />
         <div id="app-boot-spinner"></div>
         <h1 style="font-weight:800;font-size:18px;letter-spacing:-0.01em;margin:0">PE SmartPlan 2.0 — K–12 Physical Education Lesson Planner</h1>
         <p id="app-boot-subtitle" style="font-size:13px;color:#475569;margin:0;max-width:560px">
           Loading Physical Education Teaching Studio for Southeast Asian, International &amp; Vietnam GDPT 2018 PE teachers...
         </p>
+        <section aria-label="Application overview" style="max-width:720px;margin-top:20px;padding:18px 20px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;text-align:left;font-size:13px;color:#334155;line-height:1.65">
+          <h2 style="font-size:15px;font-weight:700;color:#0f172a;margin:0 0 8px 0">
+            Smart K–12 PE Lesson Plans, Court Diagrams &amp; GDPT 2018 Teaching Studio
+          </h2>
+          <p style="margin:0 0 10px 0">
+            <strong>PE SmartPlan 2.0</strong> (developed by <strong>@HL PE SM2.0</strong>) is an all-in-one web workspace built specifically for Primary, Middle, and High School Physical Education teachers. Create curriculum-aligned PE lesson plans, draw interactive court formation diagrams, generate crisp 2K–4K movement visuals, use the Rainy-Day Virtual PE Coach for indoor sessions, and export clean A4 Microsoft Word (.DOC / .DOCX) files in minutes.
+          </p>
+          <p style="margin:0 0 10px 0">
+            <strong>Hỗ trợ đầy đủ chương trình quốc tế &amp; Việt Nam:</strong> Singapore MOE PE Syllabus, Philippines DepEd MATATAG MAPEH (DLL), Malaysia KPM PJPK (RPH), Indonesia Kurikulum Merdeka PJOK (Modul Ajar), Thailand PE, IB PYP/MYP, SHAPE America, và chương trình <strong>Giáo dục Thể chất GDPT 2018 Việt Nam</strong> (Tiểu học lớp 1–5 Kết nối tri thức chuẩn CV 2345, THCS &amp; THPT chuẩn CV 5512) trọn bộ 35 tuần học.
+          </p>
+          <nav aria-label="Quick links" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-weight:600">
+            <a href="/about.html" style="color:#0369a1;text-decoration:underline">About PE SmartPlan 2.0 (EN)</a>
+            <a href="/gioi-thieu.html" style="color:#047857;text-decoration:underline">Giới thiệu Giáo án GDTC 2018 (VI)</a>
+            <a href="https://pe-smart-planner.vercel.app/" style="color:#1d4ed8;text-decoration:underline">International Edition (EN)</a>
+            <a href="https://giaoan2018.vercel.app/" style="color:#15803d;text-decoration:underline">Phiên bản Việt Nam (GDPT 2018)</a>
+          </nav>
+        </section>
       </main>
     </div>
     <noscript>
@@ -259,8 +275,14 @@
         try {
           var host = (window.location.hostname || '').toLowerCase();
           var canonicalUrl = window.location.origin + window.location.pathname;
-          var canonicalEl = document.getElementById('canonical-link');
-          if (canonicalEl && /^https?:\/\//i.test(canonicalUrl)) {
+          if (/^https?:\/\//i.test(canonicalUrl)) {
+            var canonicalEl = document.getElementById('canonical-link');
+            if (!canonicalEl) {
+              canonicalEl = document.createElement('link');
+              canonicalEl.setAttribute('rel', 'canonical');
+              canonicalEl.setAttribute('id', 'canonical-link');
+              document.head.appendChild(canonicalEl);
+            }
             canonicalEl.setAttribute('href', canonicalUrl);
           }
           var ogUrlEl = document.getElementById('og-url-meta');

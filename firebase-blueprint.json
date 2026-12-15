@@ -276,6 +276,14 @@
           "type": "boolean",
           "description": "Whether free/trial accounts can use the Custom Lesson Template Lab."
         },
+        "enableFreeAiMediaMode": {
+          "type": "boolean",
+          "description": "Whether Admin enables the free 0 VND AI image (Vector SGK) and 4-step animated video generation mode globally."
+        },
+        "enablePaidAiMediaMode": {
+          "type": "boolean",
+          "description": "Whether Admin enables the paid high-quality AI raster image (Flash Lite) and cinematic Omni Pro video generation mode globally."
+        },
         "appName": {
           "type": "string",
           "maxLength": 60,
@@ -409,6 +417,8 @@
         "allowFreeHocLieuGdtc",
         "allowFreeVirtualTeacher",
         "allowFreeTemplateLab",
+        "enableFreeAiMediaMode",
+        "enablePaidAiMediaMode",
         "appName",
         "appVersionBadge",
         "appSubtitle",

@@ -14,6 +14,7 @@ import { BILINGUAL_LEGACY_LIBRARY_MAP } from './marketingPostLibraryBilingual';
 
 export type MarketingLibraryCategoryId =
   | 'all'
+  | 'skeptic_debate'
   | 'sea_international_collab'
   | 'founder_story_value'
   | 'ai_digital_analysis'
@@ -65,6 +66,12 @@ export const MARKETING_LIBRARY_CATEGORIES: Array<{
     label: 'Tất cả chủ đề',
     shortLabel: 'Tất cả',
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  {
+    id: 'skeptic_debate',
+    label: 'Tranh luận · Chê & Phản biện thẳng thắn',
+    shortLabel: 'Chê & Phản biện',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-300',
   },
   {
     id: 'sea_international_collab',
@@ -170,6 +177,219 @@ const CORE_HASHTAGS = [
 ];
 
 const RAW_MARKETING_POST_LIBRARY: MarketingLibraryPost[] = [
+  // ===================== 00A. TRANH LUẬN · CHÊ & PHẢN BIỆN THẲNG THẮN =====================
+  {
+    id: 'debate_01_lo_ma_day_di_vn',
+    category: 'skeptic_debate',
+    title: 'Phản biện thẳng: "Lo mà dạy đi, giáo án thì cái nào mà chẳng được, mất thời gian!"',
+    bilingualTitle: 'Candid PE Debate: "Just Go Teach! Any Lesson Plan Works — Stop Wasting Time!" 🗣️',
+    angle: 'Lấy chính câu chê gay gắt nhất làm mở bài gây chú ý cực mạnh → Đồng tình 100% ở vế "lo mà dạy ngoài sân" → Lật ngược vấn đề tinh tế: công cụ không bắt thầy cô dành thêm thời gian cho giáo án, mà sinh ra để CẮT BỎ sự mất thời gian đó!',
+    suggestedMedia: 'Ảnh minh họa 2 thế hệ thầy cô GDTC trao đổi thẳng thắn trên sân trường',
+    illustrationUrl: imgTwoGenerationsTeachers,
+    illustrationCaption: '"Lo mà dạy đi, giáo án cái nào chẳng được!" — Nghe gắt nhưng lại đúng ở cốt lõi, chỉ khác ở cách tiết kiệm thời gian',
+    openingQuestion: 'Có người góp ý thẳng: "Lo mà dạy đi, giáo án thì cái nào mà chẳng được, mất thời gian!" — Thầy cô nghe câu này thấy ĐÚNG hay SAI ạ?',
+    shortEn: `A blunt comment every PE teacher has heard:
+"Just go teach on the field! Any lesson plan works — stop wasting time on paperwork!"
+
+Honestly? That statement is 100% RIGHT about what matters most: real teaching happens outdoors with students, not inside a Word document.
+That’s literally WHY we built a 5-minute PE planning workspace — NOT to make teachers spend MORE time on lesson plans, but to get required paperwork, diagrams & Word exports done fast so you can focus on teaching and enjoy your weekend.
+
+What’s your honest take — do you agree or disagree? 👇`,
+    shortVi: `Có đồng nghiệp nói thẳng: "Lo mà dạy đi, giáo án thì cái nào mà chẳng được, mất thời gian!"
+Nghe tưởng gắt nhưng lại ĐÚNG 100% ở vế đầu: dạy tốt ngoài sân cho học trò an toàn, vui khỏe mới là cốt lõi — không ai đánh giá thầy cô Thể dục chỉ qua xấp giấy!
+Nhưng thực tế hồ sơ vẫn phải nộp, dự giờ vẫn phải có giáo án chuẩn CV 2345/5512. Công cụ không sinh ra để bắt thầy cô tốn thêm thời gian cho giáo án, mà để dọn gọn việc hồ sơ trong 5 phút cho thầy cô thực sự rảnh tay "lo mà dạy"! Thầy cô nghĩ sao ạ? 👇`,
+    body: `Có một câu nói rất thẳng mà chắc chắn nhiều thầy cô Thể dục từng nghe (hoặc từng tự nghĩ trong bụng):
+
+👉 "Lo mà dạy đi! Giáo án thì cái nào mà chẳng được, bày vẽ mất thời gian!"
+
+Nghe qua tưởng hơi gắt, nhưng nói thật lòng: câu này ĐÚNG tới 100% ở phần cốt lõi!
+Đúng là người giáo viên Thể dục giỏi hay không phải nhìn ngoài sân tập: học sinh có an toàn không, có được vận động hết mình không, có thích giờ Thể dục không — chứ không phải nhìn vào tập giáo án dày cộm cất trong tủ.
+
+Nhưng chuyện đời đi dạy lại có một thực tế thứ hai mà ai cũng biết:
+• Đầu năm, giữa kỳ, kiểm tra chuyên môn, thao giảng, dự giờ… hồ sơ giáo án chuẩn CV 2345 / 5512 vẫn là việc BẮT BUỘC phải có.
+• Nếu "cái nào cũng được" kiểu tải đại file cũ trên mạng: lúc in ra lệch bảng, sai tên bài theo bộ sách, thiếu sơ đồ hoặc bị nhắc sửa lại — cuối cùng lại càng mất thời gian hơn!
+
+Cho nên các công cụ hỗ trợ cho GV GDTC (như PE SmartPlan 2.0 của @HL PE SM2.0) KHÔNG hề sinh ra để bắt thầy cô ngồi cầu kỳ thêm với giáo án. Ngược lại, nó sinh ra vì chính câu nói "lo mà dạy đi, đừng mất thời gian vào giáo án nữa":
+✅ Thay vì mất 2–3 tiếng tối Chủ nhật kẻ bảng, sửa chữ, vẽ mũi tên… thì gom gọn trong vài phút là xong bản chuẩn sạch đẹp.
+✅ Xong sổ sách nhanh để thầy cô toàn tâm toàn ý lo đứng sân, giữ sức khỏe và dành buổi tối cho gia đình!
+
+💬 Thầy cô cứ chia sẻ thẳng thắn nhé — kể cả quan điểm phản đối hay chê bai cũng cực kỳ quý: theo thầy cô, giáo án Thể dục nên tối giản tới mức nào là hợp lý nhất ạ?`,
+    hashtags: [
+      '#GiaoVienGDTC',
+      '#TranhLuanGiaoDuc',
+      '#ChuyenNgheTheDuc',
+      '#GiaoAnGDTC',
+      '#PESmartPlan',
+      '#PeSmartPlan20',
+    ],
+    ctaText: 'Thầy cô cứ thử kiểm chứng xem nó giúp giảm hay làm mất thêm thời gian tại (miễn phí trải nghiệm):',
+    firstComment: 'Rất mong được nghe góc nhìn thẳng thắn từ quý thầy cô — đồng tình hay phản biện đều quý! Thầy cô nào muốn tự kiểm chứng xem công cụ có thực sự rút gọn thời gian làm hồ sơ không thì dùng thử miễn phí tại: https://pe-smart-planner.vercel.app/',
+    bilingualFirstComment: 'We welcome honest opinions — agree or disagree! Test for yourself whether it truly saves prep time (free): https://pe-smart-planner.vercel.app/\n🇻🇳 Rất mong nhận góp ý thẳng thắn hai chiều của thầy cô! Tự kiểm chứng bản dùng thử miễn phí tại: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'debate_02_bay_ve_du_kieu_vn',
+    category: 'skeptic_debate',
+    title: 'Góc phản biện: "Bày vẽ đủ kiểu sơ đồ với phần mềm — ngày xưa có cần đâu vẫn dạy tốt!"',
+    bilingualTitle: '"Stop Overcomplicating PE With Diagrams & Apps — We Taught Fine Without Them!" 🤔',
+    angle: 'Chạm thẳng định kiến "bày vẽ đủ kiểu, hình thức" của nhiều giáo viên thực chiến → Công nhận giá trị kinh nghiệm sân bãi → Chỉ rõ ranh giới giữa "bày vẽ hình thức" và "công cụ giúp đỡ khàn giọng, đỡ vẽ tay"',
+    suggestedMedia: 'Ảnh minh họa giáo viên đứng sân dạy thực tế kết hợp công nghệ gọn nhẹ',
+    illustrationUrl: imgPeSpecialistField,
+    illustrationCaption: 'Không ai bắt thầy cô bày vẽ cầu kỳ — công nghệ chỉ đáng dùng khi nó giúp thầy cô NHÀN HƠN ngoài sân',
+    openingQuestion: '"Bày vẽ đủ kiểu sơ đồ với công nghệ, ngày xưa bảng phấn – cái còi vẫn dạy tốt chán!" — Thầy cô đồng tình hay có góc nhìn khác ạ?',
+    shortEn: `"Why overcomplicate PE with apps, diagrams, and visuals? We taught great classes with just a whistle and a clipboard!"
+
+Fair point! A whistle, clear commands, and real coaching experience can NEVER be replaced by any app.
+Tech is only worth using when it REMOVES extra work:
+• Showing 45 students a clear court diagram in 10 seconds saves your voice from repeating the same setup 5 times.
+• Ready-made visual drills save your sanity on sudden rainy days inside a tight classroom.
+
+No gimmicks — only what truly makes a PE teacher’s day easier. What do you think? 👇`,
+    shortVi: `"Bày vẽ đủ kiểu sơ đồ, video với phần mềm — ngày xưa chỉ cần cái còi vẫn dạy tốt chán!"
+Nói thật là hoàn toàn đồng ý: cái còi, khẩu lệnh và kinh nghiệm đứng sân của người thầy KHÔNG phần mềm nào thay được!
+Công nghệ chỉ đáng vứt đi nếu nó bắt giáo viên làm màu rườm rà; còn nó chỉ đáng dùng khi giúp thầy cô NHÀN HƠN thật: chiếu 1 sơ đồ 10 giây cả lớp 45 em hiểu luôn chỗ đứng (đỡ khàn cổ), hay hôm mưa to có ngay video động tác chuẩn cho các em xem trong lớp. Thầy cô thấy sao ạ? 👇`,
+    body: `Mỗi lần nhắc tới phần mềm giáo án, sơ đồ đội hình hay học liệu số cho môn Thể dục, kiểu gì cũng có thầy cô lắc đầu nói rất thật:
+
+👉 "Lại bày vẽ đủ kiểu! Ngày xưa chỉ có cái còi, sân đất với mấy cái cọc tiêu vẫn dạy học sinh chạy nhảy ngon lành, có cần vẽ vời công nghệ gì đâu!"
+
+Nói công bằng nhé — quan điểm đó KHÔNG HỀ SAI!
+Kinh nghiệm đứng sân, cách hô khẩu lệnh, cách quan sát sửa sai từng học sinh và giữ an toàn lớp học là thứ KHÔNG một phần mềm hay AI nào trên đời thay thế được. Nếu có công cụ nào bắt thầy cô phải ngồi bấm chỉnh phức tạp, làm màu chỉ để cho đẹp mắt báo cáo — thì đúng là "bày vẽ", nên bỏ ngay!
+
+Nhưng thực tế lớp học hôm nay cũng có vài chỗ khác ngày xưa một chút:
+1️⃣ Lớp đông 40–50 học sinh, sân chung nhiều lớp ồn ào: thay vì hô khàn cổ 5 lượt để xếp đội hình mới, nhiều thầy cô chỉ cần giơ sơ đồ trực quan (hoặc chiếu nhanh 10 giây) là học trò tự đứng đúng vị trí ngay.
+2️⃣ Trời mưa bất chợt mà trường không có nhà đa năng: có sẵn hình ảnh động tác nét cao hoặc clip mô phỏng chuẩn kỹ thuật chiếu lên TV lớp học giúp tiết học nhẹ nhàng hơn hẳn so với cảnh ngồi chép lý thuyết.
+3️⃣ Khi trường kiểm tra hồ sơ hoặc dự giờ chuyên đề: thay vì thức đêm ngồi vẽ mũi tên thủ công bằng Word cho kịp nộp, có sẵn công cụ bấm vài giây ra sơ đồ sạch đẹp — đỡ khổ cho chính mình!
+
+👉 Tóm lại: Công cụ KHÔNG dùng để bày vẽ thêm việc. Cái gì giúp thầy cô đỡ khàn giọng, đỡ thức khuya thì dùng; cái gì rườm rà thì dẹp!
+
+💬 Mời quý thầy cô bình luận thẳng thắn bên dưới: trong dạy Thể dục, yếu tố nào thầy cô thấy thật sự hữu ích, còn yếu tố nào đúng là "bày vẽ hình thức" nhất hiện nay ạ?`,
+    hashtags: [
+      '#GiaoVienTheDuc',
+      '#GDTC',
+      '#ChuyenNgheGDTC',
+      '#GocNhinThangThan',
+      '#SoDoDoiHinh',
+      '#PESmartPlan',
+    ],
+    ctaText: 'Thầy cô cứ vào thử 1 phút và góp ý thẳng chỗ nào rườm rà để @HL PE SM2.0 cắt gọn hơn nữa tại:',
+    firstComment: 'Nếu vào dùng thử thấy tính năng nào rườm rà hay "bày vẽ" không sát sân tập, thầy cô cứ chê thẳng bên dưới để đội ngũ @HL PE SM2.0 sửa gọn nhất có thể ạ! Link thử miễn phí: https://pe-smart-planner.vercel.app/',
+    bilingualFirstComment: 'Tell us bluntly if anything feels unnecessary — we build to remove busywork, not add it! Free test: https://pe-smart-planner.vercel.app/\n🇻🇳 Thấy chỗ nào còn rườm rà thầy cô cứ chê thẳng để tụi mình cắt gọn nhé! Link dùng thử miễn phí: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'debate_03_giao_an_nao_chang_duoc_vn',
+    category: 'skeptic_debate',
+    title: 'Hỏi thật lòng: Giáo án Thể dục có thật sự "cái nào cũng được", hay chỉ mệt lúc kiểm tra & dự giờ?',
+    bilingualTitle: 'Honest Poll: Does "Any PE Lesson Plan" Really Work — Or Only Until Observation Day? 👀',
+    angle: 'Khảo sát thẳng thắn kiểu A/B/C chạm đúng tâm lý thực tế của giáo viên: bình thường không ai muốn mất công vì giáo án, nhưng đụng đợt kiểm tra/dự giờ lại rối → Kích thích cực nhiều bình luận tự nhiên',
+    suggestedMedia: 'Ảnh minh họa thầy cô nhâm nhi cà phê sáng Chủ nhật nhẹ nhàng, không ôm đống giấy tờ',
+    illustrationUrl: imgSundayCoffeePeace,
+    illustrationCaption: 'Không ai muốn mất Chủ nhật cho giáo án — nhưng làm sao để vừa nhanh gọn vừa yên tâm khi kiểm tra?',
+    openingQuestion: 'Hỏi thật lòng quý thầy cô GDTC: Bình thường mình có thấy giáo án "cái nào cũng được", nhưng hễ có lịch dự giờ hay kiểm tra chuyên môn là lại cuống cuồng chỉnh sửa không ạ?',
+    shortEn: `Let’s be 100% honest as PE teachers 👇
+On regular days, nobody wants to spend hours polishing a lesson plan — we just want to get outside and coach!
+Until… sudden observation day or admin inspection arrives, and old copied templates turn into a Sunday-night formatting nightmare.
+
+Which camp are you in?
+A) Keep it ultra-minimal — real teaching happens on the court.
+B) Reuse old Word files and tweak them when inspected.
+C) Use a quick 5-minute tool so plans are always clean, ready, and off my mind.
+
+Drop A, B, or C below — no judgment at all! 🙏`,
+    shortVi: `Hỏi thật lòng anh em Thể dục nhé (không màu mè lý thuyết):
+Bình thường đi dạy ai cũng nghĩ "giáo án cái nào chẳng được, quan trọng là đứng sân".
+Nhưng tới lúc có lịch kiểm tra hồ sơ, thao giảng hay đổi bộ sách là lại đau đầu sửa từng trang Word bị vỡ bảng!
+Thầy cô đang theo cách nào:
+🅰️ Cực tối giản, chỉ giữ khung cơ bản nhất
+🅱️ Xin/dùng lại file cũ rồi tới đợt kiểm tra mới sửa
+🅲️ Dùng công cụ làm gọn 5 phút cho chuẩn sẵn cả năm, khỏi nghĩ nữa
+Bình luận A, B hay C thật lòng bên dưới nhé! 👇`,
+    body: `Hỏi thật lòng với nhau giữa anh em cùng đứng sân Thể dục nhé (bỏ qua hết mấy câu khẩu hiệu hoa mỹ):
+
+Nhiều thầy cô nói thẳng:
+"Giáo án Thể dục thì cái nào mà chẳng được, lên sân dạy thuộc nằm lòng rồi, ngồi gõ đi gõ lại chỉ tổ mất thời gian!"
+
+Nghe cực kỳ đồng cảm luôn! Vì ai đứng lớp vài năm chẳng nắm chắc trình tự Khởi động – Cơ bản – Kết thúc trong đầu rồi. Bắt ngồi gõ tay lại từng ô bảng mỗi tuần đúng là vừa chán vừa mệt.
+
+Chỉ có một khúc éo le mà hầu như ai cũng từng dính ít nhất vài lần:
+• Dùng lại file cũ xin trên mạng thì sai mục tiêu theo CV 2345 / 5512 mới hoặc lệch tên bài của bộ sách trường đang dạy.
+• Lúc bất ngờ có lịch dự giờ, thanh tra hay kiểm tra hồ sơ chuyên môn: mở file ra thấy bảng nhảy trang, ảnh mờ tịt, không có sơ đồ tổ chức… thế là lại thức khuya ngồi sửa trong stress!
+
+👉 Vậy hiện tại thầy cô đang chọn cách nào cho nhẹ đầu nhất ạ?
+🅰️ Tối giản hết mức có thể — miễn dạy tốt trên sân là chính.
+🅱️ Dùng lại file cũ các năm trước, tới đợt kiểm tra thì thức đêm chỉnh lại sau.
+🅲️ Dùng công cụ tự động lên khung chuẩn CV 2345/5512 + sơ đồ trong vài phút để hồ sơ sạch sẵn cả năm, khỏi phải bận tâm nữa!
+
+💬 Thầy cô chọn A, B hay C cứ bình luận thật lòng bên dưới (hoặc góp ý thêm cách nào hay hơn nhé — mọi quan điểm trái chiều đều được tôn trọng tuyệt đối)! 🙏`,
+    hashtags: [
+      '#GiaoVienGDTC',
+      '#HoiThatLong',
+      '#GiaoAnTheDuc',
+      '#CV2345',
+      '#CV5512',
+      '#PESmartPlan',
+    ],
+    ctaText: 'Nếu thầy cô muốn thử phương án C (làm gọn 5 phút để yên tâm cả năm) — dùng miễn phí tại:',
+    firstComment: 'Cảm ơn quý thầy cô đã chia sẻ thật lòng! Thầy cô nào muốn thử nhanh phương án C (chọn Khối + Tuần, xuất Word chuẩn không vỡ bảng, có sẵn hình & sơ đồ) thì ghé dùng thử miễn phí tại: https://pe-smart-planner.vercel.app/',
+    bilingualFirstComment: 'Thank you for sharing honestly! If you’d like to test Option C (5-minute clean PE plans & diagrams, free): https://pe-smart-planner.vercel.app/\n🇻🇳 Cảm ơn thầy cô đã bình luận thật lòng! Thử nhanh phương án C miễn phí tại: https://pe-smart-planner.vercel.app/',
+  },
+  {
+    id: 'debate_04_intl_just_go_teach_en',
+    category: 'skeptic_debate',
+    title: 'Phản biện quốc tế (EN–VI): "Just go teach! Any PE lesson plan works — stop overcomplicating it!"',
+    bilingualTitle: 'Unpopular PE Opinion: "Just Go Teach! Any Lesson Plan Works — Stop Overcomplicating It!" 🗣️🌏',
+    angle: 'Bài tranh luận thẳng thắn bằng tiếng Anh (kèm tóm tắt Việt) cho cộng đồng GV Thể dục Đông Nam Á & Quốc tế: đồng tình rằng đứng sân mới là chính, công cụ chỉ nên tồn tại để xóa bỏ gánh nặng giấy tờ',
+    suggestedMedia: 'Ảnh minh họa góc bàn soạn bài gọn nhẹ, đối chiếu thực tế sân tập và hồ sơ hành chính',
+    illustrationUrl: imgSocialMediaVsGrowth,
+    illustrationCaption: 'Agreeing with the skeptics: Good PE tools should REMOVE overcomplication, never add to it',
+    openingQuestion: 'Unpopular opinion in PE: "Just focus on teaching on the field! Any lesson plan works — stop overcomplicating it with apps!" Do you agree or disagree?',
+    shortEn: `Unpopular opinion I heard recently from a veteran PE teacher:
+"Just go teach on the field! Any lesson plan works — stop overcomplicating PE with fancy apps and diagrams!"
+
+Honestly? I respect that take 100%.
+Great Physical Education is built on energy, safety, clear whistles, and real human connection on the court — NEVER on how pretty a document looks.
+
+The ONLY reason a PE planning tool should exist is the exact opposite of "overcomplicating":
+• Because schools STILL require weekly DLL / RPH / Modul Ajar / MOE / IB submissions.
+• Because spending 3 hours every Sunday formatting tables takes energy AWAY from teaching.
+• If a tool helps you finish required paperwork in 5 minutes and get back to real coaching (and your family), it’s doing its job. If it adds extra work, throw it away!
+
+Fellow Primary, Middle & High School PE teachers across Southeast Asia — what’s your honest view? Agree, disagree, or somewhere in between? 🙏👇`,
+    shortVi: `Bài phản biện tiếng Anh cực thu hút cho nhóm GV Thể dục Quốc tế & Đông Nam Á:
+"Lo mà ra sân dạy đi! Giáo án nào chẳng được — đừng bày vẽ ứng dụng với sơ đồ rườm rà nữa!"
+Đồng tình 100% rằng chất lượng tiết dạy nằm ngoài sân chứ không nằm trên giấy; nhưng vì nhà trường vẫn yêu cầu nộp hồ sơ hàng tuần (DLL/RPH/Modul Ajar/MOE/IB), công cụ chỉ đáng dùng khi nó CẮT BỚT việc giấy tờ xuống còn 5 phút để thầy cô thực sự rảnh tay dạy học!`,
+    body: `Unpopular opinion I heard recently from a veteran PE teacher:
+
+"Just focus on teaching on the field! Any lesson plan works — why waste time overcomplicating PE with apps and fancy diagrams?"
+
+Honestly? I respect that viewpoint 100%.
+Real Physical Education happens outdoors with active kids, clear safety cues, a loud whistle, and genuine coaching energy — NOT inside a polished Word document. No software will ever replace a caring, experienced PE teacher on the court.
+
+Yet here is the other side many Primary, Middle, and High School PE teachers face every week:
+1️⃣ Required paperwork doesn’t disappear: Whether it’s DLL (Philippines), RPH (Malaysia), Modul Ajar (Indonesia), MOE templates (Singapore), IB/PE rubrics, or local ministry plans — we still have to submit clean plans and diagrams.
+2️⃣ "Overcomplicating" is when teachers are forced to juggle 5 clunky apps (Word, Excel, Canva, YouTube, PDF tools) late on Sunday night just to get through admin work.
+3️⃣ A truly good PE tool should do the exact opposite: cut required paperwork down to 5 minutes so you spend LESS time at a desk and MORE energy teaching on the field (and resting with family).
+
+If any app adds busywork, teachers SHOULD criticize it and skip it!
+
+👉 Fellow PE teachers across Southeast Asia and worldwide: Where do you stand on this? Do you prefer ultra-minimal paper notes, reusing old files, or using a fast digital helper just to clear admin off your plate? I’d genuinely love to hear your honest (even blunt!) thoughts below. Thank you and wishing you safe, joyful classes! 🙏🌿`,
+    hashtags: [
+      '#PETeacher',
+      '#PhysicalEducation',
+      '#PrimaryPE',
+      '#MiddleSchoolPE',
+      '#HighSchoolPE',
+      '#SEAPETeachers',
+      '#ASEANTeachers',
+      '#SingaporePE',
+      '#DepEdMAPEH',
+      '#GuruPJOK',
+      '#CikguPJK',
+      '#ThaiPETeacher',
+      '#PESmartPlan',
+    ],
+    ctaText: 'Critics welcome! Test whether our 5-minute PE workspace actually saves time (or tell us what to cut):',
+    firstComment: 'Honest criticism makes tools better! If you’d like to test whether PE SmartPlan truly cuts paperwork (or tell us bluntly what feels unnecessary), you’re welcome to try it free here: https://pe-smart-planner.vercel.app/',
+    bilingualFirstComment: 'Honest criticism is always welcome! Test whether PE SmartPlan truly cuts paperwork down to minutes (free): https://pe-smart-planner.vercel.app/\n🇻🇳 Rất hoan nghênh mọi góp ý thẳng thắn (kể cả lời chê)! Kiểm chứng bản dùng thử miễn phí tại: https://pe-smart-planner.vercel.app/',
+  },
   // ===================== 00. QUỐC TẾ & ĐÔNG NAM Á · HỎI THĂM HÀNH CHÍNH, LỊCH SỰ & HỢP TÁC PHÁT TRIỂN =====================
   {
     id: 'sea_founder_01_why_this_app_and_market_tools_en',
@@ -2182,6 +2402,8 @@ export const MARKETING_POST_LIBRARY: MarketingLibraryPost[] = RAW_MARKETING_POST
 );
 
 const CATEGORY_BILINGUAL_EN_HOOKS: Record<Exclude<MarketingLibraryCategoryId, 'all'>, string> = {
+  skeptic_debate:
+    'Honest PE debate: "Just go teach on the field — stop wasting time on lesson plans!" 🗣️\nWe agree 100% that teaching comes first — that’s why paperwork should take 5 minutes, not 3 hours!',
   sea_international_collab:
     'Warm greetings to fellow Primary, Middle & High School PE teachers across Southeast Asia! 🌿\nWe’d love to hear what tools you use for PE paperwork and connect to build better software together!',
   intro:
@@ -2264,7 +2486,9 @@ export function formatLibraryPostForCopy(
 
   if (includeHashtags) {
     const tags =
-      mode === 'legacy_vi' || post.category === 'sea_international_collab'
+      mode === 'legacy_vi' ||
+      post.category === 'sea_international_collab' ||
+      post.category === 'skeptic_debate'
         ? post.hashtags
         : Array.from(
             new Set([
@@ -2280,7 +2504,9 @@ export function formatLibraryPostForCopy(
   }
   if (includeLink && cleanLink) {
     const ctaLine =
-      mode === 'legacy_vi' || post.category === 'sea_international_collab'
+      mode === 'legacy_vi' ||
+      post.category === 'sea_international_collab' ||
+      post.category === 'skeptic_debate'
         ? post.ctaText
         : '👉 Try it free / Trải nghiệm ngay:';
     blocks.push(`${ctaLine}\n${cleanLink}`);

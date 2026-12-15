@@ -46,7 +46,11 @@ import {
   UploadCloud,
   ExternalLink,
   Minus,
-  RotateCcw
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import {
   useAuth,
@@ -271,6 +275,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const daysRemaining = user?.daysRemaining ?? TRIAL_DURATION_DAYS;
   const planTier = user?.planTier || (isAdminOwner ? 'admin_lifetime' : 'trial');
   const pendingPaymentCount = adminPaymentRequests.filter((r) => r.status === 'pending').length;
+
+  const ADMIN_ZOOM_STEPS = [100, 115, 125, 140, 155] as const;
+  type AdminZoomPct = (typeof ADMIN_ZOOM_STEPS)[number];
+  const ADMIN_ZOOM_CLASS_MAP: Record<AdminZoomPct, string> = {
+    100: '',
+    115: '[zoom:1.15]',
+    125: '[zoom:1.25]',
+    140: '[zoom:1.4]',
+    155: '[zoom:1.55]'
+  };
+  const [adminZoomPct, setAdminZoomPct] = useState<AdminZoomPct>(() => {
+    try {
+      const raw = Number(localStorage.getItem('pe_smartplan_admin_zoom_pct_v1'));
+      if (ADMIN_ZOOM_STEPS.includes(raw as AdminZoomPct)) return raw as AdminZoomPct;
+    } catch {}
+    return 125;
+  });
+  const [isAdminFullscreen, setIsAdminFullscreen] = useState<boolean>(false);
+
+  const handleAdjustAdminZoom = (delta: -1 | 1) => {
+    setAdminZoomPct((curr) => {
+      const idx = ADMIN_ZOOM_STEPS.indexOf(curr);
+      const nextIdx = Math.max(0, Math.min(ADMIN_ZOOM_STEPS.length - 1, (idx < 0 ? 2 : idx) + delta));
+      const next = ADMIN_ZOOM_STEPS[nextIdx];
+      try {
+        localStorage.setItem('pe_smartplan_admin_zoom_pct_v1', String(next));
+      } catch {}
+      return next;
+    });
+  };
+  const isWideAdminView = Boolean(isAdminOwner && loggedInTab === 'admin');
 
   const loadAdminData = useCallback(async () => {
     if (!user || user.email.toLowerCase() !== ADMIN_NOTIFICATION_EMAIL.toLowerCase()) return;
@@ -1218,15 +1253,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain no-print"
+      className={`fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center overscroll-contain no-print ${
+        isWideAdminView && isAdminFullscreen ? 'p-0' : isWideAdminView ? 'p-0 sm:p-2' : 'p-0 sm:p-4'
+      }`}
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col pb-safe"
+        className={`bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col pb-safe transition-all ${
+          isWideAdminView && isAdminFullscreen
+            ? 'w-screen h-[100dvh] rounded-none border-0'
+            : isWideAdminView
+            ? 'rounded-t-3xl sm:rounded-2xl w-full sm:w-[98vw] max-w-[1640px] h-[96dvh]'
+            : 'rounded-t-3xl sm:rounded-2xl max-w-xl w-full max-h-[92dvh]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-slate-50 via-blue-50/60 to-emerald-50/50 shrink-0">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-slate-50 via-blue-50/60 to-emerald-50/50 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`p-2 rounded-xl text-white shrink-0 ${
@@ -1246,14 +1289,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h3 className="font-extrabold text-slate-900 text-sm truncate">
+              <h3 className={`font-extrabold text-slate-900 truncate ${isWideAdminView ? 'text-base sm:text-lg' : 'text-sm'}`}>
                 {!user
                   ? 'Đăng Nhập 1 Chạm — Miễn Phí Trọn 1 Học Kỳ'
                   : isExpired
                   ? 'Ủng Hộ & Gia Hạn Duy Trì Hệ Thống'
                   : 'Tài Khoản & Trải Nghiệm PE SmartPlan'}
               </h3>
-              <p className="text-[11px] text-slate-600 truncate">
+              <p className={`text-slate-600 truncate ${isWideAdminView ? 'text-xs sm:text-sm' : 'text-[11px]'}`}>
                 {!user
                   ? 'Không cần mật khẩu · Mở khóa 100% tính năng miễn phí trọn 1 học kỳ (120 ngày)'
                   : isAdminOwner
@@ -1262,20 +1305,68 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition shrink-0"
-            aria-label="Đóng"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isWideAdminView && (
+              <>
+                <div
+                  className="flex items-center bg-indigo-50 border border-indigo-200 rounded-xl p-0.5"
+                  role="group"
+                  aria-label="Phóng lớn cỡ chữ bảng quản trị"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustAdminZoom(-1)}
+                    disabled={adminZoomPct <= ADMIN_ZOOM_STEPS[0]}
+                    className="min-h-[32px] px-2 py-1 rounded-lg hover:bg-indigo-100 disabled:opacity-40 text-indigo-800 text-xs font-extrabold inline-flex items-center cursor-pointer"
+                    title="Thu nhỏ cỡ chữ"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <span className="px-2 text-xs font-extrabold tabular-nums text-indigo-950 select-none">
+                    {adminZoomPct}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustAdminZoom(1)}
+                    disabled={adminZoomPct >= ADMIN_ZOOM_STEPS[ADMIN_ZOOM_STEPS.length - 1]}
+                    className="min-h-[32px] px-2 py-1 rounded-lg hover:bg-indigo-100 disabled:opacity-40 text-indigo-800 text-xs font-extrabold inline-flex items-center cursor-pointer"
+                    title="Phóng lớn cỡ chữ dễ đọc"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAdminFullscreen((v) => !v)}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  title={isAdminFullscreen ? 'Thu gọn khung cửa sổ' : 'Phóng lớn toàn màn hình'}
+                >
+                  {isAdminFullscreen ? (
+                    <Minimize2 className="w-4 h-4" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isAdminFullscreen ? 'Thu gọn' : 'Toàn màn hình'}
+                  </span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition shrink-0 cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Body */}
         <div className="overflow-y-auto flex-1">
           {user ? (
-            <div className="p-5 space-y-4 text-xs">
+            <div className={`p-5 space-y-4 text-xs ${isWideAdminView ? ADMIN_ZOOM_CLASS_MAP[adminZoomPct] : ''}`}>
               {/* Gate Reason Banner when Expired user clicked a locked feature */}
               {isExpired && gateReason && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">

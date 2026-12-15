@@ -17,10 +17,15 @@ import {
   Trash2,
   Plus,
   Layers,
-  BookOpen
+  BookOpen,
+  Lock
 } from 'lucide-react';
 import { GradeLevel, SgkImageItem } from '../types/gdtc';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
+import { renderFreePeStoryboardVideo } from '../utils/freePeVideoRenderer';
+import { useAppConfig } from '../contexts/AppConfigContext';
+
+const HOC_LIEU_TIER_STORAGE_KEY = 'pe_smartplan_hoclieu_tier_mode_v1';
 
 type EducationLevelKey = 'primary' | 'thcs' | 'thpt';
 type GenerateMode = 'image' | 'video' | 'both';
@@ -252,17 +257,43 @@ async function rasterizeImageUrlToPngDataUrl(url: string): Promise<string> {
   });
 }
 
-export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
+export const EnglishPeAiStudioModal: React.FC<
+  EnglishPeAiStudioModalProps & {
+    canCreateAiHd?: boolean;
+    isAdminOwner?: boolean;
+    authToken?: string | null;
+    onOpenContactUpgrade?: () => void;
+  }
+> = ({
   isOpen,
   onClose,
   defaultGrade = 1,
   educationLevel = 'primary',
   libraryImages = [],
   initialReferenceImage = null,
+  canCreateAiHd = true,
+  isAdminOwner = false,
+  authToken = null,
+  onOpenContactUpgrade,
   onSaveToLibrary,
   onInsertImageIntoEnglishPlan,
   showToast
 }) => {
+  const { appConfig, updateAppConfig } = useAppConfig();
+  const isFreeModeEnabledByAdmin = appConfig.enableFreeAiMediaMode !== false;
+  const isPaidModeEnabledByAdmin = appConfig.enablePaidAiMediaMode !== false;
+  const [isUpdatingAdminMediaMode, setIsUpdatingAdminMediaMode] = useState<boolean>(false);
+  const [hocLieuMode, setHocLieuMode] = useState<'free' | 'paid'>(() => {
+    try {
+      const saved = localStorage.getItem(HOC_LIEU_TIER_STORAGE_KEY);
+      if (saved === 'paid' && appConfig.enablePaidAiMediaMode !== false) return 'paid';
+      if (saved === 'free' && appConfig.enableFreeAiMediaMode !== false) return 'free';
+    } catch {
+      // ignore
+    }
+    return appConfig.enableFreeAiMediaMode !== false ? 'free' : 'paid';
+  });
+
   const [mode, setMode] = useState<GenerateMode>('both');
   const [aiLevel, setAiLevel] = useState<EducationLevelKey>(educationLevel);
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(
@@ -280,6 +311,66 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
   const [imageStyle, setImageStyle] = useState<ImageStylePreset>('sgk_vector');
   const [imageRatio, setImageRatio] = useState<ImageAspectRatio>('4:3');
   const [imageResolution, setImageResolution] = useState<ImageResolution>('2K');
+  const [imageEngine, setImageEngine] = useState<'free_vector' | 'lite_image'>(() =>
+    hocLieuMode === 'paid' && isPaidModeEnabledByAdmin ? 'lite_image' : 'free_vector'
+  );
+  const [videoEngine, setVideoEngine] = useState<'free_anim' | 'omni_pro'>(() =>
+    hocLieuMode === 'paid' && isPaidModeEnabledByAdmin ? 'omni_pro' : 'free_anim'
+  );
+
+  useEffect(() => {
+    if (!isFreeModeEnabledByAdmin && isPaidModeEnabledByAdmin) {
+      setHocLieuMode('paid');
+      setImageEngine('lite_image');
+      setVideoEngine('omni_pro');
+    } else if (!isPaidModeEnabledByAdmin && isFreeModeEnabledByAdmin) {
+      setHocLieuMode('free');
+      setImageEngine('free_vector');
+      setVideoEngine('free_anim');
+    }
+  }, [isFreeModeEnabledByAdmin, isPaidModeEnabledByAdmin]);
+
+  const handleSwitchHocLieuMode = (nextMode: 'free' | 'paid') => {
+    if (nextMode === 'free' && !isFreeModeEnabledByAdmin) {
+      showToast?.('Administrator has paused Free ($0) media mode.');
+      return;
+    }
+    if (nextMode === 'paid' && !isPaidModeEnabledByAdmin) {
+      showToast?.('Administrator has paused Paid (Pro) media mode.');
+      return;
+    }
+    setHocLieuMode(nextMode);
+    setImageEngine(nextMode === 'free' ? 'free_vector' : 'lite_image');
+    setVideoEngine(nextMode === 'free' ? 'free_anim' : 'omni_pro');
+    try {
+      localStorage.setItem(HOC_LIEU_TIER_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore
+    }
+    showToast?.(
+      nextMode === 'free'
+        ? 'Switched to Free ($0) mode: Textbook Vectors & 4-Step Animated Video.'
+        : 'Switched to Paid (Pro) mode: Flash Lite AI Images & Cinematic Omni Pro Video.'
+    );
+  };
+
+  const handleAdminToggleGlobalMediaMode = async (
+    target: 'enableFreeAiMediaMode' | 'enablePaidAiMediaMode',
+    nextVal: boolean
+  ) => {
+    if (!isAdminOwner || isUpdatingAdminMediaMode) return;
+    setIsUpdatingAdminMediaMode(true);
+    try {
+      const res = await updateAppConfig({ [target]: nextVal }, authToken);
+      if (res.success) {
+        const label =
+          target === 'enableFreeAiMediaMode' ? 'Free ($0) Media Mode' : 'Paid (Pro) Media Mode';
+        showToast?.(`${nextVal ? 'Enabled' : 'Disabled'} globally: ${label}`);
+      }
+    } finally {
+      setIsUpdatingAdminMediaMode(false);
+    }
+  };
 
   const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('standard_demo');
   const [videoRatio, setVideoRatio] = useState<VideoAspectRatio>('16:9');
@@ -487,6 +578,7 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
           sportTopic,
           aspectRatio: imageRatio,
           imageSize: imageResolution,
+          imageEngine,
           language: 'en'
         })
       });
@@ -502,6 +594,10 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
         imageDataUrl = data.imageDataUrl;
       }
       if (!isMountedRef.current) return null;
+      if (imageDataUrl.startsWith('data:image/svg+xml')) {
+        imageDataUrl = await rasterizeImageUrlToPngDataUrl(imageDataUrl);
+        if (!isMountedRef.current) return null;
+      }
 
       const record: GeneratedImageRecord = {
         id: `en_img_${Date.now()}`,
@@ -540,6 +636,57 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
     try {
       const sourceRef = anchorDataUrl || refImageUrl;
       const normalizedRef = sourceRef ? await rasterizeImageUrlToPngDataUrl(sourceRef) : null;
+
+      if (videoEngine === 'free_anim') {
+        const freeResp = await fetch('/api/hoc-lieu/generate-free-video', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            referenceImage: normalizedRef,
+            prompt: videoPrompt.trim() || imagePrompt.trim() || title.trim(),
+            title: title.trim() || `${sportTopic} Demo Video`,
+            educationLevel: aiLevel,
+            performerType,
+            sportTopic,
+            aspectRatio: videoRatio,
+            duration: videoDuration,
+            language: 'en'
+          })
+        });
+        const freeData = await parseJsonSafely(freeResp);
+        if (!freeResp.ok || !freeData.success || !Array.isArray(freeData.frames) || freeData.frames.length === 0) {
+          throw new Error(freeData.error || 'Could not generate free preview video frames.');
+        }
+
+        const rendered = await renderFreePeStoryboardVideo({
+          title: freeData.videoTitle || title.trim() || `${sportTopic} Demo Video`,
+          frames: freeData.frames,
+          aspectRatio: videoRatio,
+          durationSec: freeData.durationSec || 10,
+          language: 'en',
+          audioUrl: bgmMood !== 'none' ? '/audio/pe_bgm_featured_remix.mp3' : null,
+          onProgress: (pct) => {
+            if (isMountedRef.current) setVideoElapsedSec(Math.max(1, Math.round(pct / 10)));
+          }
+        });
+
+        if (!isMountedRef.current) return;
+        const vid: GeneratedVideoRecord = {
+          id: `en_vid_free_${Date.now()}`,
+          jobId: `free_anim_${Date.now()}`,
+          title: `${freeData.videoTitle || title.trim() || `${sportTopic} Demo`} (Free 4-Step)`,
+          videoUrl: rendered.videoUrl,
+          resolution: '720p',
+          aspectRatio: videoRatio,
+          duration: `${rendered.durationSec}s` as VideoDuration,
+          createdAt: Date.now()
+        };
+        setGeneratedVideos((prev) => [vid, ...prev].slice(0, 12));
+        setActiveVideoId(vid.id);
+        showToast?.(`Free PE preview video "${vid.title}" is ready to play & download!`);
+        return;
+      }
+
       const startResp = await fetch('/api/hoc-lieu/generate-video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -610,6 +757,28 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
   };
 
   const handleGenerateClick = async () => {
+    if (!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin) {
+      setErrorMsg('The administrator has temporarily paused AI image & video generation.');
+      return;
+    }
+    const needsPaidImage = (mode === 'image' || mode === 'both') && imageEngine === 'lite_image';
+    const needsPaidVideo = (mode === 'video' || mode === 'both') && videoEngine === 'omni_pro';
+    const needsFreeImage = (mode === 'image' || mode === 'both') && imageEngine === 'free_vector';
+    const needsFreeVideo = (mode === 'video' || mode === 'both') && videoEngine === 'free_anim';
+
+    if ((needsPaidImage || needsPaidVideo) && !isPaidModeEnabledByAdmin) {
+      setErrorMsg('Paid (Pro) mode is currently turned off by the administrator. Please switch to Free ($0).');
+      return;
+    }
+    if ((needsFreeImage || needsFreeVideo) && !isFreeModeEnabledByAdmin) {
+      setErrorMsg('Free ($0) mode is currently turned off by the administrator. Please switch to Paid (Pro).');
+      return;
+    }
+    if ((needsPaidImage || needsPaidVideo) && !canCreateAiHd) {
+      setErrorMsg('Paid (Pro) mode requires an upgraded account. Switch to Free ($0) to try immediately!');
+      onOpenContactUpgrade?.();
+      return;
+    }
     setErrorMsg(null);
     if (mode === 'image') {
       await runImageGeneration();
@@ -681,7 +850,76 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Master Free ($0) <-> Paid (Pro) Mode Switch */}
+            <div
+              className="flex items-center bg-slate-950/30 border border-white/20 rounded-xl p-0.5"
+              role="group"
+              aria-label="Switch Free or Paid AI Media Mode"
+            >
+              <button
+                type="button"
+                disabled={!isFreeModeEnabledByAdmin}
+                onClick={() => handleSwitchHocLieuMode('free')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  hocLieuMode === 'free' && isFreeModeEnabledByAdmin
+                    ? 'bg-emerald-500 text-white shadow-xs'
+                    : 'text-emerald-100 hover:bg-white/10'
+                }`}
+              >
+                {!isFreeModeEnabledByAdmin && <Lock className="w-3 h-3" />}
+                <span>Free ($0)</span>
+              </button>
+              <button
+                type="button"
+                disabled={!isPaidModeEnabledByAdmin}
+                onClick={() => handleSwitchHocLieuMode('paid')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  hocLieuMode === 'paid' && isPaidModeEnabledByAdmin
+                    ? 'bg-indigo-500 text-white shadow-xs'
+                    : 'text-indigo-100 hover:bg-white/10'
+                }`}
+              >
+                {(!isPaidModeEnabledByAdmin || !canCreateAiHd) && <Lock className="w-3 h-3" />}
+                <span>Paid (Pro)</span>
+              </button>
+            </div>
+
+            {isAdminOwner && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isUpdatingAdminMediaMode}
+                  onClick={() =>
+                    handleAdminToggleGlobalMediaMode(
+                      'enableFreeAiMediaMode',
+                      !isFreeModeEnabledByAdmin
+                    )
+                  }
+                  className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border border-white/25 cursor-pointer ${
+                    isFreeModeEnabledByAdmin ? 'bg-emerald-600 text-white' : 'bg-slate-600 text-white'
+                  }`}
+                >
+                  Admin Free: {isFreeModeEnabledByAdmin ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingAdminMediaMode}
+                  onClick={() =>
+                    handleAdminToggleGlobalMediaMode(
+                      'enablePaidAiMediaMode',
+                      !isPaidModeEnabledByAdmin
+                    )
+                  }
+                  className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border border-white/25 cursor-pointer ${
+                    isPaidModeEnabledByAdmin ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
+                  }`}
+                >
+                  Admin Pro: {isPaidModeEnabledByAdmin ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setStageTab(stageTab === 'preview' ? 'history' : 'preview')}
@@ -933,6 +1171,55 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
 
               {(mode === 'image' || mode === 'both') && (
                 <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!isFreeModeEnabledByAdmin}
+                      onClick={() => {
+                        if (!isFreeModeEnabledByAdmin) return;
+                        setImageEngine('free_vector');
+                        if (videoEngine === 'free_anim') setHocLieuMode('free');
+                      }}
+                      className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        imageEngine === 'free_vector' && isFreeModeEnabledByAdmin
+                          ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold text-emerald-900">
+                        Free Tier · Textbook Vector
+                      </div>
+                      <div className="text-[10px] text-emerald-700 mt-0.5">
+                        {isFreeModeEnabledByAdmin
+                          ? 'Gemini 4 Hydrogen · Crisp 2K/4K, $0'
+                          : 'Disabled by administrator'}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isPaidModeEnabledByAdmin}
+                      onClick={() => {
+                        if (!isPaidModeEnabledByAdmin) return;
+                        setImageEngine('lite_image');
+                        setHocLieuMode('paid');
+                      }}
+                      className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        imageEngine === 'lite_image' && isPaidModeEnabledByAdmin
+                          ? 'bg-blue-50 border-blue-600 ring-1 ring-blue-500/30'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold text-blue-900">
+                        AI Raster (Flash Lite)
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {isPaidModeEnabledByAdmin
+                          ? 'Full-color image · Paid Pro'
+                          : 'Disabled by administrator'}
+                      </div>
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Image Style</label>
@@ -992,6 +1279,54 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5">
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800 flex items-center gap-1.5">
                     <Film className="w-3.5 h-3.5" /> AI Demo Video Settings
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!isFreeModeEnabledByAdmin}
+                      onClick={() => {
+                        if (!isFreeModeEnabledByAdmin) return;
+                        setVideoEngine('free_anim');
+                        if (imageEngine === 'free_vector') setHocLieuMode('free');
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        videoEngine === 'free_anim' && isFreeModeEnabledByAdmin
+                          ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30'
+                          : 'bg-white border-blue-100 hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold text-emerald-900">
+                        Free Tier · 4-Step Animated ($0)
+                      </div>
+                      <div className="text-[10px] text-emerald-700 mt-0.5">
+                        {isFreeModeEnabledByAdmin
+                          ? 'Try instantly with captions & music'
+                          : 'Disabled by administrator'}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isPaidModeEnabledByAdmin}
+                      onClick={() => {
+                        if (!isPaidModeEnabledByAdmin) return;
+                        setVideoEngine('omni_pro');
+                        setHocLieuMode('paid');
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        videoEngine === 'omni_pro' && isPaidModeEnabledByAdmin
+                          ? 'bg-indigo-50 border-indigo-600 ring-1 ring-indigo-500/30'
+                          : 'bg-white border-blue-100 hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold text-indigo-950">
+                        Cinematic AI Video (Omni Pro)
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {isPaidModeEnabledByAdmin
+                          ? 'Full-motion realistic video (paid)'
+                          : 'Disabled by administrator'}
+                      </div>
+                    </button>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
@@ -1118,8 +1453,12 @@ export const EnglishPeAiStudioModal: React.FC<EnglishPeAiStudioModalProps> = ({
             <button
               type="button"
               onClick={handleGenerateClick}
-              disabled={isBusy}
-              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-600 hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
+              disabled={isBusy || (!isFreeModeEnabledByAdmin && !isPaidModeEnabledByAdmin)}
+              className={`w-full min-h-[48px] px-4 py-3 rounded-2xl hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer ${
+                hocLieuMode === 'free'
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700'
+                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-600'
+              }`}
             >
               {isBusy ? (
                 <>

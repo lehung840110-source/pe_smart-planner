@@ -6103,6 +6103,12 @@ export default function App() {
               educationLevel={educationLevel}
               libraryImages={images}
               initialReferenceImage={hocLieuRefImage}
+              canCreateAiHd={canCreateAiHdHocLieu}
+              isAdminOwner={isAdminOwner}
+              authToken={authToken}
+              onOpenContactUpgrade={() =>
+                openAuthModal('billing', 'Unlock High-Quality AI PE Media Pro')
+              }
               onSaveToLibrary={(newImg) => {
                 saveImageDB(newImg).catch(() => {});
                 setImages((prev) => [newImg, ...prev.filter((im) => im.id !== newImg.id)]);
@@ -6148,6 +6154,8 @@ export default function App() {
               canDownloadHighQuality={canDownloadHdHocLieu}
               canCreateAiHd={canCreateAiHdHocLieu}
               canUseImageScan={canUseImageScan}
+              isAdminOwner={isAdminOwner}
+              authToken={authToken}
               onOpenContactUpgrade={() =>
                 openAuthModal('billing', 'Mở khóa tính năng Học liệu chất lượng cao')
               }

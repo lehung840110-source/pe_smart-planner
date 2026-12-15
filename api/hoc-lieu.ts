@@ -123,6 +123,13 @@ function formatGeminiErrorForClient(err: any): { status: number; message: string
         'Đã vượt giới hạn số lượt gọi Gemini API trong phút. Vui lòng đợi 30–60 giây rồi thử lại.',
     };
   }
+  if (rawStatus === 503 || rawMsg.includes('UNAVAILABLE') || lowerMsg.includes('high demand') || lowerMsg.includes('overloaded')) {
+    return {
+      status: 503,
+      message:
+        'Máy chủ mô hình AI đang quá tải tạm thời (503). Thầy/cô hãy chọn chế độ Miễn phí (Vector SGK · Gemini 4 Hydrogen) để tạo hình ngay hoặc thử lại sau 15–30 giây.',
+    };
+  }
   if (rawStatus === 404 || rawMsg.includes('NOT_FOUND')) {
     return {
       status: 404,
@@ -364,6 +371,59 @@ Trả về JSON gồm: contentCategory ("game"|"technique"), title, suggestedTop
   }
 }
 
+function resolvePeSvgDimensions(aspectRatio: string, imageSize: string): { width: number; height: number } {
+  const scale = imageSize === '4K' ? 2 : imageSize === '2K' ? 1.3333 : 1;
+  const baseMap: Record<string, [number, number]> = {
+    '4:3': [1200, 900],
+    '1:1': [1024, 1024],
+    '16:9': [1280, 720],
+    '3:4': [900, 1200],
+    '9:16': [720, 1280],
+  };
+  const [bw, bh] = baseMap[aspectRatio] || baseMap['4:3'];
+  return {
+    width: Math.round(bw * scale),
+    height: Math.round(bh * scale),
+  };
+}
+
+function extractAndSanitizeSvgMarkup(rawText: string, width: number, height: number): string | null {
+  if (!rawText) return null;
+  const cleaned = rawText
+    .replace(/```(?:svg|xml|html)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const svgMatch = /<svg\b[\s\S]*?<\/svg>/i.exec(cleaned);
+  if (!svgMatch) return null;
+  let svg = svgMatch[0]
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:xlink:)?href\s*=\s*(?:"(?:javascript:|https?:|\/\/)[^"]*"|'(?:javascript:|https?:|\/\/)[^']*')/gi, '');
+
+  const openTagMatch = /^<svg\b([^>]*)>/i.exec(svg);
+  if (!openTagMatch) return null;
+  let attrs = openTagMatch[1];
+  if (!/\bxmlns\s*=/i.test(attrs)) {
+    attrs += ' xmlns="http://www.w3.org/2000/svg"';
+  }
+  if (!/\bviewBox\s*=/i.test(attrs)) {
+    attrs += ` viewBox="0 0 ${width} ${height}"`;
+  }
+  if (/\bwidth\s*=/i.test(attrs)) {
+    attrs = attrs.replace(/\bwidth\s*=\s*(?:"[^"]*"|'[^']*')/i, `width="${width}"`);
+  } else {
+    attrs += ` width="${width}"`;
+  }
+  if (/\bheight\s*=/i.test(attrs)) {
+    attrs = attrs.replace(/\bheight\s*=\s*(?:"[^"]*"|'[^']*')/i, `height="${height}"`);
+  } else {
+    attrs += ` height="${height}"`;
+  }
+  svg = `<svg${attrs}>${svg.slice(openTagMatch[0].length)}`;
+  return svg;
+}
+
 async function handleGenerateImage(request: Request, client: GoogleGenAI): Promise<Response> {
   const body = await parseJsonBody(request);
   if (!body) {
@@ -372,9 +432,16 @@ async function handleGenerateImage(request: Request, client: GoogleGenAI): Promi
 
   const parsedImg = body.referenceImage ? extractSafeImageDataUrl(body.referenceImage) : null;
   const prompt = String(body.prompt || '').trim().slice(0, 4000);
+  const isEnLang = String(body.language || 'vi').toLowerCase() === 'en';
+  const resolvedEngine = String(body.imageEngine || 'free_vector') === 'lite_image' ? 'lite_image' : 'free_vector';
+
   if (!parsedImg && !prompt) {
     return jsonResponse(
-      { error: 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.' },
+      {
+        error: isEnLang
+          ? 'Please upload a reference image or describe the PE exercise.'
+          : 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.',
+      },
       400
     );
   }
@@ -392,63 +459,150 @@ async function handleGenerateImage(request: Request, client: GoogleGenAI): Promi
   const subjectDesc = getEducationLevelPeContext(educationLevel);
   const styleInstructions: Record<string, string> = {
     sgk_vector:
-      'Clean, crisp Vietnamese Physical Education textbook educational illustration (chuẩn tranh SGK GDPT 2018), pure bright white background (#FFFFFF), ultra-sharp clean vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, clear subtle directional arrows if helpful, zero watermarks, zero gibberish text, print-ready 300 DPI clarity.',
+      'Clean, crisp Vietnamese Physical Education textbook educational illustration (chuẩn tranh SGK GDPT 2018), pure bright white background (#FFFFFF), ultra-sharp clean vector-like ink outlines, vibrant flat-shaded colors, anatomically accurate limb angles, clear subtle directional arrows if helpful, zero watermarks, print-ready 300 DPI clarity.',
     photo_court:
-      'Photorealistic, crisp high-resolution educational sports photography on a clean sunny Vietnamese school sports courtyard / gymnasium, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, zero watermarks, zero text overlays.',
+      'Crisp educational sports illustration on a clean sunny school sports courtyard / gymnasium with painted court lines, sharp focus on exact body posture and technique, natural daylight, authentic athletic proportions, clean uncluttered background, zero watermarks.',
     sequence_4beat:
-      'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style, zero garbled text, print-ready clarity.',
+      'Clean educational Physical Education 4-step movement breakdown sheet on pure white background, arranged left-to-right in 4 clear sequential poses showing the exact biomechanical progression of the exercise, subtle curved red/blue motion arrows showing limb trajectory, crisp textbook illustration style.',
     poster_print:
-      'High-contrast large-format printable PE wall chart illustration (40x60cm poster quality, 300 DPI crispness), pure clean studio background, bold clear silhouette and accurate joint/limb alignment, vivid colors, professional Vietnamese PE visual aid style, no watermarks or distorted text.',
+      'High-contrast large-format printable PE wall chart illustration (40x60cm poster quality, 300 DPI crispness), pure clean studio background, bold clear silhouette and accurate joint/limb alignment, vivid colors.',
   };
 
   const selectedStyle = styleInstructions[stylePreset] || styleInstructions.sgk_vector;
   const fullPrompt = [
     parsedImg
-      ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and ALL painted ground/court markings (starting line "XP", straight/zigzag/curved path lines, lanes, cones, obstacles, baskets, finish/turnaround line "Đích") shown in the attached reference image, while upgrading visual quality into a professional Vietnamese Physical Education (GDTC) digital teaching visual.'
-      : 'Create a professional, anatomically accurate Vietnamese Physical Education (GDTC) teaching illustration with crisp, clearly visible painted white court lines and exercise markings on the ground when applicable.',
+      ? 'Strictly preserve the exact physical education exercise posture, body geometry, limb angles, equipment, and ALL painted ground/court markings (starting line "XP", straight/zigzag/curved path lines, lanes, cones, obstacles, baskets, finish/turnaround line "Đích") shown in the attached reference image, while upgrading visual quality into a professional Physical Education (GDTC) digital teaching visual.'
+      : 'Create a professional, anatomically accurate Physical Education (GDTC) teaching illustration with crisp, clearly visible painted white court lines and exercise markings on the ground when applicable.',
     `Subject: ${subjectDesc}.`,
     sportTopic ? `Sport / PE topic: ${sportTopic}.` : '',
     prompt ? `Specific movement, court markings & details: ${prompt}.` : '',
-    'Court & spatial accuracy: If the exercise uses a track, course, starting line, path line, or obstacles, draw crisp white painted court lines and clear markers directly on the ground so students can follow the exact path.',
+    'Court & spatial accuracy: If the exercise uses a track, course, starting line, path line, or obstacles, draw crisp painted court lines and clear markers directly on the ground so students can follow the exact path.',
     `Visual style & quality: ${selectedStyle}`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const parts: Array<any> = [];
-  if (parsedImg) {
-    parts.push({
-      inlineData: {
-        mimeType: parsedImg.mimeType,
-        data: parsedImg.data,
-      },
-    });
-  }
-  parts.push({ text: fullPrompt });
-
   try {
-    const response = await client.models.generateContent({
-      model: 'gemini-nano-banana-3',
-      contents: { parts },
-      config: {
-        imageConfig: {
-          aspectRatio: safeRatio,
-          imageSize: safeSize,
-        },
-      },
-    });
+    // ENGINE 1 (DEFAULT · 100% FREE TIER): Gemini 4 Hydrogen Vector Textbook Illustration
+    if (resolvedEngine === 'free_vector') {
+      const dims = resolvePeSvgDimensions(safeRatio, safeSize);
+      const svgSystemInstruction = [
+        'You are an award-winning Physical Education textbook vector illustrator (chuyên gia vẽ tranh minh họa SGK GDTC chuẩn 300 DPI).',
+        'Your job is to output ONLY one complete, self-contained, richly detailed SVG illustration (<svg xmlns="http://www.w3.org/2000/svg" ...>...</svg>).',
+        'QUALITY STANDARDS:',
+        '- NEVER draw crude stick figures! Draw expressive, well-proportioned illustrated human characters using layered smooth <path>, <ellipse>, <circle>, <rect>, and <linearGradient> shapes: head, neat hair, friendly face, collared PE sports shirt, athletic shorts, distinct upper/lower arms & legs with natural knee/elbow bends, hands, athletic sneakers, and soft elliptical ground shadows.',
+        '- Accurately depict the exact exercise posture, relay game formation, equipment (balls, hoops, cones, boxes, flags, batons, nets), and court ground lines ("XP", "Đích", lanes, circles) matching the prompt and any attached reference image.',
+        '- Include clean curved directional motion arrows (with <defs><marker> arrowheads) in vibrant red/blue when showing movement trajectory or relay paths.',
+        '- If stylePreset is "sequence_4beat", organize the canvas into 4 neat left-to-right framed panels (1, 2, 3, 4) showing the exact 4-step sequence.',
+        '- Return ONLY valid raw <svg>...</svg> markup with zero markdown explanations or extra text.',
+      ].join('\n');
+
+      const svgPrompt = [
+        `Canvas viewBox: "0 0 ${dims.width} ${dims.height}" (aspect ratio ${safeRatio}, crisp ${safeSize} vector export).`,
+        `Style preset: ${stylePreset}.`,
+        fullPrompt,
+        'Output ONLY the complete <svg ...>...</svg> markup now.',
+      ].join('\n\n');
+
+      const interactionInput: Array<any> = [];
+      if (parsedImg) {
+        interactionInput.push({
+          type: 'image',
+          mime_type: parsedImg.mimeType,
+          data: parsedImg.data,
+        });
+      }
+      interactionInput.push({ type: 'text', text: svgPrompt });
+
+      const interaction = await client.interactions.create({
+        model: 'gemini-4-hydrogen',
+        system_instruction: svgSystemInstruction,
+        input: interactionInput,
+        store: false,
+      });
+
+      const sanitizedSvg = extractAndSanitizeSvgMarkup(interaction.output_text || '', dims.width, dims.height);
+      if (!sanitizedSvg) {
+        return jsonResponse(
+          {
+            error: isEnLang
+              ? 'Free Vector AI did not return a valid illustration. Please adjust the description and try again.'
+              : 'Mô hình vẽ miễn phí chưa trả về đồ họa hợp lệ ở lượt này. Thầy/cô vui lòng thử bấm tạo lại nhé.',
+          },
+          502
+        );
+      }
+
+      const svgBase64 = Buffer.from(sanitizedSvg, 'utf-8').toString('base64');
+      return jsonResponse({
+        success: true,
+        imageDataUrl: `data:image/svg+xml;base64,${svgBase64}`,
+        mimeType: 'image/svg+xml',
+        model: 'gemini-4-hydrogen (Miễn phí · Vector SGK)',
+        engine: 'free_vector',
+        resolution: safeSize,
+        aspectRatio: safeRatio,
+        notes: isEnLang
+          ? 'Generated with Free-Tier Gemini 4 Hydrogen Vector Engine.'
+          : 'Đã tạo bằng mô hình Miễn phí 0đ (Gemini 4 Hydrogen Vector SGK — sắc nét chuẩn in 2K/4K).',
+      });
+    }
+
+    // ENGINE 2 (OPTIONAL): Lightweight Raster AI via gemini-3.1-flash-lite-image
+    const interactionInput: Array<any> = [];
+    if (parsedImg) {
+      interactionInput.push({
+        type: 'image',
+        mime_type: parsedImg.mimeType,
+        data: parsedImg.data,
+      });
+    }
+    interactionInput.push({ type: 'text', text: fullPrompt });
+
+    let interaction: any = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        interaction = await client.interactions.create({
+          model: 'gemini-3.1-flash-lite-image',
+          input: interactionInput,
+          response_format: {
+            type: 'image',
+            aspect_ratio: safeRatio as any,
+          },
+          store: false,
+        });
+        break;
+      } catch (e: any) {
+        const status = Number(e?.status || e?.code || 0);
+        const msg = String(e?.message || '').toLowerCase();
+        if (attempt === 0 && (status === 503 || msg.includes('unavailable') || msg.includes('high demand'))) {
+          await new Promise((r) => setTimeout(r, 1600));
+          continue;
+        }
+        throw e;
+      }
+    }
 
     let rawBase64 = '';
     let mimeType = 'image/png';
     let notes = '';
 
-    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
-      if ((part as any).thought) continue;
-      if (part.inlineData?.data && !rawBase64) {
-        mimeType = part.inlineData.mimeType || 'image/png';
-        rawBase64 = part.inlineData.data;
-      } else if (part.text) {
-        notes += part.text;
+    const outImg = interaction?.output_image;
+    if (outImg?.data) {
+      mimeType = outImg.mime_type || 'image/png';
+      rawBase64 = outImg.data;
+    } else {
+      for (const step of interaction?.steps ?? []) {
+        if (step?.type === 'model_output') {
+          for (const block of step?.content ?? []) {
+            if (block?.type === 'image' && block?.data && !rawBase64) {
+              mimeType = block.mime_type || 'image/png';
+              rawBase64 = block.data;
+            } else if (block?.type === 'text' && block?.text) {
+              notes += block.text;
+            }
+          }
+        }
       }
     }
 
@@ -456,13 +610,12 @@ async function handleGenerateImage(request: Request, client: GoogleGenAI): Promi
       return jsonResponse(
         {
           error:
-            'Mô hình AI không trả về dữ liệu hình ảnh. Vui lòng điều chỉnh mô tả động tác và thử lại.',
+            'Mô hình AI không trả về dữ liệu hình ảnh. Vui lòng điều chỉnh mô tả động tác hoặc chuyển sang chế độ Miễn phí (Vector SGK) và thử lại.',
         },
         502
       );
     }
 
-    // If base64 JSON would approach Vercel's 4.5MB response limit, return raw binary image to save 33% overhead
     if (rawBase64.length >= BINARY_RESPONSE_BASE64_THRESHOLD) {
       const binBuf = Buffer.from(rawBase64, 'base64');
       return new Response(new Uint8Array(binBuf), {
@@ -473,7 +626,7 @@ async function handleGenerateImage(request: Request, client: GoogleGenAI): Promi
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-HocLieu-Binary': '1',
-          'X-HocLieu-Model': 'gemini-nano-banana-3',
+          'X-HocLieu-Model': 'gemini-3.1-flash-lite-image',
           'X-HocLieu-Resolution': safeSize,
           'X-HocLieu-AspectRatio': safeRatio,
         },
@@ -484,10 +637,146 @@ async function handleGenerateImage(request: Request, client: GoogleGenAI): Promi
       success: true,
       imageDataUrl: `data:${mimeType};base64,${rawBase64}`,
       mimeType,
-      model: 'gemini-nano-banana-3',
+      model: 'gemini-3.1-flash-lite-image',
+      engine: 'lite_image',
       resolution: safeSize,
       aspectRatio: safeRatio,
       notes: notes.trim(),
+    });
+  } catch (err: any) {
+    const formatted = formatGeminiErrorForClient(err);
+    return jsonResponse({ error: formatted.message }, formatted.status);
+  }
+}
+
+async function handleGenerateFreeVideo(request: Request, client: GoogleGenAI): Promise<Response> {
+  const body = await parseJsonBody(request);
+  if (!body) {
+    return jsonResponse({ error: 'Dữ liệu yêu cầu tạo video miễn phí không hợp lệ.' }, 400);
+  }
+
+  const isEnLang = String(body.language || 'vi').toLowerCase() === 'en';
+  const parsedImg = body.referenceImage ? extractSafeImageDataUrl(body.referenceImage) : null;
+  const prompt = String(body.prompt || '').trim().slice(0, 3000);
+  const title = String(body.title || '').trim().slice(0, 180);
+  const sportTopic = String(body.sportTopic || '').trim().slice(0, 120);
+  const educationLevel = String(body.educationLevel || 'primary').slice(0, 20);
+  if (!parsedImg && !prompt && !title) {
+    return jsonResponse(
+      {
+        error: isEnLang
+          ? 'Please upload a reference image or describe the PE exercise.'
+          : 'Vui lòng chọn ảnh tham chiếu hoặc nhập mô tả động tác GDTC.',
+      },
+      400
+    );
+  }
+
+  const safeRatio: '16:9' | '9:16' = String(body.aspectRatio) === '9:16' ? '9:16' : '16:9';
+  const dims = safeRatio === '9:16' ? { width: 720, height: 1280 } : { width: 1280, height: 720 };
+  const parsedDur = parseInt(String(body.duration || '10'), 10);
+  const safeDurationSec = Number.isFinite(parsedDur) ? Math.max(8, Math.min(16, parsedDur)) : 10;
+  const subjectDesc = getEducationLevelPeContext(educationLevel);
+
+  const systemInstruction = [
+    'You are an expert Physical Education motion-storyboard illustrator creating a 4-keyframe animated instructional video sequence.',
+    'Return ONLY a valid JSON object matching the schema with EXACTLY 4 sequential keyframes (stepNumber 1, 2, 3, 4).',
+    `Each keyframe MUST contain a complete, self-contained, richly illustrated <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.width} ${dims.height}" width="${dims.width}" height="${dims.height}">...</svg> showing progressive motion across 4 beats:`,
+    '- Step 1: Starting/Ready stance with clean court lines and equipment.',
+    '- Step 2: Initiation / Mid-action with curved red/blue directional arrows.',
+    '- Step 3: Peak execution / Key technical checkpoint.',
+    '- Step 4: Follow-through / Finish & recovery stance.',
+    'Keep character identity, uniform colors, and court background CONSISTENT across all 4 frames. NEVER draw stick figures — draw smooth illustrated figures.',
+    isEnLang
+      ? 'Write concise English step labels (<= 34 chars) and clear coaching cues (<= 88 chars).'
+      : 'Viết nhãn nhịp tiếng Việt ngắn gọn (<= 34 ký tự) và phụ đề hướng dẫn kỹ thuật tiếng Việt rõ ràng (<= 88 ký tự).',
+  ].join('\n');
+
+  const userText = [
+    `Exercise / Game Title: ${title || sportTopic || 'PE Demonstration'}`,
+    `Topic: ${sportTopic || 'General PE'}`,
+    `Subject: ${subjectDesc}`,
+    `Canvas: ${dims.width}x${dims.height} (${safeRatio})`,
+    `Movement Details: ${prompt || title}`,
+    'Generate the 4 sequential SVG keyframes + step labels + coaching cues in JSON now.',
+  ].join('\n');
+
+  const interactionInput: Array<any> = [];
+  if (parsedImg) {
+    interactionInput.push({
+      type: 'image',
+      mime_type: parsedImg.mimeType,
+      data: parsedImg.data,
+    });
+  }
+  interactionInput.push({ type: 'text', text: userText });
+
+  try {
+    const interaction = await client.interactions.create({
+      model: 'gemini-4-hydrogen',
+      system_instruction: systemInstruction,
+      input: interactionInput,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            videoTitle: { type: 'string' },
+            frames: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  stepNumber: { type: 'integer' },
+                  label: { type: 'string' },
+                  cue: { type: 'string' },
+                  svgMarkup: { type: 'string' },
+                },
+                required: ['stepNumber', 'label', 'cue', 'svgMarkup'],
+              },
+            },
+          },
+          required: ['videoTitle', 'frames'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((interaction.output_text || '{}').trim());
+    const rawFrames = Array.isArray(parsed?.frames) ? parsed.frames.slice(0, 4) : [];
+    const frames = rawFrames
+      .map((f: any, idx: number) => {
+        const cleanSvg = extractAndSanitizeSvgMarkup(String(f?.svgMarkup || ''), dims.width, dims.height);
+        if (!cleanSvg) return null;
+        return {
+          stepNumber: Number(f?.stepNumber) || idx + 1,
+          label: String(f?.label || (isEnLang ? `Step ${idx + 1}` : `Nhịp ${idx + 1}`)).trim().slice(0, 48),
+          cue: String(f?.cue || '').trim().slice(0, 120),
+          svgDataUrl: `data:image/svg+xml;base64,${Buffer.from(cleanSvg, 'utf-8').toString('base64')}`,
+        };
+      })
+      .filter(Boolean);
+
+    if (frames.length === 0) {
+      return jsonResponse(
+        {
+          error: isEnLang
+            ? 'Free Video AI did not return valid animation frames. Please try again.'
+            : 'Mô hình Video miễn phí chưa dựng được khung hình hợp lệ. Thầy/cô vui lòng bấm thử lại nhé.',
+        },
+        502
+      );
+    }
+
+    return jsonResponse({
+      success: true,
+      videoTitle: String(parsed?.videoTitle || title || sportTopic || 'Video Thị Phạm GDTC').trim(),
+      frames,
+      aspectRatio: safeRatio,
+      durationSec: safeDurationSec,
+      model: 'gemini-4-hydrogen (Miễn phí · Video 4 Nhịp)',
+      engine: 'free_anim',
     });
   } catch (err: any) {
     const formatted = formatGeminiErrorForClient(err);
@@ -1273,6 +1562,9 @@ async function handleRequest(request: Request): Promise<Response> {
   }
   if (method === 'POST' && route === 'generate-image') {
     return handleGenerateImage(request, client);
+  }
+  if (method === 'POST' && route === 'generate-free-video') {
+    return handleGenerateFreeVideo(request, client);
   }
   if (method === 'POST' && route === 'generate-video') {
     const videoCtx = getVideoAiClient();

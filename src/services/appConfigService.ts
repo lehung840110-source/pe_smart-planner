@@ -36,6 +36,9 @@ export interface LiveAppConfig {
   allowFreeHocLieuGdtc: boolean;
   allowFreeVirtualTeacher: boolean;
   allowFreeTemplateLab: boolean;
+  // Global Admin Switches for AI Image & Video Generation Modes (Free 0đ vs Paid Pro)
+  enableFreeAiMediaMode: boolean;
+  enablePaidAiMediaMode: boolean;
   // Branding & Global Announcement CMS
   appName: string;
   appVersionBadge: string;
@@ -79,6 +82,8 @@ export const DEFAULT_APP_CONFIG: LiveAppConfig = {
   allowFreeHocLieuGdtc: true,
   allowFreeVirtualTeacher: true,
   allowFreeTemplateLab: true,
+  enableFreeAiMediaMode: true,
+  enablePaidAiMediaMode: true,
   appName: 'PE SmartPlan',
   appVersionBadge: '2.0',
   appSubtitle: 'Giáo án GDTC Tiểu học · GDPT 2018',
@@ -172,6 +177,14 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
       typeof raw.allowFreeTemplateLab === 'boolean'
         ? raw.allowFreeTemplateLab
         : d.allowFreeTemplateLab,
+    enableFreeAiMediaMode:
+      typeof raw.enableFreeAiMediaMode === 'boolean'
+        ? raw.enableFreeAiMediaMode
+        : d.enableFreeAiMediaMode,
+    enablePaidAiMediaMode:
+      typeof raw.enablePaidAiMediaMode === 'boolean'
+        ? raw.enablePaidAiMediaMode
+        : d.enablePaidAiMediaMode,
     appName: typeof raw.appName === 'string' && raw.appName.trim() ? raw.appName.trim().slice(0, 60) : d.appName,
     appVersionBadge:
       typeof raw.appVersionBadge === 'string' ? raw.appVersionBadge.trim().slice(0, 20) : d.appVersionBadge,
@@ -249,6 +262,8 @@ function buildFirestoreSettingsPayload(cfg: LiveAppConfig, uid: string) {
     allowFreeHocLieuGdtc: Boolean(cfg.allowFreeHocLieuGdtc),
     allowFreeVirtualTeacher: Boolean(cfg.allowFreeVirtualTeacher),
     allowFreeTemplateLab: Boolean(cfg.allowFreeTemplateLab),
+    enableFreeAiMediaMode: Boolean(cfg.enableFreeAiMediaMode),
+    enablePaidAiMediaMode: Boolean(cfg.enablePaidAiMediaMode),
     appName: (cfg.appName || DEFAULT_APP_CONFIG.appName).slice(0, 60),
     appVersionBadge: (cfg.appVersionBadge || '').slice(0, 20),
     appSubtitle: (cfg.appSubtitle || DEFAULT_APP_CONFIG.appSubtitle).slice(0, 120),

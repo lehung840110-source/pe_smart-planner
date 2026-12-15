@@ -155,6 +155,8 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       | 'allowFreeHocLieuGdtc'
       | 'allowFreeVirtualTeacher'
       | 'allowFreeTemplateLab'
+      | 'enableFreeAiMediaMode'
+      | 'enablePaidAiMediaMode'
       | 'announcementEnabled'
       | 'maintenanceMode',
     nextVal: boolean,
@@ -162,10 +164,26 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
   ) => {
     const nextDraft = { ...draft, [key]: nextVal };
     setDraft(nextDraft);
+    const isMediaModeKey = key === 'enableFreeAiMediaMode' || key === 'enablePaidAiMediaMode';
     await handleSavePatch(
       { [key]: nextVal },
-      `${nextVal ? 'Đã MỞ KHÓA' : 'Đã TẠM KHÓA'}: ${label}`
+      isMediaModeKey
+        ? `${nextVal ? 'Đã BẬT' : 'Đã TẮT'}: ${label}`
+        : `${nextVal ? 'Đã MỞ KHÓA' : 'Đã TẠM KHÓA'}: ${label}`
     );
+  };
+
+  const handleApplyAiMediaPreset = async (
+    enableFree: boolean,
+    enablePaid: boolean,
+    label: string
+  ) => {
+    const patch: Partial<LiveAppConfig> = {
+      enableFreeAiMediaMode: enableFree,
+      enablePaidAiMediaMode: enablePaid
+    };
+    setDraft((prev) => ({ ...prev, ...patch }));
+    await handleSavePatch(patch, `Đã chuyển cấu hình tạo Ảnh & Video AI sang: ${label}`);
   };
 
   const handleBulkToggleAppModules = async (unlockAll: boolean) => {
@@ -634,6 +652,149 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
         {/* SUB-TAB 0: APP MODULE FEATURE UNLOCK / LOCK CONTROLS */}
         {subTab === 'app_modules' && (
           <div className="space-y-3">
+            {/* Global Admin Switch: Free (0đ) vs Paid High-Quality (Pro) AI Image & Video Generation */}
+            <div className="p-3 rounded-xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50/80 via-white to-indigo-50/70 space-y-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-extrabold text-slate-950 text-xs flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Bật / Tắt Chế Độ Tạo Ảnh &amp; Video Học Liệu AI (Miễn phí ↔ Trả phí Pro)</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                    Đồng bộ trực tiếp toàn hệ thống cho cả <strong>Học Liệu GDTC (Tiếng Việt)</strong> và <strong>PE Media Studio (English)</strong>. Tắt chế độ Trả phí Pro để tiết kiệm 100% chi phí API bất cứ lúc nào.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      handleApplyAiMediaPreset(true, false, 'Chỉ Miễn phí 0đ (Tiết kiệm API)')
+                    }
+                    className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border transition cursor-pointer ${
+                      draft.enableFreeAiMediaMode && !draft.enablePaidAiMediaMode
+                        ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                        : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                    }`}
+                  >
+                    Chỉ Miễn phí (0đ)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      handleApplyAiMediaPreset(true, true, 'Bật cả 2 (Người dùng tự chuyển đổi)')
+                    }
+                    className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border transition cursor-pointer ${
+                      draft.enableFreeAiMediaMode && draft.enablePaidAiMediaMode
+                        ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                        : 'bg-white text-indigo-800 border-indigo-300 hover:bg-indigo-50'
+                    }`}
+                  >
+                    Bật cả 2 chế độ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      handleApplyAiMediaPreset(false, true, 'Chỉ Chất lượng cao Trả phí (Pro)')
+                    }
+                    className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border transition cursor-pointer ${
+                      !draft.enableFreeAiMediaMode && draft.enablePaidAiMediaMode
+                        ? 'bg-amber-600 text-white border-amber-700 shadow-2xs'
+                        : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                    }`}
+                  >
+                    Chỉ Trả phí (Pro)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {/* Free 0đ Mode Switch */}
+                <div
+                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition ${
+                    draft.enableFreeAiMediaMode
+                      ? 'border-emerald-300 bg-white'
+                      : 'border-slate-200 bg-slate-50/90'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-emerald-950 text-xs leading-snug">
+                      Chế độ Miễn phí (0đ) · Ảnh Vector &amp; Video 4 Nhịp
+                    </p>
+                    <p className="text-[10.5px] text-slate-600 leading-snug mt-0.5">
+                      Dùng Gemini 4 Hydrogen (Miễn phí) để vẽ tranh SGK sắc nét 2K/4K &amp; dựng Video 4 nhịp có phụ đề, nhạc nền cho giáo viên trải nghiệm.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      handleQuickToggle(
+                        'enableFreeAiMediaMode',
+                        !draft.enableFreeAiMediaMode,
+                        'Chế độ tạo Ảnh & Video Học Liệu Miễn phí (0đ)'
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 transition cursor-pointer ${
+                      draft.enableFreeAiMediaMode
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                        : 'bg-slate-500 hover:bg-slate-600 text-white'
+                    }`}
+                  >
+                    {draft.enableFreeAiMediaMode ? (
+                      <Unlock className="w-3 h-3" />
+                    ) : (
+                      <Lock className="w-3 h-3" />
+                    )}
+                    <span>{draft.enableFreeAiMediaMode ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+                  </button>
+                </div>
+
+                {/* Paid Pro Mode Switch */}
+                <div
+                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition ${
+                    draft.enablePaidAiMediaMode
+                      ? 'border-indigo-300 bg-white'
+                      : 'border-amber-300 bg-amber-50/70'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-indigo-950 text-xs leading-snug">
+                      Chế độ Chất lượng cao Có trả phí (Pro) · Ảnh &amp; Video Omni
+                    </p>
+                    <p className="text-[10.5px] text-slate-600 leading-snug mt-0.5">
+                      Tạo ảnh màu thực tế AI Flash Lite (2K/4K) &amp; Video Điện Ảnh Omni Pro, ghép nhiều phân cảnh, nối dài +10s. Tắt để chặn phát sinh phí API.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      handleQuickToggle(
+                        'enablePaidAiMediaMode',
+                        !draft.enablePaidAiMediaMode,
+                        'Chế độ tạo Ảnh & Video Chất lượng cao Có trả phí (Pro)'
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 transition cursor-pointer ${
+                      draft.enablePaidAiMediaMode
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
+                        : 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
+                    }`}
+                  >
+                    {draft.enablePaidAiMediaMode ? (
+                      <Unlock className="w-3 h-3" />
+                    ) : (
+                      <Lock className="w-3 h-3" />
+                    )}
+                    <span>{draft.enablePaidAiMediaMode ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* Global Live Switches Header */}
             <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/50 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -2387,6 +2387,7 @@ async function handleSeoPingIndexNow(): Promise<Response> {
       host: 'pe-smart-planner.vercel.app',
       urlList: [
         'https://pe-smart-planner.vercel.app/',
+        'https://pe-smart-planner.vercel.app/about.html',
         'https://pe-smart-planner.vercel.app/?tab=intro',
         'https://pe-smart-planner.vercel.app/?tab=generator',
         'https://pe-smart-planner.vercel.app/?tab=export',
@@ -2397,6 +2398,7 @@ async function handleSeoPingIndexNow(): Promise<Response> {
       host: 'giaoan2018.vercel.app',
       urlList: [
         'https://giaoan2018.vercel.app/',
+        'https://giaoan2018.vercel.app/gioi-thieu.html',
         'https://giaoan2018.vercel.app/?tab=intro',
         'https://giaoan2018.vercel.app/?tab=generator',
         'https://giaoan2018.vercel.app/?tab=export',
@@ -2409,16 +2411,24 @@ async function handleSeoPingIndexNow(): Promise<Response> {
   const results = await Promise.all(
     targets.map(async (target) => {
       try {
-        const resp = await fetch('https://api.indexnow.org/indexnow', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json; charset=utf-8' },
-          body: JSON.stringify({
-            host: target.host,
-            key: INDEXNOW_KEY,
-            keyLocation: `https://${target.host}/${INDEXNOW_KEY}.txt`,
-            urlList: target.urlList,
-          }),
+        const payload = JSON.stringify({
+          host: target.host,
+          key: INDEXNOW_KEY,
+          keyLocation: `https://${target.host}/${INDEXNOW_KEY}.txt`,
+          urlList: target.urlList,
         });
+        const [resp] = await Promise.all([
+          fetch('https://api.indexnow.org/indexnow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: payload,
+          }),
+          fetch('https://www.bing.com/indexnow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: payload,
+          }).catch(() => null),
+        ]);
         const ok = resp.status === 200 || resp.status === 202;
         const rawText = await resp.text().catch(() => '');
         return {
