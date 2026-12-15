@@ -608,14 +608,14 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
-                      LQH
+                      @HL
                     </div>
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700">
-                        <Award className="w-3 h-3" /> {bi('Thông Tin Tác Giả', 'Creator Profile')}
+                        <Award className="w-3 h-3" /> {bi('Đơn Vị Phát Triển', 'Developed By')}
                       </span>
                       <h3 className="text-base font-extrabold text-slate-900 mt-0.5 truncate">
-                        Lê Quốc Hưng
+                        @HL PE SM2.0
                       </h3>
                     </div>
                   </div>

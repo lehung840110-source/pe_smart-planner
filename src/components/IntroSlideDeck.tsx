@@ -331,7 +331,7 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
 
                 <div className="mt-6 pt-4 border-t border-[#D6E3D2] flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-[#3D5242]">
-                    <strong className="text-[#144A2B]">Tác giả: Lê Quốc Hưng</strong> · Giáo viên Trường TH&amp;THCS Nghĩa Hiệp
+                    <strong className="text-[#144A2B]">Bản quyền phát triển: @HL PE SM2.0</strong> · PE SmartPlan 2.0
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <button

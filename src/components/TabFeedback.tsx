@@ -1440,7 +1440,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
               </div>
 
               <div className="pt-3 border-t border-white/15 flex items-center justify-between gap-2 text-xs text-emerald-200">
-                <span className="font-semibold">Tác giả: Lê Quốc Hưng · TH&amp;THCS Nghĩa Hiệp</span>
+                <span className="font-semibold">Bản quyền phát triển: @HL PE SM2.0</span>
                 <a
                   href={`mailto:${AUTHOR_EMAIL}`}
                   className="underline font-bold text-white hover:text-amber-200 shrink-0"
@@ -1996,7 +1996,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
                   Chưa có bài viết nào ở mục này — hãy là thầy/cô mở lời đầu tiên nhé!
                 </p>
                 <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                  Mọi chia sẻ, đánh giá hoặc câu hỏi của Quý thầy cô sẽ hiện ngay trên bảng tin cộng đồng và được tác giả Lê Quốc Hưng phản hồi trực tiếp.
+                  Mọi chia sẻ, đánh giá hoặc câu hỏi của Quý thầy cô sẽ hiện ngay trên bảng tin cộng đồng và được đội ngũ phát triển @HL PE SM2.0 phản hồi trực tiếp.
                 </p>
               </div>
             ) : (
@@ -2264,7 +2264,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
         <div className="flex items-center gap-2">
           <School className="w-4 h-4 text-blue-600 shrink-0" />
           <span>
-            <strong className="text-slate-900">Tác giả phát triển:</strong> Lê Quốc Hưng — Trường TH&amp;THCS Nghĩa Hiệp
+            <strong className="text-slate-900">Bản quyền phát triển:</strong> © 2026 @HL PE SM2.0
           </span>
         </div>
         <div className="flex items-center gap-2 text-slate-700">

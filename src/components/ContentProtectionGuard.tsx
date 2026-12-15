@@ -13,9 +13,9 @@ interface ContentProtectionGuardProps {
 
 const OFFICIAL_PRODUCTION_URL = 'https://giaoan2018.vercel.app';
 const COPYRIGHT_NOTICE_VI =
-  '© Bản quyền thuộc tác giả Lê Quốc Hưng — PE SMART PLAN 2.0. Nghiêm cấm sao chép hoặc nhân bản trái phép.';
+  '© Bản quyền phát triển thuộc về @HL PE SM2.0 — PE SMART PLAN 2.0. Nghiêm cấm sao chép hoặc nhân bản trái phép.';
 const COPYRIGHT_NOTICE_EN =
-  '© PE SMART PLAN 2.0. All rights reserved. Unauthorized copying or duplication is prohibited.';
+  '© 2026 @HL PE SM2.0 — PE SMART PLAN 2.0. All rights reserved. Unauthorized copying or duplication is prohibited.';
 
 /**
  * Verify whether the current hostname belongs to an authorized deployment of PE SMART PLAN 2.0
@@ -168,8 +168,8 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       );
       console.log(
         isEn
-          ? '%cProtected software by PE SMART PLAN 2.0. Unauthorized source copying, cloning, or redistribution is strictly prohibited.'
-          : '%cSản phẩm trí tuệ do Thầy Lê Quốc Hưng tự phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền tác giả.\nTrang chính thức: https://giaoan2018.vercel.app',
+          ? '%cProtected software developed and copyrighted by @HL PE SM2.0. Unauthorized source copying, cloning, or redistribution is strictly prohibited.'
+          : '%cSản phẩm bản quyền do @HL PE SM2.0 phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền.\nTrang chính thức: https://pe-smart-planner.vercel.app · https://giaoan2018.vercel.app',
         'color: #0f172a; font-size: 13px; font-weight: 600;'
       );
     } catch {
@@ -318,12 +318,12 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
             <p className="leading-relaxed">
               {isEn ? (
                 <>
-                  <strong>PE SMART PLAN 2.0</strong> is protected educational software. Unauthorized copying, cloning, or third-party embedding is not permitted.
+                  <strong>PE SMART PLAN 2.0</strong> is protected educational software developed by <strong>@HL PE SM2.0</strong>. Unauthorized copying, cloning, or third-party embedding is not permitted.
                 </>
               ) : (
                 <>
-                  Ứng dụng <strong>PE SMART PLAN 2.0</strong> là sản phẩm độc quyền do{' '}
-                  <strong>Thầy Lê Quốc Hưng</strong> phát triển. Mọi hình thức sao chép, nhân bản
+                  Ứng dụng <strong>PE SMART PLAN 2.0</strong> là sản phẩm bản quyền do{' '}
+                  <strong>@HL PE SM2.0</strong> phát triển. Mọi hình thức sao chép, nhân bản
                   (clone) hoặc nhúng trang trái phép đều không được phép hoạt động.
                 </>
               )}

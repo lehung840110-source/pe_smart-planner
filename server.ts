@@ -110,7 +110,7 @@ app.use((req: Request, res: Response, next) => {
   const ua = String(req.headers['user-agent'] || '');
   if (ua && CLONER_BOT_UA_REGEX.test(ua)) {
     res.status(403).type('text/plain; charset=utf-8').send(
-      '403 Forbidden — PE SMART PLAN 2.0 (© Lê Quốc Hưng). Nghiêm cấm sao chép hoặc tải nhân bản website trái phép.'
+      '403 Forbidden — PE SMART PLAN 2.0 (© @HL PE SM2.0). Nghiêm cấm sao chép hoặc tải nhân bản website trái phép.'
     );
     return;
   }
@@ -10144,6 +10144,83 @@ app.post('/api/admin/marketing/facebook/feed', async (req: Request, res: Respons
       error: `Không thể quét bài viết Fanpage từ Facebook: ${String(err?.message || 'Lỗi mạng').slice(0, 200)}`,
     });
   }
+});
+
+app.post('/api/admin/marketing/seo/ping-indexnow', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền gửi tín hiệu IndexNow.' });
+  }
+
+  const INDEXNOW_KEY = 'pesmartplan2026indexnowkey';
+  const targets = [
+    {
+      host: 'pe-smart-planner.vercel.app',
+      urlList: [
+        'https://pe-smart-planner.vercel.app/',
+        'https://pe-smart-planner.vercel.app/?tab=intro',
+        'https://pe-smart-planner.vercel.app/?tab=generator',
+        'https://pe-smart-planner.vercel.app/?tab=export',
+        'https://pe-smart-planner.vercel.app/?tab=library',
+      ],
+    },
+    {
+      host: 'giaoan2018.vercel.app',
+      urlList: [
+        'https://giaoan2018.vercel.app/',
+        'https://giaoan2018.vercel.app/?tab=intro',
+        'https://giaoan2018.vercel.app/?tab=generator',
+        'https://giaoan2018.vercel.app/?tab=export',
+        'https://giaoan2018.vercel.app/?tab=scan',
+        'https://giaoan2018.vercel.app/?tab=library',
+      ],
+    },
+  ];
+
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      try {
+        const resp = await fetch('https://api.indexnow.org/indexnow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            host: target.host,
+            key: INDEXNOW_KEY,
+            keyLocation: `https://${target.host}/${INDEXNOW_KEY}.txt`,
+            urlList: target.urlList,
+          }),
+        });
+        const ok = resp.status === 200 || resp.status === 202;
+        const rawText = await resp.text().catch(() => '');
+        return {
+          host: target.host,
+          ok,
+          httpStatus: resp.status,
+          submittedCount: target.urlList.length,
+          message: ok
+            ? `IndexNow đã tiếp nhận ${target.urlList.length} URL (HTTP ${resp.status}) — sẽ tự đồng bộ sang Bing, DuckDuckGo, Yahoo, Yandex, Naver.`
+            : `IndexNow phản hồi HTTP ${resp.status}${rawText ? `: ${rawText.slice(0, 140)}` : ''}. Hãy đảm bảo bản mới đã deploy lên Vercel để tệp /${INDEXNOW_KEY}.txt truy cập công khai được.`,
+        };
+      } catch (err: any) {
+        return {
+          host: target.host,
+          ok: false,
+          httpStatus: 0,
+          submittedCount: target.urlList.length,
+          message: `Lỗi kết nối IndexNow: ${String(err?.message || 'Network error').slice(0, 140)}`,
+        };
+      }
+    })
+  );
+
+  const anyOk = results.some((r) => r.ok);
+  return res.json({
+    success: anyOk,
+    results,
+    message: anyOk
+      ? 'Đã gửi tín hiệu IndexNow thành công tới Bing, DuckDuckGo, Yahoo, Yandex & Naver!'
+      : 'IndexNow chưa xác minh được tệp khóa trên tên miền live — hãy deploy bản mới lên Vercel rồi bấm thử lại.',
+  });
 });
 
 app.post('/api/admin/marketing/facebook/interact', async (req: Request, res: Response) => {

@@ -81,7 +81,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanOption[] = [
   }
 ];
 
-export const GROUP_DISCOUNT_LABEL = 'Liên hệ Thầy Lê Quốc Hưng (lehung840110@gmail.com) để đăng ký sử dụng phần mềm sau gói dùng thử 120 ngày';
+export const GROUP_DISCOUNT_LABEL = 'Liên hệ đội ngũ phát triển @HL PE SM2.0 (lehung840110@gmail.com) để đăng ký sử dụng phần mềm sau gói dùng thử 120 ngày';
 
 export const DONATION_BANK_INFO = {
   bankCode: 'VCB',

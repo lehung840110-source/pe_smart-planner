@@ -85,6 +85,8 @@ import {
   saveAdminTeacherGroup,
   verifyFacebookFanpageConnection,
   fetchTutorialMediaLibrary,
+  pingIndexNowSearchEngines,
+  type IndexNowPingHostResult,
   type MarketingIdeaCard,
   type TutorialMediaLibraryItem,
 } from '../services/adminMarketingService';
@@ -564,6 +566,8 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [internationalTimeRegion, setInternationalTimeRegion] =
     useState<InternationalTargetRegionId>('sea_plus8');
   const [isInternationalScheduleMode, setIsInternationalScheduleMode] = useState<boolean>(false);
+  const [isPingingIndexNow, setIsPingingIndexNow] = useState<boolean>(false);
+  const [indexNowResults, setIndexNowResults] = useState<IndexNowPingHostResult[] | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -5542,6 +5546,96 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                     </ol>
                   </div>
                 )}
+              </div>
+
+              {/* Multi-Search-Engine Indexing (Bing, DuckDuckGo, Yahoo, Yandex, Cốc Cốc, Google) */}
+              <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-sky-50/60 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <h4 className="text-xs sm:text-sm font-extrabold text-emerald-950 flex items-center gap-1.5">
+                      <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Đẩy lập chỉ mục đa công cụ tìm kiếm (Bing · DuckDuckGo · Yahoo · Yandex · Cốc Cốc)</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Google và Bing dùng hai hệ thống lập chỉ mục riêng. Bấm <strong>Gửi IndexNow ngay</strong> sau khi cập nhật lên Vercel để thông báo tức thì cho <strong>Bing, DuckDuckGo, Yahoo, Ecosia, Yandex, Naver &amp; ChatGPT Search</strong> quét cả 2 tên miền.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isPingingIndexNow}
+                    onClick={async () => {
+                      setIsPingingIndexNow(true);
+                      try {
+                        const resp = await pingIndexNowSearchEngines(authToken);
+                        setIndexNowResults(resp.results);
+                        notify(resp.success ? 'success' : 'info', resp.message);
+                      } catch (err: any) {
+                        notify('error', String(err?.message || 'Không thể gửi IndexNow lúc này.'));
+                      } finally {
+                        setIsPingingIndexNow(false);
+                      }
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    {isPingingIndexNow ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>Gửi IndexNow ngay</span>
+                  </button>
+                </div>
+
+                {indexNowResults && indexNowResults.length > 0 && (
+                  <div className="space-y-1.5">
+                    {indexNowResults.map((item) => (
+                      <div
+                        key={item.host}
+                        className={`rounded-xl border px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                          item.ok
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                            : 'bg-amber-50 border-amber-200 text-amber-950'
+                        }`}
+                      >
+                        <div className="font-bold">
+                          {item.ok ? '✓' : '⚠️'} {item.host}
+                        </div>
+                        <div className="text-[11px] opacity-90">{item.message}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-100 text-[11px]">
+                  <span className="font-bold text-slate-700">Cổng gửi Sitemap nhanh:</span>
+                  <a
+                    href="https://www.bing.com/webmasters"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-emerald-400 text-slate-800 font-bold inline-flex items-center gap-1"
+                  >
+                    <span>Bing Webmaster (Nhập 1 chạm từ Google)</span>
+                    <ExternalLink className="w-3 h-3 text-emerald-600" />
+                  </a>
+                  <a
+                    href="https://search.google.com/search-console"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-800 font-bold inline-flex items-center gap-1"
+                  >
+                    <span>Google Search Console</span>
+                    <ExternalLink className="w-3 h-3 text-blue-600" />
+                  </a>
+                  <a
+                    href="https://webmaster.coccoc.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-green-400 text-slate-800 font-bold inline-flex items-center gap-1"
+                  >
+                    <span>Cốc Cốc Webmaster</span>
+                    <ExternalLink className="w-3 h-3 text-green-600" />
+                  </a>
+                </div>
               </div>
             </div>
           )}

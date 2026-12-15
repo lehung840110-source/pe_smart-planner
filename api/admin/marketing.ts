@@ -2380,6 +2380,78 @@ async function handleCinematicVideoFile(jobId: string): Promise<Response> {
   }
 }
 
+async function handleSeoPingIndexNow(): Promise<Response> {
+  const INDEXNOW_KEY = 'pesmartplan2026indexnowkey';
+  const targets = [
+    {
+      host: 'pe-smart-planner.vercel.app',
+      urlList: [
+        'https://pe-smart-planner.vercel.app/',
+        'https://pe-smart-planner.vercel.app/?tab=intro',
+        'https://pe-smart-planner.vercel.app/?tab=generator',
+        'https://pe-smart-planner.vercel.app/?tab=export',
+        'https://pe-smart-planner.vercel.app/?tab=library',
+      ],
+    },
+    {
+      host: 'giaoan2018.vercel.app',
+      urlList: [
+        'https://giaoan2018.vercel.app/',
+        'https://giaoan2018.vercel.app/?tab=intro',
+        'https://giaoan2018.vercel.app/?tab=generator',
+        'https://giaoan2018.vercel.app/?tab=export',
+        'https://giaoan2018.vercel.app/?tab=scan',
+        'https://giaoan2018.vercel.app/?tab=library',
+      ],
+    },
+  ];
+
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      try {
+        const resp = await fetch('https://api.indexnow.org/indexnow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            host: target.host,
+            key: INDEXNOW_KEY,
+            keyLocation: `https://${target.host}/${INDEXNOW_KEY}.txt`,
+            urlList: target.urlList,
+          }),
+        });
+        const ok = resp.status === 200 || resp.status === 202;
+        const rawText = await resp.text().catch(() => '');
+        return {
+          host: target.host,
+          ok,
+          httpStatus: resp.status,
+          submittedCount: target.urlList.length,
+          message: ok
+            ? `IndexNow đã tiếp nhận ${target.urlList.length} URL (HTTP ${resp.status}) — tự đồng bộ sang Bing, DuckDuckGo, Yahoo, Yandex, Naver.`
+            : `IndexNow phản hồi HTTP ${resp.status}${rawText ? `: ${rawText.slice(0, 140)}` : ''}. Hãy đảm bảo bản mới đã deploy lên Vercel để tệp /${INDEXNOW_KEY}.txt truy cập công khai được.`,
+        };
+      } catch (err: any) {
+        return {
+          host: target.host,
+          ok: false,
+          httpStatus: 0,
+          submittedCount: target.urlList.length,
+          message: `Lỗi kết nối IndexNow: ${String(err?.message || 'Network error').slice(0, 140)}`,
+        };
+      }
+    })
+  );
+
+  const anyOk = results.some((r) => r.ok);
+  return jsonResponse({
+    success: anyOk,
+    results,
+    message: anyOk
+      ? 'Đã gửi tín hiệu IndexNow thành công tới Bing, DuckDuckGo, Yahoo, Yandex & Naver!'
+      : 'IndexNow chưa xác minh được tệp khóa trên tên miền live — hãy deploy bản mới lên Vercel rồi bấm thử lại.',
+  });
+}
+
 async function handleRequest(request: Request): Promise<Response> {
   const route = resolveRoutePath(request);
   const method = request.method.toUpperCase();
@@ -2437,6 +2509,9 @@ async function handleRequest(request: Request): Promise<Response> {
   }
   if (route === 'facebook/interact') {
     return handleFacebookInteract(body);
+  }
+  if (route === 'seo/ping-indexnow') {
+    return handleSeoPingIndexNow();
   }
 
   const aiClient = getAiClient();

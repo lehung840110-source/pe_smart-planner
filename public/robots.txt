@@ -7,11 +7,47 @@ User-agent: Bingbot
 Allow: /
 Disallow: /api/
 
+User-agent: msnbot
+Allow: /
+Disallow: /api/
+
+User-agent: coccocbot
+Allow: /
+Disallow: /api/
+
+User-agent: coccocbot-web
+Allow: /
+Disallow: /api/
+
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /api/
+
+User-agent: Slurp
+Allow: /
+Disallow: /api/
+
+User-agent: Yandex
+Allow: /
+Disallow: /api/
+
+User-agent: Yeti
+Allow: /
+Disallow: /api/
+
+User-agent: Baiduspider
+Allow: /
+Disallow: /api/
+
 User-agent: Applebot
 Allow: /
 Disallow: /api/
 
 User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+
+User-agent: GPTBot
 Allow: /
 Disallow: /api/
 

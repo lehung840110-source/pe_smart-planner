@@ -672,7 +672,7 @@ Tôi trân trọng gửi tặng thầy/cô quyền trải nghiệm miễn phí 1
 Kính chúc thầy/cô luôn mạnh khỏe, công tác tốt và có thật nhiều ngày Chủ nhật thảnh thơi bên gia đình!
 
 Trân trọng,
-Lê Quốc Hưng – Tác giả PE SmartPlan 2.0`,
+@HL PE SM2.0 — Đội ngũ phát triển PE SmartPlan 2.0`,
   },
   {
     id: 'inv_msg_friendly',
@@ -718,7 +718,7 @@ There is no obligation at all — if you ever have a spare moment to explore it 
 Thank you kindly for your time, and wishing you and your students a healthy, energetic school term!
 
 Warm regards,
-Le Quoc Hung — PE Teacher & Creator of PE SmartPlan`,
+@HL PE SM2.0 — PE SmartPlan 2.0 Development Team`,
   },
 ];
 

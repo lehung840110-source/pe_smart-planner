@@ -1771,7 +1771,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
           <div className="flex items-center gap-2">
             <School className="w-4 h-4 text-blue-600 shrink-0" />
             <span>
-              <strong className="text-slate-900">Tác giả phát triển:</strong> Lê Quốc Hưng — Giáo viên Trường TH&amp;THCS Nghĩa Hiệp
+              <strong className="text-slate-900">Bản quyền phát triển:</strong> © 2026 @HL PE SM2.0
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">

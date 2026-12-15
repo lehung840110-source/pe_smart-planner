@@ -163,8 +163,8 @@ export const REMINDER_KIND_LABELS: Record<PartnerReminderKind, string> = {
 };
 
 export const DEFAULT_OUTREACH_PROFILE: OutreachProfileSettings = {
-  senderName: 'Lê Quốc Hưng',
-  senderRole: 'Giáo viên GDTC Tiểu học · Tác giả PE SmartPlan 2.0',
+  senderName: '@HL PE SM2.0',
+  senderRole: 'Đội ngũ phát triển PE SmartPlan 2.0',
   appUrl: 'https://pe-smart-planner.vercel.app/',
   zaloPhone: '',
   email: 'lehung840110@gmail.com',
@@ -637,8 +637,8 @@ export function renderOutreachScript(
   return templateText
     .replace(/\{partner_name\}/g, partnerName)
     .replace(/\{channel_name\}/g, channelName)
-    .replace(/\{sender_name\}/g, profile.senderName.trim() || 'Lê Quốc Hưng')
-    .replace(/\{sender_role\}/g, profile.senderRole.trim() || 'Tác giả PE SmartPlan 2.0')
+    .replace(/\{sender_name\}/g, profile.senderName.trim() || '@HL PE SM2.0')
+    .replace(/\{sender_role\}/g, profile.senderRole.trim() || 'Đội ngũ phát triển PE SmartPlan 2.0')
     .replace(/\{app_url\}/g, profile.appUrl.trim() || 'https://pe-smart-planner.vercel.app/')
     .replace(/\{zalo_phone\}/g, profile.zaloPhone.trim() || '[Điền số Zalo của bạn]')
     .replace(/\{sender_email\}/g, profile.email.trim() || 'lehung840110@gmail.com')

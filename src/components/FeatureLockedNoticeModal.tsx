@@ -76,8 +76,8 @@ export const FeatureLockedNoticeModal: React.FC<FeatureLockedNoticeModalProps> =
           <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-slate-700">
             <Mail className="w-4 h-4 text-blue-600 shrink-0" />
             <div className="min-w-0">
-              <span className="font-bold text-slate-900">Quản trị viên:</span>{' '}
-              <span>Thầy Lê Quốc Hưng ({ADMIN_OWNER_EMAIL})</span>
+              <span className="font-bold text-slate-900">Đơn vị phát triển &amp; Hỗ trợ:</span>{' '}
+              <span>@HL PE SM2.0 ({ADMIN_OWNER_EMAIL})</span>
             </div>
           </div>
 

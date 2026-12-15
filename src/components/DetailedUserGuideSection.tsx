@@ -216,7 +216,7 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
           bullets: [
             'Mở cửa sổ Tài khoản → chọn mục Thanh toán / Nhập Mã Kích Hoạt để xem hướng dẫn chuyển khoản hoặc ủng hộ tùy tâm.',
             'Gửi ảnh chụp chuyển khoản thành công tới Email tác giả để nhận Mã Kích Hoạt mở khóa ngay trên tài khoản.',
-            'Tác giả: Thầy Lê Quốc Hưng — Trường TH&THCS Nghĩa Hiệp · Email: lehung840110@gmail.com · Điện thoại / Zalo: 0915900112.'
+            'Bản quyền phát triển: @HL PE SM2.0 · Email hỗ trợ: lehung840110@gmail.com · Điện thoại / Zalo: 0915900112.'
           ],
           icon: KeyRound,
           actionLabel: 'Mở mục Kích hoạt bản quyền',

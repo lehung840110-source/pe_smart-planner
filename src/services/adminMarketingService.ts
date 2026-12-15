@@ -1739,3 +1739,39 @@ export async function pollTutorialVideoDubJob(
   };
 }
 
+export interface IndexNowPingHostResult {
+  host: string;
+  ok: boolean;
+  httpStatus: number;
+  submittedCount: number;
+  message: string;
+}
+
+export interface IndexNowPingResponse {
+  success: boolean;
+  results: IndexNowPingHostResult[];
+  message: string;
+}
+
+export async function pingIndexNowSearchEngines(
+  authToken?: string | null
+): Promise<IndexNowPingResponse> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/seo/ping-indexnow', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && !Array.isArray(data?.results)) {
+    throw new Error(data?.error || 'Không thể gửi tín hiệu IndexNow tới Bing/Yandex.');
+  }
+  return {
+    success: Boolean(data?.success),
+    results: Array.isArray(data?.results) ? data.results : [],
+    message: String(data?.message || ''),
+  };
+}
+
+

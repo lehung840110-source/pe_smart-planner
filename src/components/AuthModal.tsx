@@ -783,7 +783,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       `- Link kích hoạt 1 chạm: ${link}`,
       '',
       `Thầy/cô đăng nhập vào ứng dụng bằng email ${req.email}, sau đó nhập mã trên (hoặc bấm trực tiếp vào link) để kích hoạt mở khóa tải giáo án đúng theo gói đã đăng ký.`,
-      'Trân trọng, Thầy Lê Quốc Hưng (PE SmartPlan 2.0)'
+      'Trân trọng, @HL PE SM2.0 (PE SmartPlan 2.0)'
     ].join('\n');
     return buildGmailWebComposeUrl({ to: req.email, subject, body });
   };
@@ -811,7 +811,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       '2. Nhập mã kích hoạt trên vào mục Mở khóa tải giáo án (hoặc bấm trực tiếp vào link kích hoạt 1 chạm).',
       '3. Sau khi kích hoạt thành công, tính năng tải giáo án theo gói đã đăng ký sẽ tự động mở khóa!',
       '',
-      'Trân trọng, Thầy Lê Quốc Hưng (PE SmartPlan 2.0)'
+      'Trân trọng, @HL PE SM2.0 (PE SmartPlan 2.0)'
     ].join('\n');
     return buildGmailWebComposeUrl({ to, subject, body });
   };
@@ -1052,7 +1052,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       '- Hoặc đăng ký gói 1 Học kỳ 18 tuần (360k) / Cả năm 2 Học kỳ (700k) để tải không giới hạn.',
       `- Truy cập ứng dụng: ${appUrl}`,
       '',
-      'Trân trọng, Thầy Lê Quốc Hưng (PE SmartPlan 2.0)'
+      'Trân trọng, @HL PE SM2.0 (PE SmartPlan 2.0)'
     ].join('\n');
     return buildGmailWebComposeUrl({ to: item.email, subject, body });
   };
@@ -1114,7 +1114,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const buildRenewalMailtoHref = () => {
     const subject = `[PE SmartPlan] Liên hệ hỗ trợ kích hoạt Tính năng nâng cao - ${user?.email || email}`;
     const body = [
-      'Kính gửi thầy Lê Quốc Hưng,',
+      'Kính gửi đội ngũ phát triển @HL PE SM2.0,',
       '',
       'Tôi muốn liên hệ tìm hiểu và kích hoạt Tính năng nâng cao trên PE SmartPlan:',
       `- Tài khoản Email: ${user?.email || email || '(chưa nhập)'}`,
@@ -1938,10 +1938,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
                           <div className="font-bold text-blue-950 text-xs flex items-center gap-1.5">
                             <Mail className="w-4 h-4 text-blue-600" />
-                            <span>Liên hệ tác giả Lê Quốc Hưng để được hỗ trợ kích hoạt</span>
+                            <span>Liên hệ @HL PE SM2.0 để được hỗ trợ kích hoạt</span>
                           </div>
                           <p className="text-[11px] text-slate-700 leading-relaxed">
-                            Gửi email tới hộp thư cá nhân{' '}
+                            Gửi email tới hộp thư hỗ trợ{' '}
                             <strong className="text-blue-700">{ADMIN_NOTIFICATION_EMAIL}</strong> để được hỗ trợ kích hoạt Tính năng nâng cao cho tài khoản cá nhân hoặc tổ chuyên môn.
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
