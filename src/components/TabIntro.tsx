@@ -54,6 +54,7 @@ import { DetailedUserGuideSection, USER_GUIDE_PDF_URL } from './DetailedUserGuid
 import { IntroAudioGuidePlayer, IntroAudioGuidePlayerHandle } from './IntroAudioGuidePlayer';
 import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 import { IntroHeroBanner } from './IntroHeroShowcaseCard';
+import { AuthorOpenLetterCard } from './AuthorOpenLetterCard';
 import { GradeLevel } from '../types/gdtc';
 import { SemesterExportScope } from './SemesterBundleExportModal';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
@@ -1049,6 +1050,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
 
       {!isEn && (
       <>
+      {/* 1L. Heartfelt Open Letter from Author (@HL PE SmartPlan 2.0) */}
+      <AuthorOpenLetterCard
+        variant="intro"
+        onOpenFeedback={() => onNavigateTab('tab-feedback')}
+      />
+
       {/* 1U. Integrated Detailed User Guide (9-page PDF + Updated 2.0 Features) */}
       <DetailedUserGuideSection
         imageCountLabel={imageCountLabel}

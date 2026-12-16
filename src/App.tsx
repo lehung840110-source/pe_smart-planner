@@ -204,6 +204,11 @@ const SelectFormationModal = lazyWithRetry(() => import('./components/SelectForm
 const GoogleDriveModal = lazyWithRetry(() => import('./components/GoogleDriveModal').then((m) => ({ default: m.GoogleDriveModal })));
 const BackupRestoreModal = lazyWithRetry(() => import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
 const AuthModal = lazyWithRetry(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const AuthorPostLoginWelcomeModal = lazyWithRetry(() =>
+  import('./components/AuthorOpenLetterCard').then((m) => ({
+    default: m.AuthorPostLoginWelcomeModal
+  }))
+);
 const SemesterBundleExportModal = lazyWithRetry(() => import('./components/SemesterBundleExportModal').then((m) => ({ default: m.SemesterBundleExportModal })));
 const WeeklyPlanLibraryModal = lazyWithRetry(() => import('./components/WeeklyPlanLibraryModal').then((m) => ({ default: m.WeeklyPlanLibraryModal })));
 const OerPlatformSearchModal = lazyWithRetry(() => import('./components/OerPlatformSearchModal').then((m) => ({ default: m.OerPlatformSearchModal })));
@@ -743,6 +748,7 @@ export default function App() {
     nonce: number;
   } | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isAuthorWelcomeOpen, setIsAuthorWelcomeOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'billing' | 'admin'>('register');
   const [forceFullAuthModalInEn, setForceFullAuthModalInEn] = useState<boolean>(false);
   const [authGateReason, setAuthGateReason] = useState<string | null>(null);
@@ -5991,6 +5997,9 @@ export default function App() {
               onAuthSuccess={async (mode) => {
                 setAuthGateReason(null);
                 lastPulledUserIdRef.current = null;
+                if (!isEn) {
+                  setIsAuthorWelcomeOpen(true);
+                }
                 if (mode === 'register') {
                   showToast('☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!');
                 } else {
@@ -6013,6 +6022,18 @@ export default function App() {
               showToast={showToast}
             />
           ))}
+
+        {isAuthorWelcomeOpen && !isEn && (
+          <AuthorPostLoginWelcomeModal
+            isOpen={isAuthorWelcomeOpen}
+            teacherName={authUser?.fullName || schoolSettings.teacherName || undefined}
+            onClose={() => setIsAuthorWelcomeOpen(false)}
+            onOpenFeedback={() => {
+              setIsAuthorWelcomeOpen(false);
+              handleTabChange('tab-feedback');
+            }}
+          />
+        )}
 
         {isSmartCleanOpen && (
           <SmartCleanModal

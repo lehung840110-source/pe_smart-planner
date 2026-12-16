@@ -61,6 +61,7 @@ import {
   LessonActivityRecord
 } from '../contexts/AuthContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
+import { AuthorOpenLetterCard } from './AuthorOpenLetterCard';
 import { detectClientDeviceInfo } from '../utils/deviceInfo';
 import {
   evaluateEmailLocally,
@@ -3323,6 +3324,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   Đăng nhập nhanh bằng <strong>Google</strong> hoặc <strong>Email cá nhân</strong> để xem &amp; soạn bài trực tuyến miễn phí. <em>(Tính năng tải file Word / PDF / ZIP mở khóa sau khi thanh toán &amp; nhập Mã Kích Hoạt.)</em>
                 </p>
               </div>
+
+              {/* Author Heartfelt Open Letter on Login Screen */}
+              <AuthorOpenLetterCard
+                variant="login"
+                onOpenFeedback={
+                  onNavigateToFeedback
+                    ? () => {
+                        onClose();
+                        onNavigateToFeedback();
+                      }
+                    : undefined
+                }
+              />
 
               {/* Prominent Reminder: Please Use Real Teacher Email / Google Account */}
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">
