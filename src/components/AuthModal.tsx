@@ -63,6 +63,11 @@ import {
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { detectClientDeviceInfo } from '../utils/deviceInfo';
 import {
+  evaluateEmailLocally,
+  normalizeEmailInput,
+  verifyEmailOnServer
+} from '../utils/emailVerification';
+import {
   isDownloadAction,
   getUnsyncedLocalEventsCount,
   syncPendingAndLocalHistoryToCloud
@@ -659,15 +664,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const cleanEmail = email.replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setErrorMsg('Vui lòng nhập đúng địa chỉ Email cá nhân (ví dụ: giaovien@gmail.com).');
+    const cleanEmail = normalizeEmailInput(email);
+    const localCheck = evaluateEmailLocally(cleanEmail);
+    if (localCheck.status === 'invalid_syntax') {
+      setErrorMsg(
+        'Địa chỉ Email chưa đúng định dạng. Quý thầy/cô vui lòng nhập Email thật đang hoạt động (ví dụ: ten.giaovien@gmail.com) hoặc bấm Đăng nhập Google 1 chạm ở trên.'
+      );
+      emailInputRef.current?.focus();
+      return;
+    }
+    if (localCheck.status === 'disposable') {
+      setErrorMsg(
+        'Hệ thống không hỗ trợ email ảo / email tạm thời. Quý thầy/cô vui lòng sử dụng Email cá nhân thật đang hoạt động (hoặc Đăng nhập Google 1 chạm) để nhận mã kích hoạt, mở thêm lượt miễn phí và hỗ trợ kỹ thuật.'
+      );
+      emailInputRef.current?.focus();
+      return;
+    }
+    if (localCheck.status === 'typo' && localCheck.suggestedEmail) {
+      setErrorMsg(
+        `Địa chỉ "${cleanEmail}" có thể bị gõ nhầm tên miền — ý thầy/cô là "${localCheck.suggestedEmail}"? Vui lòng bấm nút "Sửa nhanh" ngay bên dưới ô Email để tránh mất quyền lợi hỗ trợ.`
+      );
       emailInputRef.current?.focus();
       return;
     }
 
     setIsSubmitting(true);
     try {
+      // Verify domain mail server (DNS MX) quickly; fails open gracefully if offline
+      const serverCheck = await verifyEmailOnServer(cleanEmail, 3000);
+      if (serverCheck.status === 'no_mx') {
+        setErrorMsg(
+          `Email "${cleanEmail}" có tên miền không tồn tại hoặc không thể nhận thư. Quý thầy/cô vui lòng kiểm tra lại và sử dụng địa chỉ Email thật đang hoạt động (hoặc bấm Đăng nhập Google 1 chạm ở trên).`
+        );
+        emailInputRef.current?.focus();
+        return;
+      }
+
       const res = await passwordlessSignIn({
         email: cleanEmail,
         fullName: fullName.trim() || cleanEmail.split('@')[0],
@@ -3292,6 +3324,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </p>
               </div>
 
+              {/* Prominent Reminder: Please Use Real Teacher Email / Google Account */}
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-[11px] sm:text-[11.5px] leading-relaxed space-y-0.5">
+                  <p className="font-extrabold text-amber-950">
+                    Kính mong Quý thầy/cô sử dụng tài khoản Email thật đang hoạt động:
+                  </p>
+                  <p className="text-amber-900">
+                    Ưu tiên bấm <strong>Đăng nhập Google (1 chạm)</strong> hoặc nhập đúng{' '}
+                    <strong>Email cá nhân thật</strong> để nhận <strong>Mã kích hoạt bản quyền</strong>, thông báo{' '}
+                    <strong>mở thêm lượt tạo/tải miễn phí</strong>, lưu đồng bộ giáo án lâu dài và được{' '}
+                    <strong>hỗ trợ kỹ thuật nhanh nhất</strong>. Tài khoản dùng email ảo hoặc gõ sai địa chỉ sẽ không nhận được thư hỗ trợ.
+                  </p>
+                </div>
+              </div>
+
               {errorMsg && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -3440,6 +3488,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       className="w-full pl-9 pr-3 py-2.5 text-base sm:text-xs border border-slate-300 rounded-xl focus:border-blue-500 focus:outline-none"
                     />
                   </div>
+                  {(() => {
+                    const trimmed = email.trim();
+                    if (!trimmed || !trimmed.includes('@') || trimmed.endsWith('@')) return null;
+                    const check = evaluateEmailLocally(trimmed);
+                    if (check.status === 'typo' && check.suggestedEmail) {
+                      return (
+                        <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            ⚠️ Có vẻ thầy/cô gõ nhầm tên miền — ý là{' '}
+                            <strong>{check.suggestedEmail}</strong>?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmail(check.suggestedEmail || '');
+                              setErrorMsg(null);
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] cursor-pointer transition"
+                          >
+                            Sửa nhanh thành {check.suggestedEmail}
+                          </button>
+                        </div>
+                      );
+                    }
+                    if (check.status === 'disposable') {
+                      return (
+                        <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 leading-snug">
+                          ⚠️ {check.reason} Quý thầy/cô vui lòng nhập Email thật đang sử dụng.
+                        </p>
+                      );
+                    }
+                    if (check.status === 'suspicious') {
+                      return (
+                        <p className="mt-1.5 text-[11px] font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
+                          💡 Địa chỉ này giống email gõ thử. Quý thầy/cô nên dùng <strong>Email thật</strong> để nhận hỗ trợ, mở thêm lượt miễn phí và bảo toàn giáo án đã soạn.
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

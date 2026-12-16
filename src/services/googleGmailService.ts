@@ -1011,6 +1011,15 @@ export interface GmailAccountMailStatus {
   lastReplyAt?: number;
   lastReplySubject?: string;
   lastReplySnippet?: string;
+  hasBounced?: boolean;
+  bouncedAt?: number;
+  bounceReason?: string;
+}
+
+export interface GmailBounceMatch {
+  email: string;
+  bouncedAt?: number;
+  reason: string;
 }
 
 function extractEmailsFromHeader(headerValue: string): string[] {
@@ -1019,9 +1028,100 @@ function extractEmailsFromHeader(headerValue: string): string[] {
 }
 
 /**
- * Scan the authenticated Admin's Gmail account (Sent + Received) to check:
+ * Scan the authenticated Admin's Gmail for delivery-failure bounce messages from
+ * mailer-daemon / postmaster ("Address not found", "550 5.1.1", "couldn't be found", etc.)
+ * to definitively identify non-existent email addresses (including non-existent @gmail.com inboxes).
+ */
+export async function checkGmailBouncedEmailsViaApi(
+  targetEmails: string[],
+  accessToken?: string | null
+): Promise<Record<string, GmailBounceMatch>> {
+  const token = accessToken || (await getAccessToken());
+  if (!token) return {};
+
+  const targetSet = new Set(
+    targetEmails
+      .map((e) => (e || '').trim().toLowerCase())
+      .filter((e) => e.includes('@') && e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase())
+  );
+  if (targetSet.size === 0) return {};
+
+  const query =
+    'from:(mailer-daemon@googlemail.com OR mailer-daemon@google.com OR postmaster) ("Address not found" OR "couldn\'t be found" OR "Delivery Status Notification" OR "550 5.1.1" OR "does not exist" OR "không tìm thấy địa chỉ")';
+  const listUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(
+    query
+  )}&maxResults=50`;
+
+  const listRes = await fetch(listUrl, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!listRes.ok) return {};
+  const listData = await listRes.json().catch(() => null);
+  const ids: string[] = Array.isArray(listData?.messages)
+    ? listData.messages.map((m: { id?: string }) => m.id || '').filter(Boolean).slice(0, 40)
+    : [];
+  if (ids.length === 0) return {};
+
+  const matches: Record<string, GmailBounceMatch> = {};
+  for (let i = 0; i < ids.length; i += 8) {
+    const slice = ids.slice(i, i + 8);
+    const metas = await Promise.all(
+      slice.map(async (id) => {
+        const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(
+          id
+        )}?format=metadata&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=X-Failed-Recipients&metadataHeaders=Date`;
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        if (!data) return null;
+        const headers: Array<{ name?: string; value?: string }> = data?.payload?.headers || [];
+        const getHeader = (name: string) =>
+          headers.find((h) => (h.name || '').toLowerCase() === name.toLowerCase())?.value || '';
+        return {
+          failedRecipients: getHeader('X-Failed-Recipients'),
+          subject: getHeader('Subject'),
+          snippet: String(data?.snippet || '').trim(),
+          dateMs: Number(data?.internalDate || 0) || Date.parse(getHeader('Date')) || 0
+        };
+      })
+    );
+
+    for (const meta of metas) {
+      if (!meta) continue;
+      const combinedText = `${meta.failedRecipients} ${meta.subject} ${meta.snippet}`;
+      const foundEmails = extractEmailsFromHeader(combinedText);
+      const isNonExistentMsg =
+        /address not found|couldn'?t be found|550\s*5\.1\.1|does not exist|user unknown|no such user|không tìm thấy địa chỉ|undeliverable|delivery.*fail/i.test(
+          `${meta.subject} ${meta.snippet}`
+        );
+      if (!isNonExistentMsg && !meta.failedRecipients) continue;
+
+      for (const em of foundEmails) {
+        if (!targetSet.has(em)) continue;
+        const existing = matches[em];
+        if (!existing || meta.dateMs > (existing.bouncedAt || 0)) {
+          matches[em] = {
+            email: em,
+            bouncedAt: meta.dateMs || Date.now(),
+            reason: meta.snippet
+              ? `Gmail báo không gửi được thư: "${meta.snippet.slice(0, 140)}"`
+              : 'Gmail (mailer-daemon) báo địa chỉ email không tồn tại (Address not found).'
+          };
+        }
+      }
+    }
+  }
+
+  return matches;
+}
+
+/**
+ * Scan the authenticated Admin's Gmail account (Sent + Received + Delivery Bounces) to check:
  * 1) Which teacher emails have ALREADY been sent an email (including via Gmail Web Compose)
  * 2) Which teachers have REPLIED / sent an email back to Admin
+ * 3) Which teacher emails BOUNCED as non-existent (Address not found)
  */
 export async function checkGmailSentAndRepliesViaApi(
   targetEmails: string[],
@@ -1112,7 +1212,7 @@ export async function checkGmailSentAndRepliesViaApi(
     rIds.forEach((id) => replyIdsSet.add(id));
   }
 
-  // Fetch metadata in small parallel batches
+  // Fetch metadata in small parallel batches + scan mailer-daemon bounces in parallel
   const fetchAllMeta = async (ids: string[]) => {
     const out: Array<NonNullable<Awaited<ReturnType<typeof fetchMessageMeta>>>> = [];
     for (let i = 0; i < ids.length; i += 8) {
@@ -1125,9 +1225,10 @@ export async function checkGmailSentAndRepliesViaApi(
     return out;
   };
 
-  const [sentMetas, replyMetas] = await Promise.all([
+  const [sentMetas, replyMetas, bounceMap] = await Promise.all([
     fetchAllMeta(Array.from(sentIdsSet).slice(0, 60)),
-    fetchAllMeta(Array.from(replyIdsSet).slice(0, 60))
+    fetchAllMeta(Array.from(replyIdsSet).slice(0, 60)),
+    checkGmailBouncedEmailsViaApi(normalized, token).catch(() => ({} as Record<string, GmailBounceMatch>))
   ]);
 
   for (const msg of sentMetas) {
@@ -1158,8 +1259,17 @@ export async function checkGmailSentAndRepliesViaApi(
     }
   }
 
+  for (const [bouncedEmail, bounceInfo] of Object.entries(bounceMap)) {
+    const entry = resultMap[bouncedEmail];
+    if (!entry) continue;
+    entry.hasBounced = true;
+    entry.bouncedAt = bounceInfo.bouncedAt;
+    entry.bounceReason = bounceInfo.reason;
+  }
+
   return resultMap;
 }
+
 
 
 

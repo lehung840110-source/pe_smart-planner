@@ -47,7 +47,10 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Minimize2
+  Minimize2,
+  ShieldAlert,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import {
@@ -79,6 +82,7 @@ import {
   buildGmailWebComposeUrl,
   buildGmailSearchUrl,
   checkGmailSentAndRepliesViaApi,
+  checkGmailBouncedEmailsViaApi,
   getFeedbackSurveyUrl,
   getPublicAppUrl,
   sendEmailViaGmailApi
@@ -89,9 +93,18 @@ import {
   googleGmailReadAndSendSignIn,
   hasCachedGmailReadScope
 } from '../services/googleAuth';
+import {
+  evaluateEmailLocally,
+  isProblematicEmailStatus,
+  normalizeEmailInput,
+  verifyEmailOnServer,
+  verifyEmailsBatchOnServer,
+  type EmailVerificationResult
+} from '../utils/emailVerification';
 
 const THANK_YOU_SENT_STORAGE_KEY_V1 = 'smartplan_thankyou_sent_v1';
 const THANK_YOU_RECORDS_STORAGE_KEY_V2 = 'smartplan_thankyou_records_v2';
+const EMAIL_VERIFY_CACHE_STORAGE_KEY = 'smartplan_email_verify_cache_v1';
 const QUOTA_INQUIRY_SENT_STORAGE_KEY = 'smartplan_quota_inquiry_sent_v1';
 const FEEDBACK_LOCAL_STORAGE_KEY = 'smartplan_gdtc_feedback_v1';
 const ADMIN_ZOOM_STORAGE_KEY = 'pe_smartplan_admin_zoom_pct_v1';
@@ -174,6 +187,30 @@ function saveThankYouMailRecords(records: Record<string, ThankYouMailRecord>) {
   } catch {}
 }
 
+function loadEmailVerifyCache(): Record<string, EmailVerificationResult> {
+  const out: Record<string, EmailVerificationResult> = {};
+  try {
+    const raw = localStorage.getItem(EMAIL_VERIFY_CACHE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([k, v]) => {
+          if (v && typeof v === 'object' && typeof (v as EmailVerificationResult).status === 'string') {
+            out[normalizeEmailInput(k)] = v as EmailVerificationResult;
+          }
+        });
+      }
+    }
+  } catch {}
+  return out;
+}
+
+function saveEmailVerifyCache(cache: Record<string, EmailVerificationResult>) {
+  try {
+    localStorage.setItem(EMAIL_VERIFY_CACHE_STORAGE_KEY, JSON.stringify(cache));
+  } catch {}
+}
+
 function formatShortViDateTime(ms?: number): string {
   if (!ms || !Number.isFinite(ms)) return '';
   try {
@@ -211,7 +248,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [adminZoomPct, setAdminZoomPct] = useState<AdminZoomPct>(() => loadAdminZoomPct());
   const [isFullscreenModal, setIsFullscreenModal] = useState<boolean>(false);
   const [modalFilter, setModalFilter] = useState<
-    'all' | 'unsent_mail' | 'sent_mail' | 'replied_mail' | 'mobile' | 'low_quota' | 'today'
+    | 'all'
+    | 'unsent_mail'
+    | 'sent_mail'
+    | 'replied_mail'
+    | 'invalid_email'
+    | 'mobile'
+    | 'low_quota'
+    | 'today'
   >('all');
 
   const handleAdjustAdminZoom = (delta: -1 | 1) => {
@@ -247,6 +291,12 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [mailRecords, setMailRecords] = useState<Record<string, ThankYouMailRecord>>(() =>
     loadThankYouMailRecords()
   );
+  const [emailVerifyCache, setEmailVerifyCache] = useState<Record<string, EmailVerificationResult>>(
+    () => loadEmailVerifyCache()
+  );
+  const [isVerifyingEmails, setIsVerifyingEmails] = useState<boolean>(false);
+  const [verifyingSingleEmail, setVerifyingSingleEmail] = useState<string | null>(null);
+  const [lastEmailVerifiedAt, setLastEmailVerifiedAt] = useState<number | null>(null);
   const [selectedBulkEmails, setSelectedBulkEmails] = useState<string[]>([]);
   const [isCheckingGmail, setIsCheckingGmail] = useState<boolean>(false);
   const [lastGmailCheckedAt, setLastGmailCheckedAt] = useState<number | null>(null);
@@ -777,6 +827,150 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     });
   }, [nonAdminTeacherAccounts, mailRecords, feedbackByEmail]);
 
+  const updateEmailVerifyCache = useCallback(
+    (
+      updater: (
+        prev: Record<string, EmailVerificationResult>
+      ) => Record<string, EmailVerificationResult>
+    ) => {
+      setEmailVerifyCache((prev) => {
+        const next = updater(prev);
+        saveEmailVerifyCache(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const getEffectiveEmailVerification = useCallback(
+    (rawEmail: string): EmailVerificationResult => {
+      const normalized = normalizeEmailInput(rawEmail);
+      const cached = emailVerifyCache[normalized];
+      if (cached) return cached;
+      return evaluateEmailLocally(normalized);
+    },
+    [emailVerifyCache]
+  );
+
+  const problematicEmailAccounts = useMemo(() => {
+    return nonAdminTeacherAccounts.filter((a) =>
+      isProblematicEmailStatus(getEffectiveEmailVerification(a.email).status)
+    );
+  }, [nonAdminTeacherAccounts, getEffectiveEmailVerification]);
+
+  const handleVerifyAllEmails = async () => {
+    if (nonAdminTeacherAccounts.length === 0) return;
+    setIsVerifyingEmails(true);
+    setNoticeBanner(null);
+    try {
+      const emails = nonAdminTeacherAccounts.map((a) => a.email);
+      const gmailToken = hasCachedGmailReadScope() ? getCachedAccessTokenSync() : null;
+      const [serverMap, bounceMap] = await Promise.all([
+        verifyEmailsBatchOnServer(emails),
+        gmailToken
+          ? checkGmailBouncedEmailsViaApi(emails, gmailToken).catch(() => ({}))
+          : Promise.resolve({})
+      ]);
+
+      const now = Date.now();
+      let validCount = 0;
+      let badCount = 0;
+      let bouncedCount = 0;
+
+      updateEmailVerifyCache((prev) => {
+        const next = { ...prev };
+        for (const acc of nonAdminTeacherAccounts) {
+          const lower = normalizeEmailInput(acc.email);
+          const bounced = (bounceMap as Record<string, { bouncedAt?: number; reason: string }>)[lower];
+          if (bounced) {
+            bouncedCount += 1;
+            badCount += 1;
+            next[lower] = {
+              email: lower,
+              status: 'bounced_nonexistent',
+              label: 'Không tồn tại (Gmail trả thư)',
+              reason: bounced.reason,
+              checkedAt: now,
+              source: 'gmail_bounce'
+            };
+          } else {
+            const existing = prev[lower];
+            // Preserve confirmed Gmail bounce unless user explicitly re-verified via Gmail
+            if (existing?.status === 'bounced_nonexistent' && !gmailToken) {
+              bouncedCount += 1;
+              badCount += 1;
+              next[lower] = existing;
+            } else {
+              const res = serverMap[lower] || evaluateEmailLocally(lower);
+              next[lower] = res;
+              if (isProblematicEmailStatus(res.status)) {
+                badCount += 1;
+              } else {
+                validCount += 1;
+              }
+            }
+          }
+        }
+        return next;
+      });
+
+      setLastEmailVerifiedAt(now);
+      setNoticeBanner({
+        type: badCount > 0 ? 'error' : 'success',
+        text:
+          badCount > 0
+            ? `Đã kiểm tra ${nonAdminTeacherAccounts.length} email: ${validCount} email hợp lệ (có máy chủ mail MX) · PHÁT HIỆN ${badCount} email lỗi/nghi ảo${bouncedCount > 0 ? ` (gồm ${bouncedCount} email bị Gmail trả thư không tồn tại)` : ''}. Bấm thẻ "Email lỗi / nghi ảo" để lọc xem ngay!`
+            : `Đã kiểm tra DNS MX cho toàn bộ ${nonAdminTeacherAccounts.length} email thầy/cô: 100% tên miền nhận thư hợp lệ${gmailToken ? ' & chưa ghi nhận thư bị trả lại (Bounce)' : ' (bấm thêm "Kiểm tra Gmail" để đối chiếu cả thư bị trả lại từ mailer-daemon)'}!`
+      });
+    } catch (err: any) {
+      setNoticeBanner({
+        type: 'error',
+        text:
+          err?.message ||
+          'Không thể kết nối máy chủ kiểm tra DNS email lúc này. Đã kiểm tra nhanh cú pháp/tên miền cục bộ.'
+      });
+    } finally {
+      setIsVerifyingEmails(false);
+    }
+  };
+
+  const handleVerifySingleEmail = async (rawEmail: string) => {
+    const lower = normalizeEmailInput(rawEmail);
+    if (!lower) return;
+    setVerifyingSingleEmail(lower);
+    try {
+      const gmailToken = hasCachedGmailReadScope() ? getCachedAccessTokenSync() : null;
+      const [res, bounceMap] = await Promise.all([
+        verifyEmailOnServer(lower),
+        gmailToken
+          ? checkGmailBouncedEmailsViaApi([lower], gmailToken).catch(() => ({}))
+          : Promise.resolve({})
+      ]);
+      const bounced = (bounceMap as Record<string, { bouncedAt?: number; reason: string }>)[lower];
+      const finalRes: EmailVerificationResult = bounced
+        ? {
+            email: lower,
+            status: 'bounced_nonexistent',
+            label: 'Không tồn tại (Gmail trả thư)',
+            reason: bounced.reason,
+            checkedAt: Date.now(),
+            source: 'gmail_bounce'
+          }
+        : res;
+
+      updateEmailVerifyCache((prev) => ({
+        ...prev,
+        [lower]: finalRes
+      }));
+      setNoticeBanner({
+        type: isProblematicEmailStatus(finalRes.status) ? 'error' : 'success',
+        text: `${lower}: ${finalRes.label} — ${finalRes.reason}`
+      });
+    } finally {
+      setVerifyingSingleEmail(null);
+    }
+  };
+
   const toggleSelectForBulk = (email: string) => {
     const lower = email.trim().toLowerCase();
     setSelectedBulkEmails((prev) =>
@@ -808,6 +1002,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       const now = Date.now();
       let totalSent = 0;
       let totalReplied = 0;
+      let totalBounced = 0;
+      const bouncedUpdates: Record<string, EmailVerificationResult> = {};
 
       updateMailRecords((prev) => {
         const next = { ...prev };
@@ -819,6 +1015,19 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
           const hasReplied = Boolean(scanned?.hasReplied);
           if (isSent) totalSent += 1;
           if (hasReplied) totalReplied += 1;
+          if (scanned?.hasBounced) {
+            totalBounced += 1;
+            bouncedUpdates[lower] = {
+              email: lower,
+              status: 'bounced_nonexistent',
+              label: 'Không tồn tại (Gmail trả thư)',
+              reason:
+                scanned.bounceReason ||
+                'Gmail (mailer-daemon) báo địa chỉ email không tồn tại (Address not found).',
+              checkedAt: now,
+              source: 'gmail_bounce'
+            };
+          }
           next[lower] = {
             ...existing,
             sent: isSent,
@@ -840,11 +1049,15 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         return next;
       });
 
+      if (totalBounced > 0) {
+        updateEmailVerifyCache((prev) => ({ ...prev, ...bouncedUpdates }));
+      }
+
       setLastGmailCheckedAt(now);
       const unsentCount = nonAdminTeacherAccounts.length - totalSent;
       setNoticeBanner({
-        type: 'success',
-        text: `Đã quét Gmail cho ${nonAdminTeacherAccounts.length} tài khoản: ${totalSent} TK ĐÃ GỬI thư · ${unsentCount} TK CHƯA GỬI · ${totalReplied} TK ĐÃ GỬI MAIL PHẢN HỒI!`
+        type: totalBounced > 0 ? 'error' : 'success',
+        text: `Đã quét Gmail cho ${nonAdminTeacherAccounts.length} tài khoản: ${totalSent} TK ĐÃ GỬI thư · ${unsentCount} TK CHƯA GỬI · ${totalReplied} TK ĐÃ PHẢN HỒI${totalBounced > 0 ? ` · ⚠️ ${totalBounced} EMAIL KHÔNG TỒN TẠI (bị Gmail trả thư)!` : '!'}`
       });
     } catch (err: any) {
       setNoticeBanner({
@@ -959,6 +1172,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       base = sentThankYouAccounts;
     } else if (modalFilter === 'replied_mail') {
       base = repliedAccounts;
+    } else if (modalFilter === 'invalid_email') {
+      base = problematicEmailAccounts;
     } else if (modalFilter === 'mobile') {
       base = stats.recentAccounts.filter(
         (a) =>
@@ -993,7 +1208,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     searchQuery,
     unsentThankYouAccounts,
     sentThankYouAccounts,
-    repliedAccounts
+    repliedAccounts,
+    problematicEmailAccounts
   ]);
 
   if (!isAdmin) return null;
@@ -1631,6 +1847,24 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
+                      disabled={isVerifyingEmails || nonAdminTeacherAccounts.length === 0}
+                      onClick={handleVerifyAllEmails}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                      title="Kiểm tra máy chủ nhận thư (DNS MX), phát hiện email ảo, gõ sai tên miền và đối chiếu thư bị Gmail trả lại"
+                    >
+                      {isVerifyingEmails ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isVerifyingEmails
+                          ? 'Đang kiểm tra Email...'
+                          : 'Kiểm tra Email tồn tại (DNS & Bounce)'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={isCheckingGmail || nonAdminTeacherAccounts.length === 0}
                       onClick={handleCheckGmailStatusAll}
                       className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
@@ -1707,9 +1941,23 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </div>
                 </div>
 
-                {/* Live Sent / Unsent / Replied Summary Strip */}
+                {/* Teacher Real-Account Reminder Status Strip */}
+                <div className="rounded-lg bg-amber-50/90 border border-amber-200/90 px-2.5 py-1.5 text-[11px] text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <span className="leading-snug">
+                      <strong>Nhắc nhở dùng tài khoản thật đang bật tại màn hình Đăng nhập:</strong>{' '}
+                      Khuyên Quý thầy/cô dùng <strong>Email thật / Google 1 chạm</strong> để nhận Mã kích hoạt, mở thêm lượt tạo/tải miễn phí &amp; hỗ trợ kỹ thuật; tự động chặn email ảo/tên miền không tồn tại.
+                      {lastEmailVerifiedAt
+                        ? ` (Vừa quét DNS lúc ${formatShortViDateTime(lastEmailVerifiedAt)})`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Live Sent / Unsent / Replied / Invalid Email Summary Strip */}
                 {nonAdminTeacherAccounts.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setModalFilter(modalFilter === 'sent_mail' ? 'all' : 'sent_mail')}
@@ -1796,6 +2044,43 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                           : lastGmailCheckedAt
                           ? 'Chưa có phản hồi mới — bấm quét lại sau'
                           : 'Bấm "Kiểm tra Gmail" để quét mail phản hồi'}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalFilter(modalFilter === 'invalid_email' ? 'all' : 'invalid_email')
+                      }
+                      className={`text-left rounded-lg border px-2.5 py-1.5 transition cursor-pointer ${
+                        modalFilter === 'invalid_email'
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : problematicEmailAccounts.length > 0
+                          ? 'bg-rose-50/90 border-rose-300 text-rose-950 hover:bg-rose-100/70'
+                          : 'bg-white/95 border-indigo-200 text-indigo-950 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="inline-flex items-center gap-1">
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                          <span>Email lỗi / nghi ảo</span>
+                        </span>
+                        <span className="tabular-nums">{problematicEmailAccounts.length} TK</span>
+                      </div>
+                      <p
+                        className={`text-[10px] truncate mt-0.5 ${
+                          modalFilter === 'invalid_email'
+                            ? 'text-rose-50'
+                            : problematicEmailAccounts.length > 0
+                            ? 'text-rose-700 font-semibold'
+                            : 'text-indigo-700'
+                        }`}
+                      >
+                        {problematicEmailAccounts.length > 0
+                          ? problematicEmailAccounts.map((a) => a.email).join(', ')
+                          : lastEmailVerifiedAt
+                          ? 'Tất cả email đã kiểm tra đều hợp lệ'
+                          : 'Bấm "Kiểm tra Email tồn tại" để quét DNS MX'}
                       </p>
                     </button>
                   </div>
@@ -1978,6 +2263,20 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setModalFilter('invalid_email')}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+                      modalFilter === 'invalid_email'
+                        ? 'bg-rose-600 text-white'
+                        : problematicEmailAccounts.length > 0
+                        ? 'bg-rose-50 border border-rose-300 text-rose-800 hover:bg-rose-100'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3 h-3" />
+                    <span>Email lỗi/ảo ({problematicEmailAccounts.length})</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setModalFilter('mobile')}
                     className={`min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
                       modalFilter === 'mobile'
@@ -2074,6 +2373,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                       ? 'Chưa có tài khoản nào được đánh dấu đã gửi thư. Hãy bấm "Kiểm tra Gmail" để đồng bộ thư đã gửi hoặc gửi thư ngay.'
                       : modalFilter === 'replied_mail'
                       ? 'Chưa ghi nhận phản hồi email hoặc góp ý Tab 8 nào. Hãy bấm "Kiểm tra Gmail (Đã gửi & Phản hồi)" để quét hộp thư đến.'
+                      : modalFilter === 'invalid_email'
+                      ? 'Chưa phát hiện email nào bị lỗi, không tồn tại hoặc nghi ảo. Bấm "Kiểm tra Email tồn tại (DNS & Bounce)" ở phía trên để quét lại toàn bộ.'
                       : modalFilter === 'mobile'
                       ? 'Chưa ghi nhận tài khoản nào đăng nhập bằng điện thoại trong dữ liệu đã đồng bộ.'
                       : modalFilter === 'low_quota'
@@ -2119,6 +2420,14 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     const tabFeedbackMatch = feedbackByEmail[lowerEmail];
                     const isSelectedForBulk = selectedBulkEmails.includes(lowerEmail);
                     const gmailThreadSearchHref = buildGmailSearchUrl(acc.email);
+                    const emailCheck = getEffectiveEmailVerification(acc.email);
+                    const isEmailProblematic =
+                      acc.role !== 'admin' && isProblematicEmailStatus(emailCheck.status);
+                    const isEmailDnsVerified =
+                      acc.role !== 'admin' &&
+                      emailCheck.status === 'valid' &&
+                      emailCheck.source === 'dns_mx';
+                    const isCheckingThisEmail = verifyingSingleEmail === lowerEmail;
 
                     return (
                       <div
@@ -2126,6 +2435,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                         className={`rounded-xl border p-3 space-y-2.5 bg-white ${
                           isSelectedForBulk
                             ? 'border-emerald-400 ring-2 ring-emerald-200/70 bg-emerald-50/15'
+                            : isEmailProblematic
+                            ? 'border-rose-300 bg-rose-50/25'
                             : isExhausted
                             ? 'border-rose-300 bg-rose-50/20'
                             : isLow
@@ -2215,7 +2526,68 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-600 truncate">{acc.email}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs text-slate-700 font-medium truncate">
+                                {acc.email}
+                              </p>
+                              {acc.role !== 'admin' && (
+                                <>
+                                  {isEmailDnsVerified && (
+                                    <span
+                                      title={emailCheck.reason}
+                                      className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-1"
+                                    >
+                                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                      <span>Email hợp lệ (MX)</span>
+                                    </span>
+                                  )}
+                                  {isEmailProblematic && (
+                                    <span
+                                      title={emailCheck.reason}
+                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-extrabold inline-flex items-center gap-1 ${
+                                        emailCheck.status === 'bounced_nonexistent' ||
+                                        emailCheck.status === 'no_mx' ||
+                                        emailCheck.status === 'invalid_syntax' ||
+                                        emailCheck.status === 'disposable'
+                                          ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                          : 'bg-amber-100 text-amber-900 border-amber-300'
+                                      }`}
+                                    >
+                                      {emailCheck.status === 'bounced_nonexistent' ||
+                                      emailCheck.status === 'no_mx' ||
+                                      emailCheck.status === 'invalid_syntax' ? (
+                                        <XCircle className="w-3 h-3 shrink-0" />
+                                      ) : (
+                                        <ShieldAlert className="w-3 h-3 shrink-0" />
+                                      )}
+                                      <span>{emailCheck.label}</span>
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={isCheckingThisEmail}
+                                    onClick={() => handleVerifySingleEmail(acc.email)}
+                                    title="Kiểm tra máy chủ nhận thư (DNS MX) cho email này"
+                                    className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-800 text-[10px] font-bold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isCheckingThisEmail ? (
+                                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                    ) : (
+                                      <ShieldCheck className="w-2.5 h-2.5" />
+                                    )}
+                                    <span>{isEmailDnsVerified || isEmailProblematic ? 'Quét lại' : 'Kiểm tra email'}</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                            {isEmailProblematic && (
+                              <p className="text-[10.5px] font-semibold text-rose-700 bg-rose-50/90 border border-rose-200 rounded-md px-2 py-1 mt-1 leading-snug">
+                                ⚠️ {emailCheck.reason}
+                                {emailCheck.suggestedEmail
+                                  ? ` (Gợi ý đúng: ${emailCheck.suggestedEmail})`
+                                  : ''}
+                              </p>
+                            )}
                             {acc.schoolName && (
                               <p className="text-[11px] text-slate-500 truncate">{acc.schoolName}</p>
                             )}

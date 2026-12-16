@@ -16,8 +16,15 @@ import fs from 'fs';
 import os from 'os';
 import http from 'http';
 import crypto from 'crypto';
+import dns from 'dns';
 import { execFile } from 'child_process';
 import compression from 'compression';
+import {
+  evaluateEmailLocally,
+  isSafePublicEmailDomain,
+  normalizeEmailInput,
+  type EmailVerificationResult
+} from './src/utils/emailVerification.ts';
 import {
   buildStrictPeVideoPrompt,
   concatRawVideoBuffers,
@@ -13949,6 +13956,196 @@ function getLatestMtimeMs(targetPath: string): number {
     return 0;
   }
 }
+
+// =========================================================================
+// HARDENED EMAIL EXISTENCE & DNS MX VERIFICATION API (/api/verify-email)
+// =========================================================================
+interface ServerMxCacheEntry {
+  hasMx: boolean;
+  mxHost?: string;
+  lookupFailed?: boolean;
+  expiresAt: number;
+}
+const serverMxCache = new Map<string, ServerMxCacheEntry>();
+const serverEmailVerifyRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkEmailVerifyRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = serverEmailVerifyRateMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    if (serverEmailVerifyRateMap.size > 1000) serverEmailVerifyRateMap.clear();
+    serverEmailVerifyRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= 35) return false;
+  entry.count += 1;
+  return true;
+}
+
+async function resolvePublicDomainMxServer(domain: string): Promise<ServerMxCacheEntry> {
+  const cleanDomain = domain.trim().toLowerCase();
+  const now = Date.now();
+  const cached = serverMxCache.get(cleanDomain);
+  if (cached && cached.expiresAt > now) return cached;
+
+  if (!isSafePublicEmailDomain(cleanDomain)) {
+    return { hasMx: false, expiresAt: now + 10 * 60_000 };
+  }
+
+  const withTimeout = async <T,>(promise: Promise<T>, ms: number): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<T>((_res, rej) => {
+          timer = setTimeout(() => rej(new Error('DNS_TIMEOUT')), ms);
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  let entry: ServerMxCacheEntry = { hasMx: false, expiresAt: now + 10 * 60_000 };
+  try {
+    const records = await withTimeout(dns.promises.resolveMx(cleanDomain), 3200);
+    if (Array.isArray(records) && records.length > 0) {
+      const sorted = [...records].sort((a, b) => a.priority - b.priority);
+      const topHost = String(sorted[0]?.exchange || '').trim();
+      entry =
+        topHost && topHost !== '.'
+          ? { hasMx: true, mxHost: topHost, expiresAt: now + 10 * 60_000 }
+          : { hasMx: false, expiresAt: now + 10 * 60_000 };
+    }
+  } catch (err: any) {
+    const code = String(err?.code || err?.message || '');
+    if (code === 'ENOTFOUND' || code === 'NXDOMAIN') {
+      entry = { hasMx: false, expiresAt: now + 10 * 60_000 };
+    } else if (code === 'ENODATA' || code === 'NODATA') {
+      try {
+        const aRecords = await withTimeout(dns.promises.resolve4(cleanDomain), 2000);
+        entry =
+          Array.isArray(aRecords) && aRecords.length > 0
+            ? { hasMx: true, mxHost: cleanDomain, expiresAt: now + 10 * 60_000 }
+            : { hasMx: false, expiresAt: now + 10 * 60_000 };
+      } catch {
+        entry = { hasMx: false, expiresAt: now + 10 * 60_000 };
+      }
+    } else {
+      entry = { hasMx: true, lookupFailed: true, expiresAt: now + 60_000 };
+    }
+  }
+
+  if (serverMxCache.size >= 500) serverMxCache.clear();
+  serverMxCache.set(cleanDomain, entry);
+  return entry;
+}
+
+app.post('/api/verify-email', async (req: Request, res: Response) => {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0]?.trim();
+  const clientIp = forwarded || String(req.socket?.remoteAddress || 'unknown');
+  if (!checkEmailVerifyRateLimit(clientIp)) {
+    res.status(429).json({
+      success: false,
+      error: 'Bạn kiểm tra email quá nhanh. Vui lòng đợi vài giây rồi thử lại.'
+    });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const isBatch = Array.isArray(body.emails);
+  const rawList: string[] = isBatch
+    ? (body.emails as unknown[])
+        .slice(0, 80)
+        .map((e) => normalizeEmailInput(String(e || '')).slice(0, 160))
+        .filter(Boolean)
+    : [normalizeEmailInput(String(body.email || '')).slice(0, 160)].filter(Boolean);
+
+  if (rawList.length === 0) {
+    res.status(400).json({ success: false, error: 'Vui lòng cung cấp địa chỉ email cần kiểm tra.' });
+    return;
+  }
+
+  const uniqueEmails = Array.from(new Set(rawList));
+  const domainsToCheck = new Set<string>();
+  for (const email of uniqueEmails) {
+    const local = evaluateEmailLocally(email);
+    if (local.status === 'valid' || local.status === 'suspicious') {
+      const atIdx = local.email.lastIndexOf('@');
+      const dom = atIdx >= 0 ? local.email.slice(atIdx + 1) : '';
+      if (dom && isSafePublicEmailDomain(dom)) {
+        domainsToCheck.add(dom);
+      }
+    }
+  }
+
+  const domainMxMap = new Map<string, ServerMxCacheEntry>();
+  const domainArr = Array.from(domainsToCheck);
+  for (let i = 0; i < domainArr.length; i += 6) {
+    const slice = domainArr.slice(i, i + 6);
+    const resolved = await Promise.all(slice.map((d) => resolvePublicDomainMxServer(d)));
+    slice.forEach((d, idx) => domainMxMap.set(d, resolved[idx]));
+  }
+
+  const now = Date.now();
+  const results: EmailVerificationResult[] = uniqueEmails.map((rawEmail) => {
+    const base = evaluateEmailLocally(rawEmail);
+    if (
+      base.status === 'invalid_syntax' ||
+      base.status === 'disposable' ||
+      base.status === 'typo'
+    ) {
+      return base;
+    }
+    const atIndex = base.email.lastIndexOf('@');
+    const domain = atIndex >= 0 ? base.email.slice(atIndex + 1) : '';
+    const mxInfo = domainMxMap.get(domain);
+    if (!mxInfo) return base;
+    if (!mxInfo.hasMx) {
+      return {
+        email: base.email,
+        status: 'no_mx',
+        label: 'Tên miền không tồn tại',
+        reason: `Tên miền "@${domain}" không có máy chủ nhận thư (DNS MX). Email này không tồn tại hoặc không thể nhận thư.`,
+        checkedAt: now,
+        source: 'dns_mx'
+      };
+    }
+    if (base.status === 'suspicious') {
+      return {
+        ...base,
+        mxHost: mxInfo.mxHost,
+        checkedAt: now,
+        source: 'dns_mx'
+      };
+    }
+    if (mxInfo.lookupFailed) {
+      return {
+        email: base.email,
+        status: 'unknown',
+        label: 'Chưa xác minh DNS',
+        reason: `Cú pháp hợp lệ nhưng tạm thời chưa tra cứu được máy chủ thư của "@${domain}".`,
+        checkedAt: now,
+        source: 'dns_mx'
+      };
+    }
+    return {
+      email: base.email,
+      status: 'valid',
+      label: 'Email hợp lệ (MX)',
+      reason: `Tên miền "@${domain}" có máy chủ nhận thư hoạt động (${mxInfo.mxHost || domain}).`,
+      mxHost: mxInfo.mxHost,
+      checkedAt: now,
+      source: 'dns_mx'
+    };
+  });
+
+  if (isBatch) {
+    res.status(200).json({ success: true, results });
+    return;
+  }
+  res.status(200).json({ success: true, result: results[0] });
+});
 
 // Setup Vite middleware in dev or static files in production / fresh AI Studio build
 async function startServer() {
