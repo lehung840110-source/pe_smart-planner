@@ -61,6 +61,7 @@ import {
   LessonActivityRecord
 } from '../contexts/AuthContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { AuthorOpenLetterCard } from './AuthorOpenLetterCard';
 import { detectClientDeviceInfo } from '../utils/deviceInfo';
 import {
@@ -144,6 +145,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onNavigateToFeedback,
   showToast
 }) => {
+  const { isEn } = useLanguage();
   const {
     user,
     token,
@@ -3311,17 +3313,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-950 text-xs">
                     <Gift className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Đăng Nhập Tài Khoản Miễn Phí (Trải Nghiệm 120 Ngày)</span>
+                    <span>
+                      {isEn
+                        ? 'Free Educator Sign-In (120-Day Full Semester Access)'
+                        : 'Đăng Nhập Tài Khoản Miễn Phí (Trải Nghiệm 120 Ngày)'}
+                    </span>
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
-                    KHÔNG CẦN MẬT KHẨU
+                    {isEn ? 'PASSWORDLESS' : 'KHÔNG CẦN MẬT KHẨU'}
                   </span>
                 </div>
                 <p className="text-[11.5px] font-bold text-blue-900 leading-relaxed">
-                  Xin mời Quý thầy cô vui lòng nhập thông tin tài khoản để đăng nhập ứng dụng.
+                  {isEn
+                    ? 'Welcome! Please enter your educator account details below to sign in.'
+                    : 'Xin mời Quý thầy cô vui lòng nhập thông tin tài khoản để đăng nhập ứng dụng.'}
                 </p>
                 <p className="text-[11px] sm:text-[11.5px] text-slate-700 leading-relaxed">
-                  Đăng nhập nhanh bằng <strong>Google</strong> hoặc <strong>Email cá nhân</strong> để xem &amp; soạn bài trực tuyến miễn phí. <em>(Tính năng tải file Word / PDF / ZIP mở khóa sau khi thanh toán &amp; nhập Mã Kích Hoạt.)</em>
+                  {isEn ? (
+                    <>
+                      Sign in instantly with <strong>Google</strong> or your <strong>personal email</strong> to plan, edit, and sync PE lessons online for free.
+                    </>
+                  ) : (
+                    <>
+                      Đăng nhập nhanh bằng <strong>Google</strong> hoặc <strong>Email cá nhân</strong> để xem &amp; soạn bài trực tuyến miễn phí. <em>(Tính năng tải file Word / PDF / ZIP mở khóa sau khi thanh toán &amp; nhập Mã Kích Hoạt.)</em>
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -3343,13 +3359,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div className="text-[11px] sm:text-[11.5px] leading-relaxed space-y-0.5">
                   <p className="font-extrabold text-amber-950">
-                    Kính mong Quý thầy/cô sử dụng tài khoản Email thật đang hoạt động:
+                    {isEn
+                      ? 'Kindly use an active, real personal Email address:'
+                      : 'Kính mong Quý thầy/cô sử dụng tài khoản Email thật đang hoạt động:'}
                   </p>
                   <p className="text-amber-900">
-                    Ưu tiên bấm <strong>Đăng nhập Google (1 chạm)</strong> hoặc nhập đúng{' '}
-                    <strong>Email cá nhân thật</strong> để nhận <strong>Mã kích hoạt bản quyền</strong>, thông báo{' '}
-                    <strong>mở thêm lượt tạo/tải miễn phí</strong>, lưu đồng bộ giáo án lâu dài và được{' '}
-                    <strong>hỗ trợ kỹ thuật nhanh nhất</strong>. Tài khoản dùng email ảo hoặc gõ sai địa chỉ sẽ không nhận được thư hỗ trợ.
+                    {isEn ? (
+                      <>
+                        We recommend <strong>1-Tap Google Sign-In</strong> or your real{' '}
+                        <strong>educator email</strong> so you can receive license keys, bonus free access updates, long-term cloud lesson sync, and direct technical support. Accounts using disposable or mistyped emails will not receive support messages.
+                      </>
+                    ) : (
+                      <>
+                        Ưu tiên bấm <strong>Đăng nhập Google (1 chạm)</strong> hoặc nhập đúng{' '}
+                        <strong>Email cá nhân thật</strong> để nhận <strong>Mã kích hoạt bản quyền</strong>, thông báo{' '}
+                        <strong>mở thêm lượt tạo/tải miễn phí</strong>, lưu đồng bộ giáo án lâu dài và được{' '}
+                        <strong>hỗ trợ kỹ thuật nhanh nhất</strong>. Tài khoản dùng email ảo hoặc gõ sai địa chỉ sẽ không nhận được thư hỗ trợ.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -3426,14 +3453,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     />
                   </svg>
                 )}
-                <span>Tiếp Tục Với Tài Khoản Google (1 Chạm · Không Mật Khẩu)</span>
+                <span>
+                  {isEn
+                    ? 'Continue with Google Account (1-Tap · Passwordless)'
+                    : 'Tiếp Tục Với Tài Khoản Google (1 Chạm · Không Mật Khẩu)'}
+                </span>
               </button>
 
               {/* Remembered Accounts — 1-Tap Re-entry */}
               {rememberedAccounts.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold text-slate-600">
-                    Tài khoản đã dùng trên máy này (bấm 1 chạm để vào ngay):
+                    {isEn
+                      ? 'Saved accounts on this device (1-tap sign in):'
+                      : 'Tài khoản đã dùng trên máy này (bấm 1 chạm để vào ngay):'}
                   </p>
                   <div className="space-y-1.5">
                     {rememberedAccounts.map((acc) => (
@@ -3459,7 +3492,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           type="button"
                           onClick={() => removeRememberedAccount(acc.email)}
                           className="p-2 text-slate-400 hover:text-red-600 rounded-lg"
-                          title="Xóa khỏi danh sách ghi nhớ"
+                          title={isEn ? 'Remove saved account' : 'Xóa khỏi danh sách ghi nhớ'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -3473,7 +3506,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="relative flex items-center justify-center">
                 <div className="border-t border-slate-200 w-full" />
                 <span className="bg-white px-2.5 text-[10.5px] font-semibold text-slate-400 whitespace-nowrap">
-                  hoặc nhập Email cá nhân (không cần tạo mật khẩu)
+                  {isEn
+                    ? 'or enter your personal email (no password needed)'
+                    : 'hoặc nhập Email cá nhân (không cần tạo mật khẩu)'}
                 </span>
                 <div className="border-t border-slate-200 w-full" />
               </div>
@@ -3482,7 +3517,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <form onSubmit={handlePasswordlessSubmit} noValidate className="space-y-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Email cá nhân của thầy/cô <span className="text-red-500">*</span>
+                    {isEn ? 'Your Personal Email' : 'Email cá nhân của thầy/cô'}{' '}
+                    <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 sm:top-2.5" />
@@ -3498,7 +3534,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="giaovien.gdtc@gmail.com"
+                      placeholder={isEn ? 'educator.pe@gmail.com' : 'giaovien.gdtc@gmail.com'}
                       className="w-full pl-9 pr-3 py-2.5 text-base sm:text-xs border border-slate-300 rounded-xl focus:border-blue-500 focus:outline-none"
                     />
                   </div>
@@ -3510,8 +3546,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       return (
                         <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex flex-wrap items-center justify-between gap-2">
                           <span>
-                            ⚠️ Có vẻ thầy/cô gõ nhầm tên miền — ý là{' '}
-                            <strong>{check.suggestedEmail}</strong>?
+                            {isEn ? (
+                              <>
+                                ⚠️ Did you mean <strong>{check.suggestedEmail}</strong>?
+                              </>
+                            ) : (
+                              <>
+                                ⚠️ Có vẻ thầy/cô gõ nhầm tên miền — ý là{' '}
+                                <strong>{check.suggestedEmail}</strong>?
+                              </>
+                            )}
                           </span>
                           <button
                             type="button"
@@ -3521,7 +3565,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             }}
                             className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] cursor-pointer transition"
                           >
-                            Sửa nhanh thành {check.suggestedEmail}
+                            {isEn
+                              ? `Fix to ${check.suggestedEmail}`
+                              : `Sửa nhanh thành ${check.suggestedEmail}`}
                           </button>
                         </div>
                       );
@@ -3529,14 +3575,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     if (check.status === 'disposable') {
                       return (
                         <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 leading-snug">
-                          ⚠️ {check.reason} Quý thầy/cô vui lòng nhập Email thật đang sử dụng.
+                          {isEn
+                            ? '⚠️ Disposable or temporary emails are not supported. Please enter your active personal email.'
+                            : `⚠️ ${check.reason} Quý thầy/cô vui lòng nhập Email thật đang sử dụng.`}
                         </p>
                       );
                     }
                     if (check.status === 'suspicious') {
                       return (
                         <p className="mt-1.5 text-[11px] font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
-                          💡 Địa chỉ này giống email gõ thử. Quý thầy/cô nên dùng <strong>Email thật</strong> để nhận hỗ trợ, mở thêm lượt miễn phí và bảo toàn giáo án đã soạn.
+                          {isEn ? (
+                            <>
+                              💡 This looks like a placeholder email. Please use your <strong>real email</strong> to receive support and keep your lesson plans synced.
+                            </>
+                          ) : (
+                            <>
+                              💡 Địa chỉ này giống email gõ thử. Quý thầy/cô nên dùng <strong>Email thật</strong> để nhận hỗ trợ, mở thêm lượt miễn phí và bảo toàn giáo án đã soạn.
+                            </>
+                          )}
                         </p>
                       );
                     }
@@ -3547,7 +3603,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Họ và tên giáo viên
+                      {isEn ? 'Educator Full Name' : 'Họ và tên giáo viên'}
                     </label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-400 absolute left-3 top-3 sm:top-2.5" />
@@ -3556,14 +3612,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         autoComplete="name"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="VD: Nguyễn Văn An"
+                        placeholder={isEn ? 'e.g., Alex Morgan' : 'VD: Nguyễn Văn An'}
                         className="w-full pl-9 pr-3 py-2 text-base sm:text-xs border border-slate-300 rounded-xl focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Đơn vị / Trường
+                      {isEn ? 'School / Institution' : 'Đơn vị / Trường'}
                     </label>
                     <div className="relative">
                       <School className="w-4 h-4 text-slate-400 absolute left-3 top-3 sm:top-2.5" />
@@ -3572,7 +3628,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         autoComplete="organization"
                         value={schoolName}
                         onChange={(e) => setSchoolName(e.target.value)}
-                        placeholder="VD: Trường Tiểu học / THCS..."
+                        placeholder={isEn ? 'e.g., Greenfield Primary School' : 'VD: Trường Tiểu học / THCS...'}
                         className="w-full pl-9 pr-3 py-2 text-base sm:text-xs border border-slate-300 rounded-xl focus:border-blue-500 focus:outline-none"
                       />
                     </div>
@@ -3586,7 +3642,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
-                  <span>Ghi nhớ đăng nhập trên thiết bị này cho lần mở sau</span>
+                  <span>
+                    {isEn
+                      ? 'Keep me signed in on this device'
+                      : 'Ghi nhớ đăng nhập trên thiết bị này cho lần mở sau'}
+                  </span>
                 </label>
 
                 <button
@@ -3599,17 +3659,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ) : (
                     <Sparkles className="w-4 h-4 text-amber-200" />
                   )}
-                  <span>Vào Dùng Miễn Phí Trọn 1 Học Kỳ (Không Cần Mật Khẩu)</span>
+                  <span>
+                    {isEn
+                      ? 'Start Free 1-Semester Access (Passwordless)'
+                      : 'Vào Dùng Miễn Phí Trọn 1 Học Kỳ (Không Cần Mật Khẩu)'}
+                  </span>
                 </button>
               </form>
 
               {/* Transparent Pricing & Contact Footer */}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1 leading-relaxed">
                 <p>
-                  <strong className="text-slate-800">☕ Vì cộng đồng giáo viên GDTC:</strong> Mở miễn phí trọn 1 học kỳ (120 ngày) &amp; cam kết bảo toàn 100% giáo án cũ. Nếu thấy hữu ích, thầy cô có thể ủng hộ tùy tâm duy trì máy chủ/API bất cứ lúc nào.
+                  {isEn ? (
+                    <>
+                      <strong className="text-slate-800">☕ Built for the Global PE Community:</strong> Free full-semester access (120 days) with 100% protection for your saved lesson plans. Voluntary support is always optional.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-slate-800">☕ Vì cộng đồng giáo viên GDTC:</strong> Mở miễn phí trọn 1 học kỳ (120 ngày) &amp; cam kết bảo toàn 100% giáo án cũ. Nếu thấy hữu ích, thầy cô có thể ủng hộ tùy tâm duy trì máy chủ/API bất cứ lúc nào.
+                    </>
+                  )}
                 </p>
                 <p>
-                  Mọi ý kiến đóng góp &amp; hỗ trợ gửi về:{' '}
+                  {isEn ? 'Questions, feedback & direct author support: ' : 'Mọi ý kiến đóng góp & hỗ trợ gửi về: '}
                   <a
                     href={`mailto:${ADMIN_NOTIFICATION_EMAIL}`}
                     className="font-bold text-blue-700 hover:underline"

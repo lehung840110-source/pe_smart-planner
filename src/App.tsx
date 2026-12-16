@@ -5981,6 +5981,12 @@ export default function App() {
                 setAuthModalMode('admin');
                 setForceFullAuthModalInEn(true);
               }}
+              onOpenFeedback={() => {
+                setIsAuthModalOpen(false);
+                setForceFullAuthModalInEn(false);
+                setAuthGateReason(null);
+                handleTabChange('tab-feedback');
+              }}
             />
           ) : (
             <AuthModal
@@ -5997,21 +6003,35 @@ export default function App() {
               onAuthSuccess={async (mode) => {
                 setAuthGateReason(null);
                 lastPulledUserIdRef.current = null;
-                if (!isEn) {
-                  setIsAuthorWelcomeOpen(true);
-                }
+                setIsAuthorWelcomeOpen(true);
                 if (mode === 'register') {
-                  showToast('☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!');
+                  showToast(
+                    isEn
+                      ? '☁️ Account created successfully! Your educator profile & workspace are ready.'
+                      : '☁️ Đã tạo tài khoản thành công và tự động cập nhật tên người soạn & đơn vị theo tài khoản!'
+                  );
                 } else {
-                  showToast('☁️ Đã đăng nhập và đồng bộ thông tin giáo viên & dữ liệu từ tài khoản!');
+                  showToast(
+                    isEn
+                      ? '☁️ Signed in successfully and synced your educator workspace!'
+                      : '☁️ Đã đăng nhập và đồng bộ thông tin giáo viên & dữ liệu từ tài khoản!'
+                  );
                 }
               }}
               onManualSyncUp={async () => {
                 const ok = await pushWorkspace(buildWorkspaceSnapshot());
                 if (ok) {
-                  showToast('☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!');
+                  showToast(
+                    isEn
+                      ? '☁️ Synced your current lesson workspace to the cloud!'
+                      : '☁️ Đã đồng bộ dữ liệu giáo án hiện tại lên máy chủ!'
+                  );
                 } else {
-                  showToast('⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.');
+                  showToast(
+                    isEn
+                      ? '⚠️ Could not sync to cloud right now. Please try again.'
+                      : '⚠️ Chưa thể đồng bộ lên máy chủ, vui lòng thử lại.'
+                  );
                 }
               }}
               onNavigateToFeedback={() => {
@@ -6023,10 +6043,14 @@ export default function App() {
             />
           ))}
 
-        {isAuthorWelcomeOpen && !isEn && (
+        {isAuthorWelcomeOpen && (
           <AuthorPostLoginWelcomeModal
             isOpen={isAuthorWelcomeOpen}
-            teacherName={authUser?.fullName || schoolSettings.teacherName || undefined}
+            teacherName={
+              authUser?.fullName ||
+              (isEn ? englishSchoolSettings.teacherName : schoolSettings.teacherName) ||
+              undefined
+            }
             onClose={() => setIsAuthorWelcomeOpen(false)}
             onOpenFeedback={() => {
               setIsAuthorWelcomeOpen(false);

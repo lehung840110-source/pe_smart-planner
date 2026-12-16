@@ -740,6 +740,13 @@ export const TabIntro: React.FC<TabIntroProps> = ({
       {/* 1-INTL. National PE Curriculum Hub + International Workflow Showcase (Shown in English Mode) */}
       {isEn && (
         <>
+        {/* 1L-INTL. International English Airmail Gratitude Postcard */}
+        <AuthorOpenLetterCard
+          variant="intro"
+          lang="en"
+          onOpenFeedback={() => onNavigateTab('tab-feedback')}
+        />
+
         {activeSeaCountry && onOpenCountrySelector && onLoadCountryUnit && (
           <SeaCurriculumHubPanel
             country={activeSeaCountry}

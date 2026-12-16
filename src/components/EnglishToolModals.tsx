@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AuthorOpenLetterCard } from './AuthorOpenLetterCard';
 import {
   X,
   Check,
@@ -1316,6 +1317,7 @@ interface EnglishAccountModalProps {
   onOpenBackupRestore: () => void;
   onOpenFullAuth?: () => void;
   onOpenAdminPanel?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
@@ -1327,7 +1329,8 @@ export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
   onOpenSchoolSettings,
   onOpenBackupRestore,
   onOpenFullAuth,
-  onOpenAdminPanel
+  onOpenAdminPanel,
+  onOpenFeedback
 }) => {
   if (!isOpen) return null;
 
@@ -1338,12 +1341,12 @@ export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[92dvh] bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
       >
-        <div className="px-5 py-4 bg-gradient-to-r from-blue-700 to-indigo-700 text-white flex items-center justify-between">
+        <div className="px-5 py-4 bg-gradient-to-r from-blue-700 to-indigo-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <UserCheck className="w-5 h-5" />
-            <h2 className="text-base font-extrabold">PE Educator Workspace</h2>
+            <h2 className="text-base font-extrabold">PE Educator Workspace &amp; Sign In</h2>
           </div>
           <button
             type="button"
@@ -1355,7 +1358,21 @@ export const EnglishAccountModal: React.FC<EnglishAccountModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs">
+        <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
+          {/* International English Airmail Gratitude Postcard */}
+          <AuthorOpenLetterCard
+            variant="login"
+            lang="en"
+            onOpenFeedback={
+              onOpenFeedback
+                ? () => {
+                    onClose();
+                    onOpenFeedback();
+                  }
+                : undefined
+            }
+          />
+
           <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-emerald-950 flex items-start gap-2.5">
             <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div>
