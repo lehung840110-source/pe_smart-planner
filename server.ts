@@ -13942,6 +13942,13 @@ app.get('/robots.txt', (req, res) => {
     );
 });
 
+app.get('/google8e07999c132fba55.html', (_req, res) => {
+  res
+    .type('text/html; charset=utf-8')
+    .set('Cache-Control', 'public, max-age=3600')
+    .send('google-site-verification: google8e07999c132fba55.html');
+});
+
 app.get('/sitemap.xml', (req, res) => {
   const baseUrl = resolvePublicBaseUrl(req);
   const today = new Date().toISOString().slice(0, 10);
