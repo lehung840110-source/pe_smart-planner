@@ -1365,7 +1365,27 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
                   type="text"
                   value={draft.supportPhone}
                   onChange={(e) => setDraft((p) => ({ ...p, supportPhone: e.target.value }))}
-                  placeholder="VD: 09xx.xxx.xxx"
+                  placeholder="VD: 0915900112"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Link Fanpage Facebook chính thức (SEO &amp; Chân trang)</label>
+                <input
+                  type="url"
+                  value={draft.fanpageUrl || ''}
+                  onChange={(e) => setDraft((p) => ({ ...p, fanpageUrl: e.target.value }))}
+                  placeholder="https://www.facebook.com/PESMARTPLAN20"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Link Nhóm Cộng đồng Facebook</label>
+                <input
+                  type="url"
+                  value={draft.facebookGroupUrl || ''}
+                  onChange={(e) => setDraft((p) => ({ ...p, facebookGroupUrl: e.target.value }))}
+                  placeholder="https://www.facebook.com/groups/1439037848220116"
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                 />
               </div>

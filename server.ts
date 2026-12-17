@@ -5933,6 +5933,9 @@ interface StoredAppConfig {
   authorOrg: string;
   supportEmail: string;
   supportPhone: string;
+  fanpageName: string;
+  fanpageUrl: string;
+  facebookGroupUrl: string;
   announcementEnabled: boolean;
   announcementText: string;
   announcementTone: 'info' | 'success' | 'warning' | 'holiday';
@@ -5976,7 +5979,10 @@ const DEFAULT_STORED_APP_CONFIG: StoredAppConfig = {
   authorName: 'Lê Quốc Hưng',
   authorOrg: 'Trường TH&THCS Nghĩa Hiệp',
   supportEmail: 'lehung840110@gmail.com',
-  supportPhone: '',
+  supportPhone: '0915900112',
+  fanpageName: 'PE SmartPlan 2.0 — Giáo Án GDTC 2018',
+  fanpageUrl: 'https://www.facebook.com/PESMARTPLAN20',
+  facebookGroupUrl: 'https://www.facebook.com/groups/1439037848220116',
   announcementEnabled: false,
   announcementText: '',
   announcementTone: 'info',
@@ -6085,6 +6091,15 @@ function sanitizeAppConfig(raw: any): StoredAppConfig {
     authorOrg: cleanTextField(raw?.authorOrg, d.authorOrg, 120),
     supportEmail: cleanTextField(raw?.supportEmail, d.supportEmail, 100) || d.supportEmail,
     supportPhone: cleanTextField(raw?.supportPhone, d.supportPhone, 40),
+    fanpageName: cleanTextField(raw?.fanpageName, d.fanpageName, 100) || d.fanpageName,
+    fanpageUrl:
+      typeof raw?.fanpageUrl === 'string' && /^https?:\/\//i.test(raw.fanpageUrl.trim())
+        ? raw.fanpageUrl.trim().slice(0, 260)
+        : d.fanpageUrl,
+    facebookGroupUrl:
+      typeof raw?.facebookGroupUrl === 'string' && /^https?:\/\//i.test(raw.facebookGroupUrl.trim())
+        ? raw.facebookGroupUrl.trim().slice(0, 260)
+        : d.facebookGroupUrl,
     announcementEnabled:
       typeof raw?.announcementEnabled === 'boolean' ? raw.announcementEnabled : d.announcementEnabled,
     announcementText: cleanTextField(raw?.announcementText, d.announcementText, 260),

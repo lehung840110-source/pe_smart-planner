@@ -5,7 +5,7 @@
 >
   <url>
     <loc>https://giaoan2018.vercel.app/</loc>
-    <lastmod>2026-12-15</lastmod>
+    <lastmod>2026-12-17</lastmod>
     <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://pe-smart-planner.vercel.app/" />
@@ -14,7 +14,7 @@
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/gioi-thieu.html</loc>
-    <lastmod>2026-12-15</lastmod>
+    <lastmod>2026-12-17</lastmod>
     <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/gioi-thieu.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/about.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://pe-smart-planner.vercel.app/about.html" />
@@ -22,7 +22,14 @@
     <priority>0.95</priority>
   </url>
   <url>
+    <loc>https://giaoan2018.vercel.app/llms.txt</loc>
+    <lastmod>2026-12-17</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://giaoan2018.vercel.app/?tab=intro</loc>
+    <lastmod>2026-12-17</lastmod>
     <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=intro" />
     <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=intro" />
     <changefreq>weekly</changefreq>
@@ -30,6 +37,7 @@
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/?tab=generator</loc>
+    <lastmod>2026-12-17</lastmod>
     <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=generator" />
     <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=generator" />
     <changefreq>weekly</changefreq>
@@ -37,6 +45,7 @@
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/?tab=export</loc>
+    <lastmod>2026-12-17</lastmod>
     <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=export" />
     <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=export" />
     <changefreq>weekly</changefreq>
@@ -44,32 +53,43 @@
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/?tab=scan</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/?tab=extract</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://giaoan2018.vercel.app/?tab=library</loc>
+    <lastmod>2026-12-17</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=1</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=2</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=all</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url>
+    <loc>https://giaoan2018.vercel.app/?tab=feedback</loc>
+    <lastmod>2026-12-17</lastmod>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://giaoan2018.vercel.app/?tab=feedback" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pe-smart-planner.vercel.app/?tab=feedback" />
+    <changefreq>monthly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=1</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=2</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=1&amp;hocky=all</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=1</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=2</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=2&amp;hocky=all</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=1</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=2</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=3&amp;hocky=all</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=1</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=2</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=4&amp;hocky=all</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=1</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=2</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://giaoan2018.vercel.app/?tab=export&amp;khoi=5&amp;hocky=all</loc><lastmod>2026-12-17</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
 </urlset>

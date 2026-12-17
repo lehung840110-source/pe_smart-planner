@@ -1806,10 +1806,34 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
                 Điện thoại / Zalo:{' '}
-                <a href="tel:0915900112" className="font-bold text-blue-700 hover:underline">
+                <a href="https://zalo.me/0915900112" target="_blank" rel="noopener noreferrer" className="font-bold text-blue-700 hover:underline">
                   0915900112
                 </a>
               </span>
+            </span>
+            <span className="text-slate-300">·</span>
+            <span>
+              Fanpage:{' '}
+              <a
+                href="https://www.facebook.com/PESMARTPLAN20"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-blue-700 hover:underline"
+              >
+                facebook.com/PESMARTPLAN20
+              </a>
+            </span>
+            <span className="text-slate-300">·</span>
+            <span>
+              Nhóm GV:{' '}
+              <a
+                href="https://www.facebook.com/groups/1439037848220116"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-indigo-700 hover:underline"
+              >
+                GV GDTC chuyện đời - chuyện nghề
+              </a>
             </span>
           </div>
         </div>

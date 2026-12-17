@@ -1,24 +1,36 @@
-# PE SmartPlan 2.0 — International & Vietnam K–12 Physical Education Lesson Planner
+# PE SmartPlan 2.0 — Phần mềm Soạn Giáo án GDTC 2018 & K–12 Physical Education Lesson Planner
 
-> Developed & copyrighted by **@HL PE SM2.0** (Bản quyền phát triển thuộc về **@HL PE SM2.0**). Free-to-try web application for Primary, Middle, and High School PE teachers across Southeast Asia, Vietnam, and International schools.
+> Developed & copyrighted by **@HL PE SM2.0 (Lê Quốc Hưng — Trường TH&THCS Nghĩa Hiệp)**. Free-to-use web application for Primary, Middle, and High School Physical Education teachers across Vietnam (GDPT 2018) and International schools.
 
-## Official URLs & Copyright
-- Developer & Copyright Holder: **@HL PE SM2.0**
-- International / English Edition: https://pe-smart-planner.vercel.app/
-- Vietnam / Vietnamese Edition (GDPT 2018): https://giaoan2018.vercel.app/
+## Official App URLs & Pages
+- Vietnam Edition (GDPT 2018 — Tiếng Việt): https://giaoan2018.vercel.app/
+- Vietnam Introduction Page: https://giaoan2018.vercel.app/gioi-thieu.html
+- International Edition (English): https://pe-smart-planner.vercel.app/
+- International About Page: https://pe-smart-planner.vercel.app/about.html
+- Direct Lesson Builder: https://giaoan2018.vercel.app/?tab=generator (EN: https://pe-smart-planner.vercel.app/?tab=generator)
+- Direct A4 Word & Semester ZIP Export: https://giaoan2018.vercel.app/?tab=export (EN: https://pe-smart-planner.vercel.app/?tab=export)
+- Movement Visual Library & PDF Extractor: https://giaoan2018.vercel.app/?tab=scan (EN: https://pe-smart-planner.vercel.app/?tab=scan)
+- Weekly Saved Lesson Library: https://giaoan2018.vercel.app/?tab=library (EN: https://pe-smart-planner.vercel.app/?tab=library)
+
+## Official Community & Support Channels
+- Official Facebook Fanpage: https://www.facebook.com/PESMARTPLAN20
+- Official Facebook Community Group ("GV GDTC chuyện đời - chuyện nghề"): https://www.facebook.com/groups/1439037848220116
+- Author & Developer: @HL PE SM2.0 — Lê Quốc Hưng
+- Support Email: lehung840110@gmail.com
+- Support Zalo / Phone: +84 915 900 112 (https://zalo.me/0915900112)
 
 ## Supported Curricula
+- Vietnam (GDPT 2018): Primary Grades 1–5 Kết nối tri thức (CV 2345), Middle School THCS & High School THPT (CV 5512) — complete 35-week lesson plans with integrated Human Rights, National Defense Education (ANQP), Digital Competency, and Safe PE standards
 - Singapore: MOE Physical Education Syllabus (Primary, Secondary, Pre-University)
 - Philippines: DepEd MATATAG MAPEH / Daily Lesson Logs (DLL)
 - Malaysia: KPM Pendidikan Jasmani & Pendidikan Kesihatan (PJPK / RPH)
 - Indonesia: Kurikulum Merdeka PJOK (Modul Ajar)
 - Thailand, Brunei, Cambodia, Laos & International Schools (IB PYP/MYP, SHAPE America)
-- Vietnam: GDPT 2018 Physical Education (Primary Grades 1–5 Kết nối tri thức CV 2345, Middle School THCS & High School THPT CV 5512)
 
 ## Key Capabilities
-- Instant curriculum-aligned PE lesson planning (Warm-up, Main Skill Practice, Active Games, Cool-down & Safety Cues)
-- Print-ready A4 Microsoft Word (.DOC / .DOCX) export without broken tables
-- Built-in PE Court Formation Diagram Studio
-- AI PE Visual & Demo Video Studio for movement illustrations and skill cues
+- Full 35-week curriculum-aligned PE lesson planning (Warm-up, Main Skill Practice, Active Games, Cool-down & Safety Cues)
+- 1-click practical schoolyard court formation diagram generator directly from movement or game visuals in Column 1 (spaced rows, U-shape, circle games, relay columns, partner drills)
+- Print-ready A4 Microsoft Word (.DOC / .DOCX) export without broken tables, plus 1-click full-semester & full-year ZIP downloads
+- 2K–4K PE movement visual library & PDF textbook figure extractor
 - Rainy-Day Virtual PE Coach for safe indoor classroom sessions
-- Offline-ready Progressive Web App (PWA) for outdoor fields and school gyms
+- Offline-ready Progressive Web App (PWA) for outdoor courts, school gyms, phones, and tablets

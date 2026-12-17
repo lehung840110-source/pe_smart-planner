@@ -11,7 +11,10 @@ import {
   Settings,
   Wifi,
   WifiOff,
-  Images
+  Images,
+  Globe,
+  Users,
+  ExternalLink
 } from 'lucide-react';
 import {
   ENGLISH_HERO_BANNER_SLIDES,
@@ -416,19 +419,19 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
             {isEn ? (
               <>
                 <p className="text-xs font-extrabold text-slate-900">
-                  Workspace &amp; Quick Resources
+                  Official Links &amp; Community
                 </p>
                 <div className="space-y-1 text-[11.5px] text-slate-600 leading-relaxed">
                   <p>
                     <strong className="text-slate-800">PE SmartPlan 2.0 International</strong> —
-                    Ready-to-teach K–12 lesson plans, tactical court diagrams, and AI PE media tools.
+                    Ready-to-teach K–12 lesson plans, court diagrams, and AI PE media tools.
                   </p>
                 </div>
               </>
             ) : (
               <>
                 <p className="text-xs font-extrabold text-slate-900">
-                  Tác giả &amp; Hỗ trợ chuyên môn
+                  Tác giả, Kênh chính thức &amp; Hỗ trợ
                 </p>
                 <div className="space-y-1 text-[11.5px] text-slate-600">
                   <p>
@@ -447,12 +450,53 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
                   {appConfig.supportPhone && (
                     <p className="text-[11px] font-semibold text-slate-700">
                       Hỗ trợ / Zalo:{' '}
-                      <strong className="text-slate-900 tabular-nums">{appConfig.supportPhone}</strong>
+                      <a
+                        href={`https://zalo.me/${appConfig.supportPhone.replace(/\D/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-extrabold text-blue-700 hover:underline tabular-nums"
+                      >
+                        {appConfig.supportPhone}
+                      </a>
                     </p>
                   )}
                 </div>
               </>
             )}
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-bold">
+              <a
+                href={isEn ? 'https://pe-smart-planner.vercel.app/' : 'https://giaoan2018.vercel.app/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[28px] px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1 transition-colors"
+              >
+                <Globe className="w-3 h-3 shrink-0" />
+                <span>{isEn ? 'pe-smart-planner.vercel.app' : 'giaoan2018.vercel.app'}</span>
+              </a>
+              {(appConfig.fanpageUrl || 'https://www.facebook.com/PESMARTPLAN20') && (
+                <a
+                  href={appConfig.fanpageUrl || 'https://www.facebook.com/PESMARTPLAN20'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[28px] px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 inline-flex items-center gap-1 transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span>{appConfig.fanpageName || bi('Fanpage Facebook', 'Facebook Page')}</span>
+                </a>
+              )}
+              {(appConfig.facebookGroupUrl || 'https://www.facebook.com/groups/1439037848220116') && (
+                <a
+                  href={appConfig.facebookGroupUrl || 'https://www.facebook.com/groups/1439037848220116'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[28px] px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 inline-flex items-center gap-1 transition-colors"
+                >
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span>{bi('Nhóm Facebook GV GDTC', 'Facebook PE Community')}</span>
+                </a>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <button

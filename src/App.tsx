@@ -1145,9 +1145,19 @@ export default function App() {
     };
   }, []);
 
-  // Dynamic SEO metadata (title, description, canonical, OpenGraph) synced with current tab, grade & week
+  // Dynamic SEO metadata (title, description, canonical, OpenGraph, live JSON-LD with Fanpage/Community links)
   const safeGradeLevel: GradeLevel = (grade >= 1 && grade <= 5 ? grade : 1) as GradeLevel;
-  useSeoMeta({ activeTab, grade: safeGradeLevel, week, title });
+  useSeoMeta({
+    activeTab,
+    grade: safeGradeLevel,
+    week,
+    title,
+    lang: isEn ? 'en' : 'vi',
+    fanpageUrl: appConfig.fanpageUrl,
+    facebookGroupUrl: appConfig.facebookGroupUrl,
+    supportEmail: appConfig.supportEmail,
+    supportPhone: appConfig.supportPhone,
+  });
 
   // Parse SEO & shared deep-link query params (?tab=, ?khoi=, ?tuan=, ?hocky=) once on mount
   useEffect(() => {

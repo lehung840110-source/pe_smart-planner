@@ -48,6 +48,9 @@ export interface LiveAppConfig {
   authorOrg: string;
   supportEmail: string;
   supportPhone: string;
+  fanpageName: string;
+  fanpageUrl: string;
+  facebookGroupUrl: string;
   announcementEnabled: boolean;
   announcementText: string;
   announcementTone: AnnouncementTone;
@@ -92,7 +95,10 @@ export const DEFAULT_APP_CONFIG: LiveAppConfig = {
   authorName: 'Lê Quốc Hưng',
   authorOrg: 'Trường TH&THCS Nghĩa Hiệp',
   supportEmail: 'lehung840110@gmail.com',
-  supportPhone: '',
+  supportPhone: '0915900112',
+  fanpageName: 'PE SmartPlan 2.0 — Giáo Án GDTC 2018',
+  fanpageUrl: 'https://www.facebook.com/PESMARTPLAN20',
+  facebookGroupUrl: 'https://www.facebook.com/groups/1439037848220116',
   announcementEnabled: false,
   announcementText: '',
   announcementTone: 'info',
@@ -206,6 +212,18 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
         ? raw.supportEmail.trim().slice(0, 100)
         : d.supportEmail,
     supportPhone: typeof raw.supportPhone === 'string' ? raw.supportPhone.trim().slice(0, 40) : d.supportPhone,
+    fanpageName:
+      typeof raw.fanpageName === 'string' && raw.fanpageName.trim()
+        ? raw.fanpageName.trim().slice(0, 100)
+        : d.fanpageName,
+    fanpageUrl:
+      typeof raw.fanpageUrl === 'string' && /^https?:\/\//i.test(raw.fanpageUrl.trim())
+        ? raw.fanpageUrl.trim().slice(0, 260)
+        : d.fanpageUrl,
+    facebookGroupUrl:
+      typeof raw.facebookGroupUrl === 'string' && /^https?:\/\//i.test(raw.facebookGroupUrl.trim())
+        ? raw.facebookGroupUrl.trim().slice(0, 260)
+        : d.facebookGroupUrl,
     announcementEnabled:
       typeof raw.announcementEnabled === 'boolean' ? raw.announcementEnabled : d.announcementEnabled,
     announcementText:

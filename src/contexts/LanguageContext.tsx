@@ -78,11 +78,11 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const nextTitle =
         lang === 'en'
           ? 'PE SmartPlan 2.0 — K–12 Physical Education Lesson Planner'
-          : 'PE SmartPlan 2.0 – Giáo Án GDTC Tiểu Học Kết Nối Tri Thức';
+          : 'PE SmartPlan 2.0 — Soạn Giáo Án GDTC 2018 & Sơ Đồ Đội Hình';
       const nextDescription =
         lang === 'en'
-          ? 'Plan K–12 Physical Education lessons in minutes with PE SmartPlan 2.0. Supports Singapore MOE, Philippines MAPEH, Malaysia PJPK, Indonesia PJOK, IB & Vietnam GDPT 2018 with A4 Word export and court diagrams.'
-          : 'Ứng dụng soạn kế hoạch bài dạy và tải trọn bộ giáo án Giáo dục Thể chất GDPT 2018 (Tiểu học Kết nối tri thức lớp 1–5, THCS, THPT), vẽ sơ đồ đội hình và xuất Word A4 chuẩn đẹp.';
+          ? 'Plan K–12 Physical Education lessons in minutes with PE SmartPlan 2.0. Supports Singapore MOE, Philippines MAPEH, Malaysia PJPK, Indonesia PJOK, IB & Vietnam GDPT 2018 with court diagrams & A4 Word export.'
+          : 'Soạn giáo án GDTC GDPT 2018 (Tiểu học CV 2345, THCS/THPT CV 5512) trong 15 phút: bóc tách ảnh SGK 2K–4K, phân tích ảnh tạo sơ đồ đội hình chuẩn sân trường, xuất Word A4.';
 
       document.documentElement.lang = lang;
       document.documentElement.dataset.lang = lang;
