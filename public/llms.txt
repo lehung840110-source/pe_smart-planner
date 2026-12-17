@@ -1,6 +1,6 @@
-# PE SmartPlan 2.0 — Phần mềm Soạn Giáo án GDTC 2018 & K–12 Physical Education Lesson Planner
+# PE SmartPlan 2.0 (PESmartPlan / PE Smart Plan) — Phần mềm Soạn Giáo án GDTC 2018 & K–12 Physical Education Lesson Planner
 
-> Developed & copyrighted by **@HL PE SM2.0 (Lê Quốc Hưng — Trường TH&THCS Nghĩa Hiệp)**. Free-to-use web application for Primary, Middle, and High School Physical Education teachers across Vietnam (GDPT 2018) and International schools.
+> Official web app at https://giaoan2018.vercel.app/ (Vietnam GDPT 2018) and https://pe-smart-planner.vercel.app/ (International). Official Facebook Fanpage: https://www.facebook.com/PESMARTPLAN20. Developed & copyrighted by **@HL PE SM2.0 (Lê Quốc Hưng — Trường TH&THCS Nghĩa Hiệp)**.
 
 ## Official App URLs & Pages
 - Vietnam Edition (GDPT 2018 — Tiếng Việt): https://giaoan2018.vercel.app/

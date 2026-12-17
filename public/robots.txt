@@ -3,6 +3,14 @@ User-agent: Googlebot
 Allow: /
 Disallow: /api/
 
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+
+User-agent: GoogleOther
+Allow: /
+Disallow: /api/
+
 User-agent: Bingbot
 Allow: /
 Disallow: /api/
