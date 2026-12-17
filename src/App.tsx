@@ -312,7 +312,7 @@ import {
   safeLocalStorageSet
 } from './utils/db';
 import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2, Megaphone, ShieldCheck, ArrowLeft } from 'lucide-react';
-import { EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
+import { ADMIN_OWNER_EMAIL, EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
 import {
   PlanVersionStore,
   LessonPlanVersion,
@@ -424,7 +424,12 @@ export default function App() {
     adminGetPaymentRequests
   } = useAuth();
   const { appConfig } = useAppConfig();
-  const isAdminOwner = authUser?.planTier === 'admin_lifetime';
+  const isAdminOwner = Boolean(
+    !authLoading &&
+      authUser &&
+      authUser.planTier === 'admin_lifetime' &&
+      String(authUser.email || '').trim().toLowerCase() === ADMIN_OWNER_EMAIL.toLowerCase()
+  );
   const [userGrantedFeatures, setUserGrantedFeatures] = useState<AppFeatureKey[]>([]);
   const [lockedFeatureModalKey, setLockedFeatureModalKey] = useState<AppFeatureKey | null>(null);
   const [reopenNoticeModalOpen, setReopenNoticeModalOpen] = useState(false);
@@ -518,7 +523,14 @@ export default function App() {
   const [dismissedMarketingApprovalBar, setDismissedMarketingApprovalBar] =
     useState<boolean>(false);
   const [duePartnerOutreachList, setDuePartnerOutreachList] = useState<PartnerTargetItem[]>([]);
-  const [dismissedPartnerReminderBar, setDismissedPartnerReminderBar] = useState<boolean>(false);
+  const [dismissedPartnerReminderBar, setDismissedPartnerReminderBar] = useState<boolean>(() => {
+    try {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      return localStorage.getItem('pe_partner_reminder_dismissed_day') === todayKey;
+    } catch {
+      return false;
+    }
+  });
   const [isTurboMode, setIsTurboMode] = useState<boolean>(() => getPerformanceMode() === 'turbo');
 
   useEffect(() => {
@@ -4843,19 +4855,24 @@ export default function App() {
         !dismissedMarketingApprovalBar && (
           <div className="bg-amber-50 text-amber-950 border-b border-amber-300 no-print">
             <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-              <span>
-                {due30DayReviewSlots.length > 0 ? (
-                  <>
-                    Thông báo kiểm duyệt khung giờ vàng: Có {due30DayReviewSlots.length} bài trong Kế hoạch 30 Ngày đến giờ kiểm duyệt ({due30DayReviewSlots[0].shiftLabel} {formatVnTimeHHmmLocal(due30DayReviewSlots[0].scheduledAtMs)})
-                    {pendingMarketingApprovalCount > 0
-                      ? ` · và ${pendingMarketingApprovalCount} bài đang chờ duyệt Cloud.`
-                      : '.'}
-                  </>
-                ) : (
-                  <>
-                    Thông báo Admin: Có {pendingMarketingApprovalCount} bài truyền thông Facebook (kể chuyện nghề · AI · giờ vàng giáo viên) đang chờ bạn duyệt trước khi hẹn giờ đăng tự động.
-                  </>
-                )}
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-700 text-white text-[10px] font-extrabold uppercase tracking-wide">
+                  Chỉ Quản trị viên thấy
+                </span>
+                <span>
+                  {due30DayReviewSlots.length > 0 ? (
+                    <>
+                      Thông báo kiểm duyệt khung giờ vàng: Có {due30DayReviewSlots.length} bài trong Kế hoạch 30 Ngày đến giờ kiểm duyệt ({due30DayReviewSlots[0].shiftLabel} {formatVnTimeHHmmLocal(due30DayReviewSlots[0].scheduledAtMs)})
+                      {pendingMarketingApprovalCount > 0
+                        ? ` · và ${pendingMarketingApprovalCount} bài đang chờ duyệt Cloud.`
+                        : '.'}
+                    </>
+                  ) : (
+                    <>
+                      Thông báo Admin: Có {pendingMarketingApprovalCount} bài truyền thông Facebook (kể chuyện nghề · AI · giờ vàng giáo viên) đang chờ bạn duyệt trước khi hẹn giờ đăng tự động.
+                    </>
+                  )}
+                </span>
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 {due30DayReviewSlots.length > 0 && (
@@ -4893,17 +4910,22 @@ export default function App() {
       {isAdminOwner && duePartnerOutreachList.length > 0 && !dismissedPartnerReminderBar && (
         <div className="bg-emerald-50 text-emerald-950 border-b border-emerald-300 no-print">
           <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-            <span>
-              Nhắc lịch gửi đối tác hôm nay: Có{' '}
-              <strong>{duePartnerOutreachList.length} đối tác</strong> đến hạn gửi (
-              {duePartnerOutreachList
-                .slice(0, 2)
-                .map((p) => p.name)
-                .join(' · ')}
-              {duePartnerOutreachList.length > 2
-                ? ` và ${duePartnerOutreachList.length - 2} đối tác khác`
-                : ''}
-              ).
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold uppercase tracking-wide">
+                Chỉ Quản trị viên thấy
+              </span>
+              <span>
+                Nhắc lịch gửi đối tác hôm nay: Có{' '}
+                <strong>{duePartnerOutreachList.length} đối tác</strong> đến hạn gửi (
+                {duePartnerOutreachList
+                  .slice(0, 2)
+                  .map((p) => p.name)
+                  .join(' · ')}
+                {duePartnerOutreachList.length > 2
+                  ? ` và ${duePartnerOutreachList.length - 2} đối tác khác`
+                  : ''}
+                ).
+              </span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -4915,11 +4937,19 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setDismissedPartnerReminderBar(true)}
+                onClick={() => {
+                  setDismissedPartnerReminderBar(true);
+                  try {
+                    localStorage.setItem(
+                      'pe_partner_reminder_dismissed_day',
+                      new Date().toISOString().slice(0, 10)
+                    );
+                  } catch {}
+                }}
                 className="px-2 py-1 rounded-lg border border-emerald-300 bg-white/80 hover:bg-white text-emerald-900 font-bold text-[11px] cursor-pointer"
                 aria-label="Ẩn thông báo nhắc gửi đối tác"
               >
-                Ẩn
+                Ẩn hôm nay
               </button>
             </div>
           </div>
