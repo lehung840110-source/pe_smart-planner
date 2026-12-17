@@ -2494,6 +2494,26 @@ async function handleRequest(request: Request): Promise<Response> {
     });
   }
 
+  if (method === 'GET' && route === 'bridge-info') {
+    const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
+    const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
+    const cfg = firebaseConfig as Record<string, unknown>;
+    return jsonResponse({
+      success: true,
+      adminEmail: ADMIN_EMAIL,
+      hasServerCredentials: Boolean(envToken),
+      maskedPageId: envPageId ? maskPageId(envPageId) : '',
+      hasAiClient: Boolean(getAiClient()),
+      firestoreProjectId: typeof cfg?.projectId === 'string' ? cfg.projectId.trim() : '',
+      firestoreDatabaseId: typeof cfg?.firestoreDatabaseId === 'string' ? cfg.firestoreDatabaseId.trim() : '',
+      collections: ['admin_marketing_posts', 'admin_teacher_groups', 'usage_events'],
+      standalonePath: '/truyen-thong',
+      apiBasePath: '/api/admin/marketing',
+      schemaVersion: 'pe_smartplan_marketing_bundle_v1',
+      serverTimeMs: Date.now(),
+    });
+  }
+
   if (method === 'GET' && route.startsWith('video-job/')) {
     const jobId = decodeURIComponent(route.slice('video-job/'.length));
     return handleCinematicVideoJobStatus(jobId);

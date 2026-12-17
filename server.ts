@@ -1462,56 +1462,103 @@ app.post('/api/ai/generate-formation', async (req: Request, res: Response) => {
     let detectedPhase = phase || 'tro_choi';
     let content = '';
 
-    if (lowerPrompt.includes('zic zac') || lowerPrompt.includes('dích dắc') || lowerPrompt.includes('luồn cọc') || lowerPrompt.includes('qua cọc')) {
-      name = `Sơ đồ: Chạy zíc zắc qua 5 cọc mốc (${userPrompt})`;
-      desc = 'Học sinh xuất phát luồn lách khéo léo qua các cọc tiêu, vòng qua cọc đích và chạy thẳng về tiếp sức.';
-      detectedPhase = 'tro_choi';
+    if (
+      lowerPrompt.includes('lộn cầu vồng') ||
+      lowerPrompt.includes('kéo cưa') ||
+      lowerPrompt.includes('dung dăng') ||
+      lowerPrompt.includes('chi chi chành') ||
+      lowerPrompt.includes('oẳn tù tì') ||
+      lowerPrompt.includes('cặp đôi') ||
+      lowerPrompt.includes('nắm tay') ||
+      lowerPrompt.includes('đối diện')
+    ) {
+      name = `Sơ đồ: Đội hình cặp đôi / vòng tròn (${userPrompt})`;
+      desc = 'Học sinh đứng thành cặp đôi đối diện nhau theo vòng tròn lớn (hoặc 2 hàng ngang đối diện), cự ly an toàn 1 sải tay, dễ xếp nhanh trên sân.';
+      detectedPhase = phase || 'tro_choi';
       content = `
-        <polygon points="160,32 152,48 168,48" fill="#dc2626"/>
-        <text x="160" y="58" font-family="sans-serif" font-size="10" font-weight="bold" fill="#dc2626" text-anchor="middle"> GV Điều Hành</text>
+        <polygon points="160,30 152,45 168,45" fill="#dc2626"/>
+        <text x="160" y="55" font-family="sans-serif" font-size="9" font-weight="bold" fill="#dc2626" text-anchor="middle">GV Điều Hành</text>
+        <circle cx="160" cy="126" r="56" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4,4"/>
+        <!-- 6 cặp đôi đối diện nhau trên vòng tròn -->
+        <g>
+          <circle cx="152" cy="70" r="4.5" fill="#2563eb"/><circle cx="168" cy="70" r="4.5" fill="#16a34a"/><line x1="156" y1="70" x2="164" y2="70" stroke="#f59e0b" stroke-width="1.8"/>
+          <circle cx="204" cy="96" r="4.5" fill="#2563eb"/><circle cx="212" cy="110" r="4.5" fill="#16a34a"/><line x1="206" y1="100" x2="210" y2="106" stroke="#f59e0b" stroke-width="1.8"/>
+          <circle cx="204" cy="156" r="4.5" fill="#2563eb"/><circle cx="212" cy="142" r="4.5" fill="#16a34a"/><line x1="206" y1="152" x2="210" y2="146" stroke="#f59e0b" stroke-width="1.8"/>
+          <circle cx="152" cy="182" r="4.5" fill="#2563eb"/><circle cx="168" cy="182" r="4.5" fill="#16a34a"/><line x1="156" y1="182" x2="164" y2="182" stroke="#f59e0b" stroke-width="1.8"/>
+          <circle cx="116" cy="156" r="4.5" fill="#2563eb"/><circle cx="108" cy="142" r="4.5" fill="#16a34a"/><line x1="114" y1="152" x2="110" y2="146" stroke="#f59e0b" stroke-width="1.8"/>
+          <circle cx="116" cy="96" r="4.5" fill="#2563eb"/><circle cx="108" cy="110" r="4.5" fill="#16a34a"/><line x1="114" y1="100" x2="110" y2="106" stroke="#f59e0b" stroke-width="1.8"/>
+        </g>
+        <text x="160" y="203" font-family="sans-serif" font-size="9" font-weight="bold" fill="#0369a1" text-anchor="middle">
+          Đội hình cặp đôi đối diện theo vòng tròn lớn · Quen thuộc, dễ tổ chức ngay trên sân
+        </text>
+      `;
+    } else if (
+      lowerPrompt.includes('chướng ngại vật') ||
+      lowerPrompt.includes('gấp khúc') ||
+      lowerPrompt.includes('vật cản') ||
+      lowerPrompt.includes('zic zac') ||
+      lowerPrompt.includes('dích dắc') ||
+      lowerPrompt.includes('luồn cọc') ||
+      lowerPrompt.includes('qua cọc')
+    ) {
+      name = `Sơ đồ: 4 hàng dọc vượt chướng ngại vật (${userPrompt})`;
+      desc = '4 hàng dọc quen thuộc đứng sau vạch XP, lần lượt di chuyển theo đường gấp khúc vượt chướng ngại vật tới vạch Đích rồi vòng về cuối hàng.';
+      detectedPhase = phase || 'dong_loat';
+      content = `
+        <polygon points="160,30 152,44 168,44" fill="#dc2626"/>
+        <text x="160" y="54" font-family="sans-serif" font-size="9" font-weight="bold" fill="#dc2626" text-anchor="middle">GV Quan Sát &amp; Điều Hành</text>
         
-        <!-- Vạch xuất phát -->
-        <line x1="40" y1="90" x2="40" y2="185" stroke="#2563eb" stroke-width="2.5"/>
-        <text x="40" y="80" font-family="sans-serif" font-size="9" font-weight="bold" fill="#1d4ed8" text-anchor="middle">XUẤT PHÁT</text>
+        <!-- Vạch xuất phát & Đích -->
+        <line x1="70" y1="68" x2="70" y2="188" stroke="#dc2626" stroke-width="2.2"/>
+        <text x="70" y="63" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#dc2626" text-anchor="middle">XP</text>
+        <line x1="275" y1="68" x2="275" y2="188" stroke="#16a34a" stroke-width="2.2"/>
+        <text x="275" y="63" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#15803d" text-anchor="middle">ĐÍCH</text>
         
-        <!-- 5 cọc tiêu cam hình tam giác -->
-        <polygon points="90,120 84,136 96,136" fill="#ea580c"/>
-        <polygon points="135,160 129,176 141,176" fill="#ea580c"/>
-        <polygon points="180,115 174,131 186,131" fill="#ea580c"/>
-        <polygon points="225,160 219,176 231,176" fill="#ea580c"/>
-        <polygon points="270,130 264,146 276,146" fill="#ea580c"/>
-        
-        <!-- Đường chạy zic zac lượn sóng -->
-        <path d="M 45 138 Q 90 95 135 138 T 225 138 T 275 138 Q 285 138 285 175 L 45 175" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrow)"/>
-        
-        <!-- Hàng học sinh chờ -->
-        <circle cx="25" cy="115" r="5" fill="#1e293b"/>
-        <circle cx="25" cy="135" r="5" fill="#1e293b"/>
-        <circle cx="25" cy="155" r="5" fill="#1e293b"/>
-        <circle cx="25" cy="175" r="5" fill="#1e293b"/>
-        
-        <text x="160" y="202" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#0369a1" text-anchor="middle">
-          Đường chạy zíc zắc cự ly các cọc 2 - 2.5m · Vòng qua cọc cuối về vạch đích
+        <!-- 4 hàng dọc + chướng ngại vật gấp khúc -->
+        <g>
+          <circle cx="28" cy="84" r="4" fill="#1e293b"/><circle cx="42" cy="84" r="4" fill="#1e293b"/><circle cx="56" cy="84" r="4.5" fill="#2563eb"/>
+          <path d="M 74 84 L 130 74 L 195 92 L 268 84" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arrow)"/>
+          <polygon points="130,68 125,80 135,80" fill="#ea580c"/><polygon points="195,86 190,98 200,98" fill="#ea580c"/>
+
+          <circle cx="28" cy="114" r="4" fill="#1e293b"/><circle cx="42" cy="114" r="4" fill="#1e293b"/><circle cx="56" cy="114" r="4.5" fill="#16a34a"/>
+          <path d="M 74 114 L 130 104 L 195 122 L 268 114" fill="none" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arrow-green)"/>
+          <polygon points="130,98 125,110 135,110" fill="#ea580c"/><polygon points="195,116 190,128 200,128" fill="#ea580c"/>
+
+          <circle cx="28" cy="144" r="4" fill="#1e293b"/><circle cx="42" cy="144" r="4" fill="#1e293b"/><circle cx="56" cy="144" r="4.5" fill="#9333ea"/>
+          <path d="M 74 144 L 130 134 L 195 152 L 268 144" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arrow)"/>
+          <polygon points="130,128 125,140 135,140" fill="#ea580c"/><polygon points="195,146 190,158 200,158" fill="#ea580c"/>
+
+          <circle cx="28" cy="174" r="4" fill="#1e293b"/><circle cx="42" cy="174" r="4" fill="#1e293b"/><circle cx="56" cy="174" r="4.5" fill="#e11d48"/>
+          <path d="M 74 174 L 130 164 L 195 182 L 268 174" fill="none" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arrow-green)"/>
+          <polygon points="130,158 125,170 135,170" fill="#ea580c"/><polygon points="195,176 190,188 200,188" fill="#ea580c"/>
+        </g>
+        <text x="160" y="203" font-family="sans-serif" font-size="9" font-weight="bold" fill="#0369a1" text-anchor="middle">
+          4 hàng dọc sau vạch XP · Vượt chướng ngại vật trên đường gấp khúc tới Đích
         </text>
       `;
     } else if (lowerPrompt.includes('tiếp sức') || lowerPrompt.includes('chuyền gậy') || lowerPrompt.includes('chạy nhanh')) {
       name = `Sơ đồ: Chạy tiếp sức theo làn (${userPrompt})`;
-      desc = '4 làn chạy song song, cự ly 10-15m có cọc tiêu mốc quay đầu, trao gậy bằng tay thuận.';
+      desc = '4 hàng dọc sau vạch XP, cự ly 10-15m có cọc tiêu mốc quay đầu, vòng qua cọc về trao tín hiệu tiếp sức.';
       detectedPhase = 'tro_choi';
       content = `
         <polygon points="160,30 152,45 168,45" fill="#dc2626"/>
-        <text x="160" y="55" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#dc2626" text-anchor="middle"> GV Trọng Tài</text>
+        <text x="160" y="55" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#dc2626" text-anchor="middle">GV Trọng Tài</text>
         
-        <line x1="50" y1="75" x2="50" y2="185" stroke="#dc2626" stroke-width="2"/>
-        <text x="50" y="70" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#dc2626" text-anchor="middle">Vạch XP</text>
+        <line x1="65" y1="75" x2="65" y2="185" stroke="#dc2626" stroke-width="2"/>
+        <text x="65" y="70" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#dc2626" text-anchor="middle">Vạch XP</text>
         
         <!-- 4 Làn -->
         <g>
-          <line x1="50" y1="90" x2="260" y2="90" stroke="#cbd5e1" stroke-dasharray="4,3"/>
-          <line x1="50" y1="120" x2="260" y2="120" stroke="#cbd5e1" stroke-dasharray="4,3"/>
-          <line x1="50" y1="150" x2="260" y2="150" stroke="#cbd5e1" stroke-dasharray="4,3"/>
-          <line x1="50" y1="180" x2="260" y2="180" stroke="#cbd5e1" stroke-dasharray="4,3"/>
+          <line x1="65" y1="90" x2="260" y2="90" stroke="#cbd5e1" stroke-dasharray="4,3"/>
+          <line x1="65" y1="120" x2="260" y2="120" stroke="#cbd5e1" stroke-dasharray="4,3"/>
+          <line x1="65" y1="150" x2="260" y2="150" stroke="#cbd5e1" stroke-dasharray="4,3"/>
+          <line x1="65" y1="180" x2="260" y2="180" stroke="#cbd5e1" stroke-dasharray="4,3"/>
           
+          <circle cx="32" cy="90" r="4" fill="#1e293b"/><circle cx="48" cy="90" r="4" fill="#1e293b"/>
+          <circle cx="32" cy="120" r="4" fill="#1e293b"/><circle cx="48" cy="120" r="4" fill="#1e293b"/>
+          <circle cx="32" cy="150" r="4" fill="#1e293b"/><circle cx="48" cy="150" r="4" fill="#1e293b"/>
+          <circle cx="32" cy="180" r="4" fill="#1e293b"/><circle cx="48" cy="180" r="4" fill="#1e293b"/>
+
           <!-- Cọc mốc -->
           <polygon points="260,82 254,98 266,98" fill="#ea580c"/>
           <polygon points="260,112 254,128 266,128" fill="#ea580c"/>
@@ -1519,59 +1566,50 @@ app.post('/api/ai/generate-formation', async (req: Request, res: Response) => {
           <polygon points="260,172 254,188 266,188" fill="#ea580c"/>
           
           <!-- Vận động viên chạy -->
-          <circle cx="120" cy="90" r="5" fill="#2563eb"/><line x1="117" y1="87" x2="128" y2="87" stroke="#b45309" stroke-width="2"/>
-          <circle cx="150" cy="120" r="5" fill="#16a34a"/><line x1="147" y1="117" x2="158" y2="117" stroke="#b45309" stroke-width="2"/>
-          <circle cx="100" cy="150" r="5" fill="#9333ea"/><line x1="97" y1="147" x2="108" y2="147" stroke="#b45309" stroke-width="2"/>
-          <circle cx="140" cy="180" r="5" fill="#e11d48"/><line x1="137" y1="177" x2="148" y2="177" stroke="#b45309" stroke-width="2"/>
+          <circle cx="130" cy="90" r="5" fill="#2563eb"/>
+          <circle cx="160" cy="120" r="5" fill="#16a34a"/>
+          <circle cx="110" cy="150" r="5" fill="#9333ea"/>
+          <circle cx="150" cy="180" r="5" fill="#e11d48"/>
         </g>
         <text x="160" y="202" font-family="sans-serif" font-size="9" font-weight="bold" fill="#334155" text-anchor="middle">
-          4 Làn chạy thi đấu tiếp sức · Chạy vòng qua cọc cam 10m về trao gậy
+          4 hàng dọc tiếp sức · Vòng qua cọc mốc quay về chạm tay bạn kế tiếp
         </text>
       `;
     } else if (lowerPrompt.includes('ném bóng') || lowerPrompt.includes('vào rổ') || lowerPrompt.includes('trúng đích')) {
       name = `Sơ đồ: Ném bóng trúng đích (${userPrompt})`;
-      desc = 'Học sinh đứng sau vạch giới hạn 3-4m, ngắm chuẩn ném bóng vào rổ / vòng tròn đích.';
+      desc = 'Học sinh xếp hàng dọc sau vạch giới hạn 3-4m, lần lượt ngắm chuẩn ném bóng vào rổ / vòng tròn đích.';
       detectedPhase = 'tro_choi';
       content = `
         <polygon points="160,30 152,45 168,45" fill="#dc2626"/>
-        <text x="160" y="55" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#dc2626" text-anchor="middle"> GV Trực Quan</text>
+        <text x="160" y="55" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#dc2626" text-anchor="middle">GV Trực Quan</text>
         
-        <!-- Vạch ném -->
         <line x1="80" y1="75" x2="80" y2="185" stroke="#dc2626" stroke-width="2"/>
         <text x="80" y="70" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#dc2626" text-anchor="middle">Vạch Ném (3-4m)</text>
         
-        <!-- Rổ đích ném bên phải -->
         <circle cx="250" cy="100" r="14" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
         <circle cx="250" cy="140" r="14" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
         <circle cx="250" cy="175" r="14" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
         
-        <!-- Quỹ đạo ném bóng -->
         <path d="M 85 100 Q 170 70 240 98" fill="none" stroke="#ea580c" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arrow-orange)"/>
         <path d="M 85 140 Q 170 120 240 140" fill="none" stroke="#ea580c" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arrow-orange)"/>
         <path d="M 85 175 Q 170 155 240 175" fill="none" stroke="#ea580c" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arrow-orange)"/>
         
-        <!-- HS Ném -->
         <circle cx="70" cy="100" r="5" fill="#2563eb"/><circle cx="75" cy="95" r="2.5" fill="#ea580c"/>
         <circle cx="70" cy="140" r="5" fill="#16a34a"/><circle cx="75" cy="135" r="2.5" fill="#ea580c"/>
         <circle cx="70" cy="175" r="5" fill="#9333ea"/><circle cx="75" cy="170" r="2.5" fill="#ea580c"/>
         
         <text x="160" y="202" font-family="sans-serif" font-size="9" font-weight="bold" fill="#334155" text-anchor="middle">
-          Đội hình ném bóng trúng đích theo tổ · Tính điểm quả bóng lọt rổ
+          Đội hình hàng dọc ném bóng trúng đích theo tổ · Tính điểm bóng lọt rổ
         </text>
       `;
-    } else if (lowerPrompt.includes('vòng tròn') || lowerPrompt.includes('vòng quanh')) {
+    } else if (lowerPrompt.includes('vòng tròn') || lowerPrompt.includes('vòng quanh') || lowerPrompt.includes('kết bạn') || lowerPrompt.includes('mèo đuổi')) {
       name = `Sơ đồ: Đội hình vòng tròn (${userPrompt})`;
-      desc = 'Học sinh dàn đều theo hình vòng tròn, cự ly 1 cánh tay, hướng mặt vào tâm hoặc quay theo chiều kim đồng hồ.';
-      detectedPhase = 'khoi_dong';
+      desc = 'Học sinh dàn đều theo hình vòng tròn lớn quen thuộc, cự ly giãn cách 1 cánh tay, GV ở tâm hoặc ngoài vòng điều hành.';
+      detectedPhase = phase || 'tro_choi';
       content = `
-        <!-- Vòng tròn trung tâm -->
         <circle cx="160" cy="120" r="52" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5,4"/>
-        
-        <!-- GV ở trung tâm -->
         <polygon points="160,110 152,125 168,125" fill="#dc2626"/>
-        <text x="160" y="137" font-family="sans-serif" font-size="9" font-weight="bold" fill="#dc2626" text-anchor="middle"> GV</text>
-        
-        <!-- 12 học sinh trên vòng tròn -->
+        <text x="160" y="137" font-family="sans-serif" font-size="9" font-weight="bold" fill="#dc2626" text-anchor="middle">GV</text>
         <g fill="#0284c7">
           <circle cx="160" cy="68" r="5"/><circle cx="186" cy="75" r="5"/><circle cx="206" cy="95" r="5"/><circle cx="212" cy="120" r="5"/>
           <circle cx="206" cy="145" r="5"/><circle cx="186" cy="165" r="5"/><circle cx="160" cy="172" r="5"/><circle cx="134" cy="165" r="5"/>
@@ -1579,32 +1617,26 @@ app.post('/api/ai/generate-formation', async (req: Request, res: Response) => {
         </g>
         <path d="M 175 66 A 55 55 0 0 1 214 110" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow)"/>
         <text x="160" y="202" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#0369a1" text-anchor="middle">
-          Đội hình vòng tròn cự ly giãn cách 1 sải tay · GV đứng ở tâm điều hành
+          Đội hình vòng tròn giãn cách 1 sải tay · GV ở tâm điều hành
         </text>
       `;
     } else {
-      // General dynamic formation with teacher and squads
-      name = `Sơ đồ: ${userPrompt}`;
-      desc = 'Sơ đồ hình thành theo yêu cầu sư phạm của giáo viên, phân bổ vị trí người học khoa học.';
+      // Standard familiar 4 horizontal staggered rows (1 sải tay)
+      name = `Sơ đồ: 4 hàng ngang giãn cách so le (${userPrompt})`;
+      desc = 'Đội hình 4 hàng ngang cơ bản giãn cách so le 1 sải tay, GV đứng phía trước làm mẫu và bao quát cả lớp.';
+      detectedPhase = phase || 'dong_loat';
       content = `
-        <polygon points="160,32 150,50 170,50" fill="#dc2626"/>
-        <text x="160" y="62" font-family="sans-serif" font-size="10" font-weight="bold" fill="#dc2626" text-anchor="middle"> GV Chỉ Huy</text>
+        <polygon points="160,32 150,48 170,48" fill="#dc2626"/>
+        <text x="160" y="59" font-family="sans-serif" font-size="9.5" font-weight="bold" fill="#dc2626" text-anchor="middle">GV Làm Mẫu &amp; Điều Hành</text>
         
-        <rect x="35" y="75" width="115" height="48" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.2" stroke-dasharray="4,3"/>
-        <text x="92" y="90" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#1d4ed8" text-anchor="middle">KHU VỰC TỔ 1 &amp; 2</text>
-        <g fill="#1e293b"><circle cx="55" cy="107" r="4.5"/><circle cx="75" cy="107" r="4.5"/><circle cx="95" cy="107" r="4.5"/><circle cx="115" cy="107" r="4.5"/></g>
-        
-        <rect x="170" y="75" width="115" height="48" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.2" stroke-dasharray="4,3"/>
-        <text x="227" y="90" font-family="sans-serif" font-size="8.5" font-weight="bold" fill="#1d4ed8" text-anchor="middle">KHU VỰC TỔ 3 &amp; 4</text>
-        <g fill="#1e293b"><circle cx="190" cy="107" r="4.5"/><circle cx="210" cy="107" r="4.5"/><circle cx="230" cy="107" r="4.5"/><circle cx="250" cy="107" r="4.5"/></g>
-        
-        <!-- Trung tâm tập luyện -->
-        <rect x="75" y="135" width="170" height="50" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
-        <text x="160" y="152" font-family="sans-serif" font-size="9" font-weight="bold" fill="#15803d" text-anchor="middle">VÙNG TẬP LUYỆN TRUNG TÂM</text>
-        <g fill="#16a34a"><circle cx="105" cy="168" r="5"/><circle cx="140" cy="168" r="5"/><circle cx="180" cy="168" r="5"/><circle cx="215" cy="168" r="5"/></g>
-        
+        <g fill="#0284c7">
+          <circle cx="60" cy="84" r="5"/><circle cx="100" cy="84" r="5"/><circle cx="140" cy="84" r="5"/><circle cx="180" cy="84" r="5"/><circle cx="220" cy="84" r="5"/><circle cx="260" cy="84" r="5"/>
+          <circle cx="80" cy="114" r="5"/><circle cx="120" cy="114" r="5"/><circle cx="160" cy="114" r="5"/><circle cx="200" cy="114" r="5"/><circle cx="240" cy="114" r="5"/>
+          <circle cx="60" cy="144" r="5"/><circle cx="100" cy="144" r="5"/><circle cx="140" cy="144" r="5"/><circle cx="180" cy="144" r="5"/><circle cx="220" cy="144" r="5"/><circle cx="260" cy="144" r="5"/>
+          <circle cx="80" cy="174" r="5"/><circle cx="120" cy="174" r="5"/><circle cx="160" cy="174" r="5"/><circle cx="200" cy="174" r="5"/><circle cx="240" cy="174" r="5"/>
+        </g>
         <text x="160" y="202" font-family="sans-serif" font-size="9" font-weight="bold" fill="#334155" text-anchor="middle">
-          Đội hình phân bổ khu vực tập luyện khoa học · Luân chuyển theo hiệu lệnh
+          4 hàng ngang giãn cách so le 1 sải tay · Chuẩn thực tế sân trường
         </text>
       `;
     }
@@ -1651,9 +1683,13 @@ app.post('/api/ai/generate-formation', async (req: Request, res: Response) => {
 Yêu cầu: Thiết kế sơ đồ đội hình tập luyện hoặc trò chơi vận động dựa trên mô tả sau:
 "${userPrompt}"
 
+NGUYÊN TẮC THỰC TẾ SÂN TRƯỜNG BẮT BUỘC:
+- CHỈ sử dụng các đội hình cơ bản quen thuộc học sinh tiểu học đã biết xếp nhanh (4 hàng ngang tập trung, 4 hàng ngang giãn cách so le 1 sải tay, 4 hàng dọc sau vạch XP → chướng ngại vật/đích, 2 hàng ngang đối diện cặp đôi, vòng tròn lớn, chữ U, 4 tổ ở 4 khu vực sân).
+- TUYỆT ĐỐI KHÔNG tự sáng chế đội hình lạ khó áp dụng trên sân (CẤM hình chữ V mở, CẤM hình quạt lệch, CẤM bán nguyệt 2-3 lớp, CẤM 2 vòng đồng tâm).
+
 Hãy trả về duy nhất chuỗi JSON hợp lệ theo format:
 {
-  "name": "Tên sơ đồ ngắn gọn chuẩn sư phạm (VD: Sơ đồ chạy zíc zắc 5 cọc)",
+  "name": "Tên sơ đồ ngắn gọn chuẩn sư phạm (VD: Sơ đồ 4 hàng dọc vượt chướng ngại vật)",
   "description": "Mô tả cự ly, vị trí đứng của GV và học sinh, các lưu ý an toàn (khoảng 1-2 câu).",
   "phase": "khoi_dong | tap_mau | dong_loat | to_nhom | cap_doi | thi_dua | tro_choi | hoi_tinh"
 }`;
@@ -1690,9 +1726,17 @@ Hãy trả về duy nhất chuỗi JSON hợp lệ theo format:
   });
 });
 
-// API: Phân tích ảnh trò chơi tham chiếu -> sinh danh sách đối tượng Studio (FormationElement[]) có thể kéo thả chỉnh sửa
+// API: Phân tích ảnh (Động tác SGK Cột Nội dung hoặc Ảnh Trò chơi) -> sinh danh sách đối tượng Studio (FormationElement[]) chuẩn đội hình thực tế sân trường
 app.post('/api/ai/game-image-to-diagram', async (req: Request, res: Response) => {
-  const { imageBase64 = '', gameTitle = '', caption = '', grade = 1 } = req.body || {};
+  const {
+    imageBase64 = '',
+    gameTitle = '',
+    caption = '',
+    grade = 1,
+    rowContent = '',
+    lessonTitle = '',
+    phaseHint = ''
+  } = req.body || {};
 
   const ALLOWED_TYPES = new Set([
     'hs',
@@ -1783,11 +1827,64 @@ app.post('/api/ai/game-image-to-diagram', async (req: Request, res: Response) =>
     return cleaned;
   };
 
-  const synthesizeGameElementsFromMeta = (rawTitle: string, rawCaption: string, gradeVal: number) => {
-    const cleanTitle = (rawTitle || 'Trò chơi vận động').replace(/\s*-\s*SGK.*$/i, '').trim();
-    const corpus = `${rawTitle} ${rawCaption}`.toLowerCase();
+  const synthesizeGameElementsFromMeta = (
+    rawTitle: string,
+    rawCaption: string,
+    gradeVal: number,
+    rawRowContext = ''
+  ) => {
+    const cleanTitle = (rawTitle || 'Đội hình tập luyện').replace(/\s*-\s*SGK.*$/i, '').trim();
+    const corpus = `${rawTitle} ${rawCaption} ${rawRowContext}`.toLowerCase();
     const gNum = Number(gradeVal) || 1;
     const baseGv = { id: 'gv_main', type: 'gv', x: 320, y: 82, color: '#dc2626', label: 'GV Điều Hành' };
+
+    // -1. Trò chơi dân gian cặp đôi / nắm tay vòng tròn (Lộn cầu vồng, Kéo cưa lừa xẻ, Chi chi chành chành, Dung dăng dung dẻ, Oẳn tù tì, Cặp đôi)
+    if (
+      corpus.includes('lộn cầu vồng') ||
+      corpus.includes('kéo cưa') ||
+      corpus.includes('chi chi chành') ||
+      corpus.includes('tập tầm vông') ||
+      corpus.includes('oẳn tù tì') ||
+      corpus.includes('cặp đôi') ||
+      corpus.includes('nắm tay') ||
+      corpus.includes('dung dăng')
+    ) {
+      const elements: any[] = [
+        { id: 'gv_main', type: 'gv', x: 320, y: 238, color: '#dc2626', label: 'GV Điều Hành' },
+        { id: 'circle_main', type: 'shape_circle', x: 320, y: 238, radius: 118, color: '#0284c7', label: 'Vòng tròn cặp đôi' }
+      ];
+      const pairCount = 6;
+      for (let i = 0; i < pairCount; i++) {
+        const ang = (i * 2 * Math.PI) / pairCount - Math.PI / 2;
+        const cx = 320 + 116 * Math.cos(ang);
+        const cy = 238 + 94 * Math.sin(ang);
+        const tx = -Math.sin(ang);
+        const ty = Math.cos(ang);
+        const p1x = Math.round(cx - tx * 14);
+        const p1y = Math.round(cy - ty * 14);
+        const p2x = Math.round(cx + tx * 14);
+        const p2y = Math.round(cy + ty * 14);
+        elements.push({ id: `pair_${i}_a`, type: 'hs', x: p1x, y: p1y, color: '#2563eb', radius: 10 });
+        elements.push({ id: `pair_${i}_b`, type: 'hs', x: p2x, y: p2y, color: '#16a34a', radius: 10 });
+        elements.push({ id: `pair_link_${i}`, type: 'line_solid', x: p1x, y: p1y, endX: p2x, endY: p2y, color: '#f59e0b' });
+      }
+      elements.push({
+        id: 'txt_pair_circle',
+        type: 'text',
+        x: 320,
+        y: 392,
+        color: '#475569',
+        label: 'Học sinh đứng từng cặp đôi đối diện theo vòng tròn lớn · Nắm tay đọc đồng dao & phối hợp nhịp nhàng',
+        fontSize: 11.5
+      });
+      return {
+        name: `Sơ đồ Đội hình Cặp đôi Vòng tròn: ${cleanTitle} (Khối ${gNum})`,
+        subtitle: '6 cặp đôi đối diện theo vòng tròn lớn · GV đứng ở tâm điều hành',
+        description: 'Học sinh bắt cặp đứng đối diện nhau theo vòng tròn lớn (đội hình quen thuộc), cự ly an toàn 1 sải tay, nắm tay phối hợp theo nhịp đồng dao.',
+        phase: rawRowContext.toLowerCase().includes('khởi động') ? 'khoi_dong' : 'tro_choi',
+        elements
+      };
+    }
 
     // 0. Chân tay khéo khỏe / Ô vuông 3x3
     if (corpus.includes('chân tay') || corpus.includes('khéo khỏe') || corpus.includes('3x3') || corpus.includes('3×3')) {
@@ -2047,6 +2144,126 @@ app.post('/api/ai/game-image-to-diagram', async (req: Request, res: Response) =>
       };
     }
 
+    // 8.5. Di chuyển vượt chướng ngại vật / Đường gấp khúc / Đi theo vạch kẻ / Xuất phát -> Đích (Ảnh SGK bài học)
+    if (
+      corpus.includes('chướng ngại vật') ||
+      corpus.includes('vật cản') ||
+      corpus.includes('đường gấp khúc') ||
+      corpus.includes('gấp khúc') ||
+      corpus.includes('vượt rào') ||
+      corpus.includes('vạch kẻ') ||
+      corpus.includes('di chuyển') ||
+      corpus.includes('bước qua') ||
+      corpus.includes('xp')
+    ) {
+      const isZigzag = corpus.includes('gấp khúc') || corpus.includes('dích dắc') || corpus.includes('zic zac');
+      const elements: any[] = [
+        { id: 'gv_main', type: 'gv', x: 320, y: 78, color: '#dc2626', label: 'GV Quan Sát & Sửa Sai' },
+        { id: 'xp_line', type: 'line_solid', x: 130, y: 112, endX: 130, endY: 365, color: '#dc2626', label: 'Vạch XP' },
+        { id: 'finish_line', type: 'line_solid', x: 545, y: 112, endX: 545, endY: 365, color: '#16a34a', label: 'Vạch Đích' }
+      ];
+      const lanes = [145, 210, 275, 340];
+      lanes.forEach((ly, lIdx) => {
+        for (let q = 0; q < 3; q++) {
+          elements.push({
+            id: `hs_${lIdx}_${q}`,
+            type: q === 2 ? 'tt' : 'hs',
+            x: 52 + q * 28,
+            y: ly,
+            color: q === 2 ? '#ea580c' : '#1e293b',
+            radius: 10,
+            label: q === 2 ? `T${lIdx + 1}` : undefined
+          });
+        }
+        if (isZigzag) {
+          const c1y = ly - 14;
+          const c2y = ly + 14;
+          elements.push({ id: `obs_${lIdx}_1`, type: 'cone', x: 245, y: c1y, color: '#ea580c' });
+          elements.push({ id: `obs_${lIdx}_2`, type: 'cone', x: 375, y: c2y, color: '#ea580c' });
+          elements.push({ id: `obs_${lIdx}_3`, type: 'cone', x: 475, y: c1y, color: '#ea580c' });
+          elements.push({ id: `path_${lIdx}_1`, type: 'arrow_straight', x: 140, y: ly, endX: 238, endY: c1y, color: '#2563eb' });
+          elements.push({ id: `path_${lIdx}_2`, type: 'arrow_straight', x: 255, y: c1y, endX: 368, endY: c2y, color: '#2563eb' });
+          elements.push({ id: `path_${lIdx}_3`, type: 'arrow_straight', x: 385, y: c2y, endX: 535, endY: ly, color: '#16a34a' });
+        } else {
+          elements.push({ id: `obs_${lIdx}_1`, type: 'cone', x: 255, y: ly, color: '#ea580c' });
+          elements.push({ id: `obs_${lIdx}_2`, type: 'cone', x: 395, y: ly, color: '#ea580c' });
+          elements.push({ id: `path_${lIdx}`, type: 'arrow_straight', x: 140, y: ly - 6, endX: 535, endY: ly - 6, color: '#16a34a' });
+        }
+        elements.push({ id: `ret_${lIdx}`, type: 'arrow_curved', x: 535, y: ly + 14, endX: 140, endY: ly + 16, color: '#94a3b8' });
+      });
+      elements.push({
+        id: 'txt_obs_4col',
+        type: 'text',
+        x: 320,
+        y: 396,
+        color: '#475569',
+        label: isZigzag
+          ? '4 hàng dọc sau vạch XP · Lần lượt vượt chướng ngại vật trên đường gấp khúc tới Đích rồi vòng về cuối hàng'
+          : '4 hàng dọc sau vạch XP · Lần lượt di chuyển vượt chướng ngại vật tới vạch Đích rồi vòng về cuối hàng',
+        fontSize: 11.2
+      });
+      return {
+        name: `Sơ đồ 4 Hàng Dọc: ${cleanTitle} (Khối ${gNum})`,
+        subtitle: isZigzag
+          ? '4 hàng dọc quen thuộc · Vạch XP → Chướng ngại vật gấp khúc → Vạch Đích'
+          : '4 hàng dọc quen thuộc · Vạch XP → Chướng ngại vật → Vạch Đích',
+        description: 'Đội hình 4 hàng dọc chuẩn sân trường đứng sau vạch XP, từng em thực hiện di chuyển vượt chướng ngại vật tới vạch Đích rồi vòng về cuối hàng.',
+        phase: (phaseHint as any) || 'dong_loat',
+        elements
+      };
+    }
+
+    // 8.8. Bài thể dục / Động tác tại chỗ / Tư thế cơ bản / Khởi động -> 4 hàng ngang giãn cách so le 1 sải tay
+    if (
+      corpus.includes('động tác') ||
+      corpus.includes('tư thế') ||
+      corpus.includes('bài thể dục') ||
+      corpus.includes('xoay khớp') ||
+      corpus.includes('khởi động') ||
+      corpus.includes('vươn thở') ||
+      corpus.includes('điều hòa') ||
+      corpus.includes('hàng ngang') ||
+      corpus.includes('giãn cách') ||
+      corpus.includes('tập mẫu') ||
+      corpus.includes('quan sát')
+    ) {
+      const elements: any[] = [
+        { id: 'gv_main', type: 'gv', x: 320, y: 84, color: '#dc2626', label: 'GV Làm Mẫu & Điều Hành' }
+      ];
+      const rowYs = [155, 215, 275, 335];
+      rowYs.forEach((ry, rIdx) => {
+        const isStaggered = rIdx % 2 === 1;
+        const startX = isStaggered ? 135 : 100;
+        const count = isStaggered ? 6 : 7;
+        for (let c = 0; c < count; c++) {
+          elements.push({
+            id: `row_${rIdx}_${c}`,
+            type: 'hs',
+            x: startX + c * 74,
+            y: ry,
+            color: rIdx < 2 ? '#2563eb' : '#0284c7',
+            radius: 10.5
+          });
+        }
+      });
+      elements.push({
+        id: 'txt_4rows_stagger',
+        type: 'text',
+        x: 320,
+        y: 392,
+        color: '#475569',
+        label: 'Đội hình 4 hàng ngang giãn cách so le 1 sải tay · Cả lớp quan sát rõ GV làm mẫu & tập đồng loạt',
+        fontSize: 11.5
+      });
+      return {
+        name: `Sơ đồ 4 Hàng Ngang So Le: ${cleanTitle} (Khối ${gNum})`,
+        subtitle: '4 hàng ngang giãn cách so le 1 sải tay · Chuẩn sân trường',
+        description: 'Đội hình 4 hàng ngang cơ bản giãn cách so le 1 sải tay, học sinh quan sát trực tiếp GV làm mẫu và thực hành đồng loạt an toàn.',
+        phase: (phaseHint as any) || (corpus.includes('khởi động') ? 'khoi_dong' : 'dong_loat'),
+        elements
+      };
+    }
+
     // 9. Mặc định thông minh: Đua ô tô / Trao gậy / Tiếp sức 4 làn chuẩn
     const useStick = corpus.includes('gậy') || gNum === 5;
     const useBall = corpus.includes('bóng') || corpus.includes('đua ô tô') || corpus.includes('ô tô');
@@ -2084,39 +2301,64 @@ app.post('/api/ai/game-image-to-diagram', async (req: Request, res: Response) =>
       y: 396,
       color: '#475569',
       label: useStick
-        ? '4 làn tiếp sức · Vòng qua cọc mốc chạy về trao gậy an toàn cho đồng đội'
-        : '4 làn chạy tiếp sức · Vòng qua cọc tiêu quay về chạm tay bạn kế tiếp',
+        ? '4 hàng dọc tiếp sức · Vòng qua cọc mốc chạy về trao gậy an toàn cho đồng đội'
+        : '4 hàng dọc chạy tiếp sức · Vòng qua cọc tiêu quay về chạm tay bạn kế tiếp',
       fontSize: 11.5
     });
 
     return {
       name: `Sơ đồ Trò chơi: ${cleanTitle} (Khối ${gNum})`,
-      subtitle: useStick ? '4 làn tiếp sức trao gậy & cọc mốc' : '4 làn tiếp sức & cọc mốc quay đầu',
+      subtitle: useStick ? '4 hàng dọc tiếp sức trao gậy & cọc mốc' : '4 hàng dọc tiếp sức & cọc mốc quay đầu',
       description: 'Bố trí 4 hàng dọc sau vạch xuất phát, lần lượt di chuyển qua mốc quay đầu về tiếp sức đồng đội.',
       phase: 'tro_choi',
       elements
     };
   };
 
-  const fallbackResult = synthesizeGameElementsFromMeta(gameTitle, caption, Number(grade) || 1);
+  const VALID_PHASES = new Set([
+    'nhan_lop',
+    'khoi_dong',
+    'tap_mau',
+    'dong_loat',
+    'to_nhom',
+    'cap_doi',
+    'thi_dua',
+    'tro_choi',
+    'hoi_tinh',
+    'xuong_lop'
+  ]);
+
+  const fallbackResult = synthesizeGameElementsFromMeta(gameTitle, caption, Number(grade) || 1, rowContent);
   const resolvedImage = extractBase64Data(imageBase64);
 
   if (aiClient && resolvedImage) {
     try {
-      const visionPrompt = `Bạn là chuyên gia Giáo dục Thể chất Tiểu học (GDPT 2018). Hãy quan sát thật kỹ BỨC ẢNH TRÒ CHƠI VẬN ĐỘNG này và dựng lại thành SƠ ĐỒ ĐỘI HÌNH TRÊN SÂN BÃI kích thước chuẩn SVG 640x430.
-Thông tin gợi ý:
-- Tên trò chơi: "${gameTitle || 'Chưa rõ'}"
-- Mô tả thêm: "${caption || 'Không có'}"
-- Khối lớp: Lớp ${grade}
+      const visionPrompt = `Bạn là chuyên gia Giáo dục Thể chất Tiểu học (GDPT 2018) nhiều năm kinh nghiệm giảng dạy thực tế trên sân trường.
+Hãy quan sát thật kỹ BỨC ẢNH SGK / ẢNH BÀI TẬP / ẢNH TRÒ CHƠI này và phân tích để dựng thành MỘT SƠ ĐỒ ĐỘI HÌNH TẬP LUYỆN THỰC TẾ trên sân bãi kích thước SVG chuẩn 640x430.
 
-YÊU CẦU TỌA ĐỘ TRÊN SÂN BÃI (Rất quan trọng):
-- Toàn bộ các đối tượng PHẢI nằm gọn trong khung sân: x từ 45 đến 595, y từ 78 đến 392.
-- Đặt Giáo viên ("gv") quan sát ở phía trên (y khoảng 78-95) nếu phù hợp.
-- Nếu trò chơi xếp vòng tròn: dùng "shape_circle" ở tâm (320, 238) + nhiều "hs" xếp quanh chu vi + người chạy/bắt ở trong hoặc ngoài + "arrow_curved" chỉ hướng di chuyển.
-- Nếu trò chơi xếp hàng dọc/tiếp sức/chui hầm/nhảy ô: vẽ "line_solid" (vạch xuất phát), các hàng "hs" sau vạch, dụng cụ ("cone" cọc tiêu, "hoop" vòng tròn, "ball" bóng, "stick" gậy, "flag" cờ đích), và "arrow_straight"/"arrow_curved" chỉ hướng chạy đi và quay về.
-- Nếu trò chơi đối kháng (kéo co, cướp cờ): vẽ hai đội đối xứng trái-phải qua vạch ranh giới giữa sân.
-- Chỉ dùng các type hợp lệ: "gv", "hs", "cs", "tt", "cone", "hoop", "ball", "flag", "stick", "marker", "line_solid", "line_dashed", "arrow_straight", "arrow_curved", "shape_rect", "shape_circle", "text".
-- Thêm 1 phần tử "text" hướng dẫn ngắn ở đáy sân (x=320, y=392).`;
+Thông tin ngữ cảnh bài dạy:
+- Tên hình / hoạt động: "${gameTitle || 'Chưa rõ'}"
+- Mô tả thêm: "${caption || 'Không có'}"
+- Nội dung dòng giáo án: "${rowContent ? String(rowContent).slice(0, 260) : 'Không có'}"
+- Bài học: "${lessonTitle || 'Không có'}" · Khối lớp: Lớp ${grade}
+
+5 NGUYÊN TẮC VÀNG TẠO SƠ ĐỒ ĐỘI HÌNH GDTC THỰC TẾ (BẮT BUỘC TUÂN THỦ):
+1. CHỈ SỬ DỤNG CÁC ĐỘI HÌNH CƠ BẢN QUEN THUỘC MÀ HỌC SINH TIỂU HỌC ĐÃ ĐƯỢC HƯỚNG DẪN XẾP NHANH TRÊN SÂN:
+   - 4 hàng ngang tập trung hoặc 4 hàng ngang giãn cách so le 1 sải tay (khi tập động tác tại chỗ, bài thể dục, khởi động, quan sát GV làm mẫu).
+   - 4 hàng dọc xếp sau vạch XP → di chuyển qua chướng ngại vật / đường gấp khúc / vạch kẻ / cọc mốc → vạch Đích rồi vòng về cuối hàng (khi tập di chuyển, vượt chướng ngại vật, chạy tiếp sức, bật nhảy).
+   - Đội hình Vòng tròn lớn hoặc Cặp đôi đối diện theo vòng tròn / 2 hàng ngang đối diện (khi chơi trò chơi dân gian vòng tròn/cặp đôi như Lộn cầu vồng, Kéo cưa lừa xẻ, Dung dăng dung dẻ, Mèo đuổi chuột, Kết bạn, hoặc tập cặp đôi).
+   - Đội hình chữ U hoặc 4 tổ ở 4 khu vực sân (khi tập nhóm/trình diễn).
+2. TUYỆT ĐỐI KHÔNG SÁNG CHẾ CÁC ĐỘI HÌNH LẠ KHÓ XẾP TRÊN SÂN: CẤM hình chữ V mở, CẤM hình quạt lệch/bậc thang, CẤM bán nguyệt 2-3 lớp cong, CẤM 2 vòng đồng tâm.
+3. ĐỌC KỸ CHI TIẾT TRONG ẢNH ĐỂ DỰNG ĐÚNG BẢN CHẤT BÀI TẬP:
+   - Nếu ảnh SGK vẽ vạch "XP", chướng ngại vật, đường gấp khúc, vạch "Đích": BẮT BUỘC dựng 4 hàng dọc sau "Vạch XP", đặt cọc tiêu/chướng ngại vật theo đúng đường đi (gấp khúc hoặc thẳng) tới "Vạch Đích" và mũi tên vòng về cuối hàng!
+   - Nếu ảnh vẽ trẻ em nắm tay vòng tròn hoặc đứng đối diện từng đôi (như Lộn cầu vồng, Kéo cưa lừa xẻ...): BẮT BUỘC dựng đội hình Vòng tròn / Cặp đôi đối diện, TUYỆT ĐỐI KHÔNG vẽ 4 làn chạy tiếp sức!
+   - Nếu ảnh vẽ tư thế/động tác bài thể dục tại chỗ: dựng 4 hàng ngang giãn cách so le 1 sải tay, GV đứng phía trước làm mẫu.
+4. TỌA ĐỘ SÂN BÃI CHUẨN:
+   - Toàn bộ các đối tượng PHẢI nằm gọn trong khung sân: x từ 45 đến 595, y từ 76 đến 392.
+   - Đặt Giáo viên ("gv") ở vị trí bao quát hợp lý (phía trên y=78-90 hoặc tâm vòng tròn).
+   - Chỉ dùng các type hợp lệ: "gv", "hs", "cs", "tt", "cone", "hoop", "ball", "flag", "stick", "marker", "line_solid", "line_dashed", "arrow_straight", "arrow_curved", "shape_rect", "shape_circle", "text".
+   - Thêm 1 phần tử "text" chú thích ngắn gọn, dễ hiểu ở đáy sân (x=320, y=394).
+5. Chọn đúng "phase" trong số: "nhan_lop", "khoi_dong", "tap_mau", "dong_loat", "to_nhom", "cap_doi", "thi_dua", "tro_choi", "hoi_tinh", "xuong_lop".`;
 
       const aiResponse = await aiClient.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -2173,13 +2415,16 @@ YÊU CẦU TỌA ĐỘ TRÊN SÂN BÃI (Rất quan trọng):
       const parsed = JSON.parse(aiResponse.text || '{}');
       const cleanedElements = sanitizeElements(parsed.elements);
       if (cleanedElements.length >= 4) {
+        const normalizedPhase = VALID_PHASES.has(parsed.phase)
+          ? parsed.phase
+          : fallbackResult.phase || 'dong_loat';
         return res.json({
           success: true,
           source: 'gemini-4-hydrogen-vision',
           name: parsed.name || fallbackResult.name,
           subtitle: parsed.subtitle || fallbackResult.subtitle,
           description: parsed.description || fallbackResult.description,
-          phase: parsed.phase === 'khoi_dong' ? 'khoi_dong' : 'tro_choi',
+          phase: normalizedPhase,
           elements: cleanedElements
         });
       }
@@ -2190,6 +2435,7 @@ YÊU CẦU TỌA ĐỘ TRÊN SÂN BÃI (Rất quan trọng):
 
   return res.json({
     success: true,
+    usedFallback: true,
     source: 'heuristic-game-layout',
     ...fallbackResult
   });
@@ -6793,6 +7039,40 @@ app.get('/api/admin/marketing/facebook/status', async (req: Request, res: Respon
     hasServerCredentials,
     maskedPageId: envPageId ? maskPageId(envPageId) : '',
     hasAiClient: Boolean(aiClient),
+  });
+});
+
+app.get('/api/admin/marketing/bridge-info', async (req: Request, res: Response) => {
+  const adminCheck = await verifyAdminMarketingRequest(req);
+  if (!adminCheck.ok) {
+    return res.status(403).json({ success: false, error: 'Chỉ quản trị viên mới có quyền kiểm tra kết nối Phòng Truyền thông.' });
+  }
+  const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
+  const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
+  let firestoreProjectId = '';
+  let firestoreDatabaseId = '';
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      firestoreProjectId = typeof parsed?.projectId === 'string' ? parsed.projectId.trim() : '';
+      firestoreDatabaseId = typeof parsed?.firestoreDatabaseId === 'string' ? parsed.firestoreDatabaseId.trim() : '';
+    }
+  } catch {}
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    success: true,
+    adminEmail: ADMIN_NOTIFICATION_EMAIL,
+    hasServerCredentials: Boolean(envToken),
+    maskedPageId: envPageId ? maskPageId(envPageId) : '',
+    hasAiClient: Boolean(aiClient),
+    firestoreProjectId,
+    firestoreDatabaseId,
+    collections: ['admin_marketing_posts', 'admin_teacher_groups', 'usage_events'],
+    standalonePath: '/truyen-thong',
+    apiBasePath: '/api/admin/marketing',
+    schemaVersion: 'pe_smartplan_marketing_bundle_v1',
+    serverTimeMs: Date.now(),
   });
 });
 

@@ -661,7 +661,47 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   const lessonCols = useResizableTableColumns('lessonPlan');
   const [targetRowForStudio, setTargetRowForStudio] = useState<number | null>(null);
   const [studioInitialDiagram, setStudioInitialDiagram] = useState<FormationDiagram | null>(null);
+  const [studioReferenceImage, setStudioReferenceImage] = useState<SgkImageItem | null>(null);
+  const [studioRowContext, setStudioRowContext] = useState<string>('');
+  const [studioAutoAnalyze, setStudioAutoAnalyze] = useState<boolean>(false);
   const [targetRowForImage, setTargetRowForImage] = useState<number | null>(null);
+
+  const handleOpenStudioFromColumn1Image = (
+    rowIdx: number,
+    imgUrl: string,
+    imgTitle: string | undefined,
+    folder: SgkImageItem['folder'],
+    rowContent: string
+  ) => {
+    if (!imgUrl) return;
+    setStudioInitialDiagram(null);
+    const mappedCategory: SgkImageItem['category'] =
+      folder === 'khoiDong'
+        ? 'khoi_dong'
+        : folder === 'troChoiKhoiDong'
+        ? 'tro_choi_khoi_dong'
+        : folder === 'luyenTap'
+        ? 'tap_luyen'
+        : folder === 'troChoi'
+        ? 'tro_choi'
+        : folder === 'vanDung'
+        ? 'van_dung'
+        : 'dong_tac';
+    setStudioReferenceImage({
+      id: `gen_col1_ref_${rowIdx}_${Date.now()}`,
+      title: (imgTitle || title || 'Động tác tập luyện').trim(),
+      caption: rowContent.replace(/\s+/g, ' ').trim().slice(0, 140),
+      grade: String(grade),
+      lessonTitle: title,
+      folder,
+      category: mappedCategory,
+      imgUrl,
+      createdAt: Date.now()
+    });
+    setStudioRowContext(rowContent);
+    setStudioAutoAnalyze(true);
+    setTargetRowForStudio(rowIdx);
+  };
   const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
   const [bindingRevision, setBindingRevision] = useState<number>(0);
 
@@ -3233,7 +3273,17 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                 <img
                                   src={cImg.url}
                                   alt={cImg.title}
-                                  className="max-h-32 w-auto mx-auto object-contain rounded bg-white"
+                                  onClick={() =>
+                                    handleOpenStudioFromColumn1Image(
+                                      idx,
+                                      cImg.url,
+                                      cImg.title || row.contentImgTitle,
+                                      inferredFolder,
+                                      row.content
+                                    )
+                                  }
+                                  className="max-h-32 w-auto mx-auto object-contain rounded bg-white cursor-pointer hover:ring-2 hover:ring-emerald-400 transition"
+                                  title="Nhấp vào ảnh để AI phân tích & tạo sơ đồ đội hình chuẩn sân trường cho Cột 4"
                                 />
                                 <p className="text-[10px] text-slate-600 font-medium text-center mt-1 truncate" title={cImg.title}>
                                   {cImg.title}
@@ -3251,7 +3301,27 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                 <div className="absolute top-1 left-1 opacity-0 group-hover:opacity-100 transition flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() => downloadSvgAsPng(cImg.url, `anh_cot1_dong_${idx + 1}.png`)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenStudioFromColumn1Image(
+                                        idx,
+                                        cImg.url,
+                                        cImg.title || row.contentImgTitle,
+                                        inferredFolder,
+                                        row.content
+                                      );
+                                    }}
+                                    className="bg-emerald-600/95 hover:bg-emerald-700 text-white px-1.5 py-0.5 rounded text-[9.5px] font-bold flex items-center gap-0.5 shadow cursor-pointer"
+                                    title="Phân tích ảnh này & dựng sơ đồ đội hình chuẩn thực tế cho Cột 4"
+                                  >
+                                    <Compass className="w-3 h-3" /> Tạo sơ đồ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      downloadSvgAsPng(cImg.url, `anh_cot1_dong_${idx + 1}.png`);
+                                    }}
                                     className="bg-slate-900/85 hover:bg-slate-900 text-white px-1.5 py-0.5 rounded text-[9.5px] font-bold flex items-center gap-0.5 shadow"
                                     title="Tải ảnh PNG xuống máy"
                                   >
@@ -3922,16 +3992,52 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
         {targetRowForStudio !== null && (
           <FormationStudioModal
             isOpen={true}
-            onClose={() => setTargetRowForStudio(null)}
+            onClose={() => {
+              setTargetRowForStudio(null);
+              setStudioReferenceImage(null);
+              setStudioRowContext('');
+              setStudioAutoAnalyze(false);
+            }}
             targetRowIndex={targetRowForStudio}
             initialFormation={studioInitialDiagram}
             libraryImages={images}
             grade={grade}
+            initialReferenceImage={studioReferenceImage}
+            openReferencePanelInitially={Boolean(studioReferenceImage)}
+            autoAnalyzeReferenceOnOpen={studioAutoAnalyze}
+            initialRowContext={studioRowContext}
+            initialLessonTitle={title}
             onApplyFormationToRow={(rowIdx, customFormation) => {
-              handleSelectFormation(rowIdx, customFormation);
+              if (studioAutoAnalyze) {
+                setLessonRows((prev) => {
+                  const updated = [...prev];
+                  if (updated[rowIdx]) {
+                    const nextAtt: DiagramAttachment = {
+                      id: `diag_ai_img_${Date.now()}`,
+                      url: customFormation.svgDataUrl,
+                      title: customFormation.name,
+                      userPinned: true
+                    };
+                    updated[rowIdx] = {
+                      ...updated[rowIdx],
+                      hsImgUrl: nextAtt.url,
+                      hsImgTitle: nextAtt.title,
+                      hsImages: [nextAtt],
+                      userEditedMedia: true,
+                      userClearedHsImages: false
+                    };
+                  }
+                  return updated;
+                });
+              } else {
+                handleSelectFormation(rowIdx, customFormation);
+              }
               saveCustomFormationToStorage(customFormation);
               setTargetRowForStudio(null);
-              showToast(`✨ Đã áp dụng sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
+              setStudioReferenceImage(null);
+              setStudioRowContext('');
+              setStudioAutoAnalyze(false);
+              showToast(`✨ Đã cập nhật sơ đồ "${customFormation.name}" vào Cột 4 dòng số ${rowIdx + 1}!`);
             }}
             onSaveToLibrary={(customFormation) => {
               saveCustomFormationToStorage(customFormation);

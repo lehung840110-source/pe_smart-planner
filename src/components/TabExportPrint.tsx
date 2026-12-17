@@ -170,6 +170,9 @@ import type { ImageClassificationCategory } from './ClassifiedImagePickerModal';
 const SelectFormationModal = lazy(() =>
   import('./SelectFormationModal').then((m) => ({ default: m.SelectFormationModal }))
 );
+const FormationStudioModal = lazy(() =>
+  import('./FormationStudioModal').then((m) => ({ default: m.FormationStudioModal }))
+);
 const ClassifiedImagePickerModal = lazy(() =>
   import('./ClassifiedImagePickerModal').then((m) => ({ default: m.ClassifiedImagePickerModal }))
 );
@@ -543,6 +546,89 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
     cursorStart?: number;
     cursorEnd?: number;
   } | null>(null);
+
+  // 1-Click Column 1 Image -> AI Analyze & Generate Practical Schoolyard Formation Diagram
+  const [imageToFormationTarget, setImageToFormationTarget] = useState<{
+    planId: string;
+    rowIndex: number;
+    image: SgkImageItem;
+    rowContent: string;
+    lessonTitle: string;
+    grade: number;
+  } | null>(null);
+
+  const handleAnalyzeColumn1ImageForFormation = (
+    plan: MasterPlanItem,
+    rowIndex: number,
+    imgUrl: string,
+    imgTitle: string | undefined,
+    folder: SgkImageItem['folder'],
+    rowContent: string
+  ) => {
+    if (!imgUrl) return;
+    const cleanTitle = (imgTitle || plan.title || 'Động tác tập luyện').trim();
+    const mappedCategory: SgkImageItem['category'] =
+      folder === 'khoiDong'
+        ? 'khoi_dong'
+        : folder === 'troChoiKhoiDong'
+        ? 'tro_choi_khoi_dong'
+        : folder === 'luyenTap'
+        ? 'tap_luyen'
+        : folder === 'troChoi'
+        ? 'tro_choi'
+        : folder === 'vanDung'
+        ? 'van_dung'
+        : 'dong_tac';
+    const refImg: SgkImageItem = {
+      id: `col1_ref_${plan.id}_${rowIndex}_${Date.now()}`,
+      title: cleanTitle,
+      caption: rowContent.replace(/\s+/g, ' ').trim().slice(0, 140),
+      grade: String(plan.grade),
+      lessonTitle: plan.title,
+      folder,
+      category: mappedCategory,
+      imgUrl,
+      createdAt: Date.now()
+    };
+    setImageToFormationTarget({
+      planId: plan.id,
+      rowIndex,
+      image: refImg,
+      rowContent,
+      lessonTitle: plan.title,
+      grade: plan.grade
+    });
+  };
+
+  const handleApplyAnalyzedFormationToHs = (
+    planId: string,
+    rowIndex: number,
+    diag: FormationDiagram
+  ) => {
+    const newPlans = getEditablePlansList().map((p) => {
+      if (p.id !== planId) return p;
+      const newRows = [...p.rows];
+      const targetRow = newRows[rowIndex];
+      if (!targetRow) return p;
+      const nextAttachment: DiagramAttachment = {
+        id: `diag_ai_img_${Date.now()}`,
+        url: diag.svgDataUrl,
+        title: diag.name,
+        userPinned: true
+      };
+      newRows[rowIndex] = {
+        ...targetRow,
+        hsImgUrl: nextAttachment.url,
+        hsImgTitle: nextAttachment.title,
+        hsImages: [nextAttachment],
+        userEditedMedia: true,
+        userClearedHsImages: false
+      };
+      return { ...p, rows: newRows };
+    });
+    recordHistory(newPlans);
+    showToast(`✨ Đã cập nhật sơ đồ "${diag.name}" vào Cột 4 từ ảnh Cột Nội dung!`);
+  };
 
   const handleOpenInlineFormationPicker = (
     planId: string,
@@ -6485,12 +6571,59 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                                     key={`m_img_${sIdx}`}
                                     className={`grid ${seg.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-2 py-1`}
                                   >
-                                    {seg.images.map((img, iIdx) => (
-                                      <div key={img.id || iIdx} className="p-1.5 bg-slate-50 rounded-lg border border-slate-200 text-center">
-                                        <img src={img.url} alt={img.title} className="max-h-40 w-auto mx-auto object-contain rounded" />
-                                        {img.title && <p className="text-[10.5px] text-slate-600 mt-1">{img.title}</p>}
-                                      </div>
-                                    ))}
+                                    {seg.images.map((img, iIdx) => {
+                                      const mSlot = detectRowSlotMeta(row.content, rowIdx, 'content', plan.title);
+                                      const mFolder: SgkImageItem['folder'] =
+                                        mSlot.category === 'khoi_dong'
+                                          ? 'khoiDong'
+                                          : mSlot.category === 'tro_choi_kd'
+                                          ? 'troChoiKhoiDong'
+                                          : mSlot.category === 'luyen_tap'
+                                          ? 'luyenTap'
+                                          : mSlot.category === 'tro_choi_vd'
+                                          ? 'troChoi'
+                                          : mSlot.category === 'van_dung'
+                                          ? 'vanDung'
+                                          : 'kyThuat';
+                                      return (
+                                        <div key={img.id || iIdx} className="p-1.5 bg-slate-50 rounded-lg border border-slate-200 text-center">
+                                          <img
+                                            src={img.url}
+                                            alt={img.title}
+                                            onClick={() =>
+                                              handleAnalyzeColumn1ImageForFormation(
+                                                plan,
+                                                rowIdx,
+                                                img.url,
+                                                img.title,
+                                                mFolder,
+                                                row.content
+                                              )
+                                            }
+                                            className="max-h-40 w-auto mx-auto object-contain rounded cursor-pointer hover:ring-2 hover:ring-emerald-400 transition"
+                                            title="Nhấp vào ảnh để phân tích & tạo sơ đồ đội hình chuẩn thực tế cho Cột 4"
+                                          />
+                                          {img.title && <p className="text-[10.5px] text-slate-600 mt-1">{img.title}</p>}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleAnalyzeColumn1ImageForFormation(
+                                                plan,
+                                                rowIdx,
+                                                img.url,
+                                                img.title,
+                                                mFolder,
+                                                row.content
+                                              )
+                                            }
+                                            className="no-print mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition"
+                                          >
+                                            <Compass className="w-3 h-3 text-emerald-600" />
+                                            <span>Phân tích tạo sơ đồ</span>
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 )
                               )}
@@ -6897,7 +7030,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                                             src={cImg.url}
                                             alt={cImg.title || 'Ảnh động tác'}
                                             style={{ maxHeight: `${imageHeight}px` }}
-                                            className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
+                                            onClick={() =>
+                                              handleAnalyzeColumn1ImageForFormation(
+                                                plan,
+                                                rowIdx,
+                                                cImg.url,
+                                                cImg.title || row.contentImgTitle || movementName,
+                                                tooltipFolder,
+                                                row.content
+                                              )
+                                            }
+                                            className="w-auto mx-auto object-contain rounded bg-white shadow-2xs cursor-pointer hover:ring-2 hover:ring-emerald-400 transition"
+                                            title="Nhấp vào ảnh để AI phân tích & tạo sơ đồ đội hình chuẩn sân trường cho Cột 4"
                                           />
                                           {showImageCaptions && cImg.title && (
                                             <p className="text-[10px] text-slate-600 italic mt-0.5 truncate" title={cImg.title}>
@@ -6915,7 +7059,25 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                                             position="bottom"
                                             className="no-print"
                                           />
-                                          <div className="flex items-center justify-center gap-1.5 mt-1 no-print">
+                                          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-1 no-print">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleAnalyzeColumn1ImageForFormation(
+                                                  plan,
+                                                  rowIdx,
+                                                  cImg.url,
+                                                  cImg.title || row.contentImgTitle || movementName,
+                                                  tooltipFolder,
+                                                  row.content
+                                                )
+                                              }
+                                              className="text-[10px] text-emerald-700 hover:text-emerald-900 underline font-bold"
+                                              title="Phân tích ảnh này & dựng sơ đồ đội hình tập luyện chuẩn thực tế gắn vào Cột 4"
+                                            >
+                                              Tạo sơ đồ
+                                            </button>
+                                            <span className="text-slate-300">•</span>
                                             <button
                                               onClick={() => {
                                                 const slot = detectRowSlotMeta(row.content, rowIdx, 'content', movementName);
@@ -7042,16 +7204,36 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                                             >
                                               <button
                                                 type="button"
-                                                onClick={() =>
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleAnalyzeColumn1ImageForFormation(
+                                                    plan,
+                                                    rowIdx,
+                                                    cImg.url,
+                                                    cImg.title || row.contentImgTitle || movementName,
+                                                    tooltipFolder,
+                                                    row.content
+                                                  );
+                                                }}
+                                                className="no-print opacity-0 group-hover/imgtip:opacity-100 focus:opacity-100 absolute top-1 left-1 z-10 px-1.5 py-0.5 bg-emerald-600/95 hover:bg-emerald-700 text-white border border-emerald-700 rounded text-[9.5px] font-bold shadow-2xs transition flex items-center gap-0.5 cursor-pointer"
+                                                title="Nhấp để phân tích ảnh này & dựng sơ đồ đội hình chuẩn thực tế cho Cột 4"
+                                              >
+                                                <Compass className="w-2.5 h-2.5" />
+                                                <span>Tạo sơ đồ</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
                                                   handleOpenPicker(
                                                     plan.id,
                                                     rowIdx,
                                                     'content',
                                                     slotMeta.defaultQuery,
                                                     slotMeta.category
-                                                  )
-                                                }
-                                                className="no-print opacity-0 group-hover/imgtip:opacity-100 focus:opacity-100 absolute top-1 right-1 z-10 px-1.5 py-0.5 bg-white/95 hover:bg-blue-50 text-blue-700 border border-blue-200 rounded text-[9.5px] font-bold shadow-2xs transition flex items-center gap-0.5"
+                                                  );
+                                                }}
+                                                className="no-print opacity-0 group-hover/imgtip:opacity-100 focus:opacity-100 absolute top-1 right-1 z-10 px-1.5 py-0.5 bg-white/95 hover:bg-blue-50 text-blue-700 border border-blue-200 rounded text-[9.5px] font-bold shadow-2xs transition flex items-center gap-0.5 cursor-pointer"
                                                 title="Tìm & đổi ảnh khác theo từ khóa trong Thư viện"
                                               >
                                                 <FolderOpen className="w-2.5 h-2.5" />
@@ -7061,7 +7243,18 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                                                 src={cImg.url}
                                                 alt={cImg.title || 'Ảnh động tác'}
                                                 style={{ maxHeight: `${imageHeight}px` }}
-                                                className="w-auto mx-auto object-contain rounded bg-white shadow-2xs"
+                                                onClick={() =>
+                                                  handleAnalyzeColumn1ImageForFormation(
+                                                    plan,
+                                                    rowIdx,
+                                                    cImg.url,
+                                                    cImg.title || row.contentImgTitle || movementName,
+                                                    tooltipFolder,
+                                                    row.content
+                                                  )
+                                                }
+                                                className="w-auto mx-auto object-contain rounded bg-white shadow-2xs cursor-pointer hover:ring-2 hover:ring-emerald-400 transition"
+                                                title="Nhấp vào ảnh để phân tích & tạo sơ đồ đội hình chuẩn sân trường cho Cột 4"
                                               />
                                               <ImageProvenanceTooltip
                                                 image={{
@@ -7604,6 +7797,32 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               );
               setIsFormationPickerOpen(false);
               setFormationTarget(null);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* 1-Click Column 1 Image -> Practical Formation Studio Analyzer Modal */}
+      {imageToFormationTarget && (
+        <Suspense fallback={null}>
+          <FormationStudioModal
+            isOpen={true}
+            onClose={() => setImageToFormationTarget(null)}
+            targetRowIndex={imageToFormationTarget.rowIndex}
+            libraryImages={images}
+            grade={imageToFormationTarget.grade}
+            initialReferenceImage={imageToFormationTarget.image}
+            openReferencePanelInitially={true}
+            autoAnalyzeReferenceOnOpen={true}
+            initialRowContext={imageToFormationTarget.rowContent}
+            initialLessonTitle={imageToFormationTarget.lessonTitle}
+            onApplyFormationToRow={(_rowIdx, customFormation) => {
+              handleApplyAnalyzedFormationToHs(
+                imageToFormationTarget.planId,
+                imageToFormationTarget.rowIndex,
+                customFormation
+              );
+              setImageToFormationTarget(null);
             }}
           />
         </Suspense>

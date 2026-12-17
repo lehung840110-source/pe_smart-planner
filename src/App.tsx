@@ -32,6 +32,41 @@ import type { PartnerTargetItem } from './utils/partnerOutreachPlan';
 const MARKETING_30DAY_UPDATED_EVENT_NAME = 'gdtc:marketing-30day-plan-updated';
 const PARTNER_OUTREACH_UPDATED_EVENT_NAME = 'gdtc:partner-outreach-updated';
 
+const STANDALONE_MARKETING_TABS: ReadonlySet<MarketingTabId> = new Set([
+  'composer',
+  'ideas',
+  'partners',
+  'library',
+  'tutorials',
+  'plan30',
+  'calendar',
+  'comments',
+  'fanpage_feed',
+  'engagement',
+  'groups',
+  'connect',
+]);
+
+function detectStandaloneMarketingRoute(): { active: boolean; tab: MarketingTabId } {
+  if (typeof window === 'undefined') return { active: false, tab: 'calendar' };
+  try {
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const modeParam = (params.get('mode') || params.get('hub') || '').toLowerCase();
+    const active =
+      pathname === '/truyen-thong' ||
+      pathname === '/marketing-hub' ||
+      modeParam === 'marketing-hub' ||
+      modeParam === 'marketing' ||
+      modeParam === 'truyen-thong';
+    const rawTab = (params.get('tab') || '').trim() as MarketingTabId;
+    const tab = STANDALONE_MARKETING_TABS.has(rawTab) ? rawTab : 'calendar';
+    return { active, tab };
+  } catch {
+    return { active: false, tab: 'calendar' };
+  }
+}
+
 function formatVnTimeHHmmLocal(tsMs: number): string {
   try {
     return new Intl.DateTimeFormat('vi-VN', {
@@ -276,7 +311,7 @@ import {
   clearImagesDB,
   safeLocalStorageSet
 } from './utils/db';
-import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2 } from 'lucide-react';
+import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2, Megaphone, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
 import {
   PlanVersionStore,
@@ -470,9 +505,14 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isRainyTeacherDemoOpen, setIsRainyTeacherDemoOpen] = useState<boolean>(false);
   const [isPerformanceBoosterOpen, setIsPerformanceBoosterOpen] = useState<boolean>(false);
+  const initialStandaloneMarketing = useMemo(() => detectStandaloneMarketingRoute(), []);
+  const [isStandaloneMarketingRoute, setIsStandaloneMarketingRoute] = useState<boolean>(
+    initialStandaloneMarketing.active
+  );
   const [isAdminMarketingOpen, setIsAdminMarketingOpen] = useState<boolean>(false);
-  const [adminMarketingInitialTab, setAdminMarketingInitialTab] =
-    useState<MarketingTabId>('composer');
+  const [adminMarketingInitialTab, setAdminMarketingInitialTab] = useState<MarketingTabId>(
+    initialStandaloneMarketing.active ? initialStandaloneMarketing.tab : 'composer'
+  );
   const [pendingMarketingApprovalCount, setPendingMarketingApprovalCount] = useState<number>(0);
   const [due30DayReviewSlots, setDue30DayReviewSlots] = useState<Marketing30DaySlot[]>([]);
   const [dismissedMarketingApprovalBar, setDismissedMarketingApprovalBar] =
@@ -617,6 +657,24 @@ export default function App() {
     },
     [pendingMarketingApprovalCount]
   );
+
+  const handleExitStandaloneMarketing = useCallback(() => {
+    setIsStandaloneMarketingRoute(false);
+    setIsAdminMarketingOpen(false);
+    try {
+      const nextUrl = new URL(window.location.href);
+      if (
+        nextUrl.pathname.toLowerCase().startsWith('/truyen-thong') ||
+        nextUrl.pathname.toLowerCase().startsWith('/marketing-hub')
+      ) {
+        nextUrl.pathname = '/';
+      }
+      nextUrl.searchParams.delete('mode');
+      nextUrl.searchParams.delete('hub');
+      nextUrl.searchParams.delete('tab');
+      window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search);
+    } catch {}
+  }, []);
   const [educationLevel, setEducationLevel] = useState<'primary' | 'thcs' | 'thpt'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -4475,6 +4533,120 @@ export default function App() {
     setActiveTab('tab-generator');
     showToast(`Đã chèn kịch bản "${sc.title}" vào kế hoạch bài dạy!`);
   };
+
+  if (isStandaloneMarketingRoute) {
+    if (isAdminOwner) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-900 antialiased font-sans">
+          {toastMessage && (
+            <div className="no-print fixed bottom-6 right-6 bg-slate-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl flex items-center space-x-3 z-[95] border border-slate-700/80 max-w-sm">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+              <span className="text-sm font-semibold leading-snug">{toastMessage}</span>
+            </div>
+          )}
+          <ModalErrorBoundary isEn={isEn}>
+            <Suspense
+              fallback={
+                <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-blue-950 via-indigo-950 to-slate-950 text-white p-6">
+                  <Loader2 className="w-10 h-10 animate-spin text-blue-300" />
+                  <p className="text-sm font-bold">Đang mở Phòng Truyền Thông độc lập...</p>
+                </div>
+              }
+            >
+              <AdminMarketingHubModal
+                isOpen={true}
+                standaloneMode={true}
+                onClose={handleExitStandaloneMarketing}
+                onExitStandalone={handleExitStandaloneMarketing}
+                authUser={authUser}
+                authToken={authToken}
+                currentWeek={week}
+                libraryImages={images}
+                showToast={showToast}
+                initialTab={adminMarketingInitialTab}
+                onPendingCountChange={setPendingMarketingApprovalCount}
+              />
+            </Suspense>
+          </ModalErrorBoundary>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-950 via-indigo-950 to-slate-950 p-4 text-slate-900 antialiased font-sans">
+        <div className="w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-2xl border border-indigo-200/60">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-md shrink-0">
+              <Megaphone className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wide text-indigo-700">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Ứng dụng Độc lập · Chỉ Quản trị viên
+              </span>
+              <h1 className="text-xl font-black text-slate-900">
+                Phòng Truyền Thông PE SmartPlan 2.0
+              </h1>
+            </div>
+          </div>
+
+          <p className="mt-4 text-sm leading-relaxed text-slate-600">
+            Đây là cổng truy cập riêng cho <strong>Phòng Truyền Thông Facebook &amp; Quản trị Đối tác</strong>.
+            {authLoading
+              ? ' Đang kiểm tra phiên đăng nhập Quản trị viên...'
+              : authUser
+                ? ` Tài khoản hiện tại (${authUser.email}) không có quyền Quản trị Phòng Truyền Thông. Vui lòng đăng nhập bằng tài khoản Quản trị.`
+                : ' Vui lòng đăng nhập bằng tài khoản Quản trị viên để mở toàn màn hình Phòng Truyền Thông (không tải giao diện Soạn Giáo Án).'}
+          </p>
+
+          <div className="mt-6 flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={() => openAuthModal('login', 'Đăng nhập tài khoản Quản trị để mở Phòng Truyền Thông độc lập')}
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 text-sm font-extrabold shadow-md transition disabled:opacity-60 cursor-pointer"
+            >
+              {authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+              Đăng nhập Quản trị viên
+            </button>
+            <button
+              type="button"
+              onClick={handleExitStandaloneMarketing}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-4 py-3 text-sm font-bold transition cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Về Soạn Giáo Án
+            </button>
+          </div>
+        </div>
+
+        <ModalErrorBoundary isEn={isEn}>
+          <Suspense fallback={null}>
+            {isAuthModalOpen && (
+              <AuthModal
+                isOpen={isAuthModalOpen}
+                onClose={() => {
+                  setIsAuthModalOpen(false);
+                  setForceFullAuthModalInEn(false);
+                  setAuthGateReason(null);
+                }}
+                initialMode={authModalMode}
+                gateReason={authGateReason}
+                defaultSchoolName=""
+                defaultTeacherName=""
+                onAuthSuccess={() => {
+                  setAuthGateReason(null);
+                  setIsAuthModalOpen(false);
+                }}
+                onManualSyncUp={async () => {}}
+                showToast={showToast}
+              />
+            )}
+          </Suspense>
+        </ModalErrorBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col season-app-shell text-slate-900 antialiased font-sans">

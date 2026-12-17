@@ -519,11 +519,11 @@ export function detectMovementCompetencyProfile(text: string = '', topic: string
 
 export function detectGameCompetencyProfile(text: string = ''): GameCompetencyProfile {
   const lower = (text || '').toLowerCase();
+  if (/lộn cầu vồng|dung dăng|mèo đuổi chuột|kết bạn|kéo cưa|chi chi chành chành|tập tầm vông|oẳn tù tì|vòng tròn|bịt mắt|rồng rắn|cặp đôi|nắm tay/i.test(lower)) {
+    return GAME_PROFILES.dong_dao_nhip_dieu;
+  }
   if (/hiệu lệnh|chỉ huy|đèn xanh|chim bay|cò bay|nhanh lên bạn ơi|tìm người|đứng ngồi theo lệnh|làm ngược/i.test(lower)) {
     return GAME_PROFILES.hieu_lenh_phan_xa;
-  }
-  if (/dung dăng|mèo đuổi chuột|kết bạn|kéo cưa|vòng tròn|bịt mắt|rồng rắn/i.test(lower)) {
-    return GAME_PROFILES.dong_dao_nhip_dieu;
   }
   if (/bóng|ném|chuyền|dẫn bóng|rổ|trúng đích/i.test(lower)) {
     return GAME_PROFILES.bong_nem_dich;
@@ -592,7 +592,7 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   const { role, phase, content, grade, gradeBand, movementFocus, reviewFocus, gameName, topic } = params;
   const c = (content || '').toLowerCase();
   const mp = detectMovementCompetencyProfile(content, topic);
-  const gp = detectGameCompetencyProfile(content);
+  const gp = detectGameCompetencyProfile(gameName || content);
   const fp = detectFitnessCompetencyProfile(content);
   const mv = movementFocus || 'động tác trọng tâm';
   const gm = gameName ? `"${gameName}"` : 'trò chơi';
@@ -885,7 +885,7 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
   const { role, phase, content, gradeBand, movementFocus, gameName, topic } = params;
   const c = (content || '').toLowerCase();
   const mp = detectMovementCompetencyProfile(content, topic);
-  const gp = detectGameCompetencyProfile(content);
+  const gp = detectGameCompetencyProfile(gameName || content);
   const fp = detectFitnessCompetencyProfile(content);
   const mv = movementFocus || 'động tác trọng tâm';
   const gm = gameName ? `"${gameName}"` : 'trò chơi';

@@ -286,6 +286,48 @@ export async function fetchFacebookServerStatus(
   };
 }
 
+export interface MarketingBridgeInfo {
+  adminEmail: string;
+  hasServerCredentials: boolean;
+  maskedPageId: string;
+  hasAiClient: boolean;
+  firestoreProjectId: string;
+  firestoreDatabaseId: string;
+  collections: string[];
+  standalonePath: string;
+  apiBasePath: string;
+  schemaVersion: string;
+  serverTimeMs: number;
+}
+
+export async function fetchMarketingBridgeInfo(
+  authToken?: string | null
+): Promise<MarketingBridgeInfo> {
+  const headers = await buildAdminRequestHeaders(authToken);
+  const res = await fetch('/api/admin/marketing/bridge-info', {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Không kiểm tra được cổng kết nối Phòng Truyền thông.');
+  }
+  return {
+    adminEmail: String(data.adminEmail || ''),
+    hasServerCredentials: Boolean(data.hasServerCredentials),
+    maskedPageId: String(data.maskedPageId || ''),
+    hasAiClient: Boolean(data.hasAiClient),
+    firestoreProjectId: String(data.firestoreProjectId || ''),
+    firestoreDatabaseId: String(data.firestoreDatabaseId || ''),
+    collections: Array.isArray(data.collections) ? data.collections.map((c: unknown) => String(c)) : [],
+    standalonePath: String(data.standalonePath || '/truyen-thong'),
+    apiBasePath: String(data.apiBasePath || '/api/admin/marketing'),
+    schemaVersion: String(data.schemaVersion || 'pe_smartplan_marketing_bundle_v1'),
+    serverTimeMs: Number(data.serverTimeMs) || Date.now(),
+  };
+}
+
 export async function generateMarketingPackWithAI(
   params: {
     topic: string;

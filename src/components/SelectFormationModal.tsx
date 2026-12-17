@@ -684,6 +684,9 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
                   <p className="text-[11px] text-slate-600 line-clamp-1">
                     {smartSuggestion.autoDiagram.description}
                   </p>
+                  <p className="text-[10.5px] font-medium text-emerald-800">
+                    Nguyên tắc thực tế: Chỉ dùng đội hình cơ bản quen thuộc (4 hàng ngang/dọc, vòng tròn, cặp đôi, chữ U). Mẹo: Nhấp thẳng vào ảnh ở Cột Nội dung để phân tích và dựng sơ đồ ngay.
+                  </p>
                 </div>
               </div>
 

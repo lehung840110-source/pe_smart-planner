@@ -51,6 +51,7 @@ import {
   Lightbulb,
   Handshake,
   Radio,
+  ArrowLeft,
 } from 'lucide-react';
 import type { AuthUser } from '../contexts/AuthContext';
 import { isAdminUser } from '../services/usageStatsService';
@@ -150,6 +151,14 @@ import { MarketingTutorialLibraryPanel } from './MarketingTutorialLibraryPanel';
 import { MarketingIdeaAssistantPanel } from './MarketingIdeaAssistantPanel';
 import { MarketingPartnerOutreachPanel } from './MarketingPartnerOutreachPanel';
 import { MarketingFanpageInteractPanel } from './MarketingFanpageInteractPanel';
+import { MarketingExternalBridgePanel } from './MarketingExternalBridgePanel';
+import {
+  applyLocalBundleSections,
+  buildStandaloneMarketingUrl,
+  loadExternalCompanionAppConfig,
+  type ExternalCompanionAppConfig,
+  type ParsedMarketingBundlePreview,
+} from '../utils/marketingTransferBundle';
 import {
   MARKETING_30DAY_UPDATED_EVENT,
   Marketing30DaySlot,
@@ -203,9 +212,26 @@ interface AdminMarketingHubModalProps {
   showToast?: (msg: string) => void;
   initialTab?: MarketingTabId;
   onPendingCountChange?: (count: number) => void;
+  standaloneMode?: boolean;
+  onExitStandalone?: () => void;
 }
 
 export type MarketingTabId = 'composer' | 'ideas' | 'partners' | 'library' | 'tutorials' | 'plan30' | 'calendar' | 'comments' | 'fanpage_feed' | 'engagement' | 'groups' | 'connect';
+
+const VALID_MARKETING_TAB_IDS: ReadonlySet<MarketingTabId> = new Set([
+  'composer',
+  'ideas',
+  'partners',
+  'library',
+  'tutorials',
+  'plan30',
+  'calendar',
+  'comments',
+  'fanpage_feed',
+  'engagement',
+  'groups',
+  'connect',
+]);
 
 const LEVEL_LABELS: Record<MarketingEducationLevel, string> = {
   primary: 'Tiểu học (1–5)',
@@ -324,11 +350,16 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   showToast,
   initialTab,
   onPendingCountChange,
+  standaloneMode = false,
+  onExitStandalone,
 }) => {
   const isAdmin = isAdminUser(authUser);
-  const [activeTab, setActiveTab] = useState<MarketingTabId>('composer');
+  const [activeTab, setActiveTab] = useState<MarketingTabId>(initialTab || 'composer');
   const [cloudConnected, setCloudConnected] = useState<boolean>(() => isFirebaseAdminUser(auth.currentUser));
   const [isConnectingCloud, setIsConnectingCloud] = useState(false);
+  const [companionApp, setCompanionApp] = useState<ExternalCompanionAppConfig | null>(() =>
+    loadExternalCompanionAppConfig()
+  );
 
   // Accessibility: Fullscreen + Large Font Scale (default Fullscreen + Large for easy reading)
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
@@ -647,13 +678,98 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   }, [isOpen, isAdmin, loadAllData, loadServerStatus]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || standaloneMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, standaloneMode, onClose]);
+
+  const handleImportBundleData = useCallback(
+    async (preview: ParsedMarketingBundlePreview) => {
+      const localSummary = applyLocalBundleSections(preview);
+      const existingPostIds = new Set(posts.map((p) => p.id));
+      const existingGroupIds = new Set(groups.map((g) => g.id));
+
+      let savedPosts = 0;
+      for (const post of preview.posts) {
+        try {
+          await saveAdminMarketingPost(post, existingPostIds.has(post.id));
+          savedPosts += 1;
+        } catch {
+          // Continue importing remaining items safely
+        }
+      }
+
+      let savedGroups = 0;
+      for (const grp of preview.groups) {
+        try {
+          await saveAdminTeacherGroup(grp, existingGroupIds.has(grp.id));
+          savedGroups += 1;
+        } catch {
+          // Continue importing remaining items safely
+        }
+      }
+
+      await loadAllData();
+      return {
+        savedPosts,
+        savedGroups,
+        ...localSummary,
+      };
+    },
+    [posts, groups, loadAllData]
+  );
+
+  // Sync URL ?tab=... cleanly while running in standalone mode and support strictly origin-checked postMessage bridge
+  useEffect(() => {
+    if (!isOpen || !standaloneMode) return;
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('tab', activeTab);
+      window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search);
+    } catch {}
+  }, [isOpen, standaloneMode, activeTab]);
+
+  useEffect(() => {
+    if (!isOpen || !standaloneMode || typeof window === 'undefined') return;
+    const allowedOrigins = new Set<string>([window.location.origin]);
+    if (companionApp?.url) {
+      try {
+        allowedOrigins.add(new URL(companionApp.url).origin);
+      } catch {}
+    }
+
+    if (window.parent && window.parent !== window) {
+      const payload = {
+        type: 'pe_marketing_hub_status',
+        activeTab,
+        totalPosts: posts.length,
+        pendingApprovalCount: posts.filter((p) => p.status === 'pending_approval').length,
+        totalGroups: groups.length,
+        cloudConnected,
+      };
+      allowedOrigins.forEach((origin) => {
+        try {
+          window.parent.postMessage(payload, origin);
+        } catch {}
+      });
+    }
+
+    const onMessage = (event: MessageEvent) => {
+      if (!allowedOrigins.has(event.origin)) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object' || msg.type !== 'pe_marketing_hub_command') return;
+      if (msg.action === 'switchTab' && VALID_MARKETING_TAB_IDS.has(msg.tab as MarketingTabId)) {
+        setActiveTab(msg.tab as MarketingTabId);
+      } else if (msg.action === 'refresh') {
+        loadAllData();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [isOpen, standaloneMode, activeTab, posts, groups, cloudConnected, companionApp, loadAllData]);
 
   // Live render high-res Poster PNG whenever posterConfig changes while modal is open
   useEffect(() => {
@@ -2548,12 +2664,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
 
   if (!isOpen || !isAdmin || typeof document === 'undefined') return null;
 
+  const effectiveFullscreen = standaloneMode || isFullscreen;
+
   return createPortal(
     <div
       className={`fixed inset-0 z-[80] bg-slate-900/65 backdrop-blur-[2px] flex items-center justify-center no-print ${
-        isFullscreen ? 'p-0' : 'p-1.5 sm:p-3'
+        effectiveFullscreen ? 'p-0' : 'p-1.5 sm:p-3'
       }`}
-      onClick={onClose}
+      onClick={standaloneMode ? undefined : onClose}
     >
       <div
         role="dialog"
@@ -2561,7 +2679,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         aria-label="Phòng Truyền Thông Fanpage & Hội Nhóm Giáo Viên dành riêng cho Quản trị viên"
         data-font-scale={fontScale}
         className={`marketing-hub-dialog bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden transition-all duration-150 ${
-          isFullscreen
+          effectiveFullscreen
             ? 'w-screen h-[100dvh] rounded-none border-0'
             : 'w-[97vw] max-w-[1560px] h-[94dvh] rounded-2xl'
         }`}
@@ -2579,7 +2697,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                   Phòng Truyền Thông Facebook (0 Đồng)
                 </h2>
                 <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
-                  Chỉ Quản trị viên
+                  {standaloneMode ? 'App Độc Lập · Admin' : 'Chỉ Quản trị viên'}
                 </span>
               </div>
               <p className="hidden sm:block text-xs text-blue-100 truncate">
@@ -2627,16 +2745,46 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
               </button>
             </div>
 
-            {/* Fullscreen toggle */}
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition"
-              title={isFullscreen ? 'Thu gọn khung cửa sổ' : 'Phóng to toàn màn hình'}
-            >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              <span className="hidden md:inline">{isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}</span>
-            </button>
+            {/* External Companion App 1-Click Switcher (when configured) */}
+            {companionApp?.url && (
+              <a
+                href={companionApp.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 transition"
+                title={`Mở ứng dụng quản trị ngoài: ${companionApp.name}`}
+              >
+                <ExternalLink className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline max-w-[140px] truncate">{companionApp.name}</span>
+              </a>
+            )}
+
+            {/* Open as Standalone App in dedicated window/tab */}
+            {!standaloneMode && (
+              <a
+                href={buildStandaloneMarketingUrl(activeTab)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 transition"
+                title="Mở Phòng Truyền Thông thành ứng dụng riêng toàn màn hình (/truyen-thong)"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span className="hidden xl:inline">Mở app riêng</span>
+              </a>
+            )}
+
+            {/* Fullscreen toggle (only when opened as modal inside lesson planner) */}
+            {!standaloneMode && (
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition"
+                title={isFullscreen ? 'Thu gọn khung cửa sổ' : 'Phóng to toàn màn hình'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <span className="hidden md:inline">{isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}</span>
+              </button>
+            )}
 
             {!cloudConnected ? (
               <button
@@ -2655,14 +2803,27 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                 Cloud Admin
               </span>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Đóng Phòng Truyền Thông"
-              className="w-10 h-10 rounded-xl bg-white/15 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
+
+            {standaloneMode ? (
+              <button
+                type="button"
+                onClick={onExitStandalone || onClose}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition"
+                title="Quay về Ứng dụng Soạn Giáo Án PE SmartPlan 2.0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Về Soạn Giáo Án</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Đóng Phòng Truyền Thông"
+                className="w-10 h-10 rounded-xl bg-white/15 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -2726,7 +2887,10 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             { id: 'groups' as const, label: `Hội Nhóm GV (${groups.length})`, icon: Users, badge: 0 },
             {
               id: 'connect' as const,
-              label: verifiedPage || serverStatus?.hasServerCredentials ? 'Fanpage · Đã kết nối' : 'Kết Nối Fanpage (0đ)',
+              label:
+                verifiedPage || serverStatus?.hasServerCredentials
+                  ? 'Fanpage & Tách App · Đã kết nối'
+                  : 'Kết Nối Fanpage & Tách App',
               icon: Link2,
               badge: 0,
             },
@@ -5346,9 +5510,21 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
             </div>
           )}
 
-          {/* ===================== TAB 4: FREE FANPAGE CONNECTION & 3-MIN GUIDE ===================== */}
+          {/* ===================== TAB 4: CROSS-APP BRIDGE & FREE FANPAGE CONNECTION ===================== */}
           {activeTab === 'connect' && (
             <div className="space-y-4">
+              {/* Standalone Dedicated App, Cloud Firestore 2-Way Bridge & JSON Export/Import */}
+              <MarketingExternalBridgePanel
+                posts={posts}
+                groups={groups}
+                authToken={authToken}
+                cloudConnected={cloudConnected}
+                onConnectCloud={handleConnectCloudAdmin}
+                onImportBundleData={handleImportBundleData}
+                onCompanionAppChange={setCompanionApp}
+                onNotify={(msg, tone) => notify(tone || 'info', msg)}
+              />
+
               {/* Current Connection Status */}
               <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

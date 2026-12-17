@@ -3022,8 +3022,14 @@ export function createBalanced7LessonRows(
   const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade, mName, formOpts);
   const diagThiDua = getFormationDiagramForPhaseAndGrade('thi_dua', grade, mName, formOpts);
   const diagTroChoi = resolvedPractice
-    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, formOpts)
-    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, formOpts);
+    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, {
+        ...formOpts,
+        rowContent: ''
+      })
+    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, {
+        ...formOpts,
+        rowContent: ''
+      });
   const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, undefined, formOpts);
 
   const sgv = resolved.sgvLesson;
@@ -4048,6 +4054,7 @@ export function createBalancedGranularLessonRows(
   const diagWarmupGame = resolvedWarmup
     ? getFormationDiagramByKeyword(`Trò chơi khởi động "${resolvedWarmup}"`, 'khoi_dong', grade, {
         ...formOpts,
+        rowContent: '',
         isWarmupGame: true
       })
     : diagKhoiDong;
@@ -4055,8 +4062,14 @@ export function createBalancedGranularLessonRows(
   const diagDongLoat = getFormationDiagramForPhaseAndGrade('dong_loat', grade, mName, formOpts);
   const diagToNhom = getFormationDiagramForPhaseAndGrade('to_nhom', grade, mName, formOpts);
   const diagTroChoi = resolvedPractice
-    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, formOpts)
-    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, formOpts);
+    ? getFormationDiagramByKeyword(`Trò chơi "${resolvedPractice}"`, 'tro_choi', grade, {
+        ...formOpts,
+        rowContent: ''
+      })
+    : getFormationDiagramForPhaseAndGrade('tro_choi', grade, undefined, {
+        ...formOpts,
+        rowContent: ''
+      });
   const diagHoiTinh = getFormationDiagramForPhaseAndGrade('hoi_tinh', grade, undefined, formOpts);
   const diagXuongLop = getFormationDiagramForPhaseAndGrade('xuong_lop', grade, undefined, formOpts);
 

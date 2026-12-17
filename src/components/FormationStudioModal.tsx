@@ -90,6 +90,9 @@ interface FormationStudioModalProps {
   grade?: number;
   initialReferenceImage?: SgkImageItem | null;
   openReferencePanelInitially?: boolean;
+  autoAnalyzeReferenceOnOpen?: boolean;
+  initialRowContext?: string;
+  initialLessonTitle?: string;
 }
 
 export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
@@ -102,7 +105,10 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
   libraryImages = [],
   grade,
   initialReferenceImage = null,
-  openReferencePanelInitially = false
+  openReferencePanelInitially = false,
+  autoAnalyzeReferenceOnOpen = false,
+  initialRowContext = '',
+  initialLessonTitle = ''
 }) => {
   // Theme & Canvas Metadata
   const [theme, setTheme] = useState<CourtTheme>('clean');
@@ -249,7 +255,9 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
     }
   }, [initialFormation, grade]);
 
-  // Load initial reference game image if passed (e.g. from Tab 2 Thư viện ảnh)
+  const autoAnalyzedRefKey = useRef<string>('');
+
+  // Load initial reference image if passed (e.g. clicking an image in Column 1 or Tab 2 Thư viện ảnh)
   useEffect(() => {
     if (initialReferenceImage) {
       setIsRefPanelOpen(true);
@@ -261,9 +269,15 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
         setRefGrade(imgG);
         setDiagramGrade(imgG);
       }
-      setDiagramPhase(
-        initialReferenceImage.folder === 'troChoiKhoiDong' ? 'khoi_dong' : 'tro_choi'
-      );
+      const nextPhase: FormationDiagram['phase'] =
+        initialReferenceImage.folder === 'troChoiKhoiDong' || initialReferenceImage.folder === 'khoiDong'
+          ? 'khoi_dong'
+          : initialReferenceImage.folder === 'troChoi'
+          ? 'tro_choi'
+          : initialReferenceImage.folder === 'kyThuat'
+          ? 'tap_mau'
+          : 'dong_loat';
+      setDiagramPhase(nextPhase);
     }
   }, [initialReferenceImage]);
 
@@ -1259,54 +1273,132 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
     }
   };
 
-  // Analyze Reference Game Image -> Editable FormationElement[] Diagram
-  const handleAnalyzeGameReferenceImage = async () => {
-    if (!refImageUrl) {
-      showToast('Vui lòng chọn ảnh trò chơi từ Thư viện hoặc tải ảnh lên trước.');
+  // Helper: convert blob:/http(s) image URL to base64 dataURL when needed so server Vision API can always inspect it
+  const resolveImagePayloadForServer = async (url: string): Promise<string> => {
+    if (!url || url.startsWith('data:image/') || url.startsWith('/assets/')) {
+      return url;
+    }
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return url;
+      const blob = await response.blob();
+      return await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : url);
+        reader.onerror = () => resolve(url);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return url;
+    }
+  };
+
+  // Analyze Reference Image (SGK Movement / Drill / Game) -> Editable Practical Schoolyard FormationElement[] Diagram
+  const handleAnalyzeGameReferenceImage = async (overrides?: {
+    imgUrl?: string;
+    title?: string;
+    caption?: string;
+    grade?: number;
+    folder?: string;
+    rowContext?: string;
+    keepTargetRow?: boolean;
+  }) => {
+    const activeImgUrl = overrides?.imgUrl ?? refImageUrl;
+    const activeTitle = (overrides?.title ?? refGameTitle).trim();
+    const activeCaption = (overrides?.caption ?? refCaption).trim();
+    const activeGrade = overrides?.grade ?? refGrade;
+    const activeRowContext = overrides?.rowContext ?? initialRowContext ?? '';
+    const inferredPhaseHint: FormationDiagram['phase'] =
+      overrides?.folder === 'troChoiKhoiDong' || overrides?.folder === 'khoiDong'
+        ? 'khoi_dong'
+        : overrides?.folder === 'troChoi'
+        ? 'tro_choi'
+        : overrides?.folder === 'kyThuat'
+        ? 'tap_mau'
+        : diagramPhase;
+
+    if (!activeImgUrl) {
+      showToast('Vui lòng chọn ảnh từ Cột Nội dung, Thư viện hoặc tải ảnh lên trước.');
       return;
     }
     setIsAnalyzingRefImage(true);
     try {
+      const payloadImg = await resolveImagePayloadForServer(activeImgUrl);
       const res = await fetch('/api/ai/game-image-to-diagram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageBase64: refImageUrl,
-          gameTitle: refGameTitle.trim(),
-          caption: refCaption.trim(),
-          grade: refGrade
+          imageBase64: payloadImg,
+          gameTitle: activeTitle,
+          caption: activeCaption,
+          grade: activeGrade,
+          rowContent: activeRowContext,
+          lessonTitle: initialLessonTitle,
+          phaseHint: inferredPhaseHint
         })
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.elements) && data.elements.length > 0) {
         recordHistory(data.elements);
-        setTitle(data.name || (refGameTitle ? `SƠ ĐỒ TRÒ CHƠI: ${refGameTitle.toUpperCase()}` : 'SƠ ĐỒ TRÒ CHƠI VẬN ĐỘNG'));
-        setSubtitle(data.subtitle || data.description || `Khối ${refGrade} · Tham chiếu ảnh SGK`);
-        const nextPhase: FormationDiagram['phase'] =
-          data.phase === 'khoi_dong' ? 'khoi_dong' : 'tro_choi';
+        setTitle(data.name || (activeTitle ? `SƠ ĐỒ ĐỘI HÌNH: ${activeTitle.toUpperCase()}` : 'SƠ ĐỒ ĐỘI HÌNH TẬP LUYỆN'));
+        setSubtitle(data.subtitle || data.description || `Khối ${activeGrade} · Chuẩn đội hình thực tế sân trường`);
+        const validPhases: FormationDiagram['phase'][] = [
+          'nhan_lop',
+          'khoi_dong',
+          'tap_mau',
+          'dong_loat',
+          'to_nhom',
+          'cap_doi',
+          'thi_dua',
+          'tro_choi',
+          'hoi_tinh',
+          'xuong_lop'
+        ];
+        const nextPhase: FormationDiagram['phase'] = validPhases.includes(data.phase)
+          ? (data.phase as FormationDiagram['phase'])
+          : inferredPhaseHint;
         setDiagramPhase(nextPhase);
-        if (refGrade === 1 || refGrade === 2 || refGrade === 3 || refGrade === 4 || refGrade === 5) {
-          setDiagramGrade(refGrade);
+        if (activeGrade === 1 || activeGrade === 2 || activeGrade === 3 || activeGrade === 4 || activeGrade === 5) {
+          setDiagramGrade(activeGrade);
         }
         setSelectedIds([]);
-        if (nextPhase === 'tro_choi' && currentRowIndex === 2) {
+        if (!overrides?.keepTargetRow && !autoAnalyzeReferenceOnOpen && nextPhase === 'tro_choi' && currentRowIndex === 2) {
           setCurrentRowIndex(3);
         }
         showToast(
           data.usedFallback
-            ? 'Đã dựng sơ đồ trò chơi mẫu chuẩn theo tên & nội dung ảnh! Thầy/Cô có thể kéo thả chỉnh sửa.'
-            : '✨ AI đã phân tích bố cục ảnh trò chơi & dựng sơ đồ vector tương tác! Có thể kéo thả chỉnh sửa.'
+            ? 'Đã dựng sơ đồ đội hình chuẩn thực tế theo ảnh & nội dung bài! Thầy/Cô có thể chỉnh sửa hoặc áp dụng ngay.'
+            : '✨ AI đã phân tích bức ảnh & dựng sơ đồ đội hình chuẩn thực tế sân trường! Nhấn Áp Dụng để gắn vào Cột 4.'
         );
       } else {
-        showToast('Không thể phân tích ảnh trò chơi này, vui lòng thử lại.');
+        showToast('Không thể phân tích bức ảnh này, vui lòng thử lại.');
       }
     } catch (err) {
       console.error(err);
-      showToast('Lỗi kết nối khi phân tích ảnh trò chơi.');
+      showToast('Lỗi kết nối khi phân tích ảnh.');
     } finally {
       setIsAnalyzingRefImage(false);
     }
   };
+
+  // Auto-analyze immediately when opened via 1-click on a Column 1 image
+  useEffect(() => {
+    if (!isOpen || !autoAnalyzeReferenceOnOpen || !initialReferenceImage?.imgUrl) return;
+    const key = `${initialReferenceImage.imgUrl}__${targetRowIndex}__${initialRowContext.slice(0, 60)}`;
+    if (autoAnalyzedRefKey.current === key) return;
+    autoAnalyzedRefKey.current = key;
+    const imgG = Number(initialReferenceImage.grade);
+    const resolvedG = imgG >= 1 && imgG <= 5 ? imgG : grade && grade >= 1 && grade <= 5 ? grade : 1;
+    void handleAnalyzeGameReferenceImage({
+      imgUrl: initialReferenceImage.imgUrl,
+      title: initialReferenceImage.title || '',
+      caption: initialReferenceImage.caption || '',
+      grade: resolvedG,
+      folder: initialReferenceImage.folder,
+      rowContext: initialRowContext,
+      keepTargetRow: true
+    });
+  }, [isOpen, autoAnalyzeReferenceOnOpen, initialReferenceImage, targetRowIndex, initialRowContext]);
 
   // Current Generated SVG Data URL
   const currentSvgDataUrl = useMemo(() => {
@@ -1524,10 +1616,10 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
                 ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
                 : 'bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50'
             }`}
-            title="Chọn ảnh trò chơi từ thư viện hoặc tải ảnh lên để AI phân tích dựng thành sơ đồ trò chơi"
+            title="Phân tích ảnh ở Cột Nội dung (động tác SGK / trò chơi) hoặc tải ảnh lên để dựng sơ đồ đội hình chuẩn sân trường"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>Tạo Từ Ảnh Trò Chơi</span>
+            <span>Phân Tích Ảnh → Sơ Đồ</span>
             {isRefPanelOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
@@ -1544,7 +1636,7 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
             <button
               onClick={() => setTheme('turf')}
               className={`px-2 py-0.5 rounded text-[11px] font-bold transition ${
-                theme === 'turf' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
+                theme === 'turf' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-emerald-50'
               }`}
             >
               🟢 Sân Cỏ
@@ -1560,7 +1652,7 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
           </div>
         </div>
 
-        {/* Collapsible Reference Game Photo -> Diagram Bar */}
+        {/* Collapsible Reference Photo (SGK / Game) -> Practical Formation Diagram Bar */}
         {isRefPanelOpen && (
           <div
             onPaste={handlePasteRefImage}
@@ -1581,13 +1673,13 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
             {/* Preview Thumbnail */}
             <div className="w-24 h-16 rounded-lg border border-emerald-300 bg-white flex items-center justify-center overflow-hidden shrink-0">
               {refImageUrl ? (
-                <img src={refImageUrl} alt="Ảnh trò chơi tham chiếu" className="w-full h-full object-contain" />
+                <img src={refImageUrl} alt="Ảnh phân tích tạo sơ đồ" className="w-full h-full object-contain" />
               ) : (
                 <span className="text-[10px] text-slate-400 text-center px-1">Chưa có ảnh</span>
               )}
             </div>
 
-            {/* Source Buttons & Game Metadata */}
+            {/* Source Buttons & Metadata */}
             <div className="flex-1 min-w-[240px] space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1617,6 +1709,9 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
                   <option value={4}>Khối 4</option>
                   <option value={5}>Khối 5</option>
                 </select>
+                <span className="text-[10.5px] font-semibold text-emerald-800 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md">
+                  Nguyên tắc: Chỉ dựng đội hình cơ bản quen thuộc (4 hàng ngang/dọc, vòng tròn, cặp đôi, chữ U)
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1624,7 +1719,7 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
                   type="text"
                   value={refGameTitle}
                   onChange={(e) => setRefGameTitle(e.target.value)}
-                  placeholder="Tên trò chơi (VD: Đua ô tô, Mèo đuổi chuột, Chui qua hầm...)"
+                  placeholder="Tên động tác / bài tập / trò chơi (VD: Vượt chướng ngại vật, Lộn cầu vồng...)"
                   className="flex-1 min-w-[180px] bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800"
                 />
                 <input
@@ -1637,7 +1732,7 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
                 <button
                   type="button"
                   disabled={!refImageUrl || isAnalyzingRefImage}
-                  onClick={handleAnalyzeGameReferenceImage}
+                  onClick={() => void handleAnalyzeGameReferenceImage()}
                   className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white font-bold px-3 py-1 rounded-lg flex items-center gap-1.5 shadow-sm cursor-pointer transition whitespace-nowrap"
                 >
                   {isAnalyzingRefImage ? (
@@ -1648,7 +1743,7 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
                   ) : (
                     <>
                       <Wand2 className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Phân Tích & Dựng Sơ Đồ</span>
+                      <span>Phân Tích &amp; Dựng Sơ Đồ</span>
                     </>
                   )}
                 </button>
