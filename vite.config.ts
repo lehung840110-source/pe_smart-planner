@@ -61,9 +61,26 @@ export default defineConfig(() => {
             'pwa-*.png',
             'apple-touch-icon.png',
           ],
-          globIgnores: ['assets/aistudio/**', 'assets/extracted_sgk/**', 'assets/sgk_chuan/**', 'sgk-library/**', 'audio/**'],
+          globIgnores: [
+            'assets/aistudio/**',
+            'assets/extracted_sgk/**',
+            'assets/sgk_chuan/**',
+            'sgk-library/**',
+            'audio/**',
+            'google*.html',
+          ],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/sgk-library\//, /^\/assets\//, /^\/audio\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/sgk-library\//,
+            /^\/assets\//,
+            /^\/audio\//,
+            /^\/gioi-thieu\.html$/,
+            /^\/about\.html$/,
+            /^\/google[a-z0-9]+\.html$/i,
+            /\.xml$/i,
+            /\.txt$/i,
+          ],
           runtimeCaching: [
             {
               urlPattern: ({ url }) => url.pathname === '/audio/intro-tts/manifest.json',

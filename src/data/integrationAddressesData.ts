@@ -1,4 +1,10 @@
 import { GradeLevel, LessonRow } from '../types/gdtc';
+import {
+  NGHIA_HIEP_K1_ROWS,
+  NGHIA_HIEP_K3_ROWS,
+  NGHIA_HIEP_K5_ROWS,
+  NghiaHiepPeriodTuple
+} from './nghiaHiepK135Curriculum';
 
 /**
  * BẢNG TỔNG HỢP ĐỊA CHỈ TÍCH HỢP MÔN GIÁO DỤC THỂ CHẤT (LỚP 1 – LỚP 5)
@@ -84,407 +90,80 @@ export const INTEGRATION_DOMAIN_META: Record<
   }
 };
 
+function parseNghiaHiepIntegrationEntry(
+  grade: GradeLevel,
+  row: NghiaHiepPeriodTuple
+): OfficialIntegrationAddress {
+  const [period, topic, lessonTitle, rawIntegration] = row;
+  const week = Math.ceil(period / 2);
+  const colonIdx = rawIntegration.indexOf(':');
+  const rawPrefix = colonIdx >= 0 ? rawIntegration.slice(0, colonIdx).trim() : rawIntegration.trim();
+  const content = colonIdx >= 0 ? rawIntegration.slice(colonIdx + 1).trim() : rawIntegration.trim();
+  const lowerPrefix = rawPrefix.toLowerCase();
+
+  let domains: IntegrationDomainTag[] = ['KNS'];
+  let headerLabel = rawPrefix.replace(/^tích hợp\s+/i, '').trim();
+  let nlsCode: string | undefined;
+
+  if (lowerPrefix.includes('năng lực số')) {
+    domains = ['NLS'];
+    const codeMatch = rawPrefix.match(/\(([^)]+)\)|\b(\d+\.\d+\.?[A-Z]{2}\d+[a-z]?)\b/i);
+    nlsCode = (codeMatch?.[1] || codeMatch?.[2] || '').trim() || undefined;
+    headerLabel = nlsCode ? `Năng lực số (${nlsCode})` : 'Năng lực số';
+  } else if (lowerPrefix.includes('quốc phòng')) {
+    domains = ['GDQPAN'];
+    headerLabel = 'Giáo dục quốc phòng và an ninh';
+  } else if (lowerPrefix.includes('an toàn giao thông')) {
+    domains = ['ATGT'];
+    headerLabel = 'Giáo dục an toàn giao thông';
+  } else if (lowerPrefix.includes('bảo vệ môi trường')) {
+    domains = ['BVMT'];
+    headerLabel = 'Bảo vệ môi trường';
+  } else if (lowerPrefix.includes('kĩ năng sống') || lowerPrefix.includes('kỹ năng sống')) {
+    domains = ['KNS'];
+    headerLabel = 'Giáo dục kĩ năng sống';
+  } else if (headerLabel) {
+    headerLabel = headerLabel.charAt(0).toUpperCase() + headerLabel.slice(1);
+  }
+
+  const normalizedLesson = lessonTitle
+    .replace(/^bài\s*\d+\s*:\s*/i, '')
+    .replace(/\([^)]*\)/g, '')
+    .trim()
+    .toLowerCase();
+
+  const keywords = Array.from(
+    new Set([normalizedLesson, topic.trim().toLowerCase()].filter((kw) => kw.length >= 3))
+  );
+
+  return {
+    id: `nh_k${grade}_p${period}`,
+    grade,
+    weekStart: week,
+    weekEnd: week,
+    periodStart: period,
+    periodEnd: period,
+    lessonRef: `${topic} – ${lessonTitle}`,
+    headerLabel,
+    content,
+    domains,
+    ...(nlsCode ? { nlsCode } : {}),
+    keywords
+  };
+}
+
+function buildOfficialAddressesFromNghiaHiepRows(
+  grade: GradeLevel,
+  rows: NghiaHiepPeriodTuple[]
+): OfficialIntegrationAddress[] {
+  return rows.map((row) => parseNghiaHiepIntegrationEntry(grade, row));
+}
+
 export const OFFICIAL_INTEGRATION_ADDRESSES: OfficialIntegrationAddress[] = [
   // =========================================================================
-  // 1. KHỐI LỚP 1 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP)
+  // 1. KHỐI LỚP 1 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP · 70 TIẾT)
   // =========================================================================
-  {
-    id: 'nh_k1_p1',
-    grade: 1,
-    weekStart: 1,
-    weekEnd: 1,
-    periodStart: 1,
-    periodEnd: 1,
-    lessonRef: 'CĐ1 – Bài 1: Các tư thế đứng nghiêm, đứng nghỉ (tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn tác phong nhanh nhẹn, nghiêm túc, chú ý lắng nghe hiệu lệnh của người chỉ huy.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['đứng nghiêm', 'đứng nghỉ']
-  },
-  {
-    id: 'nh_k1_p3',
-    grade: 1,
-    weekStart: 2,
-    weekEnd: 2,
-    periodStart: 3,
-    periodEnd: 3,
-    lessonRef: 'CĐ1 – Bài 1: Các tư thế đứng nghiêm, đứng nghỉ (tiết 3)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Biết xếp hàng trật tự, nhường nhịn bạn bè; mọi HS đều có quyền tham gia bình đẳng.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['đứng nghiêm', 'đứng nghỉ', 'xếp hàng']
-  },
-  {
-    id: 'nh_k1_p5',
-    grade: 1,
-    weekStart: 3,
-    weekEnd: 3,
-    periodStart: 5,
-    periodEnd: 5,
-    lessonRef: 'CĐ1 – Bài 2: Tập hợp đội hình hàng dọc, dóng hàng và điểm số (tiết 2)',
-    headerLabel: 'GDQPAN',
-    content: 'Rèn ý thức tổ chức kỷ luật, phối hợp đồng bộ trong hàng dọc khi dóng hàng và điểm số.',
-    domains: ['GDQPAN'],
-    keywords: ['hàng dọc', 'dóng hàng', 'điểm số']
-  },
-  {
-    id: 'nh_k1_p8',
-    grade: 1,
-    weekStart: 4,
-    weekEnd: 4,
-    periodStart: 8,
-    periodEnd: 8,
-    lessonRef: 'CĐ1 – Bài 3: Tập hợp đội hình hàng ngang, dóng hàng, điểm số, dàn hàng, dồn hàng (tiết 1)',
-    headerLabel: 'BVMT',
-    content: 'Nhắc nhở HS giữ gìn vệ sinh sân tập, không xả rác bừa bãi trước và sau giờ học.',
-    domains: ['BVMT'],
-    keywords: ['hàng ngang', 'dàn hàng', 'dồn hàng']
-  },
-  {
-    id: 'nh_k1_p10',
-    grade: 1,
-    weekStart: 5,
-    weekEnd: 5,
-    periodStart: 10,
-    periodEnd: 10,
-    lessonRef: 'CĐ1 – Bài 3: Tập hợp đội hình hàng ngang, dóng hàng, điểm số, dàn hàng, dồn hàng (tiết 3)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Hỗ trợ, giúp đỡ bạn dàn hàng, dồn hàng đúng khoảng cách; không chen lấn, xô đẩy.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['hàng ngang', 'dàn hàng', 'dồn hàng']
-  },
-  {
-    id: 'nh_k1_p12',
-    grade: 1,
-    weekStart: 6,
-    weekEnd: 6,
-    periodStart: 12,
-    periodEnd: 12,
-    lessonRef: 'CĐ1 – Bài 4: Động tác quay các hướng (tiết 1)',
-    headerLabel: 'Năng lực số (L1–L2)',
-    content: 'HS quan sát tranh/video minh họa trên màn hình để nhận diện hướng quay trái/phải.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2',
-    keywords: ['quay các hướng', 'quay trái', 'quay phải']
-  },
-  {
-    id: 'nh_k1_p14',
-    grade: 1,
-    weekStart: 7,
-    weekEnd: 7,
-    periodStart: 14,
-    periodEnd: 14,
-    lessonRef: 'CĐ1 – Bài 4: Động tác quay các hướng (tiết 3)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn phản xạ nhanh, chính xác theo khẩu lệnh quay các hướng.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['quay các hướng']
-  },
-  {
-    id: 'nh_k1_p15',
-    grade: 1,
-    weekStart: 8,
-    weekEnd: 8,
-    periodStart: 15,
-    periodEnd: 15,
-    lessonRef: 'CĐ2 – Bài 1: Động tác vươn thở, động tác tay (tiết 1)',
-    headerLabel: 'Năng lực số (L1–L2 – Mã 5.3)',
-    content: 'Tập luyện theo nhịp đếm/nhạc nền phát từ thiết bị số giúp giữ nhịp đều.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2 – Mã 5.3',
-    keywords: ['vươn thở', 'động tác tay']
-  },
-  {
-    id: 'nh_k1_p17',
-    grade: 1,
-    weekStart: 9,
-    weekEnd: 9,
-    periodStart: 17,
-    periodEnd: 17,
-    lessonRef: 'CĐ2 – Bài 2: Động tác chân, động tác vặn mình, động tác bụng (tiết 1)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Tôn trọng thể lực từng bạn; động viên bạn thực hiện động tác chưa dẻo, không trêu chọc.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['động tác chân', 'vặn mình', 'động tác bụng']
-  },
-  {
-    id: 'nh_k1_p20',
-    grade: 1,
-    weekStart: 10,
-    weekEnd: 10,
-    periodStart: 20,
-    periodEnd: 20,
-    lessonRef: 'CĐ2 – Bài 3: Động tác phối hợp và động tác điều hòa (tiết 1)',
-    headerLabel: 'Năng lực số (L1–L2 – Mã 3.1)',
-    content: 'Khuyến khích PH quay video ngắn động tác tại nhà để HS tự quan sát tư thế.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2 – Mã 3.1',
-    keywords: ['phối hợp', 'điều hòa', 'điều hoà']
-  },
-  {
-    id: 'nh_k1_p22',
-    grade: 1,
-    weekStart: 11,
-    weekEnd: 11,
-    periodStart: 22,
-    periodEnd: 22,
-    lessonRef: 'CĐ2 – Ôn tập bài thể dục',
-    headerLabel: 'KNS & BVMT',
-    content: 'Tự giác ôn tập theo nhóm; thu dọn, kiểm tra vệ sinh khu vực luyện tập.',
-    domains: ['KNS', 'BVMT'],
-    keywords: ['ôn tập bài thể dục']
-  },
-  {
-    id: 'nh_k1_p24',
-    grade: 1,
-    weekStart: 12,
-    weekEnd: 12,
-    periodStart: 24,
-    periodEnd: 24,
-    lessonRef: 'CĐ2 – Hoàn thiện bài tập thể dục (tiết 2)',
-    headerLabel: 'Quyền trẻ em',
-    content: 'Đánh giá sự tiến bộ của từng cá nhân một cách công bằng, khích lệ tinh thần tập luyện.',
-    domains: ['QuyenTreEm'],
-    keywords: ['hoàn thiện bài tập thể dục']
-  },
-  {
-    id: 'nh_k1_p25',
-    grade: 1,
-    weekStart: 13,
-    weekEnd: 13,
-    periodStart: 25,
-    periodEnd: 25,
-    lessonRef: 'CĐ3 – Bài 1: Vận động của đầu, cổ (Tiết 1)',
-    headerLabel: 'ATGT',
-    content: 'Liên hệ tư thế giữ thẳng đầu, cổ, quan sát xung quanh an toàn khi đi bộ trên đường.',
-    domains: ['ATGT'],
-    keywords: ['vận động của đầu, cổ', 'đầu, cổ']
-  },
-  {
-    id: 'nh_k1_p28',
-    grade: 1,
-    weekStart: 14,
-    weekEnd: 14,
-    periodStart: 28,
-    periodEnd: 28,
-    lessonRef: 'CĐ3 – Bài 2: Vận động của tay (Tiết 1)',
-    headerLabel: 'KNS',
-    content: 'Rèn sự khéo léo, phối hợp nhịp nhàng giữa các thành viên trong nhóm khi vận động tay.',
-    domains: ['KNS'],
-    keywords: ['vận động của tay']
-  },
-  {
-    id: 'nh_k1_p32',
-    grade: 1,
-    weekStart: 16,
-    weekEnd: 16,
-    periodStart: 32,
-    periodEnd: 32,
-    lessonRef: 'CĐ3 – Bài 3: Vận động của chân (Tiết 1)',
-    headerLabel: 'ATGT & BVMT',
-    content: 'Liên hệ đi đúng phần đường, không chạy nhảy ùa ra lòng đường; giữ sân bãi sạch đẹp.',
-    domains: ['ATGT', 'BVMT'],
-    keywords: ['vận động của chân']
-  },
-  {
-    id: 'nh_k1_p35',
-    grade: 1,
-    weekStart: 18,
-    weekEnd: 18,
-    periodStart: 35,
-    periodEnd: 35,
-    lessonRef: 'Ôn tập và đánh giá học kì 1',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Hợp tác nhóm nhỏ, tuân thủ luật chơi vận động, tôn trọng bạn chơi.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['đánh giá học kì 1', 'ôn tập và đánh giá học kì 1']
-  },
-  {
-    id: 'nh_k1_p36',
-    grade: 1,
-    weekStart: 18,
-    weekEnd: 18,
-    periodStart: 36,
-    periodEnd: 36,
-    lessonRef: 'Ôn tập - Kiểm tra cuối học kỳ I',
-    headerLabel: 'Quyền trẻ em',
-    content: 'Bình đẳng trong kiểm tra, đánh giá; tôn trọng sự cố gắng của mỗi học sinh.',
-    domains: ['QuyenTreEm'],
-    keywords: ['kiểm tra cuối học kỳ i', 'cuối học kỳ i']
-  },
-  {
-    id: 'nh_k1_p39',
-    grade: 1,
-    weekStart: 20,
-    weekEnd: 20,
-    periodStart: 39,
-    periodEnd: 39,
-    lessonRef: 'CĐ3 – Bài 4: Vận động phối hợp của cơ thể (Tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn tính kỷ luật, tinh thần đồng đội và ý chí vượt qua thử thách trong vận động phối hợp.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['vận động phối hợp của cơ thể']
-  },
-  {
-    id: 'nh_k1_p42',
-    grade: 1,
-    weekStart: 21,
-    weekEnd: 21,
-    periodStart: 42,
-    periodEnd: 42,
-    lessonRef: 'CĐ3 – Bài 4: Vận động phối hợp của cơ thể (Tiết 4)',
-    headerLabel: 'Năng lực số (L1–L2)',
-    content: 'Quan sát hình ảnh/video mẫu tư thế phối hợp cơ thể để bắt chước đúng kỹ thuật.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2',
-    keywords: ['vận động phối hợp của cơ thể']
-  },
-  {
-    id: 'nh_k1_p45',
-    grade: 1,
-    weekStart: 23,
-    weekEnd: 23,
-    periodStart: 45,
-    periodEnd: 45,
-    lessonRef: 'CĐ3 – Bài 5: Vận động phối hợp của cơ thể (tiếp theo) (Tiết 1)',
-    headerLabel: 'KNS',
-    content: 'Rèn sự tự tin, kiên trì và khả năng giữ thăng bằng an toàn khi vận động.',
-    domains: ['KNS'],
-    keywords: ['vận động phối hợp của cơ thể (tiếp theo)']
-  },
-  {
-    id: 'nh_k1_p48',
-    grade: 1,
-    weekStart: 24,
-    weekEnd: 24,
-    periodStart: 48,
-    periodEnd: 48,
-    lessonRef: 'CĐ3 – Bài 5: Vận động phối hợp của cơ thể (tiếp theo) (Tiết 4)',
-    headerLabel: 'BVMT & KNS',
-    content: 'Giữ gìn vệ sinh cá nhân, rửa tay sạch sẽ sau khi vận động trên sân.',
-    domains: ['BVMT', 'KNS'],
-    keywords: ['vận động phối hợp của cơ thể (tiếp theo)']
-  },
-  {
-    id: 'nh_k1_p51',
-    grade: 1,
-    weekStart: 26,
-    weekEnd: 26,
-    periodStart: 51,
-    periodEnd: 51,
-    lessonRef: 'CĐ Bóng rổ – Bài 1: Làm quen với bóng (Tiết 1)',
-    headerLabel: 'Năng lực số (L1–L2)',
-    content: 'Xem hình ảnh/clip minh họa cách cầm bóng, giữ bóng rổ an toàn trên thiết bị trình chiếu.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2',
-    keywords: ['làm quen với bóng']
-  },
-  {
-    id: 'nh_k1_p53',
-    grade: 1,
-    weekStart: 27,
-    weekEnd: 27,
-    periodStart: 53,
-    periodEnd: 53,
-    lessonRef: 'CĐ Bóng rổ – Bài 1: Làm quen với bóng (Tiết 3)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Luân phiên lượt chơi để mọi bạn đều được làm quen với bóng; không tranh giành.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['làm quen với bóng']
-  },
-  {
-    id: 'nh_k1_p55',
-    grade: 1,
-    weekStart: 28,
-    weekEnd: 28,
-    periodStart: 55,
-    periodEnd: 55,
-    lessonRef: 'CĐ Bóng rổ – Bài 2: Động tác di chuyển không bóng (Tiết 1)',
-    headerLabel: 'ATGT & KNS',
-    content: 'Rèn kỹ năng quan sát hướng di chuyển, tránh va chạm với bạn trên sân tập.',
-    domains: ['ATGT', 'KNS'],
-    keywords: ['di chuyển không bóng']
-  },
-  {
-    id: 'nh_k1_p59',
-    grade: 1,
-    weekStart: 30,
-    weekEnd: 30,
-    periodStart: 59,
-    periodEnd: 59,
-    lessonRef: 'CĐ Bóng rổ – Bài 3: Động tác dẫn bóng (Tiết 1)',
-    headerLabel: 'KNS',
-    content: 'Rèn sự khéo léo, kiên nhẫn và kiểm soát cảm xúc khi thực hiện dẫn bóng.',
-    domains: ['KNS'],
-    keywords: ['dẫn bóng']
-  },
-  {
-    id: 'nh_k1_p61',
-    grade: 1,
-    weekStart: 31,
-    weekEnd: 31,
-    periodStart: 61,
-    periodEnd: 61,
-    lessonRef: 'CĐ Bóng rổ – Bài 3: Động tác dẫn bóng (Tiết 3)',
-    headerLabel: 'BVMT',
-    content: 'Thu gom bóng và dụng cụ học tập gọn gàng, đúng nơi quy định sau tiết học.',
-    domains: ['BVMT'],
-    keywords: ['dẫn bóng']
-  },
-  {
-    id: 'nh_k1_p64',
-    grade: 1,
-    weekStart: 32,
-    weekEnd: 32,
-    periodStart: 64,
-    periodEnd: 64,
-    lessonRef: 'CĐ Bóng rổ – Bài 4: Động tác ném rổ hai tay trước ngực (tiết 1)',
-    headerLabel: 'Năng lực số (L1–L2)',
-    content: 'Quan sát video mẫu tư thế ném rổ hai tay trước ngực để nhận biết động tác đúng.',
-    domains: ['NLS'],
-    nlsCode: 'L1–L2',
-    keywords: ['ném rổ hai tay trước ngực']
-  },
-  {
-    id: 'nh_k1_p67',
-    grade: 1,
-    weekStart: 34,
-    weekEnd: 34,
-    periodStart: 67,
-    periodEnd: 67,
-    lessonRef: 'CĐ Bóng rổ – Bài 4: Động tác ném rổ hai tay trước ngực (tiết 4)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Cổ vũ bạn ném bóng, rèn tinh thần đoàn kết và fair-play trong trò chơi.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['ném rổ hai tay trước ngực']
-  },
-  {
-    id: 'nh_k1_p69',
-    grade: 1,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 69,
-    periodEnd: 69,
-    lessonRef: 'Ôn tập và đánh giá học kì 2',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Tự tin thể hiện kỹ năng, tôn trọng kết quả của bản thân và bạn bè.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['đánh giá học kì 2']
-  },
-  {
-    id: 'nh_k1_p70',
-    grade: 1,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 70,
-    periodEnd: 70,
-    lessonRef: 'Tổng kết môn học',
-    headerLabel: 'Năng lực số (L1–L2 – Mã 2.2) & BVMT',
-    content: 'Xem lại hình ảnh hoạt động nổi bật trong năm; nhắc nhở giữ vệ sinh trường lớp.',
-    domains: ['NLS', 'BVMT'],
-    nlsCode: 'L1–L2 – Mã 2.2',
-    keywords: ['tổng kết môn học']
-  },
+  ...buildOfficialAddressesFromNghiaHiepRows(1, NGHIA_HIEP_K1_ROWS),
 
   // =========================================================================
   // 2. KHỐI LỚP 2 (35 tuần – 70 tiết)
@@ -650,406 +329,9 @@ export const OFFICIAL_INTEGRATION_ADDRESSES: OfficialIntegrationAddress[] = [
   },
 
   // =========================================================================
-  // 3. KHỐI LỚP 3 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP)
+  // 3. KHỐI LỚP 3 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP · 70 TIẾT)
   // =========================================================================
-  {
-    id: 'nh_k3_p1',
-    grade: 3,
-    weekStart: 1,
-    weekEnd: 1,
-    periodStart: 1,
-    periodEnd: 1,
-    lessonRef: 'CĐ1 – Bài 1: Biến đổi ĐH từ một hàng dọc thành 2-3 hàng dọc và ngược lại (tiết 1)',
-    headerLabel: 'GDQPAN & Năng lực số (L2–L3 – Mã 1.1)',
-    content: 'Xem hình ảnh/video minh họa vị trí đứng hàng dọc; rèn tính kỷ luật.',
-    domains: ['GDQPAN', 'NLS'],
-    nlsCode: 'L2–L3 – Mã 1.1',
-    keywords: ['hàng dọc']
-  },
-  {
-    id: 'nh_k3_p3',
-    grade: 3,
-    weekStart: 2,
-    weekEnd: 2,
-    periodStart: 3,
-    periodEnd: 3,
-    lessonRef: 'CĐ1 – Bài 1: Biến đổi ĐH từ một hàng dọc thành 2-3 hàng dọc và ngược lại (tiết 3)',
-    headerLabel: 'KNS',
-    content: 'Rèn tinh thần hợp tác, tự giác chấp hành hiệu lệnh khi biến đổi đội hình.',
-    domains: ['KNS'],
-    keywords: ['hàng dọc', 'biến đổi']
-  },
-  {
-    id: 'nh_k3_p5',
-    grade: 3,
-    weekStart: 3,
-    weekEnd: 3,
-    periodStart: 5,
-    periodEnd: 5,
-    lessonRef: 'CĐ1 – Bài 2: Biến đổi ĐH từ một hàng ngang thành 2-3 hàng ngang và ngược lại (tiết 1)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Phân công nhiệm vụ rõ ràng trong nhóm; tôn trọng và hỗ trợ bạn gióng hàng chuẩn.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['hàng ngang']
-  },
-  {
-    id: 'nh_k3_p7',
-    grade: 3,
-    weekStart: 4,
-    weekEnd: 4,
-    periodStart: 7,
-    periodEnd: 7,
-    lessonRef: 'CĐ1 – Bài 2: Biến đổi ĐH từ một hàng ngang thành 2-3 hàng ngang và ngược lại (tiết 3)',
-    headerLabel: 'BVMT',
-    content: 'Kiểm tra vệ sinh sân tập trước giờ học, giữ gìn không gian tập luyện sạch sẽ.',
-    domains: ['BVMT'],
-    keywords: ['hàng ngang']
-  },
-  {
-    id: 'nh_k3_p9',
-    grade: 3,
-    weekStart: 5,
-    weekEnd: 5,
-    periodStart: 9,
-    periodEnd: 9,
-    lessonRef: 'CĐ1 – Bài 3: Biến đổi ĐH từ một vòng tròn thành 2-3 vòng tròn và ngược lại (tiết 1)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Phối hợp nhịp nhàng theo vòng tròn, tạo cơ hội cho mọi bạn cùng tham gia điều hành.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['vòng tròn']
-  },
-  {
-    id: 'nh_k3_p11',
-    grade: 3,
-    weekStart: 6,
-    weekEnd: 6,
-    periodStart: 11,
-    periodEnd: 11,
-    lessonRef: 'CĐ1 – Bài 4: Động tác đi đều và đứng lại (tiết 1)',
-    headerLabel: 'GDQPAN & ATGT',
-    content: 'Rèn tác phong nghiêm túc, đi đều đúng hàng; liên hệ đi bộ trật tự, an toàn giao thông.',
-    domains: ['GDQPAN', 'ATGT'],
-    keywords: ['đi đều', 'đứng lại']
-  },
-  {
-    id: 'nh_k3_p13',
-    grade: 3,
-    weekStart: 7,
-    weekEnd: 7,
-    periodStart: 13,
-    periodEnd: 13,
-    lessonRef: 'CĐ1 – Bài 4: Động tác đi đều và đứng lại (tiết 3)',
-    headerLabel: 'Năng lực số (L2–L3 – Mã 4.3)',
-    content: 'Nhắc quy tắc an toàn mắt và tư thế khi xem video hướng dẫn kỹ thuật.',
-    domains: ['NLS'],
-    nlsCode: 'L2–L3 – Mã 4.3',
-    keywords: ['đi đều', 'đứng lại']
-  },
-  {
-    id: 'nh_k3_p15',
-    grade: 3,
-    weekStart: 8,
-    weekEnd: 8,
-    periodStart: 15,
-    periodEnd: 15,
-    lessonRef: 'CĐ1 – Ôn tập Chủ đề 1: Đội hình đội ngũ (tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Lồng ghép kỹ năng phòng tránh đuối nước; rèn ý thức kỷ luật khi ôn tập.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['ôn tập chủ đề 1', 'đuối nước']
-  },
-  {
-    id: 'nh_k3_p16',
-    grade: 3,
-    weekStart: 8,
-    weekEnd: 8,
-    periodStart: 16,
-    periodEnd: 16,
-    lessonRef: 'CĐ1 – Ôn tập Chủ đề 1: Đội hình đội ngũ (tiết 2)',
-    headerLabel: 'Quyền trẻ em',
-    content: 'Đảm bảo quyền được bảo vệ an toàn; thực hành nhận biết nguy cơ mất an toàn dưới nước.',
-    domains: ['QuyenTreEm'],
-    keywords: ['ôn tập chủ đề 1', 'dưới nước']
-  },
-  {
-    id: 'nh_k3_p17',
-    grade: 3,
-    weekStart: 9,
-    weekEnd: 9,
-    periodStart: 17,
-    periodEnd: 17,
-    lessonRef: 'CĐ2 – Bài 1: Động tác vươn thở, động tác tay (tiết 1)',
-    headerLabel: 'Năng lực số (L2–L3 – Mã 5.3)',
-    content: 'Sử dụng nhạc nền/nhịp đếm số từ thiết bị điện tử để điều hòa nhịp thở và động tác.',
-    domains: ['NLS'],
-    nlsCode: 'L2–L3 – Mã 5.3',
-    keywords: ['vươn thở', 'động tác tay']
-  },
-  {
-    id: 'nh_k3_p19',
-    grade: 3,
-    weekStart: 10,
-    weekEnd: 10,
-    periodStart: 19,
-    periodEnd: 19,
-    lessonRef: 'CĐ2 – Bài 2: Động tác chân, động tác lườn, động tác bụng (tiết 1)',
-    headerLabel: 'BVMT & KNS',
-    content: 'Giáo dục thói quen giữ vệ sinh cá nhân, lau mồ hôi, uống nước hợp lý sau vận động.',
-    domains: ['BVMT', 'KNS'],
-    keywords: ['động tác chân', 'động tác lườn', 'động tác bụng']
-  },
-  {
-    id: 'nh_k3_p21',
-    grade: 3,
-    weekStart: 11,
-    weekEnd: 11,
-    periodStart: 21,
-    periodEnd: 21,
-    lessonRef: 'CĐ2 – Bài 3: Động tác phối hợp, động tác nhảy, động tác điều hòa (tiết 1)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Động viên, hỗ trợ bạn thực hiện động tác nhảy và phối hợp; không chê bai bạn.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['phối hợp', 'động tác nhảy', 'điều hòa']
-  },
-  {
-    id: 'nh_k3_p25',
-    grade: 3,
-    weekStart: 13,
-    weekEnd: 13,
-    periodStart: 25,
-    periodEnd: 25,
-    lessonRef: 'CĐ3 – Bài 1: Bài tập phối hợp di chuyển vượt qua chướng ngại vật trên đường thẳng (tiết 1)',
-    headerLabel: 'GDQPAN & ATGT',
-    content: 'Rèn sự bình tĩnh, quan sát vật cản phía trước; liên hệ tránh chướng ngại vật an toàn.',
-    domains: ['GDQPAN', 'ATGT'],
-    keywords: ['chướng ngại vật trên đường thẳng']
-  },
-  {
-    id: 'nh_k3_p29',
-    grade: 3,
-    weekStart: 15,
-    weekEnd: 15,
-    periodStart: 29,
-    periodEnd: 29,
-    lessonRef: 'CĐ3 – Bài 2: Bài tập phối hợp di chuyển vượt qua chướng ngại vật trên đường gấp khúc (tiết 1)',
-    headerLabel: 'Năng lực số (L2–L3)',
-    content: 'Quan sát video phân tích cách hạ trọng tâm khi đổi hướng gấp khúc để giữ thăng bằng.',
-    domains: ['NLS'],
-    nlsCode: 'L2–L3',
-    keywords: ['đường gấp khúc']
-  },
-  {
-    id: 'nh_k3_p32',
-    grade: 3,
-    weekStart: 16,
-    weekEnd: 16,
-    periodStart: 32,
-    periodEnd: 32,
-    lessonRef: 'CĐ3 – Bài 2: Bài tập phối hợp di chuyển vượt qua chướng ngại vật trên đường gấp khúc (tiết 4)',
-    headerLabel: 'KNS & ATGT',
-    content: 'Rèn kỹ năng kiểm soát tốc độ và hướng di chuyển an toàn khi qua đường gấp khúc.',
-    domains: ['KNS', 'ATGT'],
-    keywords: ['đường gấp khúc']
-  },
-  {
-    id: 'nh_k3_p35',
-    grade: 3,
-    weekStart: 18,
-    weekEnd: 18,
-    periodStart: 35,
-    periodEnd: 35,
-    lessonRef: 'Ôn tập và đánh giá học kì I',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Đánh giá công bằng, trung thực trong kiểm tra; tôn trọng năng lực từng học sinh.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['đánh giá học kì i']
-  },
-  {
-    id: 'nh_k3_p37',
-    grade: 3,
-    weekStart: 19,
-    weekEnd: 19,
-    periodStart: 37,
-    periodEnd: 37,
-    lessonRef: 'CĐ3 – Bài 3: Bài tập phối hợp di chuyển vượt qua chướng ngại vật trên địa hình (tiết 1)',
-    headerLabel: 'GDQPAN & BVMT',
-    content: 'Rèn ý chí vượt khó trên địa hình tự nhiên; giữ gìn cảnh quan, cây xanh sân trường.',
-    domains: ['GDQPAN', 'BVMT'],
-    keywords: ['trên địa hình']
-  },
-  {
-    id: 'nh_k3_p40',
-    grade: 3,
-    weekStart: 20,
-    weekEnd: 20,
-    periodStart: 40,
-    periodEnd: 40,
-    lessonRef: 'CĐ3 – Bài 3: Bài tập phối hợp di chuyển vượt qua chướng ngại vật trên địa hình (tiết 4)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Hợp tác, hỗ trợ đồng đội vượt chướng ngại vật an toàn.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['trên địa hình']
-  },
-  {
-    id: 'nh_k3_p43',
-    grade: 3,
-    weekStart: 22,
-    weekEnd: 22,
-    periodStart: 43,
-    periodEnd: 43,
-    lessonRef: 'CĐ3 – Bài 4: Bài tập tại chỗ tung - bắt bóng bằng hai tay (tiết 1)',
-    headerLabel: 'Năng lực số (L2–L3)',
-    content: 'Xem clip mẫu kỹ thuật tung – bắt bóng tại chỗ bằng hai tay để nhận diện điểm tiếp xúc bóng.',
-    domains: ['NLS'],
-    nlsCode: 'L2–L3',
-    keywords: ['tại chỗ tung', 'tung - bắt bóng']
-  },
-  {
-    id: 'nh_k3_p45',
-    grade: 3,
-    weekStart: 23,
-    weekEnd: 23,
-    periodStart: 45,
-    periodEnd: 45,
-    lessonRef: 'CĐ3 – Bài 4: Bài tập tại chỗ tung - bắt bóng bằng hai tay (tiết 3)',
-    headerLabel: 'KNS',
-    content: 'Rèn sự tập trung, phối hợp mắt – tay và tinh thần trách nhiệm với bạn cùng cặp.',
-    domains: ['KNS'],
-    keywords: ['tại chỗ tung', 'tung - bắt bóng']
-  },
-  {
-    id: 'nh_k3_p47',
-    grade: 3,
-    weekStart: 24,
-    weekEnd: 24,
-    periodStart: 47,
-    periodEnd: 47,
-    lessonRef: 'CĐ3 – Bài 5: Bài tập di chuyển tung - bắt bóng bằng hai tay (tiết 1)',
-    headerLabel: 'BVMT & KNS',
-    content: 'Giữ vệ sinh sân bãi và dụng cụ tập luyện; rèn sự khéo léo khi phối hợp di chuyển.',
-    domains: ['BVMT', 'KNS'],
-    keywords: ['di chuyển tung']
-  },
-  {
-    id: 'nh_k3_p51',
-    grade: 3,
-    weekStart: 26,
-    weekEnd: 26,
-    periodStart: 51,
-    periodEnd: 51,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 1: Bài tập bổ trợ với bóng (tiết 1)',
-    headerLabel: 'Năng lực số (L2–L3 – Mã 1.1) & BVMT',
-    content: 'Xem video bài tập bổ trợ bóng rổ; giữ vệ sinh sân bãi, dụng cụ.',
-    domains: ['NLS', 'BVMT'],
-    nlsCode: 'L2–L3 – Mã 1.1',
-    keywords: ['bổ trợ với bóng']
-  },
-  {
-    id: 'nh_k3_p55',
-    grade: 3,
-    weekStart: 28,
-    weekEnd: 28,
-    periodStart: 55,
-    periodEnd: 55,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 2: Động tác dẫn bóng theo hướng thẳng, dẫn bóng đổi hướng (tiết 1)',
-    headerLabel: 'KNS',
-    content: 'Rèn sự khéo léo, kiên trì khi dẫn bóng thẳng và đổi hướng.',
-    domains: ['KNS'],
-    keywords: ['dẫn bóng theo hướng thẳng', 'dẫn bóng đổi hướng']
-  },
-  {
-    id: 'nh_k3_p57',
-    grade: 3,
-    weekStart: 29,
-    weekEnd: 29,
-    periodStart: 57,
-    periodEnd: 57,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 2: Động tác dẫn bóng theo hướng thẳng, dẫn bóng đổi hướng (tiết 3)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Luân phiên lượt tập công bằng giữa các thành viên trong tổ.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['dẫn bóng theo hướng thẳng', 'dẫn bóng đổi hướng']
-  },
-  {
-    id: 'nh_k3_p59',
-    grade: 3,
-    weekStart: 30,
-    weekEnd: 30,
-    periodStart: 59,
-    periodEnd: 59,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 3: Động tác chuyền bóng hai tay trước ngực (tiết 1)',
-    headerLabel: 'Năng lực số (L2–L3)',
-    content: 'Quan sát hình ảnh/video phân tích động tác chuyền bóng hai tay trước ngực.',
-    domains: ['NLS'],
-    nlsCode: 'L2–L3',
-    keywords: ['chuyền bóng hai tay trước ngực']
-  },
-  {
-    id: 'nh_k3_p62',
-    grade: 3,
-    weekStart: 31,
-    weekEnd: 31,
-    periodStart: 62,
-    periodEnd: 62,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 3: Động tác chuyền bóng hai tay trước ngực (tiết 4)',
-    headerLabel: 'KNS',
-    content: 'Rèn kỹ năng giao tiếp, ra tín hiệu và phối hợp đồng đội khi chuyền – bắt bóng.',
-    domains: ['KNS'],
-    keywords: ['chuyền bóng hai tay trước ngực']
-  },
-  {
-    id: 'nh_k3_p64',
-    grade: 3,
-    weekStart: 32,
-    weekEnd: 32,
-    periodStart: 64,
-    periodEnd: 64,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 4: Bài tập phối hợp dẫn bóng - ném rổ bằng hai tay trước ngực (tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn sự quyết đoán, bình tĩnh và phối hợp nhịp nhàng giữa dẫn bóng và ném rổ.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['phối hợp dẫn bóng', 'ném rổ bằng hai tay']
-  },
-  {
-    id: 'nh_k3_p67',
-    grade: 3,
-    weekStart: 34,
-    weekEnd: 34,
-    periodStart: 67,
-    periodEnd: 67,
-    lessonRef: 'CĐ4 Bóng rổ – Bài 4: Bài tập phối hợp dẫn bóng - ném rổ bằng hai tay trước ngực (tiết 4)',
-    headerLabel: 'Quyền trẻ em & BVMT',
-    content: 'Tôn trọng luật chơi, cổ vũ bạn; thu dọn bóng gọn gàng sau tiết học.',
-    domains: ['QuyenTreEm', 'BVMT'],
-    keywords: ['phối hợp dẫn bóng', 'ném rổ bằng hai tay']
-  },
-  {
-    id: 'nh_k3_p69',
-    grade: 3,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 69,
-    periodEnd: 69,
-    lessonRef: 'Ôn tập và đánh giá học kì 2',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Tự tin thể hiện kỹ thuật, đánh giá khách quan kết quả học tập.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['đánh giá học kì 2']
-  },
-  {
-    id: 'nh_k3_p70',
-    grade: 3,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 70,
-    periodEnd: 70,
-    lessonRef: 'Tổng kết năm học',
-    headerLabel: 'Năng lực số (L2–L3) & KNS',
-    content: 'Tự nhận xét sự tiến bộ và lập kế hoạch rèn luyện thể thao an toàn dịp hè.',
-    domains: ['NLS', 'KNS'],
-    nlsCode: 'L2–L3',
-    keywords: ['tổng kết năm học']
-  },
+  ...buildOfficialAddressesFromNghiaHiepRows(3, NGHIA_HIEP_K3_ROWS),
 
   // =========================================================================
   // 4. KHỐI LỚP 4 (35 tuần – 70 tiết)
@@ -1204,354 +486,9 @@ export const OFFICIAL_INTEGRATION_ADDRESSES: OfficialIntegrationAddress[] = [
   },
 
   // =========================================================================
-  // 5. KHỐI LỚP 5 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP)
+  // 5. KHỐI LỚP 5 — KHDH GDTC TÍCH HỢP 2026–2027 (TH & THCS NGHĨA HIỆP · 70 TIẾT)
   // =========================================================================
-  {
-    id: 'nh_k5_p1',
-    grade: 5,
-    weekStart: 1,
-    weekEnd: 1,
-    periodStart: 1,
-    periodEnd: 1,
-    lessonRef: 'CĐ1 – Bài 1: Bài tập phối hợp đội hình đội ngũ (Tiết 1)',
-    headerLabel: 'GDQPAN & Năng lực số (L4–L5 – Mã 1.1)',
-    content: 'HS tự tìm kiếm/xem video kỹ thuật phối hợp đội hình; rèn tác phong chỉ huy.',
-    domains: ['GDQPAN', 'NLS'],
-    nlsCode: 'L4–L5 – Mã 1.1',
-    keywords: ['phối hợp đội hình đội ngũ']
-  },
-  {
-    id: 'nh_k5_p3',
-    grade: 5,
-    weekStart: 2,
-    weekEnd: 2,
-    periodStart: 3,
-    periodEnd: 3,
-    lessonRef: 'CĐ1 – Bài 1: Bài tập phối hợp đội hình đội ngũ (Tiết 3)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Phát huy vai trò tự quản của nhóm trưởng; tôn trọng ý kiến đóng góp của các bạn trong tổ.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['phối hợp đội hình đội ngũ']
-  },
-  {
-    id: 'nh_k5_p5',
-    grade: 5,
-    weekStart: 3,
-    weekEnd: 3,
-    periodStart: 5,
-    periodEnd: 5,
-    lessonRef: 'CĐ1 – Bài 2: Bài tập phối hợp biến đổi đội hình (Tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn tính kỷ luật, sự thống nhất và phối hợp đồng bộ khi biến đổi đội hình.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['biến đổi đội hình']
-  },
-  {
-    id: 'nh_k5_p8',
-    grade: 5,
-    weekStart: 4,
-    weekEnd: 4,
-    periodStart: 8,
-    periodEnd: 8,
-    lessonRef: 'CĐ1 – Bài 2: Bài tập phối hợp biến đổi đội hình (Tiết 4)',
-    headerLabel: 'BVMT',
-    content: 'Kiểm tra vệ sinh sân tập, nhắc nhở ý thức giữ gìn môi trường xanh – sạch – đẹp.',
-    domains: ['BVMT'],
-    keywords: ['biến đổi đội hình']
-  },
-  {
-    id: 'nh_k5_p11',
-    grade: 5,
-    weekStart: 6,
-    weekEnd: 6,
-    periodStart: 11,
-    periodEnd: 11,
-    lessonRef: 'CĐ1 – Bài 3: Bài tập phối hợp đi đều vòng các hướng (Tiết 1)',
-    headerLabel: 'Năng lực số (L4–L5 – Mã 6.1) & ATGT',
-    content: 'Dùng video/ứng dụng phân tích tư thế nhận diện lỗi đi đều; liên hệ đi đúng phần đường.',
-    domains: ['NLS', 'ATGT'],
-    nlsCode: 'L4–L5 – Mã 6.1',
-    keywords: ['đi đều vòng các hướng']
-  },
-  {
-    id: 'nh_k5_p13',
-    grade: 5,
-    weekStart: 7,
-    weekEnd: 7,
-    periodStart: 13,
-    periodEnd: 13,
-    lessonRef: 'CĐ1 – Bài 3: Bài tập phối hợp đi đều vòng các hướng (Tiết 3)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn tác phong nghiêm trang, giữ cự li và tốc độ đều khi đi đều vòng các hướng.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['đi đều vòng các hướng']
-  },
-  {
-    id: 'nh_k5_p15',
-    grade: 5,
-    weekStart: 8,
-    weekEnd: 8,
-    periodStart: 15,
-    periodEnd: 15,
-    lessonRef: 'CĐ2 – Bài 1: Động tác vươn thở, động tác tay, động tác chân với gậy (Tiết 1)',
-    headerLabel: 'GDQPAN, KNS & BVMT',
-    content: 'Rèn sự khéo léo, kỷ luật khi sử dụng gậy; kiểm tra độ an toàn dụng cụ trước khi tập.',
-    domains: ['GDQPAN', 'KNS', 'BVMT'],
-    keywords: ['vươn thở', 'động tác tay', 'động tác chân với gậy']
-  },
-  {
-    id: 'nh_k5_p17',
-    grade: 5,
-    weekStart: 9,
-    weekEnd: 9,
-    periodStart: 17,
-    periodEnd: 17,
-    lessonRef: 'CĐ2 – Bài 2: Động tác bụng, động tác vặn mình, động tác toàn thân với gậy (tiết 1)',
-    headerLabel: 'Năng lực số (L4–L5 – Mã 5.3)',
-    content: 'Sử dụng ứng dụng đếm nhịp số để chủ động điều chỉnh nhịp tập bài thể dục với gậy.',
-    domains: ['NLS'],
-    nlsCode: 'L4–L5 – Mã 5.3',
-    keywords: ['động tác bụng', 'vặn mình', 'toàn thân với gậy']
-  },
-  {
-    id: 'nh_k5_p20',
-    grade: 5,
-    weekStart: 10,
-    weekEnd: 10,
-    periodStart: 20,
-    periodEnd: 20,
-    lessonRef: 'CĐ2 – Bài 3: Động tác nhảy và động tác điều hòa với gậy (tiết 1)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Hỗ trợ bạn thực hiện động tác khó một cách tôn trọng; đảm bảo khoảng cách an toàn khi cầm gậy.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['động tác nhảy', 'điều hòa với gậy']
-  },
-  {
-    id: 'nh_k5_p22',
-    grade: 5,
-    weekStart: 11,
-    weekEnd: 11,
-    periodStart: 22,
-    periodEnd: 22,
-    lessonRef: 'CĐ2 – Hoàn thiện bài thể dục phát triển chung với gậy (Tiết 1)',
-    headerLabel: 'KNS & BVMT',
-    content: 'Tự giác luyện tập nhóm; thu dọn và bảo quản gậy tập gọn gàng, đúng quy định.',
-    domains: ['KNS', 'BVMT'],
-    keywords: ['hoàn thiện bài thể dục phát triển chung với gậy']
-  },
-  {
-    id: 'nh_k5_p28',
-    grade: 5,
-    weekStart: 14,
-    weekEnd: 14,
-    periodStart: 28,
-    periodEnd: 28,
-    lessonRef: 'CĐ3 – Bài 1: Bài tập rèn luyện kĩ năng lăn (Tiết 4)',
-    headerLabel: 'Năng lực số (L4–L5)',
-    content: 'Xem video chậm (slow-motion) phân tích kỹ thuật lăn để phòng tránh chấn thương cột sống.',
-    domains: ['NLS'],
-    nlsCode: 'L4–L5',
-    keywords: ['kĩ năng lăn', 'kỹ năng lăn']
-  },
-  {
-    id: 'nh_k5_p31',
-    grade: 5,
-    weekStart: 16,
-    weekEnd: 16,
-    periodStart: 31,
-    periodEnd: 31,
-    lessonRef: 'CĐ3 – Bài 2: Bài tập rèn luyện kĩ năng lộn xuôi (Tiết 1)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Tuân thủ nguyên tắc an toàn, hỗ trợ bảo hiểm cho bạn khi tập lộn xuôi; không đùa nghịch.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['lộn xuôi']
-  },
-  {
-    id: 'nh_k5_p35',
-    grade: 5,
-    weekStart: 18,
-    weekEnd: 18,
-    periodStart: 35,
-    periodEnd: 35,
-    lessonRef: 'Ôn tập học kì I',
-    headerLabel: 'KNS',
-    content: 'Rèn tính tự giác, trung thực và kỹ năng tự điều chỉnh động tác trước kiểm tra.',
-    domains: ['KNS'],
-    keywords: ['ôn tập học kì i']
-  },
-  {
-    id: 'nh_k5_p36',
-    grade: 5,
-    weekStart: 18,
-    weekEnd: 18,
-    periodStart: 36,
-    periodEnd: 36,
-    lessonRef: 'Kiểm tra cuối học kỳ I',
-    headerLabel: 'Quyền trẻ em',
-    content: 'Đánh giá công bằng, tôn trọng sự khác biệt về thể lực và tốc độ tiến bộ của từng HS.',
-    domains: ['QuyenTreEm'],
-    keywords: ['kiểm tra cuối học kỳ i']
-  },
-  {
-    id: 'nh_k5_p39',
-    grade: 5,
-    weekStart: 20,
-    weekEnd: 20,
-    periodStart: 39,
-    periodEnd: 39,
-    lessonRef: 'CĐ3 – Bài 3: Bài tập rèn luyện kĩ năng leo (Tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn sức mạnh, sự bền bỉ và ý chí vượt khó trong bài tập rèn luyện kỹ năng leo.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['kĩ năng leo', 'kỹ năng leo']
-  },
-  {
-    id: 'nh_k5_p42',
-    grade: 5,
-    weekStart: 21,
-    weekEnd: 21,
-    periodStart: 42,
-    periodEnd: 42,
-    lessonRef: 'CĐ3 – Bài 3: Bài tập rèn luyện kĩ năng leo (Tiết 4)',
-    headerLabel: 'Năng lực số (L4–L5) & BVMT',
-    content: 'Quan sát clip hướng dẫn điểm tựa an toàn khi leo; giữ vệ sinh khu vực tập luyện.',
-    domains: ['NLS', 'BVMT'],
-    nlsCode: 'L4–L5',
-    keywords: ['kĩ năng leo', 'kỹ năng leo']
-  },
-  {
-    id: 'nh_k5_p45',
-    grade: 5,
-    weekStart: 23,
-    weekEnd: 23,
-    periodStart: 45,
-    periodEnd: 45,
-    lessonRef: 'CĐ3 – Bài 4: Bài tập rèn luyện kỹ năng trèo (Tiết 1)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn sự bình tĩnh, khéo léo và tinh thần hỗ trợ đồng đội khi thực hiện kỹ năng trèo.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['kỹ năng trèo', 'kĩ năng trèo']
-  },
-  {
-    id: 'nh_k5_p48',
-    grade: 5,
-    weekStart: 24,
-    weekEnd: 24,
-    periodStart: 48,
-    periodEnd: 48,
-    lessonRef: 'CĐ3 – Bài 4: Bài tập rèn luyện kỹ năng trèo (Tiết 4)',
-    headerLabel: 'Quyền trẻ em & KNS',
-    content: 'Đảm bảo an toàn tuyệt đối cho bản thân và bạn bè; tuân thủ nghiêm quy định sân bãi.',
-    domains: ['QuyenTreEm', 'KNS'],
-    keywords: ['kỹ năng trèo', 'kĩ năng trèo']
-  },
-  {
-    id: 'nh_k5_p54',
-    grade: 5,
-    weekStart: 27,
-    weekEnd: 27,
-    periodStart: 54,
-    periodEnd: 54,
-    lessonRef: 'CĐ Bóng rổ – Bài 1: Dẫn bóng thay đổi tốc độ, dẫn bóng theo đường vòng (tiết 4)',
-    headerLabel: 'ATGT & KNS',
-    content: 'Rèn khả năng quan sát rộng, làm chủ tốc độ và chuyển hướng linh hoạt, tránh va chạm.',
-    domains: ['ATGT', 'KNS'],
-    keywords: ['dẫn bóng thay đổi tốc độ', 'đường vòng']
-  },
-  {
-    id: 'nh_k5_p57',
-    grade: 5,
-    weekStart: 29,
-    weekEnd: 29,
-    periodStart: 57,
-    periodEnd: 57,
-    lessonRef: 'CĐ Bóng rổ – Bài 2: Động tác chuyền, bắt bóng bằng hai tay trên cao (Tiết 1)',
-    headerLabel: 'Năng lực số (L4–L5 – Mã 6.1)',
-    content: 'Quay video ngắn hoặc dùng ứng dụng AI đơn giản tự soi tư thế chuyền, bắt bóng trên cao.',
-    domains: ['NLS'],
-    nlsCode: 'L4–L5 – Mã 6.1',
-    keywords: ['chuyền, bắt bóng bằng hai tay trên cao']
-  },
-  {
-    id: 'nh_k5_p59',
-    grade: 5,
-    weekStart: 30,
-    weekEnd: 30,
-    periodStart: 59,
-    periodEnd: 59,
-    lessonRef: 'CĐ Bóng rổ – Bài 2: Động tác chuyền, bắt bóng bằng hai tay trên cao (Tiết 3)',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Rèn kỹ năng phối hợp đồng đội, tin tưởng và chia sẻ cơ hội bóng công bằng cho mọi bạn.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['chuyền, bắt bóng bằng hai tay trên cao']
-  },
-  {
-    id: 'nh_k5_p61',
-    grade: 5,
-    weekStart: 31,
-    weekEnd: 31,
-    periodStart: 61,
-    periodEnd: 61,
-    lessonRef: 'CĐ Bóng rổ – Bài 3: Động tác hai bước ném rổ bằng một tay trên vai (Tiết 1)',
-    headerLabel: 'Năng lực số (L4–L5 – Mã 1.1)',
-    content: 'Xem video phân tích nhịp bước chân (2 bước) và động tác ném rổ một tay trên vai.',
-    domains: ['NLS'],
-    nlsCode: 'L4–L5 – Mã 1.1',
-    keywords: ['hai bước ném rổ']
-  },
-  {
-    id: 'nh_k5_p64',
-    grade: 5,
-    weekStart: 32,
-    weekEnd: 32,
-    periodStart: 64,
-    periodEnd: 64,
-    lessonRef: 'CĐ Bóng rổ – Bài 3: Động tác hai bước ném rổ bằng một tay trên vai (Tiết 4)',
-    headerLabel: 'GDQPAN & KNS',
-    content: 'Rèn sự quyết đoán, tập trung cao độ và bản lĩnh thi đấu trong thực hành ném rổ.',
-    domains: ['GDQPAN', 'KNS'],
-    keywords: ['hai bước ném rổ']
-  },
-  {
-    id: 'nh_k5_p67',
-    grade: 5,
-    weekStart: 34,
-    weekEnd: 34,
-    periodStart: 67,
-    periodEnd: 67,
-    lessonRef: 'CĐ Bóng rổ – Bài 3: Động tác hai bước ném rổ bằng một tay trên vai (Tiết 7)',
-    headerLabel: 'Quyền trẻ em, KNS & BVMT',
-    content: 'Tôn trọng luật chơi và đối thủ, giải quyết bất đồng ôn hòa; thu gom dụng cụ sạch sẽ.',
-    domains: ['QuyenTreEm', 'KNS', 'BVMT'],
-    keywords: ['hai bước ném rổ']
-  },
-  {
-    id: 'nh_k5_p69',
-    grade: 5,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 69,
-    periodEnd: 69,
-    lessonRef: 'Ôn tập và đánh giá học kì II',
-    headerLabel: 'KNS & Quyền trẻ em',
-    content: 'Tự tin thể hiện năng lực, đánh giá khách quan kết quả rèn luyện cuối năm.',
-    domains: ['KNS', 'QuyenTreEm'],
-    keywords: ['đánh giá học kì ii']
-  },
-  {
-    id: 'nh_k5_p70',
-    grade: 5,
-    weekStart: 35,
-    weekEnd: 35,
-    periodStart: 70,
-    periodEnd: 70,
-    lessonRef: 'Kiểm tra cuối năm. Tổng kết môn học',
-    headerLabel: 'Năng lực số (L4–L5) & KNS',
-    content: 'Lập kế hoạch rèn luyện TDTT vừa sức trong dịp hè và chia sẻ kinh nghiệm cùng bạn bè.',
-    domains: ['NLS', 'KNS'],
-    nlsCode: 'L4–L5',
-    keywords: ['kiểm tra cuối năm', 'tổng kết môn học']
-  }
+  ...buildOfficialAddressesFromNghiaHiepRows(5, NGHIA_HIEP_K5_ROWS)
 ];
 
 function buildGeneralKnowledgeFallbackAddress(
@@ -1831,21 +768,21 @@ function detectClauseDomains(clause: string, addr: OfficialIntegrationAddress): 
   const matched: IntegrationDomainTag[] = [];
 
   if (
-    /video|clip|học liệu số|ứng dụng|\bai\b|metronome|đếm nhịp|nhạc nền|loa|thiết bị số|màn hình|bảng tương tác|chụp ảnh|quay video|chia sẻ sản phẩm|trình chiếu/.test(
+    /video|clip|học liệu số|dữ liệu số|công cụ số|sản phẩm số|hình ảnh số|phần mềm phân tích|trí tuệ nhân tạo|ứng dụng|\bai\b|metronome|đếm nhịp|nhạc nền|loa|thiết bị số|màn hình|bảng tương tác|chụp ảnh|quay video|chia sẻ sản phẩm|trình chiếu|liên kết/.test(
       lower
     )
   ) {
     matched.push('NLS');
   }
   if (
-    /an toàn giao thông|giao thông|vạch kẻ|rẽ trái|rẽ phải|ùa ra đường|trên đường|tín hiệu|vật cản|tránh vật cản|khi đi lại|đi\/đứng an toàn/.test(
+    /an toàn giao thông|giao thông|vạch kẻ|rẽ trái|rẽ phải|ùa ra đường|lòng đường|ra đường|phương tiện|trên đường|tín hiệu|vật cản|chướng ngại|vượt ẩu|cắt hướng|khi đi lại|đi\/đứng an toàn|phần đường/.test(
       lower
     )
   ) {
     matched.push('ATGT');
   }
   if (
-    /vệ sinh|xả rác|rác|sân tập|sân bãi|nguồn nước|sông hồ|hồ bơi|môi trường|chai nước|thu dọn|ngăn nắp|thay trang phục|lau mồ hôi/.test(
+    /vệ sinh|xả rác|rác|sân tập|sân bãi|nguồn nước|sông hồ|hồ bơi|môi trường|chai nước|thu dọn|thu gom|ngăn nắp|thay trang phục|lau mồ hôi|cây cỏ/.test(
       lower
     )
   ) {
@@ -1859,14 +796,14 @@ function detectClauseDomains(clause: string, addr: OfficialIntegrationAddress): 
     matched.push('QuyenTreEm');
   }
   if (
-    /tác phong|hiệu lệnh|xếp hàng|hàng ngũ|kỷ luật|chỉ huy|đồng bộ|đồng đội|sức bền|ý chí|phản xạ|tiếp sức|chiến thuật|cự li|gậy tập|bình tĩnh/.test(
+    /tác phong|khẩu lệnh|hiệu lệnh|xếp hàng|hàng ngũ|kỷ luật|kỉ luật|chỉ huy|đồng bộ|đồng đội|sức bền|ý chí|phản xạ|tiếp sức|chiến thuật|cự li|gậy tập|bình tĩnh|trách nhiệm với kết quả/.test(
       lower
     )
   ) {
     matched.push('GDQPAN');
   }
   if (
-    /hợp tác|tự học|kiên trì|nhường nhịn|trung thực|fair-play|cảm xúc|mâu thuẫn|bất đồng|tự nhận xét|tự đánh giá|lập kế hoạch|tự tổng kết|thói quen vận động|khéo léo|tự tin|phân công|sẵn sàng luyện tập|nhịp nhàng theo tổ|cổ vũ tích cực|động viên/.test(
+    /hợp tác|tự học|kiên trì|nhường nhịn|trung thực|fair-play|cảm xúc|mâu thuẫn|bất đồng|tự nhận xét|tự đánh giá|lập kế hoạch|tự tổng kết|thói quen vận động|khéo léo|tự tin|phân công|sẵn sàng luyện tập|nhịp nhàng theo tổ|cổ vũ tích cực|động viên|chờ đến lượt|chờ lượt|nhận xét lịch sự|lắng nghe/.test(
       lower
     )
   ) {
