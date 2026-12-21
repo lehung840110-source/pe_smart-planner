@@ -106,11 +106,17 @@ import {
 import {
   AppLibraryImageOption,
   PosterArtStyleId,
+  RemovedPosterLibraryPrefs,
   SavedMarketingArtworkItem,
   deleteMarketingArtworkFromGallery,
+  isPosterLibraryImageRemoved,
   loadAppLibraryImagesForPoster,
   loadMarketingArtGallery,
+  loadRemovedPosterLibraryPrefs,
+  removePosterLibraryImages,
+  removePosterLibrarySourceGroup,
   resolveLibraryImageToDataUrl,
+  restoreRemovedPosterLibraryImages,
   saveMarketingArtworkToGallery,
 } from '../utils/marketingPosterArtLibrary';
 import { MarketingPosterArtStudioControls } from './MarketingPosterArtStudioControls';
@@ -472,6 +478,17 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const [appLibraryImages, setAppLibraryImages] = useState<AppLibraryImageOption[]>([]);
   const [aiArtGallery, setAiArtGallery] = useState<SavedMarketingArtworkItem[]>([]);
   const [tutorialMediaItems, setTutorialMediaItems] = useState<TutorialMediaLibraryItem[]>([]);
+  const [removedLibraryPrefs, setRemovedLibraryPrefs] = useState<RemovedPosterLibraryPrefs>({
+    ids: [],
+    urls: [],
+    hideSgkLibrary: false,
+    hideHocLieuAi: false,
+  });
+  const appliedLibraryImageRef = useRef<{
+    id: string;
+    imageUrl: string;
+    source: AppLibraryImageOption['source'];
+  } | null>(null);
   const [posterNeedsAnalysis, setPosterNeedsAnalysis] = useState<boolean>(false);
   const [posterAnalysisNote, setPosterAnalysisNote] = useState<string>('');
   const posterStudioRef = useRef<HTMLDivElement | null>(null);
@@ -492,6 +509,11 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
         if (!cancelled) setAiArtGallery(gallery);
       })
       .catch(() => {});
+    loadRemovedPosterLibraryPrefs()
+      .then((prefs) => {
+        if (!cancelled) setRemovedLibraryPrefs(prefs);
+      })
+      .catch(() => {});
     fetchTutorialMediaLibrary(authToken)
       .then((list) => {
         if (!cancelled) setTutorialMediaItems(list);
@@ -502,7 +524,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     };
   }, [isOpen, libraryImages, authToken]);
 
-  const combinedPosterLibraryImages = useMemo<AppLibraryImageOption[]>(() => {
+  const allPosterLibraryImages = useMemo<AppLibraryImageOption[]>(() => {
     const tutorialImgs: AppLibraryImageOption[] = tutorialMediaItems
       .filter((item) => item.mediaType === 'image')
       .map((item) => ({
@@ -515,6 +537,17 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
       }));
     return [...tutorialImgs, ...appLibraryImages];
   }, [tutorialMediaItems, appLibraryImages]);
+
+  const combinedPosterLibraryImages = useMemo<AppLibraryImageOption[]>(() => {
+    return allPosterLibraryImages.filter(
+      (item) => !isPosterLibraryImageRemoved(item, removedLibraryPrefs)
+    );
+  }, [allPosterLibraryImages, removedLibraryPrefs]);
+
+  const removedLibraryCount = Math.max(
+    0,
+    allPosterLibraryImages.length - combinedPosterLibraryImages.length
+  );
 
   // 0-VND Video Reels & Fanpage Studio State
   const [mediaStudioMode, setMediaStudioMode] = useState<'poster' | 'video'>('poster');
@@ -1933,6 +1966,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
   const handleApplyLibraryImageToPoster = async (imageUrl: string, label: string) => {
     const safeDataUrl = await resolveLibraryImageToDataUrl(imageUrl);
     if (!safeDataUrl) return;
+    const matchedLibItem = allPosterLibraryImages.find((item) => item.imageUrl === imageUrl);
+    appliedLibraryImageRef.current = matchedLibItem
+      ? {
+          id: matchedLibItem.id,
+          imageUrl: matchedLibItem.imageUrl,
+          source: matchedLibItem.source,
+        }
+      : null;
     setPosterConfig((prev) => ({
       ...prev,
       customImageDataUrl: safeDataUrl,
@@ -1944,9 +1985,90 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     if (showToast) showToast(`Đã lồng ảnh "${label}" vào Poster!`);
   };
 
+  const handleClearCurrentPosterImage = () => {
+    appliedLibraryImageRef.current = null;
+    setPosterConfig((prev) => ({
+      ...prev,
+      customImageDataUrl: '',
+    }));
+    setPosterAnalysisNote('Đã gỡ ảnh đính kèm khỏi Poster hiện tại.');
+    if (showToast) showToast('Đã gỡ ảnh khỏi Poster bài đăng!');
+  };
+
+  const handleRemoveLibraryImage = async (item: AppLibraryImageOption) => {
+    const nextPrefs = await removePosterLibraryImages([item]);
+    setRemovedLibraryPrefs(nextPrefs);
+    const active = appliedLibraryImageRef.current;
+    if (
+      (active && (active.id === item.id || active.imageUrl === item.imageUrl)) ||
+      posterConfig.customImageDataUrl === item.imageUrl
+    ) {
+      appliedLibraryImageRef.current = null;
+      setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }));
+    }
+    if (showToast) {
+      showToast(`Đã gỡ ảnh "${item.title}" khỏi Kho Ảnh Bài Đăng (ảnh gốc thư viện giáo viên vẫn giữ nguyên).`);
+    }
+  };
+
+  const handleRemoveMultipleLibraryImages = async (items: AppLibraryImageOption[]) => {
+    if (!items.length) return;
+    const nextPrefs = await removePosterLibraryImages(items);
+    setRemovedLibraryPrefs(nextPrefs);
+    const removedIds = new Set(items.map((it) => it.id));
+    const removedUrls = new Set(items.map((it) => it.imageUrl));
+    const active = appliedLibraryImageRef.current;
+    if (
+      (active && (removedIds.has(active.id) || removedUrls.has(active.imageUrl))) ||
+      removedUrls.has(posterConfig.customImageDataUrl || '')
+    ) {
+      appliedLibraryImageRef.current = null;
+      setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }));
+    }
+    notify(
+      'success',
+      `Đã gỡ ${items.length} ảnh không phù hợp khỏi Kho Ảnh Bài Đăng (có thể bấm Khôi phục bất cứ lúc nào).`
+    );
+  };
+
+  const handleRemoveLibraryImageSet = async (group: 'sgk_library' | 'hoc_lieu_ai' | 'all') => {
+    const nextPrefs = await removePosterLibrarySourceGroup(group, combinedPosterLibraryImages);
+    setRemovedLibraryPrefs(nextPrefs);
+    const active = appliedLibraryImageRef.current;
+    if (
+      active &&
+      (group === 'all' || active.source === group)
+    ) {
+      appliedLibraryImageRef.current = null;
+      setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }));
+    }
+    const label =
+      group === 'sgk_library'
+        ? 'toàn bộ bộ ảnh SGK GDTC'
+        : group === 'hoc_lieu_ai'
+          ? 'toàn bộ bộ ảnh Học liệu AI'
+          : 'toàn bộ Kho Ảnh Thư Viện bài đăng';
+    notify(
+      'success',
+      `Admin đã gỡ ${label} khỏi Phòng Truyền Thông (dữ liệu thư viện gốc của giáo viên vẫn an toàn).`
+    );
+  };
+
+  const handleRestoreRemovedLibraryImages = async () => {
+    const nextPrefs = await restoreRemovedPosterLibraryImages();
+    setRemovedLibraryPrefs(nextPrefs);
+    notify('success', 'Đã khôi phục lại toàn bộ ảnh đã gỡ vào Kho Ảnh Thư Viện!');
+  };
+
   const handleDeleteGalleryArtwork = async (id: string) => {
+    const target = aiArtGallery.find((art) => art.id === id);
     const next = await deleteMarketingArtworkFromGallery(id);
     setAiArtGallery(next);
+    if (target && posterConfig.customImageDataUrl === target.imageDataUrl) {
+      appliedLibraryImageRef.current = null;
+      setPosterConfig((prev) => ({ ...prev, customImageDataUrl: '' }));
+    }
+    if (showToast) showToast('Đã xóa tranh AI khỏi thư viện bài đăng.');
   };
 
   const handleDownloadPosterPng = () => {
@@ -1983,6 +2105,7 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       if (result) {
+        appliedLibraryImageRef.current = null;
         setPosterConfig((prev) => ({ ...prev, customImageDataUrl: result }));
         notify('success', 'Đã lồng ảnh thực tế vào khung Poster!');
       }
@@ -3816,15 +3939,28 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                         </div>
                       )}
                     </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-extrabold text-indigo-900 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={attachPosterToFb}
-                        onChange={(e) => setAttachPosterToFb(e.target.checked)}
-                        className="rounded border-indigo-300 text-indigo-600"
-                      />
-                      <span>Đính kèm Poster này khi Đăng / Hẹn giờ Fanpage</span>
-                    </label>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs font-extrabold text-indigo-900 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={attachPosterToFb}
+                          onChange={(e) => setAttachPosterToFb(e.target.checked)}
+                          className="rounded border-indigo-300 text-indigo-600"
+                        />
+                        <span>Đính kèm Poster này khi Đăng / Hẹn giờ Fanpage</span>
+                      </label>
+                      {posterConfig.customImageDataUrl && (
+                        <button
+                          type="button"
+                          onClick={handleClearCurrentPosterImage}
+                          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-xl transition-colors"
+                          title="Gỡ ảnh đang lồng trên Poster này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Gỡ ảnh khỏi Poster</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Upgraded Pro Art Director & App Library Controls */}
@@ -3840,8 +3976,14 @@ export const AdminMarketingHubModal: React.FC<AdminMarketingHubModalProps> = ({
                       canGenerate={Boolean(fanpageContent.trim() || title.trim() || topic.trim())}
                       onGenerateFreshArt={(forceNew) => handleGenerateFreshPosterArt(forceNew, false)}
                       appLibraryImages={combinedPosterLibraryImages}
+                      removedLibraryCount={removedLibraryCount}
                       aiArtGallery={aiArtGallery}
                       onApplyLibraryImage={handleApplyLibraryImageToPoster}
+                      onRemoveLibraryImage={handleRemoveLibraryImage}
+                      onRemoveMultipleLibraryImages={handleRemoveMultipleLibraryImages}
+                      onRemoveLibraryImageSet={handleRemoveLibraryImageSet}
+                      onRestoreRemovedLibraryImages={handleRestoreRemovedLibraryImages}
+                      onClearCurrentPosterImage={handleClearCurrentPosterImage}
                       onDeleteGalleryArtwork={handleDeleteGalleryArtwork}
                       onUploadCustomImage={handleUploadCustomPosterImage}
                       showPosterTextEditor={showPosterTextEditor}

@@ -1,17 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  CheckSquare,
   Dices,
   FolderOpen,
   Image as ImageIcon,
+  ImageOff,
   Loader2,
   Palette,
+  RotateCcw,
   Search,
   Sliders,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   MarketingPosterConfig,
@@ -48,8 +53,14 @@ interface MarketingPosterArtStudioControlsProps {
   canGenerate: boolean;
   onGenerateFreshArt: (forceNewVariation: boolean) => void;
   appLibraryImages: AppLibraryImageOption[];
+  removedLibraryCount?: number;
   aiArtGallery: SavedMarketingArtworkItem[];
   onApplyLibraryImage: (url: string, label: string) => void;
+  onRemoveLibraryImage?: (item: AppLibraryImageOption) => void;
+  onRemoveMultipleLibraryImages?: (items: AppLibraryImageOption[]) => void;
+  onRemoveLibraryImageSet?: (group: 'sgk_library' | 'hoc_lieu_ai' | 'all') => void;
+  onRestoreRemovedLibraryImages?: () => void;
+  onClearCurrentPosterImage?: () => void;
   onDeleteGalleryArtwork: (id: string) => void;
   onUploadCustomImage: (e: React.ChangeEvent<HTMLInputElement>) => void;
   showPosterTextEditor: boolean;
@@ -67,8 +78,14 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
   canGenerate,
   onGenerateFreshArt,
   appLibraryImages,
+  removedLibraryCount = 0,
   aiArtGallery,
   onApplyLibraryImage,
+  onRemoveLibraryImage,
+  onRemoveMultipleLibraryImages,
+  onRemoveLibraryImageSet,
+  onRestoreRemovedLibraryImages,
+  onClearCurrentPosterImage,
   onDeleteGalleryArtwork,
   onUploadCustomImage,
   showPosterTextEditor,
@@ -76,10 +93,18 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
 }) => {
   const [libraryTab, setLibraryTab] = useState<'app_library' | 'ai_gallery'>('app_library');
   const [librarySearch, setLibrarySearch] = useState('');
+  const [isSelectRemoveMode, setIsSelectRemoveMode] = useState(false);
+  const [selectedRemoveIds, setSelectedRemoveIds] = useState<string[]>([]);
+  const [pendingBulkConfirm, setPendingBulkConfirm] = useState<'sgk_library' | 'all' | null>(null);
+
+  const sgkLibraryCount = useMemo(
+    () => appLibraryImages.filter((item) => item.source === 'sgk_library').length,
+    [appLibraryImages]
+  );
 
   const filteredAppLibrary = useMemo(() => {
     const q = librarySearch.trim().toLowerCase();
-    if (!q) return appLibraryImages.slice(0, 24);
+    if (!q) return appLibraryImages.slice(0, 36);
     return appLibraryImages
       .filter(
         (item) =>
@@ -87,10 +112,36 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
           item.subtitle.toLowerCase().includes(q) ||
           (item.grade && `khối ${item.grade}`.includes(q))
       )
-      .slice(0, 24);
+      .slice(0, 36);
   }, [appLibraryImages, librarySearch]);
 
   const activeImgUrl = posterConfig.customImageDataUrl || '';
+
+  const toggleSelectForRemove = (id: string) => {
+    setSelectedRemoveIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleConfirmRemoveSelected = () => {
+    if (!onRemoveMultipleLibraryImages || selectedRemoveIds.length === 0) return;
+    const toRemove = appLibraryImages.filter((item) => selectedRemoveIds.includes(item.id));
+    if (toRemove.length > 0) {
+      onRemoveMultipleLibraryImages(toRemove);
+    }
+    setSelectedRemoveIds([]);
+    setIsSelectRemoveMode(false);
+  };
+
+  const handleSelectAllVisible = () => {
+    const visibleIds = filteredAppLibrary.map((i) => i.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedRemoveIds.includes(id));
+    if (allSelected) {
+      setSelectedRemoveIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedRemoveIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
 
   return (
     <div className="space-y-3.5">
@@ -218,13 +269,16 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
         </div>
       </div>
 
-      {/* 3. Real Image Picker from App Library & AI Drawn Gallery */}
+      {/* 3. Real Image Picker from App Library & AI Drawn Gallery + Admin Removal Moderation */}
       <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center rounded-xl bg-white border border-slate-200 p-0.5">
             <button
               type="button"
-              onClick={() => setLibraryTab('app_library')}
+              onClick={() => {
+                setLibraryTab('app_library');
+                setPendingBulkConfirm(null);
+              }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
                 libraryTab === 'app_library'
                   ? 'bg-emerald-600 text-white shadow-2xs'
@@ -236,7 +290,12 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
             </button>
             <button
               type="button"
-              onClick={() => setLibraryTab('ai_gallery')}
+              onClick={() => {
+                setLibraryTab('ai_gallery');
+                setIsSelectRemoveMode(false);
+                setSelectedRemoveIds([]);
+                setPendingBulkConfirm(null);
+              }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
                 libraryTab === 'ai_gallery'
                   ? 'bg-indigo-600 text-white shadow-2xs'
@@ -249,7 +308,7 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
           </div>
 
           {libraryTab === 'app_library' && appLibraryImages.length > 0 && (
-            <div className="relative flex-1 min-w-[160px] max-w-[240px]">
+            <div className="relative flex-1 min-w-[150px] max-w-[220px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -262,47 +321,211 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
           )}
         </div>
 
+        {/* Admin Moderation Bar for Kho Ảnh Thư Viện */}
+        {libraryTab === 'app_library' && (onRemoveLibraryImage || onRemoveLibraryImageSet || removedLibraryCount > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-white border border-slate-200/90 px-2.5 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {appLibraryImages.length > 0 && onRemoveMultipleLibraryImages && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSelectRemoveMode((v) => !v);
+                    setSelectedRemoveIds([]);
+                    setPendingBulkConfirm(null);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border cursor-pointer transition ${
+                    isSelectRemoveMode
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-slate-50 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border-slate-200'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  <span>{isSelectRemoveMode ? 'Đang chọn để gỡ' : 'Chọn nhiều để gỡ'}</span>
+                </button>
+              )}
+
+              {isSelectRemoveMode && filteredAppLibrary.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSelectAllVisible}
+                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                  >
+                    Chọn tất cả ({filteredAppLibrary.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedRemoveIds.length === 0}
+                    onClick={handleConfirmRemoveSelected}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Gỡ {selectedRemoveIds.length} ảnh đã chọn</span>
+                  </button>
+                </>
+              )}
+
+              {!isSelectRemoveMode && onRemoveLibraryImageSet && sgkLibraryCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPendingBulkConfirm('sgk_library')}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center gap-1 cursor-pointer transition"
+                  title="Gỡ toàn bộ bộ ảnh sơ đồ SGK không phù hợp khỏi Kho Ảnh Đăng Bài (không xóa ảnh gốc trong giáo án)"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Gỡ bộ ảnh SGK ({sgkLibraryCount})</span>
+                </button>
+              )}
+
+              {!isSelectRemoveMode && onRemoveLibraryImageSet && appLibraryImages.length > 0 && appLibraryImages.length !== sgkLibraryCount && (
+                <button
+                  type="button"
+                  onClick={() => setPendingBulkConfirm('all')}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1 cursor-pointer transition"
+                  title="Gỡ toàn bộ ảnh đang có khỏi Kho Ảnh Đăng Bài"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Gỡ tất cả ({appLibraryImages.length})</span>
+                </button>
+              )}
+            </div>
+
+            {removedLibraryCount > 0 && onRestoreRemovedLibraryImages && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingBulkConfirm(null);
+                  onRestoreRemovedLibraryImages();
+                }}
+                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1 cursor-pointer transition"
+                title="Khôi phục lại các ảnh đã gỡ khỏi Kho Ảnh Bài Đăng"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Khôi phục ({removedLibraryCount} đã gỡ)</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Inline Bulk Removal Confirmation Bar */}
+        {libraryTab === 'app_library' && pendingBulkConfirm && onRemoveLibraryImageSet && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-rose-900">
+              {pendingBulkConfirm === 'sgk_library'
+                ? `Xác nhận gỡ toàn bộ bộ ảnh SGK (${sgkLibraryCount} ảnh) khỏi Kho Ảnh Bài Đăng? Ảnh gốc trong giáo án vẫn được giữ nguyên.`
+                : `Xác nhận gỡ toàn bộ ${appLibraryImages.length} ảnh khỏi Kho Ảnh Bài Đăng? Bạn có thể khôi phục bất cứ lúc nào.`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onRemoveLibraryImageSet(pendingBulkConfirm);
+                  setPendingBulkConfirm(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
+              >
+                Xác nhận gỡ
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingBulkConfirm(null)}
+                className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold cursor-pointer"
+              >
+                Hủy
+              </button>
+            </div>
+          </div>
+        )}
+
         {libraryTab === 'app_library' ? (
           filteredAppLibrary.length > 0 ? (
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-[195px] overflow-y-auto pr-0.5">
               {filteredAppLibrary.map((img) => {
                 const isSelected = activeImgUrl === img.imageUrl;
+                const isMarkedRemove = selectedRemoveIds.includes(img.id);
                 return (
-                  <button
+                  <div
                     key={img.id}
-                    type="button"
-                    onClick={() => onApplyLibraryImage(img.imageUrl, img.title)}
-                    className={`group relative rounded-xl overflow-hidden border text-left cursor-pointer transition bg-white ${
-                      isSelected
-                        ? 'border-emerald-600 ring-2 ring-emerald-200'
-                        : 'border-slate-200 hover:border-emerald-400'
+                    className={`group relative rounded-xl overflow-hidden border bg-white transition ${
+                      isSelectRemoveMode && isMarkedRemove
+                        ? 'border-rose-600 ring-2 ring-rose-200'
+                        : isSelected
+                          ? 'border-emerald-600 ring-2 ring-emerald-200'
+                          : 'border-slate-200 hover:border-emerald-400'
                     }`}
-                    title={`${img.title} (${img.subtitle})`}
                   >
-                    <div className="aspect-square w-full overflow-hidden bg-slate-100">
-                      <img
-                        src={img.imageUrl}
-                        alt={img.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      />
-                    </div>
-                    {isSelected && (
-                      <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow">
-                        <Check className="w-2.5 h-2.5" />
-                      </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isSelectRemoveMode) {
+                          toggleSelectForRemove(img.id);
+                        } else {
+                          onApplyLibraryImage(img.imageUrl, img.title);
+                        }
+                      }}
+                      className="w-full text-left cursor-pointer block"
+                      title={`${img.title} (${img.subtitle})`}
+                    >
+                      <div className="aspect-square w-full overflow-hidden bg-slate-100">
+                        <img
+                          src={img.imageUrl}
+                          alt={img.title}
+                          referrerPolicy="no-referrer"
+                          className={`w-full h-full object-cover transition-transform ${
+                            isSelectRemoveMode && isMarkedRemove ? 'opacity-65 scale-95' : 'group-hover:scale-105'
+                          }`}
+                        />
+                      </div>
+                      <div className="px-1 py-0.5 text-[9.5px] font-bold text-slate-700 truncate">
+                        {img.title}
+                      </div>
+                    </button>
+
+                    {isSelectRemoveMode ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectForRemove(img.id)}
+                        className={`absolute top-1 left-1 w-5 h-5 rounded-md flex items-center justify-center shadow cursor-pointer transition ${
+                          isMarkedRemove
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-white/90 text-slate-600 border border-slate-300'
+                        }`}
+                        title={isMarkedRemove ? 'Bỏ chọn' : 'Chọn gỡ ảnh này'}
+                      >
+                        {isMarkedRemove ? <Check className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                      </button>
+                    ) : (
+                      <>
+                        {isSelected && (
+                          <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow pointer-events-none">
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        {onRemoveLibraryImage && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveLibraryImage(img);
+                            }}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center shadow transition cursor-pointer"
+                            title="Gỡ ảnh không phù hợp khỏi Kho Ảnh Bài Đăng"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </>
                     )}
-                    <div className="px-1 py-0.5 text-[9.5px] font-bold text-slate-700 truncate">
-                      {img.title}
-                    </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-3 text-center text-[11px] text-slate-600">
               {appLibraryImages.length === 0
-                ? 'Thư viện Học liệu & SGK hiện chưa có ảnh lưu cục bộ — bạn có thể bấm "Vẽ Minh Họa Mới & Dựng Poster" phía trên để AI sáng tác ảnh độc bản ngay.'
+                ? removedLibraryCount > 0
+                  ? `Đã gỡ ${removedLibraryCount} ảnh không phù hợp khỏi Kho Ảnh Bài Đăng. Bạn có thể bấm "Vẽ Minh Họa Mới & Dựng Poster", "Tải ảnh riêng từ máy" hoặc bấm "Khôi phục" ở trên.`
+                  : 'Thư viện Học liệu & SGK hiện chưa có ảnh lưu cục bộ — bạn có thể bấm "Vẽ Minh Họa Mới & Dựng Poster" phía trên để AI sáng tác ảnh độc bản ngay.'
                 : 'Không tìm thấy ảnh khớp từ khóa trong thư viện.'}
             </div>
           )
@@ -339,7 +562,7 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
                   <button
                     type="button"
                     onClick={() => onDeleteGalleryArtwork(art.id)}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/70 hover:bg-rose-600 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center transition cursor-pointer"
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center shadow transition cursor-pointer"
                     title="Xóa khỏi lịch sử tranh AI"
                   >
                     <Trash2 className="w-2.5 h-2.5" />
@@ -417,7 +640,7 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
         </div>
       </div>
 
-      {/* 5. Secondary Actions: Upload Own Photo + Edit Poster Typography */}
+      {/* 5. Secondary Actions: Upload Own Photo + Remove Current Poster Image + Edit Poster Typography */}
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
         <label className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
           <Upload className="w-3.5 h-3.5" />
@@ -429,6 +652,17 @@ export const MarketingPosterArtStudioControls: React.FC<MarketingPosterArtStudio
             className="hidden"
           />
         </label>
+
+        {Boolean(activeImgUrl) && onClearCurrentPosterImage && (
+          <button
+            type="button"
+            onClick={onClearCurrentPosterImage}
+            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <ImageOff className="w-3.5 h-3.5" />
+            <span>Gỡ ảnh khỏi Poster</span>
+          </button>
+        )}
 
         <button
           type="button"

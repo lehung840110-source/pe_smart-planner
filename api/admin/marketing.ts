@@ -1,10 +1,41 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
-import firebaseConfig from '../../firebase-applet-config.json';
 
 export const maxDuration = 60;
 
 const ADMIN_EMAIL = 'lehung840110@gmail.com';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+let cachedFirebaseAppletConfig: Record<string, unknown> | null = null;
+
+function getFirebaseAppletConfig(): Record<string, unknown> {
+  if (cachedFirebaseAppletConfig !== null) return cachedFirebaseAppletConfig;
+  const candidatePaths: string[] = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    candidatePaths.push(path.resolve(currentDir, '../../firebase-applet-config.json'));
+    candidatePaths.push(path.resolve(currentDir, '../firebase-applet-config.json'));
+  } catch {}
+
+  for (const cfgPath of candidatePaths) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          cachedFirebaseAppletConfig = parsed as Record<string, unknown>;
+          return cachedFirebaseAppletConfig;
+        }
+      }
+    } catch {}
+  }
+
+  cachedFirebaseAppletConfig = {};
+  return cachedFirebaseAppletConfig;
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -64,9 +95,10 @@ function extractVideoFromInteraction(interaction: any): { data?: string; uri?: s
 }
 
 function getFirebaseWebApiKey(): string {
-  const envKey = String(process.env.FIREBASE_WEB_API_KEY || '').trim();
+  const envKey = String(process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
   if (envKey) return envKey;
-  return typeof (firebaseConfig as any)?.apiKey === 'string' ? String((firebaseConfig as any).apiKey).trim() : '';
+  const cfg = getFirebaseAppletConfig();
+  return typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '';
 }
 
 async function verifyAdminRequest(request: Request): Promise<{ ok: boolean; email?: string; reason?: string }> {
@@ -117,9 +149,12 @@ async function verifyAdminRequest(request: Request): Promise<{ ok: boolean; emai
 
 function resolveRoutePath(request: Request): string {
   const url = new URL(request.url);
-  const queryRoute = (url.searchParams.get('route') || '').trim().replace(/^\/+|\/+$/g, '');
-  if (queryRoute) return queryRoute;
-  const pathname = url.pathname.replace(/^\/api\/admin\/marketing\/?/, '').replace(/\/+$/, '');
+  const queryRoutes = url.searchParams
+    .getAll('route')
+    .map((segment) => segment.trim().replace(/^\/+|\/+$/g, ''))
+    .filter(Boolean);
+  if (queryRoutes.length > 0) return queryRoutes.join('/');
+  const pathname = url.pathname.replace(/^\/api\/admin\/marketing\/?/, '').replace(/^\/+|\/+$/g, '');
   return pathname;
 }
 
@@ -2497,15 +2532,15 @@ async function handleRequest(request: Request): Promise<Response> {
   if (method === 'GET' && route === 'bridge-info') {
     const envPageId = parseValidFacebookPageId(process.env.FACEBOOK_PAGE_ID || '');
     const envToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
-    const cfg = firebaseConfig as Record<string, unknown>;
+    const cfg = getFirebaseAppletConfig();
     return jsonResponse({
       success: true,
       adminEmail: ADMIN_EMAIL,
       hasServerCredentials: Boolean(envToken),
       maskedPageId: envPageId ? maskPageId(envPageId) : '',
       hasAiClient: Boolean(getAiClient()),
-      firestoreProjectId: typeof cfg?.projectId === 'string' ? cfg.projectId.trim() : '',
-      firestoreDatabaseId: typeof cfg?.firestoreDatabaseId === 'string' ? cfg.firestoreDatabaseId.trim() : '',
+      firestoreProjectId: typeof cfg.projectId === 'string' ? cfg.projectId.trim() : '',
+      firestoreDatabaseId: typeof cfg.firestoreDatabaseId === 'string' ? cfg.firestoreDatabaseId.trim() : '',
       collections: ['admin_marketing_posts', 'admin_teacher_groups', 'usage_events'],
       standalonePath: '/truyen-thong',
       apiBasePath: '/api/admin/marketing',
@@ -2592,10 +2627,25 @@ async function handleRequest(request: Request): Promise<Response> {
   return jsonResponse({ success: false, error: `Đường dẫn API không tồn tại (${method} /api/admin/marketing/${route}).` }, 404);
 }
 
+async function safeHandleRequest(request: Request): Promise<Response> {
+  try {
+    return await handleRequest(request);
+  } catch (err: any) {
+    console.error('[api/admin/marketing] Unhandled error:', err?.message || err);
+    return jsonResponse(
+      {
+        success: false,
+        error: 'Máy chủ Phòng Truyền Thông gặp lỗi tạm thời khi xử lý yêu cầu. Vui lòng thử lại sau ít giây.',
+      },
+      500
+    );
+  }
+}
+
 export async function GET(request: Request): Promise<Response> {
-  return handleRequest(request);
+  return safeHandleRequest(request);
 }
 
 export async function POST(request: Request): Promise<Response> {
-  return handleRequest(request);
+  return safeHandleRequest(request);
 }

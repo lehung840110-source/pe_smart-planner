@@ -125,8 +125,127 @@ export interface AppLibraryImageOption {
 }
 
 const MARKETING_ART_GALLERY_DB_KEY = 'pe_smartplan_marketing_art_gallery_v1';
+const MARKETING_REMOVED_LIBRARY_DB_KEY = 'pe_smartplan_marketing_removed_library_imgs_v1';
+const MARKETING_REMOVED_LIBRARY_LS_KEY = 'pe_smartplan_marketing_removed_library_imgs_ls_v1';
 const HOC_LIEU_HISTORY_DB_KEY = 'hoc_lieu_ai_history_v1';
 const MAX_GALLERY_ITEMS = 36;
+
+export interface RemovedPosterLibraryPrefs {
+  ids: string[];
+  urls: string[];
+  hideSgkLibrary?: boolean;
+  hideHocLieuAi?: boolean;
+}
+
+const EMPTY_REMOVED_PREFS: RemovedPosterLibraryPrefs = {
+  ids: [],
+  urls: [],
+  hideSgkLibrary: false,
+  hideHocLieuAi: false,
+};
+
+function sanitizeRemovedPrefs(raw: unknown): RemovedPosterLibraryPrefs {
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_REMOVED_PREFS };
+  const obj = raw as Partial<RemovedPosterLibraryPrefs>;
+  return {
+    ids: Array.isArray(obj.ids)
+      ? Array.from(new Set(obj.ids.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+      : [],
+    urls: Array.isArray(obj.urls)
+      ? Array.from(new Set(obj.urls.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+      : [],
+    hideSgkLibrary: Boolean(obj.hideSgkLibrary),
+    hideHocLieuAi: Boolean(obj.hideHocLieuAi),
+  };
+}
+
+async function persistRemovedPrefs(prefs: RemovedPosterLibraryPrefs): Promise<RemovedPosterLibraryPrefs> {
+  const clean = sanitizeRemovedPrefs(prefs);
+  try {
+    localStorage.setItem(MARKETING_REMOVED_LIBRARY_LS_KEY, JSON.stringify(clean));
+  } catch {}
+  try {
+    await setAppStateDB(MARKETING_REMOVED_LIBRARY_DB_KEY, clean);
+  } catch {}
+  return clean;
+}
+
+export async function loadRemovedPosterLibraryPrefs(): Promise<RemovedPosterLibraryPrefs> {
+  try {
+    const dbVal = await getAppStateDB<RemovedPosterLibraryPrefs | null>(MARKETING_REMOVED_LIBRARY_DB_KEY, null);
+    if (dbVal && typeof dbVal === 'object') {
+      return sanitizeRemovedPrefs(dbVal);
+    }
+  } catch {}
+  try {
+    const raw = localStorage.getItem(MARKETING_REMOVED_LIBRARY_LS_KEY);
+    if (raw) return sanitizeRemovedPrefs(JSON.parse(raw));
+  } catch {}
+  return { ...EMPTY_REMOVED_PREFS };
+}
+
+export function isPosterLibraryImageRemoved(
+  item: Pick<AppLibraryImageOption, 'id' | 'imageUrl' | 'source'>,
+  prefs: RemovedPosterLibraryPrefs
+): boolean {
+  if (!prefs) return false;
+  if (prefs.hideSgkLibrary && item.source === 'sgk_library') return true;
+  if (prefs.hideHocLieuAi && item.source === 'hoc_lieu_ai') return true;
+  if (prefs.ids.includes(item.id)) return true;
+  if (item.imageUrl && prefs.urls.includes(item.imageUrl)) return true;
+  return false;
+}
+
+export async function removePosterLibraryImages(
+  items: Pick<AppLibraryImageOption, 'id' | 'imageUrl'>[]
+): Promise<RemovedPosterLibraryPrefs> {
+  const current = await loadRemovedPosterLibraryPrefs();
+  const nextIds = new Set(current.ids);
+  const nextUrls = new Set(current.urls);
+  for (const item of items) {
+    if (item.id) nextIds.add(item.id);
+    if (item.imageUrl) nextUrls.add(item.imageUrl);
+  }
+  return persistRemovedPrefs({
+    ...current,
+    ids: Array.from(nextIds),
+    urls: Array.from(nextUrls),
+  });
+}
+
+export async function removePosterLibrarySourceGroup(
+  group: 'sgk_library' | 'hoc_lieu_ai' | 'all',
+  currentItems: AppLibraryImageOption[]
+): Promise<RemovedPosterLibraryPrefs> {
+  const current = await loadRemovedPosterLibraryPrefs();
+  const nextIds = new Set(current.ids);
+  const nextUrls = new Set(current.urls);
+
+  if (group === 'all') {
+    for (const item of currentItems) {
+      if (item.source === 'tutorial_library') {
+        if (item.id) nextIds.add(item.id);
+        if (item.imageUrl) nextUrls.add(item.imageUrl);
+      }
+    }
+    return persistRemovedPrefs({
+      ids: Array.from(nextIds),
+      urls: Array.from(nextUrls),
+      hideSgkLibrary: true,
+      hideHocLieuAi: true,
+    });
+  }
+
+  return persistRemovedPrefs({
+    ...current,
+    hideSgkLibrary: group === 'sgk_library' ? true : current.hideSgkLibrary,
+    hideHocLieuAi: group === 'hoc_lieu_ai' ? true : current.hideHocLieuAi,
+  });
+}
+
+export async function restoreRemovedPosterLibraryImages(): Promise<RemovedPosterLibraryPrefs> {
+  return persistRemovedPrefs({ ...EMPTY_REMOVED_PREFS });
+}
 
 export async function loadMarketingArtGallery(): Promise<SavedMarketingArtworkItem[]> {
   try {

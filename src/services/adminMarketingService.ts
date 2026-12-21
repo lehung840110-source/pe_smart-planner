@@ -957,7 +957,10 @@ export async function verifyFacebookFanpageConnection(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.success || !data?.page) {
-    throw new Error(data?.error || 'Kiểm tra kết nối Fanpage thất bại.');
+    throw new Error(
+      data?.error ||
+        `Kiểm tra kết nối Fanpage thất bại (HTTP ${res.status}). Nếu đang chạy trên Vercel, hãy đảm bảo đã deploy bản cập nhật mới nhất.`
+    );
   }
   const page = data.page as VerifiedFacebookPage;
   const discoveredPages = Array.isArray(data.discoveredPages)
