@@ -216,7 +216,7 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
           bullets: [
             'Mở cửa sổ Tài khoản → chọn mục Thanh toán / Nhập Mã Kích Hoạt để xem hướng dẫn chuyển khoản hoặc ủng hộ tùy tâm.',
             'Gửi ảnh chụp chuyển khoản thành công tới Email tác giả để nhận Mã Kích Hoạt mở khóa ngay trên tài khoản.',
-            'Bản quyền phát triển: @HL PE SM2.0 · Email hỗ trợ: lehung840110@gmail.com · Điện thoại / Zalo: 0915900112.'
+            'Bản quyền phát triển: @HL PE SM2.0 · Email hỗ trợ: quantri@smartplan.pro.vn · Điện thoại / Zalo: 0915900112.'
           ],
           icon: KeyRound,
           actionLabel: 'Mở mục Kích hoạt bản quyền',
@@ -687,11 +687,11 @@ export const DetailedUserGuideSection: React.FC<DetailedUserGuideSectionProps> =
               Hỗ trợ kỹ thuật trực tiếp:
             </span>
             <a
-              href="mailto:lehung840110@gmail.com"
+              href="mailto:quantri@smartplan.pro.vn"
               className="inline-flex items-center gap-1 text-blue-700 hover:underline font-semibold"
             >
               <Mail className="w-3.5 h-3.5" />
-              <span>lehung840110@gmail.com</span>
+              <span>quantri@smartplan.pro.vn</span>
             </a>
             <span className="text-slate-300">·</span>
             <a

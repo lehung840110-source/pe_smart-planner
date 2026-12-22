@@ -132,7 +132,7 @@ app.use((req: Request, res: Response, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Content-Security-Policy',
-    "frame-ancestors 'self' https://pe.smartplan.pro.vn https://www.pe.smartplan.pro.vn https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+    "frame-ancestors 'self' https://smartplan.pro.vn https://www.smartplan.pro.vn https://pe.smartplan.pro.vn https://www.pe.smartplan.pro.vn https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
   );
   next();
 });
@@ -5978,7 +5978,7 @@ const DEFAULT_STORED_APP_CONFIG: StoredAppConfig = {
     'Hỗ trợ giáo viên Giáo dục Thể chất tiểu học soạn Kế hoạch bài dạy 4 cột, quản lý kho ảnh SGK, sơ đồ trò chơi và xuất Word A4 nhanh gọn trên cả máy tính và điện thoại.',
   authorName: 'Lê Quốc Hưng',
   authorOrg: 'Trường TH&THCS Nghĩa Hiệp',
-  supportEmail: 'lehung840110@gmail.com',
+  supportEmail: 'quantri@smartplan.pro.vn',
   supportPhone: '0915900112',
   fanpageName: 'PE SmartPlan 2.0 — Giáo Án GDTC 2018',
   fanpageUrl: 'https://www.facebook.com/PESMARTPLAN20',

@@ -94,7 +94,7 @@ export const DEFAULT_APP_CONFIG: LiveAppConfig = {
     'Hỗ trợ giáo viên Giáo dục Thể chất tiểu học soạn Kế hoạch bài dạy 4 cột, quản lý kho ảnh SGK, sơ đồ trò chơi và xuất Word A4 nhanh gọn trên cả máy tính và điện thoại.',
   authorName: 'Lê Quốc Hưng',
   authorOrg: 'Trường TH&THCS Nghĩa Hiệp',
-  supportEmail: 'lehung840110@gmail.com',
+  supportEmail: 'quantri@smartplan.pro.vn',
   supportPhone: '0915900112',
   fanpageName: 'PE SmartPlan 2.0 — Giáo Án GDTC 2018',
   fanpageUrl: 'https://www.facebook.com/PESMARTPLAN20',
@@ -209,7 +209,9 @@ export function normalizeAppConfig(raw: Partial<LiveAppConfig> | null | undefine
     authorOrg: typeof raw.authorOrg === 'string' ? raw.authorOrg.trim().slice(0, 120) : d.authorOrg,
     supportEmail:
       typeof raw.supportEmail === 'string' && raw.supportEmail.trim()
-        ? raw.supportEmail.trim().slice(0, 100)
+        ? raw.supportEmail.trim().toLowerCase() === 'lehung840110@gmail.com'
+          ? d.supportEmail
+          : raw.supportEmail.trim().slice(0, 100)
         : d.supportEmail,
     supportPhone: typeof raw.supportPhone === 'string' ? raw.supportPhone.trim().slice(0, 40) : d.supportPhone,
     fanpageName:

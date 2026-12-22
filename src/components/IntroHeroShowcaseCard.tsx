@@ -670,10 +670,10 @@ export const IntroHeroBanner: React.FC<IntroHeroBannerProps> = ({ children, show
                     <span className="break-all">
                       <strong>Email:</strong>{' '}
                       <a
-                        href="mailto:lehung840110@gmail.com"
+                        href="mailto:quantri@smartplan.pro.vn"
                         className="text-blue-700 hover:underline font-semibold"
                       >
-                        lehung840110@gmail.com
+                        quantri@smartplan.pro.vn
                       </a>
                     </span>
                   </div>

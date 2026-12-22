@@ -156,7 +156,7 @@ async function verifyAdminRequest(request: Request): Promise<{ ok: boolean; emai
     const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
     const email = String(fbUser?.email || '').trim().toLowerCase();
     const emailVerified = Boolean(fbUser?.emailVerified);
-    if (emailVerified && email === ADMIN_EMAIL) {
+    if (emailVerified && (email === ADMIN_EMAIL || email === 'quantri@smartplan.pro.vn')) {
       return { ok: true, email };
     }
     return {

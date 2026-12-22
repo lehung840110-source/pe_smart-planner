@@ -1,6 +1,7 @@
 import { getAccessToken } from './googleAuth';
 
-export const ADMIN_NOTIFICATION_EMAIL = 'lehung840110@gmail.com';
+export const ADMIN_NOTIFICATION_EMAIL = 'quantri@smartplan.pro.vn';
+const ADMIN_OWNER_LEGACY_EMAIL = 'lehung840110@gmail.com';
 
 const GMAIL_SEND_ENDPOINT = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 
@@ -1042,7 +1043,12 @@ export async function checkGmailBouncedEmailsViaApi(
   const targetSet = new Set(
     targetEmails
       .map((e) => (e || '').trim().toLowerCase())
-      .filter((e) => e.includes('@') && e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase())
+      .filter(
+        (e) =>
+          e.includes('@') &&
+          e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase() &&
+          e !== ADMIN_OWNER_LEGACY_EMAIL
+      )
   );
   if (targetSet.size === 0) return {};
 
@@ -1136,7 +1142,12 @@ export async function checkGmailSentAndRepliesViaApi(
     new Set(
       targetEmails
         .map((e) => (e || '').trim().toLowerCase())
-        .filter((e) => e.includes('@') && e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase())
+        .filter(
+          (e) =>
+            e.includes('@') &&
+            e !== ADMIN_NOTIFICATION_EMAIL.toLowerCase() &&
+            e !== ADMIN_OWNER_LEGACY_EMAIL
+        )
     )
   );
 

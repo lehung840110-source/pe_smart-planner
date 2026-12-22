@@ -223,7 +223,7 @@ export function useSeoMeta({
           '@type': 'Organization',
           name: 'PE SmartPlan 2.0 (@HL PE SM2.0)',
           url: isEn ? OFFICIAL_EN_URL : OFFICIAL_VI_URL,
-          email: supportEmail || 'lehung840110@gmail.com',
+          email: supportEmail || 'quantri@smartplan.pro.vn',
           telephone: supportPhone || '0915900112',
           sameAs: sameAsLinks,
         },

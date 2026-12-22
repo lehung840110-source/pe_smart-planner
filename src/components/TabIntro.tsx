@@ -1534,7 +1534,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Liên hệ kích hoạt: <strong>lehung840110@gmail.com</strong> · SĐT/Zalo <strong>0915900112</strong>.</span>
+                    <span>Liên hệ kích hoạt: <strong>quantri@smartplan.pro.vn</strong> · SĐT/Zalo <strong>0915900112</strong>.</span>
                   </li>
                 </ul>
               </div>
@@ -1894,10 +1894,10 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               <span>
                 Hộp thư đóng góp:{' '}
                 <a
-                  href="mailto:lehung840110@gmail.com"
+                  href="mailto:quantri@smartplan.pro.vn"
                   className="font-bold text-blue-700 hover:underline"
                 >
-                  lehung840110@gmail.com
+                  quantri@smartplan.pro.vn
                 </a>
               </span>
             </span>

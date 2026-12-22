@@ -29,6 +29,8 @@ export function detectDomainDefaultLanguage(): AppLanguage | null {
     return 'en';
   }
   if (
+    host === 'smartplan.pro.vn' ||
+    host === 'www.smartplan.pro.vn' ||
     host === 'pe.smartplan.pro.vn' ||
     host === 'www.pe.smartplan.pro.vn' ||
     host === 'giaoan2018.vercel.app' ||

@@ -11,7 +11,7 @@ interface ContentProtectionGuardProps {
   showToast?: (msg: string) => void;
 }
 
-const OFFICIAL_PRODUCTION_URL = 'https://giaoan2018.vercel.app';
+const OFFICIAL_PRODUCTION_URL = 'https://smartplan.pro.vn';
 const COPYRIGHT_NOTICE_VI =
   '© Bản quyền phát triển thuộc về @HL PE SM2.0 — PE SMART PLAN 2.0. Nghiêm cấm sao chép hoặc nhân bản trái phép.';
 const COPYRIGHT_NOTICE_EN =
@@ -42,6 +42,8 @@ function isAuthorizedRuntimeHost(): boolean {
 
   // Authorized official production & preview hosts for PE SMART PLAN 2.0
   const allowedExact = new Set([
+    'smartplan.pro.vn',
+    'www.smartplan.pro.vn',
     'pe.smartplan.pro.vn',
     'www.pe.smartplan.pro.vn',
     'giaoan2018.vercel.app',
@@ -93,6 +95,8 @@ function isUnauthorizedIframeEmbed(): boolean {
     if (
       parentHost === 'localhost' ||
       parentHost === '127.0.0.1' ||
+      parentHost === 'smartplan.pro.vn' ||
+      parentHost === 'www.smartplan.pro.vn' ||
       parentHost === 'pe.smartplan.pro.vn' ||
       parentHost === 'www.pe.smartplan.pro.vn' ||
       parentHost === 'giaoan2018.vercel.app' ||
@@ -174,7 +178,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       console.log(
         isEn
           ? '%cProtected software developed and copyrighted by @HL PE SM2.0. Unauthorized source copying, cloning, or redistribution is strictly prohibited.'
-          : '%cSản phẩm bản quyền do @HL PE SM2.0 phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền.\nTrang chính thức: https://pe.smartplan.pro.vn · https://giaoan2018.vercel.app · https://pe-smart-planner.vercel.app',
+          : '%cSản phẩm bản quyền do @HL PE SM2.0 phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền.\nTrang chính thức: https://smartplan.pro.vn · https://pe.smartplan.pro.vn · https://giaoan2018.vercel.app · https://pe-smart-planner.vercel.app',
         'color: #0f172a; font-size: 13px; font-weight: 600;'
       );
     } catch {
@@ -337,7 +341,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
               <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>
                 {bi('Địa chỉ chính thức:', 'Official addresses:')}{' '}
-                <strong>pe.smartplan.pro.vn</strong> · <strong>giaoan2018.vercel.app</strong>
+                <strong>smartplan.pro.vn</strong> · <strong>pe.smartplan.pro.vn</strong> · <strong>giaoan2018.vercel.app</strong>
               </span>
             </div>
             <a

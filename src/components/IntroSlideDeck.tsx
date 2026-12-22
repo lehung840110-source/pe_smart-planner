@@ -1018,8 +1018,8 @@ export const IntroSlideDeck: React.FC<IntroSlideDeckProps> = ({
                 </p>
                 <p className="text-[11px] text-[#B8D7B2]">
                   Mọi ý kiến đóng góp xin gửi về hộp thư cá nhân:{' '}
-                  <a href="mailto:lehung840110@gmail.com" className="underline font-bold text-white">
-                    lehung840110@gmail.com
+                  <a href="mailto:quantri@smartplan.pro.vn" className="underline font-bold text-white">
+                    quantri@smartplan.pro.vn
                   </a>
                 </p>
               </div>

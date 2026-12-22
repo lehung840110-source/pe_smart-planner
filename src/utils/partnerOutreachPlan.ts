@@ -167,7 +167,7 @@ export const DEFAULT_OUTREACH_PROFILE: OutreachProfileSettings = {
   senderRole: 'Đội ngũ phát triển PE SmartPlan 2.0',
   appUrl: 'https://pe-smart-planner.vercel.app/',
   zaloPhone: '',
-  email: 'lehung840110@gmail.com',
+  email: 'quantri@smartplan.pro.vn',
   group1CommissionPct: 35,
   group2CommissionPct: 35,
   refPriceVnd: 490000,
@@ -641,7 +641,7 @@ export function renderOutreachScript(
     .replace(/\{sender_role\}/g, profile.senderRole.trim() || 'Đội ngũ phát triển PE SmartPlan 2.0')
     .replace(/\{app_url\}/g, profile.appUrl.trim() || 'https://pe-smart-planner.vercel.app/')
     .replace(/\{zalo_phone\}/g, profile.zaloPhone.trim() || '[Điền số Zalo của bạn]')
-    .replace(/\{sender_email\}/g, profile.email.trim() || 'lehung840110@gmail.com')
+    .replace(/\{sender_email\}/g, profile.email.trim() || 'quantri@smartplan.pro.vn')
     .replace(/\{commission\}/g, String(commission))
     .replace(/\{ref_price\}/g, formatVnd(profile.refPriceVnd))
     .replace(/\{est_income_100\}/g, estIncome100);

@@ -83,9 +83,11 @@ let inMemoryClientId: string | null = null;
 
 export function isAdminUser(user?: AuthUser | null): boolean {
   if (!user) return false;
+  const email = String(user.email || '').trim().toLowerCase();
   return (
     user.role === 'admin' ||
-    String(user.email || '').trim().toLowerCase() === LOCAL_ADMIN_NOTIFICATION_EMAIL
+    email === LOCAL_ADMIN_NOTIFICATION_EMAIL ||
+    email === 'quantri@smartplan.pro.vn'
   );
 }
 

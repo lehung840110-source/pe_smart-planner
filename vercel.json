@@ -14,7 +14,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self' https://pe.smartplan.pro.vn https://www.pe.smartplan.pro.vn https://pe-smart-planner.vercel.app https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+          "value": "frame-ancestors 'self' https://smartplan.pro.vn https://www.smartplan.pro.vn https://pe.smartplan.pro.vn https://www.pe.smartplan.pro.vn https://pe-smart-planner.vercel.app https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
         },
         {
           "key": "X-Robots-Tag",

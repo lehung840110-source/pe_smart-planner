@@ -94,7 +94,8 @@ const LOCAL_STORAGE_KEY = 'smartplan_gdtc_feedback_v1';
 const HELPFUL_VOTED_KEY = 'smartplan_gdtc_feedback_voted_v1';
 const HEART_VOTED_KEY = 'smartplan_gdtc_feedback_hearts_v1';
 const PINNED_SOCIAL_STATE_KEY = 'smartplan_gdtc_pinned_social_v1';
-const AUTHOR_EMAIL = 'lehung840110@gmail.com';
+const AUTHOR_EMAIL = 'quantri@smartplan.pro.vn';
+const ADMIN_AUTH_EMAILS = new Set(['quantri@smartplan.pro.vn', 'lehung840110@gmail.com']);
 
 const CRITERIA_META: Array<{
   key: keyof FeedbackRatings;
@@ -553,7 +554,7 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
   }, []);
 
   const isAdmin =
-    authUser?.role === 'admin' || authUser?.email?.toLowerCase() === AUTHOR_EMAIL;
+    authUser?.role === 'admin' || ADMIN_AUTH_EMAILS.has(String(authUser?.email || '').trim().toLowerCase());
 
   // Compute aggregate ratings combining the featured 5-star editorial benchmark + user reviews
   const stats = useMemo(() => {
