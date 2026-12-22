@@ -131,6 +131,7 @@ export const TabIntro: React.FC<TabIntroProps> = ({
   const { isEn, bi } = useLanguage();
   const audioGuideRef = useRef<IntroAudioGuidePlayerHandle | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [activeIntroVideo, setActiveIntroVideo] = useState<'overview' | 'paid_pro'>('overview');
 
   const handleJumpAndPlayAudioGuide = () => {
     document.getElementById('intro-ai-audio-guide')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1081,48 +1082,123 @@ export const TabIntro: React.FC<TabIntroProps> = ({
         onOpenPpctManager={onOpenPpctManager}
       />
 
-      {/* 1V. Official Introduction Video Showcase */}
+      {/* 1V. Official Introduction & Paid Pro Feature Video Showcase */}
       <section
         id="intro-video-showcase"
         className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
       >
-        <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
-              <Film className="w-5 h-5" />
+        <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                  activeIntroVideo === 'paid_pro'
+                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                    : 'bg-sky-500/20 border-sky-400/30 text-sky-300'
+                }`}
+              >
+                {activeIntroVideo === 'paid_pro' ? (
+                  <Sparkles className="w-5 h-5" />
+                ) : (
+                  <Film className="w-5 h-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug">
+                    {activeIntroVideo === 'paid_pro'
+                      ? 'Tính Năng Phiên Bản Trả Phí (Pro): Tạo Ảnh Học Liệu GDTC Chất Lượng Cao (1K/2K) & Kịch Bản Video AI'
+                      : 'Video Giới Thiệu Ứng Dụng PE SmartPlan 2.0'}
+                  </h3>
+                  {activeIntroVideo === 'paid_pro' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider">
+                      Phiên bản Trả phí · Pro
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11.5px] text-blue-200/90 mt-0.5">
+                  {activeIntroVideo === 'paid_pro'
+                    ? 'Video thực tế tính năng Pro: AI phân tích ảnh SGK sang sơ đồ chuẩn GDTC, tái tạo ảnh sân tập sắc nét 1K/2K, sinh kịch bản video thị phạm và chèn thẳng vào giáo án.'
+                    : `Xem tổng quan trực quan quy trình soạn giáo án GDTC chuẩn GDPT 2018, kho ${imageCountLabel} hình ảnh SGK & Studio sơ đồ đội hình`}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug">
-                Video Giới Thiệu Ứng Dụng PE SmartPlan 2.0
-              </h3>
-              <p className="text-[11.5px] text-blue-200/90 mt-0.5">
-                Xem tổng quan trực quan quy trình soạn giáo án GDTC chuẩn GDPT 2018, kho {imageCountLabel} hình ảnh SGK &amp; Studio sơ đồ đội hình
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const video = introVideoRef.current;
+                if (!video) return;
+                if (video.paused) {
+                  video.play().catch(() => {});
+                } else {
+                  video.pause();
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+            >
+              <PlayCircle className="w-4 h-4 text-emerald-300" />
+              <span>Phát / Tạm dừng</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const video = introVideoRef.current;
-              if (!video) return;
-              if (video.paused) {
-                video.play().catch(() => {});
-              } else {
-                video.pause();
-              }
-            }}
-            className="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 transition shrink-0"
-          >
-            <PlayCircle className="w-4 h-4 text-emerald-300" />
-            <span>Phát / Tạm dừng</span>
-          </button>
+
+          {/* 2-Video Selector Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveIntroVideo('overview')}
+              className={`text-left px-3.5 py-2.5 rounded-xl border transition flex items-center gap-2.5 cursor-pointer ${
+                activeIntroVideo === 'overview'
+                  ? 'bg-white/15 border-sky-300/70 text-white shadow-sm'
+                  : 'bg-white/5 border-white/10 text-blue-100/80 hover:bg-white/10'
+              }`}
+            >
+              <Film className="w-4 h-4 text-sky-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold truncate">
+                  1. Giới Thiệu Tổng Quan PE SmartPlan 2.0
+                </div>
+                <div className="text-[10.5px] text-blue-200/80 truncate">
+                  Quy trình soạn giáo án đa khối, kho ảnh SGK &amp; xuất Word
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveIntroVideo('paid_pro')}
+              className={`text-left px-3.5 py-2.5 rounded-xl border transition flex items-center gap-2.5 cursor-pointer ${
+                activeIntroVideo === 'paid_pro'
+                  ? 'bg-amber-400/20 border-amber-300 text-white shadow-sm'
+                  : 'bg-amber-500/10 border-amber-400/30 text-amber-100 hover:bg-amber-500/20'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-extrabold truncate">
+                    2. Tạo Ảnh Học Liệu Chất Lượng Cao (1K/2K)
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9.5px] font-black uppercase">
+                    Bản Trả Phí
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-amber-100/85 truncate">
+                  Ảnh minh họa sân tập thực tế HD, kịch bản video &amp; chèn thẳng giáo án
+                </div>
+              </div>
+            </button>
+          </div>
         </div>
 
-        <div className="p-4 sm:p-6 bg-slate-950/95 flex justify-center">
+        <div className="p-4 sm:p-6 bg-slate-950/95 flex flex-col items-center gap-3.5">
           <div className="w-full max-w-4xl rounded-xl overflow-hidden shadow-2xl border border-slate-700/80 bg-black">
             <video
+              key={activeIntroVideo}
               ref={introVideoRef}
-              src="/assets/aistudio/smartplan_gdtc_pro_gioi_thieu_15413708.mp4"
+              src={
+                activeIntroVideo === 'paid_pro'
+                  ? '/assets/aistudio/TAO_ANH_CLC_2b3acd23.mp4'
+                  : '/assets/aistudio/smartplan_gdtc_pro_gioi_thieu_15413708.mp4'
+              }
               controls
               controlsList="nodownload noremoteplayback"
               disablePictureInPicture
@@ -1135,6 +1211,30 @@ export const TabIntro: React.FC<TabIntroProps> = ({
               Trình duyệt của thầy cô chưa hỗ trợ phát trực tiếp video MP4.
             </video>
           </div>
+
+          {activeIntroVideo === 'paid_pro' && (
+            <div className="w-full max-w-4xl rounded-xl bg-amber-500/10 border border-amber-400/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-amber-50">
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <div className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Đây là một tính năng của Phiên bản Trả phí (Pro) trên PE SmartPlan 2.0</span>
+                </div>
+                <p className="text-[11.5px] text-slate-200 leading-relaxed">
+                  Tái tạo ảnh sân tập GDTC sắc nét bản gốc 1K/2K chuẩn từng vạch kẻ (CB, XP, Đích), tự sinh kịch bản video thị phạm chi tiết, tải ảnh gốc không mờ và chèn trực tiếp vào giáo án Word.
+                </p>
+              </div>
+              {onOpenHocLieuGdtc && (
+                <button
+                  type="button"
+                  onClick={onOpenHocLieuGdtc}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition shrink-0 cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>Mở Học Liệu GDTC Pro</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

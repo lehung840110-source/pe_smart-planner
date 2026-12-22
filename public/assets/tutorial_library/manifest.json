@@ -1,0 +1,38 @@
+[
+  {
+    "id": "seed_pesmartplan_paid_hd_image_02",
+    "mediaType": "video",
+    "title": "Tính năng Phiên bản Trả phí (Pro): Tạo Ảnh Học Liệu GDTC Chất Lượng Cao (1K/2K) & Kịch Bản Video AI",
+    "description": "Video có nhạc nền thư giãn giới thiệu thực tế tính năng thuộc Phiên bản Trả phí (Pro) của PE SmartPlan 2.0: chọn ảnh tham chiếu từ kho SGK, AI phân tích & viết sơ đồ chuẩn GDTC, tái tạo ảnh sân tập sắc nét bản gốc 1K/2K, sinh kịch bản chuyển động video thị phạm và chèn thẳng vào giáo án Word.",
+    "featureCategory": "hoc_lieu_ai",
+    "originalUrl": "/assets/aistudio/TAO_ANH_CLC_2b3acd23.mp4",
+    "fileName": "TAO_ANH_CLC_2b3acd23.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 9743019,
+    "durationSec": 33.1,
+    "width": 1328,
+    "height": 720,
+    "hasVoiceover": false,
+    "hasBgm": true,
+    "createdAt": 1797831600000,
+    "updatedAt": 1797831600000
+  },
+  {
+    "id": "seed_pesmartplan_walkthrough_01",
+    "mediaType": "video",
+    "title": "Hướng dẫn thao tác PE SmartPlan 2.0: Soạn đồng loạt 3 khối, gắn ảnh SGK & xuất Word CV 2345",
+    "description": "Video quay màn hình thực tế toàn quy trình trên PE SmartPlan 2.0: điều hướng danh mục 3 cấp học, bật/tắt banner, chọn & sửa đồng loạt 3 khối (K1, K3, K5), tìm gắn ảnh minh họa SGK theo từ khóa, đồng bộ sang Tab 6 Xem & In Word chuẩn CV 2345.",
+    "featureCategory": "soan_giao_an",
+    "originalUrl": "/assets/aistudio/12.12.2026_11.42.22_REC_1aa5fea9.mp4",
+    "fileName": "12.12.2026_11.42.22_REC_1aa5fea9.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 18032565,
+    "durationSec": 148.3,
+    "width": 1280,
+    "height": 620,
+    "hasVoiceover": false,
+    "hasBgm": false,
+    "createdAt": 1797824368180,
+    "updatedAt": 1797824368180
+  }
+]

@@ -86,6 +86,7 @@ const VALID_CATEGORIES: TutorialFeatureCategory[] = [
 ];
 
 const SEED_DEMO_REL_URL = '/assets/aistudio/12.12.2026_11.42.22_REC_1aa5fea9.mp4';
+const SEED_PAID_PRO_DEMO_REL_URL = '/assets/aistudio/TAO_ANH_CLC_2b3acd23.mp4';
 
 function getTutorialStorageDir(rootDir: string): string {
   const dir = path.resolve(rootDir, 'public', 'assets', 'tutorial_library');
@@ -238,6 +239,51 @@ export async function listTutorialMediaItems(rootDir: string): Promise<TutorialM
     try {
       writeManifestRaw(rootDir, items);
     } catch {}
+  }
+
+  const paidProAbs = resolveSafeTutorialMediaPath(rootDir, SEED_PAID_PRO_DEMO_REL_URL);
+  if (paidProAbs) {
+    const existingIdx = items.findIndex((it) => it.id === 'seed_pesmartplan_paid_hd_image_02');
+    const needsSeedOrUpgrade =
+      existingIdx === -1 || items[existingIdx].originalUrl !== SEED_PAID_PRO_DEMO_REL_URL;
+    if (needsSeedOrUpgrade) {
+      const stat = fs.statSync(paidProAbs);
+      const meta = await probeVideoMeta(paidProAbs).catch(() => ({
+        durationSec: 33.1,
+        width: 1328,
+        height: 720,
+        hasAudio: true,
+      }));
+      const now = Date.now();
+      const seededPaid: TutorialMediaLibraryItem = {
+        id: 'seed_pesmartplan_paid_hd_image_02',
+        mediaType: 'video',
+        title:
+          'Tính năng Phiên bản Trả phí (Pro): Tạo Ảnh Học Liệu GDTC Chất Lượng Cao (1K/2K) & Kịch Bản Video AI',
+        description:
+          'Video có nhạc nền thư giãn giới thiệu thực tế tính năng thuộc Phiên bản Trả phí (Pro) của PE SmartPlan 2.0: chọn ảnh tham chiếu từ kho SGK, AI phân tích & viết sơ đồ chuẩn GDTC, tái tạo ảnh sân tập sắc nét bản gốc 1K/2K, sinh kịch bản chuyển động video thị phạm và chèn thẳng vào giáo án Word.',
+        featureCategory: 'hoc_lieu_ai',
+        originalUrl: SEED_PAID_PRO_DEMO_REL_URL,
+        fileName: 'TAO_ANH_CLC_2b3acd23.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: stat.size,
+        durationSec: meta.durationSec || 33.1,
+        width: meta.width || 1328,
+        height: meta.height || 720,
+        hasVoiceover: false,
+        hasBgm: true,
+        createdAt: existingIdx >= 0 ? items[existingIdx].createdAt || now : now,
+        updatedAt: now,
+      };
+      if (existingIdx >= 0) {
+        items[existingIdx] = seededPaid;
+      } else {
+        items = [seededPaid, ...items];
+      }
+      try {
+        writeManifestRaw(rootDir, items);
+      } catch {}
+    }
   }
 
   return items.sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));

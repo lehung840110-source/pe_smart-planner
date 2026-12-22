@@ -37,6 +37,27 @@ function getFirebaseAppletConfig(): Record<string, unknown> {
   return cachedFirebaseAppletConfig;
 }
 
+function readBundledTutorialMediaManifest(): unknown[] {
+  const candidatePaths: string[] = [
+    path.resolve(process.cwd(), 'public', 'assets', 'tutorial_library', 'manifest.json'),
+  ];
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    candidatePaths.push(
+      path.resolve(currentDir, '../../public/assets/tutorial_library/manifest.json')
+    );
+  } catch {}
+  for (const manifestPath of candidatePaths) {
+    try {
+      if (fs.existsSync(manifestPath)) {
+        const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+  }
+  return [];
+}
+
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -2547,6 +2568,11 @@ async function handleRequest(request: Request): Promise<Response> {
       schemaVersion: 'pe_smartplan_marketing_bundle_v1',
       serverTimeMs: Date.now(),
     });
+  }
+
+  if (method === 'GET' && route === 'tutorial-media') {
+    const items = readBundledTutorialMediaManifest();
+    return jsonResponse({ success: true, items });
   }
 
   if (method === 'GET' && route.startsWith('video-job/')) {

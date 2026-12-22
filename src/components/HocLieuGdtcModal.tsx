@@ -737,6 +737,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<StudioTab>('ai');
   const [stageView, setStageView] = useState<StageView>('detail');
+  const [showPaidDemoVideo, setShowPaidDemoVideo] = useState<boolean>(false);
   const [lockedDownloadTarget, setLockedDownloadTarget] = useState<{
     imageUrl: string;
     title: string;
@@ -2875,6 +2876,42 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                       >
                         {hocLieuMode === 'free' ? 'Đổi sang Trả phí' : 'Đổi sang Miễn phí'}
                       </button>
+                    )}
+                  </div>
+
+                  <div className="pt-1.5 border-t border-slate-200/70 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPaidDemoVideo((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100/90 border border-amber-200/90 text-amber-950 text-[11px] font-extrabold transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                        <Film className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span className="truncate">
+                          Video mẫu Phiên bản Trả phí (Pro): Tạo ảnh 1K &amp; Kịch bản Video
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-700 shrink-0">
+                        {showPaidDemoVideo ? 'Ẩn video' : 'Xem demo'}
+                      </span>
+                    </button>
+                    {showPaidDemoVideo && (
+                      <div className="rounded-lg overflow-hidden border border-amber-300 bg-black shadow-sm">
+                        <video
+                          src="/assets/aistudio/TAO_ANH_CLC_2b3acd23.mp4"
+                          controls
+                          controlsList="nodownload noremoteplayback"
+                          disablePictureInPicture
+                          draggable={false}
+                          onContextMenu={(e) => e.preventDefault()}
+                          playsInline
+                          preload="metadata"
+                          className="w-full aspect-video object-contain bg-black block select-none"
+                        />
+                        <div className="px-2.5 py-1.5 bg-slate-900 text-[10px] text-amber-200 font-semibold leading-snug">
+                          Đây là một tính năng của Phiên bản Trả phí (Pro): tạo ảnh sân tập chất lượng cao 1K/2K, sinh kịch bản video thị phạm &amp; chèn trực tiếp vào giáo án.
+                        </div>
+                      </div>
                     )}
                   </div>
 

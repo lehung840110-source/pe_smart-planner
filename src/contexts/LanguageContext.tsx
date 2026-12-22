@@ -28,7 +28,12 @@ export function detectDomainDefaultLanguage(): AppLanguage | null {
   if (host === 'pe-smart-planner.vercel.app' || host.includes('pe-smart-planner')) {
     return 'en';
   }
-  if (host === 'giaoan2018.vercel.app' || host.includes('giaoan2018')) {
+  if (
+    host === 'pe.smartplan.pro.vn' ||
+    host === 'www.pe.smartplan.pro.vn' ||
+    host === 'giaoan2018.vercel.app' ||
+    host.includes('giaoan2018')
+  ) {
     return 'vi';
   }
   return null;

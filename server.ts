@@ -132,7 +132,7 @@ app.use((req: Request, res: Response, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Content-Security-Policy',
-    "frame-ancestors 'self' https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
+    "frame-ancestors 'self' https://pe.smartplan.pro.vn https://www.pe.smartplan.pro.vn https://giaoan2018.vercel.app https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com"
   );
   next();
 });
@@ -14462,17 +14462,17 @@ async function startServer() {
   let lastFreshCheckAt = 0;
 
   const isDistFresh = (forceCheck = false): boolean => {
-    if (forceProd) return fs.existsSync(distIndex);
+    if (!fs.existsSync(distIndex)) {
+      cachedDistFresh = false;
+      return false;
+    }
+    if (forceProd) return true;
     const now = Date.now();
     if (!forceCheck && now - lastFreshCheckAt < 2500) {
       return cachedDistFresh;
     }
     lastFreshCheckAt = now;
     try {
-      if (!fs.existsSync(distIndex)) {
-        cachedDistFresh = false;
-        return false;
-      }
       const distMtime = fs.statSync(distIndex).mtimeMs;
       const rootHtmlMtime = fs.existsSync(rootIndexHtml) ? fs.statSync(rootIndexHtml).mtimeMs : 0;
       if (rootHtmlMtime > distMtime + 500) {
@@ -14488,7 +14488,7 @@ async function startServer() {
     }
   };
 
-  const canUsePrebuiltFastPath = forceProd || (disableHmr && isDistFresh(true));
+  const canUsePrebuiltFastPath = (forceProd && fs.existsSync(distIndex)) || (disableHmr && isDistFresh(true));
   const httpServer = http.createServer(app);
 
   // Always serve runtime-updated audio & SGK library files first in both dev and prebuilt modes
@@ -14639,13 +14639,39 @@ export class ErrorOverlay extends BaseErrorOverlay {}
     etag: true,
   });
 
+  const sendDistIndexOrFallbackToVite = (
+    req: Request,
+    res: Response,
+    next: express.NextFunction
+  ) => {
+    if (!fs.existsSync(distIndex)) {
+      cachedDistFresh = false;
+      getViteMiddlewares()
+        .then((mw) => mw(req, res, next))
+        .catch(next);
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.sendFile(distIndex, (err) => {
+      if (!err) return;
+      cachedDistFresh = false;
+      if (res.headersSent) return;
+      getViteMiddlewares()
+        .then((mw) => mw(req, res, next))
+        .catch(next);
+    });
+  };
+
   if (forceProd) {
     app.use(distStaticMiddleware);
     app.use('/assets', publicAssetsStaticMiddleware);
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.sendFile(distIndex);
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      sendDistIndexOrFallbackToVite(req, res, next);
     });
   } else if (disableHmr) {
     // AI Studio container mode: serve fast prebuilt dist/ whenever it's up-to-date,
@@ -14666,9 +14692,7 @@ export class ErrorOverlay extends BaseErrorOverlay {}
             return;
           }
           if (req.method === 'GET' && !path.extname(req.path)) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.sendFile(distIndex);
+            sendDistIndexOrFallbackToVite(req, res, next);
             return;
           }
           next();

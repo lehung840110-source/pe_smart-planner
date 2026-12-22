@@ -42,6 +42,8 @@ function isAuthorizedRuntimeHost(): boolean {
 
   // Authorized official production & preview hosts for PE SMART PLAN 2.0
   const allowedExact = new Set([
+    'pe.smartplan.pro.vn',
+    'www.pe.smartplan.pro.vn',
     'giaoan2018.vercel.app',
     'pe-smart-planner.vercel.app',
     'smartplan-gdtc.vercel.app',
@@ -91,7 +93,10 @@ function isUnauthorizedIframeEmbed(): boolean {
     if (
       parentHost === 'localhost' ||
       parentHost === '127.0.0.1' ||
+      parentHost === 'pe.smartplan.pro.vn' ||
+      parentHost === 'www.pe.smartplan.pro.vn' ||
       parentHost === 'giaoan2018.vercel.app' ||
+      parentHost === 'pe-smart-planner.vercel.app' ||
       parentHost === 'aistudio.google.com' ||
       parentHost.endsWith('.aistudio.google.com') ||
       parentHost.endsWith('.googleusercontent.com') ||
@@ -169,7 +174,7 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
       console.log(
         isEn
           ? '%cProtected software developed and copyrighted by @HL PE SM2.0. Unauthorized source copying, cloning, or redistribution is strictly prohibited.'
-          : '%cSản phẩm bản quyền do @HL PE SM2.0 phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền.\nTrang chính thức: https://pe-smart-planner.vercel.app · https://giaoan2018.vercel.app',
+          : '%cSản phẩm bản quyền do @HL PE SM2.0 phát triển. Mọi hành vi sao chép mã nguồn, tải nhân bản (clone) hoặc khai thác trái phép đều vi phạm bản quyền.\nTrang chính thức: https://pe.smartplan.pro.vn · https://giaoan2018.vercel.app · https://pe-smart-planner.vercel.app',
         'color: #0f172a; font-size: 13px; font-weight: 600;'
       );
     } catch {
@@ -331,8 +336,8 @@ export const ContentProtectionGuard: React.FC<ContentProtectionGuardProps> = ({
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>
-                {bi('Địa chỉ chính thức duy nhất:', 'Official address:')}{' '}
-                <strong>giaoan2018.vercel.app</strong>
+                {bi('Địa chỉ chính thức:', 'Official addresses:')}{' '}
+                <strong>pe.smartplan.pro.vn</strong> · <strong>giaoan2018.vercel.app</strong>
               </span>
             </div>
             <a
