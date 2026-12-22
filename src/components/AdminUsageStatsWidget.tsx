@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
@@ -62,7 +62,12 @@ import {
   adminSetTeacherExtraFreeWeeks,
   getCachedUserAccountGrant
 } from '../services/appConfigService';
-import { auth, signInFirebaseAdminPopup, FIREBASE_AUTHORIZED_DOMAINS_URL } from '../firebase';
+import {
+  auth,
+  signInFirebaseAdminPopup,
+  FIREBASE_AUTHORIZED_DOMAINS_URL,
+  FIRESTORE_QUOTA_UPGRADE_URL
+} from '../firebase';
 import {
   getUnsyncedLocalEventsCount,
   syncPendingAndLocalHistoryToCloud
@@ -387,52 +392,52 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     null
   );
 
-  const loadStats = useCallback(async () => {
-    if (!isAdmin) return;
-    setIsLoading(true);
-    try {
-      const result = await fetchAdminUsageStats({
-        token: authToken,
-        authUser,
-        activeTab
-      });
-      if (result) {
-        setStats(result);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  const loadStats = useCallback(
+    async (forceRefresh = false) => {
+      if (!isAdmin) return;
+      setIsLoading(true);
+      try {
+        const result = await fetchAdminUsageStats({
+          token: authToken,
+          authUser,
+          activeTab: activeTabRef.current,
+          forceRefresh
+        });
+        if (result) {
+          setStats(result);
+        }
+        setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
+      } finally {
+        setIsLoading(false);
       }
-      setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAdmin, authToken, authUser, activeTab]);
+    },
+    [isAdmin, authToken, authUser]
+  );
 
   useEffect(() => {
     if (!isAdmin) {
       setStats(null);
       return;
     }
-    loadStats();
+    loadStats(false);
 
-    // Auto-refresh immediately when Firebase Admin auth restores from IndexedDB on Vercel
+    // Auto-refresh immediately once Firebase Admin auth restores from IndexedDB on Vercel
     const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
       if (fbUser?.email?.toLowerCase() === 'lehung840110@gmail.com') {
         setCloudAuthError(null);
-        loadStats();
+        loadStats(false);
       }
     });
 
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-        loadStats();
-      }
-    }, 45_000);
-
     const handleOnline = () => {
-      loadStats();
+      loadStats(false);
     };
     window.addEventListener('online', handleOnline);
     return () => {
       unsubAuth();
-      window.clearInterval(intervalId);
       window.removeEventListener('online', handleOnline);
     };
   }, [isAdmin, loadStats]);
@@ -484,7 +489,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
       // Also flush any unsynced local history on this device right away so Phone + PC merge immediately
       await syncPendingAndLocalHistoryToCloud(25);
       setUnsyncedLocalCount(getUnsyncedLocalEventsCount());
-      await loadStats();
+      await loadStats(true);
       setNoticeBanner({
         type: 'success',
         text: 'Đã kết nối Cloud Firestore trực tiếp — đang gộp đầy đủ lịch sử Điện thoại & Máy tính từ mọi thiết bị!'
@@ -1287,6 +1292,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
 
   const previewAccounts: UsageAccountSnapshot[] = stats ? stats.recentAccounts.slice(0, 4) : [];
   const isCloudLive = stats?.source === 'cloud-firestore';
+  const isCloudQuotaExceeded = /resource-exhausted|quota/i.test(stats?.cloudError || '');
   const needsCloudAuth = Boolean(stats?.needsCloudAdminAuth);
   const isOfflineOrLocal =
     !isCloudLive && (stats?.source === 'offline-cache' || stats?.source === 'local');
@@ -1351,7 +1357,7 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
             ) : null}
             <button
               type="button"
-              onClick={loadStats}
+              onClick={() => loadStats(true)}
               disabled={isLoading}
               title="Làm mới thống kê truy cập"
               aria-label="Làm mới thống kê truy cập"
@@ -1572,7 +1578,12 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                       {stats
                         ? `${stats.mobileDevicesCount + stats.tabletDevicesCount} Điện thoại/MTB · ${stats.desktopDevicesCount} Máy tính`
                         : '0 thiết bị'}{' '}
-                      · {isCloudLive ? 'Đồng bộ Cloud trực tuyến' : 'Chế độ cục bộ'}
+                      ·{' '}
+                      {isCloudLive
+                        ? 'Đồng bộ Cloud trực tuyến'
+                        : isCloudQuotaExceeded
+                          ? 'Cloud tạm chạm hạn mức đọc trong ngày'
+                          : 'Chế độ cục bộ'}
                     </p>
                   </div>
                 </div>
@@ -1622,9 +1633,26 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                     </span>
                   </button>
 
+                  {!isCloudLive && (
+                    <button
+                      type="button"
+                      onClick={handleConnectCloudAdmin}
+                      disabled={isConnectingCloud}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                      title="Đăng nhập Google Quản trị để đồng bộ toàn bộ lịch sử truy cập từ Cloud Firestore"
+                    >
+                      {isConnectingCloud ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Cloud className="w-4 h-4" />
+                      )}
+                      <span>Kết nối Cloud Admin</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={loadStats}
+                    onClick={() => loadStats(true)}
                     disabled={isLoading}
                     className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
                   >
@@ -1781,15 +1809,51 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
                 </div>
               )}
 
-              {/* Offline notice ONLY when genuinely offline (not when Cloud is live) */}
-              {!needsCloudAuth && isOfflineOrLocal && (
-                <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2 shrink-0">
-                  <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    {stats?.source === 'offline-cache'
-                      ? 'Đang ở chế độ ngoại tuyến — hiển thị số liệu gần nhất đã lưu.'
-                      : 'Chưa kết nối được máy chủ thống kê — đang hiển thị số liệu cục bộ.'}
-                  </span>
+              {/* Offline or Cloud Fallback Notice with accurate diagnosis (including Firestore Quota) */}
+              {!needsCloudAuth && (isOfflineOrLocal || isCloudQuotaExceeded) && (
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-amber-950 text-xs font-medium flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    {isCloudQuotaExceeded ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <WifiOff className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    )}
+                    <span className="leading-snug">
+                      {typeof navigator !== 'undefined' && navigator.onLine === false
+                        ? 'Đang ở chế độ ngoại tuyến (mất kết nối mạng) — hiển thị số liệu gần nhất đã lưu.'
+                        : isCloudQuotaExceeded
+                          ? 'Cloud Firestore đã chạm hạn mức đọc miễn phí (50.000 lượt đọc/ngày) — toàn bộ dữ liệu cũ vẫn nguyên vẹn trên Cloud và sẽ tự mở lại lúc 15:00 giờ Việt Nam (00:00 giờ Thái Bình Dương). Bản mới đã tắt tự động đọc mỗi 45 giây để tiết kiệm 98% hạn mức.'
+                          : stats?.source === 'offline-cache'
+                            ? 'Tạm chưa kết nối đồng bộ trực tuyến tới Cloud (hiển thị số liệu gần nhất đã lưu). Hãy bấm "Đồng bộ lại Cloud" hoặc "Cập nhật" để làm mới.'
+                            : 'Chưa kết nối được máy chủ thống kê Cloud — đang hiển thị số liệu cục bộ trên trình duyệt này.'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isCloudQuotaExceeded && (
+                      <a
+                        href={FIRESTORE_QUOTA_UPGRADE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Nâng cấp hạn mức</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleConnectCloudAdmin}
+                      disabled={isConnectingCloud}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {isConnectingCloud ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Cloud className="w-3 h-3" />
+                      )}
+                      <span>Đồng bộ lại Cloud</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

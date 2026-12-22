@@ -434,15 +434,65 @@ export async function syncPendingAndLocalHistoryToCloud(maxBatch = 15): Promise<
   };
 }
 
+const ADMIN_CLOUD_EVENTS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes in-memory cache to avoid redundant 500-doc reads
+const ADMIN_READ_QUOTA_COOLDOWN_KEY = 'gdtc_firestore_read_quota_cooldown_v1';
+const ADMIN_READ_QUOTA_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes pause after hitting daily read quota
+
+let cachedAdminCloudEvents: {
+  fetchedAt: number;
+  events: CloudUsageEventRecord[];
+  maxEvents: number;
+} | null = null;
+
+function isFirestoreReadQuotaExhausted(): boolean {
+  try {
+    const raw = localStorage.getItem(ADMIN_READ_QUOTA_COOLDOWN_KEY);
+    if (!raw) return false;
+    const until = Number(raw);
+    if (!Number.isFinite(until) || Date.now() >= until) {
+      localStorage.removeItem(ADMIN_READ_QUOTA_COOLDOWN_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function markFirestoreReadQuotaExhausted(): void {
+  try {
+    localStorage.setItem(
+      ADMIN_READ_QUOTA_COOLDOWN_KEY,
+      String(Date.now() + ADMIN_READ_QUOTA_COOLDOWN_MS)
+    );
+  } catch {}
+}
+
+function clearFirestoreReadQuotaCooldown(): void {
+  try {
+    localStorage.removeItem(ADMIN_READ_QUOTA_COOLDOWN_KEY);
+  } catch {}
+}
+
 /**
  * Admin-only query of all recent cross-origin teacher events (Vercel + AI Studio).
  * Waits for Firebase Auth persistence hydration first so Vercel reloads never misreport needsAdminAuth.
+ * Uses a 5-minute cache and read-quota cooldown to stay well within Firestore's 50k free daily read units.
  */
-export async function fetchAdminCloudUsageEvents(maxEvents = 500): Promise<{
+export async function fetchAdminCloudUsageEvents(
+  maxEvents = 500,
+  options?: { force?: boolean }
+): Promise<{
   needsAdminAuth: boolean;
   events: CloudUsageEventRecord[];
   error?: string;
 }> {
+  const force = Boolean(options?.force);
+
+  if (force) {
+    clearFirestoreReadQuotaCooldown();
+  }
+
   try {
     if (typeof (auth as any).authStateReady === 'function') {
       await (auth as any).authStateReady();
@@ -453,11 +503,29 @@ export async function fetchAdminCloudUsageEvents(maxEvents = 500): Promise<{
     return { needsAdminAuth: true, events: [] };
   }
 
+  if (
+    !force &&
+    cachedAdminCloudEvents &&
+    Date.now() - cachedAdminCloudEvents.fetchedAt < ADMIN_CLOUD_EVENTS_CACHE_TTL_MS &&
+    cachedAdminCloudEvents.maxEvents >= maxEvents
+  ) {
+    return { needsAdminAuth: false, events: cachedAdminCloudEvents.events };
+  }
+
+  if (!force && isFirestoreReadQuotaExhausted()) {
+    return {
+      needsAdminAuth: false,
+      events: [],
+      error: 'Quota exceeded (resource-exhausted): Free daily read units limit reached.',
+    };
+  }
+
   try {
+    const boundedLimit = Math.min(500, Math.max(50, maxEvents));
     const q = query(
       collection(db, USAGE_EVENTS_COLLECTION),
       orderBy('createdAt', 'desc'),
-      limit(Math.min(500, Math.max(50, maxEvents)))
+      limit(boundedLimit)
     );
     const snap = await getDocs(q);
     const events: CloudUsageEventRecord[] = [];
@@ -482,9 +550,19 @@ export async function fetchAdminCloudUsageEvents(maxEvents = 500): Promise<{
         createdAt: timestampToMs(d.createdAt),
       });
     });
+    clearFirestoreReadQuotaCooldown();
+    cachedAdminCloudEvents = {
+      fetchedAt: Date.now(),
+      events,
+      maxEvents: boundedLimit,
+    };
     return { needsAdminAuth: false, events };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (isFirestoreQuotaExceededError(err)) {
+      markFirestoreReadQuotaExhausted();
+      return { needsAdminAuth: false, events: [], error: msg };
+    }
     if (
       msg.includes('Missing or insufficient permissions') ||
       msg.includes('permission-denied')

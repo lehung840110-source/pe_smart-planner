@@ -66,6 +66,7 @@ export interface AdminUsageStats {
   serverTime: number;
   source: 'cloud-firestore' | 'server' | 'offline-cache' | 'local';
   needsCloudAdminAuth?: boolean;
+  cloudError?: string;
   cloudEventsCount?: number;
   cachedAt?: number;
 }
@@ -81,14 +82,14 @@ const LOCAL_HISTORY_KEY = 'gdtc_lesson_history_v1';
 
 let inMemoryClientId: string | null = null;
 
+function isAdminEmail(email: string | null | undefined): boolean {
+  const clean = String(email || '').trim().toLowerCase();
+  return clean === LOCAL_ADMIN_NOTIFICATION_EMAIL || clean === 'quantri@smartplan.pro.vn';
+}
+
 export function isAdminUser(user?: AuthUser | null): boolean {
   if (!user) return false;
-  const email = String(user.email || '').trim().toLowerCase();
-  return (
-    user.role === 'admin' ||
-    email === LOCAL_ADMIN_NOTIFICATION_EMAIL ||
-    email === 'quantri@smartplan.pro.vn'
-  );
+  return user.role === 'admin' || isAdminEmail(user.email);
 }
 
 export function getVietnamDayKey(ts: number = Date.now()): string {
@@ -237,7 +238,7 @@ export async function pingUsageSession(params: {
 function normalizeAccountSnapshot(raw: any): UsageAccountSnapshot {
   const email = String(raw?.email || '').trim().toLowerCase();
   const role: 'teacher' | 'admin' =
-    raw?.role === 'admin' || email === LOCAL_ADMIN_NOTIFICATION_EMAIL ? 'admin' : 'teacher';
+    raw?.role === 'admin' || isAdminEmail(email) ? 'admin' : 'teacher';
   const planTier =
     typeof raw?.planTier === 'string' && raw.planTier
       ? raw.planTier
@@ -523,7 +524,7 @@ function buildLocalFallbackStats(
         const emailKey = String(u.email).toLowerCase();
         const isCurrent = Boolean(currentUser && currentUser.email.toLowerCase() === emailKey);
         const role: 'teacher' | 'admin' =
-          emailKey === LOCAL_ADMIN_NOTIFICATION_EMAIL || u.role === 'admin' ? 'admin' : 'teacher';
+          isAdminEmail(emailKey) || u.role === 'admin' ? 'admin' : 'teacher';
         const planTier = u.planTier || (role === 'admin' ? 'admin_lifetime' : 'trial');
         const hist = enrichCountsFromHistory(emailKey);
         const quota = computeRemainingFreeWeeks({
@@ -743,7 +744,7 @@ function buildCloudFirestoreStats(
     );
     const isOnline = isCurrentAdmin || now - lastSeenAt <= ONLINE_WINDOW_MS;
     const role: 'teacher' | 'admin' =
-      emailKey === LOCAL_ADMIN_NOTIFICATION_EMAIL ||
+      isAdminEmail(emailKey) ||
       cloudAcc.planTier === 'admin_lifetime' ||
       existing?.role === 'admin'
         ? 'admin'
@@ -889,27 +890,38 @@ export async function fetchAdminUsageStats(params: {
   token?: string | null;
   authUser: AuthUser | null;
   activeTab: string;
+  forceRefresh?: boolean;
 }): Promise<AdminUsageStats | null> {
   if (!isAdminUser(params.authUser)) return null;
-  if (inflightAdminStatsPromise) return inflightAdminStatsPromise;
+  if (inflightAdminStatsPromise && !params.forceRefresh) return inflightAdminStatsPromise;
 
   const run = async (): Promise<AdminUsageStats | null> => {
-    const offlineFallback = (needsCloudAdminAuth = false): AdminUsageStats => {
+    const offlineFallback = (
+      needsCloudAdminAuth = false,
+      cloudError?: string
+    ): AdminUsageStats => {
       const cached = readCachedAdminStats();
-      if (cached) return { ...cached, needsCloudAdminAuth };
-      return buildLocalFallbackStats(params.authUser, params.activeTab, needsCloudAdminAuth);
+      if (cached) return { ...cached, needsCloudAdminAuth, cloudError };
+      return {
+        ...buildLocalFallbackStats(params.authUser, params.activeTab, needsCloudAdminAuth),
+        cloudError
+      };
     };
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return offlineFallback(false);
+      return offlineFallback(false, 'offline');
     }
 
-    // 1. Query Cloud Firestore (works directly on Vercel giaoan2018.vercel.app across all phones & PCs!)
-    const cloudPromise = fetchAdminCloudUsageEvents(500).catch(() => ({
-      needsAdminAuth: false,
-      events: [] as CloudUsageEventRecord[],
-      error: 'cloud_error'
-    }));
+    // 1. Query Cloud Firestore (works directly on Vercel across all phones & PCs!)
+    const cloudPromise = fetchAdminCloudUsageEvents(500, { force: params.forceRefresh }).catch((err) => {
+      const rawMsg = err instanceof Error ? err.message : String(err || 'cloud_error');
+      const isPermErr = /permission-denied|insufficient permissions|unauthenticated/i.test(rawMsg);
+      return {
+        needsAdminAuth: isPermErr,
+        events: [] as CloudUsageEventRecord[],
+        error: rawMsg
+      };
+    });
 
     // 2. Optionally query local Express API in parallel (succeeds on AI Studio dev server, 404s fast on Vercel)
     const serverPromise = (async (): Promise<AdminUsageStats | null> => {
@@ -954,20 +966,28 @@ export async function fetchAdminUsageStats(params: {
       return stats;
     }
 
-    // If Express server succeeded (AI Studio), return server stats with needsCloudAdminAuth flag
+    // If Express server succeeded (AI Studio), return server stats with needsCloudAdminAuth & cloudError flags
     if (serverStats) {
       const merged: AdminUsageStats = {
         ...serverStats,
-        needsCloudAdminAuth: cloudRes.needsAdminAuth
+        needsCloudAdminAuth: cloudRes.needsAdminAuth,
+        cloudError: cloudRes.error
       };
+      // Only overwrite local cache if server has richer data or no cache exists
       try {
-        safeLocalStorageSet(ADMIN_STATS_CACHE_KEY, JSON.stringify(merged));
+        const prevCache = readCachedAdminStats();
+        if (!prevCache || merged.totalVisits >= prevCache.totalVisits) {
+          safeLocalStorageSet(ADMIN_STATS_CACHE_KEY, JSON.stringify(merged));
+        }
       } catch {}
       return merged;
     }
 
-    // Static Vercel deployment where Admin hasn't clicked 1-click Google Cloud Admin connect yet
-    return offlineFallback(cloudRes.needsAdminAuth);
+    // Static Vercel deployment where Admin hasn't connected Cloud Admin yet or Cloud read temporarily failed
+    const needsAuthFromErr =
+      cloudRes.needsAdminAuth ||
+      /permission-denied|insufficient permissions|unauthenticated/i.test(cloudRes.error || '');
+    return offlineFallback(needsAuthFromErr, cloudRes.error);
   };
 
   inflightAdminStatsPromise = run().finally(() => {
