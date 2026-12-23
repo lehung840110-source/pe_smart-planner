@@ -7,6 +7,11 @@ import { splitColumn1ContentForMedia } from './column1MediaLayout';
 import { projectRowForBlueprint } from './customLayoutBlueprint';
 import { stripLocationFromApprovalDate } from './academicCalendar';
 import {
+  buildInternationalStandardPackDocxXml,
+  buildInternationalStandardPackVi,
+  isIntlStandardViEnabled
+} from './internationalPeStandardsVi';
+import {
   DEFAULT_SCHEDULE_COLUMNS,
   ScheduleColumnDef,
   ScheduleMergeRegion,
@@ -822,6 +827,19 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
           { leftIndentPt: 14, spaceAfterPt: 6 }
         )
       );
+    }
+
+    if (isIntlStandardViEnabled()) {
+      const intlPack = buildInternationalStandardPackVi({
+        level: 'primary',
+        grade: Number(plan.grade) || 1,
+        topic: cleanTopicForDisplay(plan.topic || ''),
+        lessonTitle: cleanLessonTitleForHeader(plan.title || ''),
+        equipment: [plan.locationEquipment?.teacherTools, plan.locationEquipment?.studentTools]
+          .filter(Boolean)
+          .join('; ')
+      });
+      bodyBlocks.push(...buildInternationalStandardPackDocxXml(intlPack));
     }
 
     if (planIdx < processedPlans.length - 1) {

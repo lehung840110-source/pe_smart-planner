@@ -36,6 +36,17 @@ import { SelectFormationModal } from './SelectFormationModal';
 import { FormationStudioModal } from './FormationStudioModal';
 import { TabAudioGuideBar } from './TabAudioGuideBar';
 import {
+  InternationalStandardViBlock,
+  InternationalStandardViToggle,
+  LessonDualStandardScoreBar,
+  useIntlStandardViEnabled,
+} from './InternationalStandardViSection';
+import {
+  cleanAuditExcerpt,
+  downloadStandaloneAppendixWordVi,
+  extractMinutesTotalLabel
+} from '../utils/internationalPeStandardsVi';
+import {
   DiagramAttachment,
   SchoolSettings,
   SecondaryActivityTableRow,
@@ -150,6 +161,7 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
   const [subTab, setSubTab] = useState<StudioSubTab>('lesson');
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [isTableDesignMode, setIsTableDesignMode] = useState<boolean>(false);
+  const [isIntlStandardVi, setIsIntlStandardVi] = useIntlStandardViEnabled();
   const [savedEdits, setSavedEdits] = useState<Record<string, ThptLessonPlan5512>>(() =>
     loadSavedPlanEdits()
   );
@@ -1068,6 +1080,38 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                   <Save className="w-3.5 h-3.5" />
                   <span>{isEditing || isTableDesignMode ? 'Lưu & Xem bản sạch' : 'Lưu giáo án'}</span>
                 </button>
+                <InternationalStandardViToggle
+                  enabled={isIntlStandardVi}
+                  onToggle={setIsIntlStandardVi}
+                  onDownloadStandalone={() => {
+                    downloadStandaloneAppendixWordVi(
+                      [
+                        {
+                          level: 'thpt',
+                          grade: Number(draftPlan.grade) || 10,
+                          week: draftPlan.week,
+                          period: draftPlan.period,
+                          className: draftPlan.classList,
+                          topic: draftPlan.topic || '',
+                          lessonTitle: draftPlan.title || '',
+                          lessonKind: draftPlan.lessonKind,
+                          equipment: [draftPlan.equipment?.teacher, draftPlan.equipment?.student]
+                            .filter(Boolean)
+                            .join('; ')
+                        }
+                      ],
+                      {
+                        schoolName: draftPlan.schoolName || schoolSettings.schoolName,
+                        departmentName: draftPlan.departmentName || schoolSettings.departmentName,
+                        teacherName: draftPlan.teacherName || schoolSettings.teacherName,
+                        schoolYear: schoolSettings.schoolYear,
+                        dateRange: draftPlan.dateRange,
+                        approvalDate: draftPlan.approvalDate
+                      }
+                    );
+                  }}
+                  compact
+                />
                 {isCustomSaved && (
                   <button
                     type="button"
@@ -1855,6 +1899,149 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                   </div>
                 </div>
               )}
+              <div className="max-w-[840px] mx-auto">
+                {(() => {
+                  const acts = Array.isArray(draftPlan.activities) ? draftPlan.activities : [];
+                  const equipmentStr = [draftPlan.equipment?.teacher, draftPlan.equipment?.student]
+                    .filter(Boolean)
+                    .join('; ');
+                  const bodySample = acts
+                    .map(
+                      (a) =>
+                        `${a.goal || ''} ${a.content || ''} ${a.step1Transfer || ''} ${a.step2Execute || ''} ${a.step4Conclude || ''} ${a.formationNote || ''}`
+                    )
+                    .join(' ')
+                    .slice(0, 2500);
+                  const hasVisualsOrFormations = acts.some(
+                    (a) =>
+                      Boolean(a.formationNote?.trim()) ||
+                      (Array.isArray(a.attachments) && a.attachments.length > 0) ||
+                      (Array.isArray(a.leftAttachments) && a.leftAttachments.length > 0) ||
+                      (Array.isArray(a.rightAttachments) && a.rightAttachments.length > 0)
+                  );
+                  const attachCount = acts.reduce(
+                    (sum, a) =>
+                      sum +
+                      (a.attachments?.length || 0) +
+                      (a.leftAttachments?.length || 0) +
+                      (a.rightAttachments?.length || 0),
+                    0
+                  );
+                  const formationNotes = acts
+                    .map((a) => cleanAuditExcerpt(a.formationNote, 55))
+                    .filter(Boolean)
+                    .slice(0, 2);
+                  const visualsSummary =
+                    attachCount > 0 || formationNotes.length > 0
+                      ? `${attachCount > 0 ? `Đã gắn ${attachCount} ảnh/sơ đồ trực quan` : 'Mô tả đội hình chi tiết'}${
+                          formationNotes.length > 0 ? ` · Đội hình: ${formationNotes.join('; ')}` : ''
+                        }`
+                      : undefined;
+                  const structureItems = acts.map(
+                    (a) => `${a.code}: ${cleanAuditExcerpt(a.title, 42)}${a.durationLabel ? ` (${a.durationLabel})` : ''}`
+                  );
+                  const lvdExcerpts = acts
+                    .map((a) => {
+                      const txt = cleanAuditExcerpt(a.lvd || a.durationLabel, 48);
+                      return txt ? `${a.code}: ${txt}` : '';
+                    })
+                    .filter(Boolean);
+                  const totalMinutesLabel = extractMinutesTotalLabel(
+                    acts.map((a) => `${a.durationLabel || ''} ${a.lvd || ''}`)
+                  );
+                  const practiceAct = acts.find((a) => a.code === 'HĐ3') || acts[2];
+                  const assessAct = acts.find((a) => a.code === 'HĐ4') || acts[acts.length - 1];
+
+                  return (
+                    <LessonDualStandardScoreBar
+                      lessonLabel={`THPT Lớp ${draftPlan.grade} · Tuần ${draftPlan.week} · Tiết ${draftPlan.period}`}
+                      insertEnabled={isIntlStandardVi}
+                      onToggleInsert={setIsIntlStandardVi}
+                      auditInput={{
+                        level: 'thpt',
+                        grade: Number(draftPlan.grade) || 10,
+                        week: draftPlan.week,
+                        period: draftPlan.period,
+                        topic: draftPlan.topic || '',
+                        lessonTitle: draftPlan.title || '',
+                        lessonKind: draftPlan.lessonKind,
+                        equipment: equipmentStr,
+                        hasObjectives: Boolean(draftPlan.objectives?.knowledge?.trim()),
+                        hasCompetenciesAndQualities: Boolean(
+                          (draftPlan.objectives?.generalCompetencies?.trim() ||
+                            draftPlan.objectives?.specificCompetencies?.trim()) &&
+                            draftPlan.objectives?.qualities?.trim()
+                        ),
+                        hasInclusiveSupport: /hòa nhập|khuyết tật|giảm tải|thể trạng yếu/i.test(bodySample),
+                        hasIntegrations: Boolean(draftPlan.objectives?.integration?.trim()),
+                        hasEquipmentAndVenue: Boolean(
+                          draftPlan.equipment?.venue?.trim() &&
+                            (draftPlan.equipment?.teacher?.trim() || draftPlan.equipment?.student?.trim())
+                        ),
+                        activityOrRowCount: acts.length,
+                        hasQuantifiedLvd: acts.some((a) => Boolean((a.lvd || a.durationLabel) && /\d/.test(a.lvd || a.durationLabel))),
+                        hasVisualsOrFormations,
+                        hasCommonErrorsOrDrills: /lỗi sai|sửa sai|phân bậc|chiến thuật|đấu tập/i.test(bodySample),
+                        hasReflectionSection: true,
+                        intlAppendixAttached: isIntlStandardVi,
+                        bodyTextSample: bodySample,
+                        evidence: {
+                          objectivesExcerpt: [
+                            draftPlan.objectives?.knowledge && `Kiến thức: ${draftPlan.objectives.knowledge}`,
+                            draftPlan.objectives?.specificCompetencies && `NL đặc thù: ${draftPlan.objectives.specificCompetencies}`
+                          ]
+                            .filter(Boolean)
+                            .join(' · '),
+                          competenciesExcerpt: [
+                            draftPlan.objectives?.generalCompetencies && `NL chung: ${draftPlan.objectives.generalCompetencies}`,
+                            draftPlan.objectives?.qualities && `Phẩm chất: ${draftPlan.objectives.qualities}`
+                          ]
+                            .filter(Boolean)
+                            .join(' · '),
+                          integrationExcerpt: draftPlan.objectives?.integration,
+                          equipmentExcerpt: [
+                            draftPlan.equipment?.venue && `Sân bãi: ${draftPlan.equipment.venue}`,
+                            draftPlan.equipment?.teacher && `GV: ${draftPlan.equipment.teacher}`,
+                            draftPlan.equipment?.student && `HS: ${draftPlan.equipment.student}`
+                          ]
+                            .filter(Boolean)
+                            .join(' | '),
+                          structureItems,
+                          lvdExcerpts,
+                          totalMinutesLabel,
+                          visualsSummary,
+                          drillsOrErrorsExcerpt: practiceAct
+                            ? `${practiceAct.code} – ${practiceAct.step2Execute || practiceAct.content || ''}`
+                            : undefined,
+                          assessmentExcerpt: assessAct
+                            ? `${assessAct.code} – ${assessAct.step4Conclude || assessAct.product || ''}`
+                            : undefined,
+                          reflectionExcerpt: draftPlan.postLessonReflection?.trim() || undefined
+                        }
+                      }}
+                      appendixLessonMeta={{
+                        level: 'thpt',
+                        grade: Number(draftPlan.grade) || 10,
+                        week: draftPlan.week,
+                        period: draftPlan.period,
+                        className: draftPlan.classList,
+                        topic: draftPlan.topic || '',
+                        lessonTitle: draftPlan.title || '',
+                        lessonKind: draftPlan.lessonKind,
+                        equipment: equipmentStr
+                      }}
+                      appendixDocMeta={{
+                        schoolName: draftPlan.schoolName || schoolSettings.schoolName,
+                        departmentName: draftPlan.departmentName || schoolSettings.departmentName,
+                        teacherName: draftPlan.teacherName || schoolSettings.teacherName,
+                        schoolYear: schoolSettings.schoolYear,
+                        dateRange: draftPlan.dateRange,
+                        approvalDate: draftPlan.approvalDate
+                      }}
+                    />
+                  );
+                })()}
+              </div>
               <article
                 className="max-w-[840px] mx-auto bg-white shadow-md border border-slate-200 px-6 sm:px-12 py-8 sm:py-10 text-slate-950 leading-relaxed"
                 style={{ fontFamily: '"Times New Roman", Times, serif' }}
@@ -2525,6 +2712,22 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
                   </h3>
                   <div className="whitespace-pre-line pl-2">{draftPlan.postLessonReflection}</div>
                 </section>
+
+                {/* PHỤ LỤC CHUẨN TRƯỜNG HỌC QUỐC TẾ (IGCSE / IB / KHOA HỌC THỂ THAO) */}
+                <InternationalStandardViBlock
+                  enabled={isIntlStandardVi}
+                  input={{
+                    level: 'thpt',
+                    grade: draftPlan.grade,
+                    topic: draftPlan.topic,
+                    lessonTitle: draftPlan.title,
+                    lessonKind: draftPlan.lessonKind,
+                    equipment: [draftPlan.equipment.teacher, draftPlan.equipment.student]
+                      .filter(Boolean)
+                      .join('; '),
+                    sportName: activeSportMeta.name,
+                  }}
+                />
 
                 <div className="grid grid-cols-2 gap-6 mt-8 text-center text-[14px]">
                   <div className="pt-5">

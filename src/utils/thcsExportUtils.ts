@@ -11,6 +11,12 @@ import {
   renderAttachmentsHtmlBlock,
   renderCellAttachmentsHtml,
 } from './docxImageEmbedHelper';
+import {
+  buildInternationalStandardPackDocxXml,
+  buildInternationalStandardPackVi,
+  isIntlStandardViEnabled,
+  renderInternationalStandardPackHtml,
+} from './internationalPeStandardsVi';
 
 function escHtml(text?: string): string {
   if (!text) return '';
@@ -287,6 +293,22 @@ export function buildThcsPrintableHtml(opts: ThcsExportOptions): string {
 
         <div class="sec-heading">IV. ĐIỀU CHỈNH, RÚT KINH NGHIỆM SAU BÀI DẠY</div>
         <div class="sub-item">${nlToBr(plan.postLessonReflection)}</div>
+
+        ${
+          isIntlStandardViEnabled()
+            ? renderInternationalStandardPackHtml(
+                buildInternationalStandardPackVi({
+                  level: 'thcs',
+                  grade: plan.grade,
+                  topic: plan.topic,
+                  lessonTitle: plan.title,
+                  lessonKind: plan.lessonKind,
+                  equipment: [plan.equipment.teacher, plan.equipment.student].filter(Boolean).join('; '),
+                  sportName: sportMeta.name,
+                })
+              )
+            : ''
+        }
 
         <table class="sig-tbl" style="margin-top:16px;">
           <tr>
@@ -760,6 +782,19 @@ export async function buildThcsNativeDocxBlob(opts: ThcsExportOptions): Promise<
     // IV. ĐIỀU CHỈNH SAU BÀI DẠY
     body.push(wText('IV. ĐIỀU CHỈNH, RÚT KINH NGHIỆM SAU BÀI DẠY', { sizePt: 12.5, bold: true }, { spaceBeforePt: 8, spaceAfterPt: 3, keepNext: true }));
     body.push(wText(plan.postLessonReflection, { sizePt: 12 }, { align: 'both', leftIndentPt: 8, spaceAfterPt: 6 }));
+
+    if (isIntlStandardViEnabled()) {
+      const intlPack = buildInternationalStandardPackVi({
+        level: 'thcs',
+        grade: plan.grade,
+        topic: plan.topic,
+        lessonTitle: plan.title,
+        lessonKind: plan.lessonKind,
+        equipment: [plan.equipment.teacher, plan.equipment.student].filter(Boolean).join('; '),
+        sportName: sportMeta.name,
+      });
+      body.push(...buildInternationalStandardPackDocxXml(intlPack));
+    }
 
     // Signature block
     const sig2 = computeTwips([50, 50]);

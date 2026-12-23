@@ -29,6 +29,11 @@ import { AssetBindingRegistry } from './assetBindingRegistry';
 import { SgkTreeLessonOverride } from '../data/sgkCurriculumTree';
 import { buildNativeOpenXmlDocxBlob } from './nativeDocxBuilder';
 import {
+  buildInternationalStandardPackVi,
+  isIntlStandardViEnabled,
+  renderInternationalStandardPackHtml
+} from './internationalPeStandardsVi';
+import {
   ScheduleColumnDef,
   ScheduleMergeRegion,
   ScheduleCellStyleMap,
@@ -1313,6 +1318,22 @@ export async function buildWordExportPackage(
           ${escapeHtml(plan.postLessonAdjustment || '…………………………………………………………………………………………………………………………………………………………………………………………')}
         </p>
       </div>`
+          : ''
+      }
+
+      ${
+        isIntlStandardViEnabled()
+          ? renderInternationalStandardPackHtml(
+              buildInternationalStandardPackVi({
+                level: 'primary',
+                grade: Number(plan.grade) || 1,
+                topic: cleanTopicForDisplay(plan.topic || ''),
+                lessonTitle: cleanLessonTitleForHeader(plan.title || ''),
+                equipment: [plan.locationEquipment?.teacherTools, plan.locationEquipment?.studentTools]
+                  .filter(Boolean)
+                  .join('; ')
+              })
+            )
           : ''
       }
 

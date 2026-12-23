@@ -52,6 +52,17 @@ import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactive
 import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
 import type { SemesterExportScope } from './SemesterBundleExportModal';
 import { RightFloatingToolsPanel } from './RightFloatingToolsPanel';
+import {
+  InternationalStandardViBlock,
+  InternationalStandardViToggle,
+  LessonDualStandardScoreBar,
+  useIntlStandardViEnabled
+} from './InternationalStandardViSection';
+import {
+  cleanAuditExcerpt,
+  downloadStandaloneAppendixWordVi,
+  extractMinutesTotalLabel
+} from '../utils/internationalPeStandardsVi';
 import { SgvLessonUnit, findOfficialSgvLesson } from '../data/sgvOfficialData';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -806,6 +817,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   // Edit Mode toggle
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState<boolean>(false);
+  const [isIntlStandardVi, setIsIntlStandardVi] = useIntlStandardViEnabled();
 
   useEffect(() => {
     if (isGuest) {
@@ -4399,6 +4411,35 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
             </button>
 
+            {!isEn && (
+              <InternationalStandardViToggle
+                enabled={isIntlStandardVi}
+                onToggle={setIsIntlStandardVi}
+                onDownloadStandalone={() => {
+                  const lessonsMeta = displayedPlans.map((p) => ({
+                    level: 'primary' as const,
+                    grade: Number(p.grade) || 1,
+                    week: p.week,
+                    period: p.lessonNum,
+                    topic: p.topic || '',
+                    lessonTitle: p.title || '',
+                    equipment: [p.locationEquipment?.teacherTools, p.locationEquipment?.studentTools]
+                      .filter(Boolean)
+                      .join('; ')
+                  }));
+                  downloadStandaloneAppendixWordVi(lessonsMeta, {
+                    schoolName: localSettings.schoolName,
+                    departmentName: localSettings.departmentName,
+                    teacherName: localSettings.teacherName,
+                    schoolYear: localSettings.schoolYear,
+                    dateRange: displayedPlans[0]?.dateRange
+                  });
+                }}
+                standaloneLabel={displayedPlans.length > 1 ? `Phụ lục riêng (${displayedPlans.length} tiết)` : 'Phụ lục riêng'}
+                compact
+              />
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -5938,6 +5979,207 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   </button>
                 </div>
               </div>
+
+              {!isEn && (() => {
+                const rows = Array.isArray(plan.rows) ? plan.rows : [];
+                const equipmentStr = [
+                  plan.locationEquipment?.teacherTools,
+                  plan.locationEquipment?.studentTools
+                ]
+                  .filter(Boolean)
+                  .join('; ');
+                const hasObjectives = Boolean(
+                  plan.specialCompetencies?.basicMovement ||
+                    plan.specialCompetencies?.healthCare ||
+                    plan.specialCompetencies?.sportsCompetency
+                );
+                const hasCompetenciesAndQualities = Boolean(
+                  (plan.generalCompetencies?.autonomy || plan.generalCompetencies?.collaboration) &&
+                    (plan.qualities?.diligence || plan.qualities?.responsibility || plan.qualities?.honesty)
+                );
+                const hasInclusiveSupport = Boolean(
+                  plan.specialCompetencies?.disabledStudents?.trim() ||
+                    plan.generalCompetencies?.disabledStudents?.trim() ||
+                    plan.qualities?.disabledStudents?.trim()
+                );
+                const hasIntegrations = Boolean(
+                  plan.integrations?.addressContent?.trim() ||
+                    plan.integrations?.digitalSkill?.trim() ||
+                    (plan.integrations?.domains && plan.integrations.domains.length > 0)
+                );
+                const hasEquipmentAndVenue = Boolean(
+                  plan.locationEquipment?.location?.trim() &&
+                    (plan.locationEquipment?.teacherTools?.trim() || plan.locationEquipment?.studentTools?.trim())
+                );
+                const hasQuantifiedLvd = rows.some((r) => Boolean(r.lvd && /\d/.test(r.lvd)));
+                const hasVisualsOrFormations = rows.some(
+                  (r) =>
+                    Boolean(r.contentImgUrl || r.hsImgUrl) ||
+                    (Array.isArray(r.contentImages) && r.contentImages.length > 0) ||
+                    (Array.isArray(r.hsImages) && r.hsImages.length > 0) ||
+                    /đội hình|hàng ngang|vòng tròn|sơ đồ/i.test(`${r.gv || ''} ${r.hs || ''}`)
+                );
+                const bodySample = rows
+                  .map((r) => `${r.content || ''} ${r.gv || ''} ${r.hs || ''}`)
+                  .join(' ')
+                  .slice(0, 2500);
+                const hasCommonErrorsOrDrills = /sửa sai|lỗi sai|chú ý|tổ|nhóm|trò chơi/i.test(bodySample);
+
+                const objectivesExcerpt = [
+                  plan.specialCompetencies?.basicMovement && `VĐCB: ${plan.specialCompetencies.basicMovement}`,
+                  plan.specialCompetencies?.healthCare && `CSSK: ${plan.specialCompetencies.healthCare}`,
+                  plan.specialCompetencies?.sportsCompetency && `HĐTT: ${plan.specialCompetencies.sportsCompetency}`
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
+                const competenciesExcerpt = [
+                  plan.generalCompetencies?.autonomy && `Tự chủ: ${plan.generalCompetencies.autonomy}`,
+                  plan.generalCompetencies?.collaboration && `Hợp tác: ${plan.generalCompetencies.collaboration}`,
+                  plan.qualities?.diligence && `Chăm chỉ: ${plan.qualities.diligence}`,
+                  plan.qualities?.responsibility && `Trách nhiệm: ${plan.qualities.responsibility}`
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
+                const inclusiveExcerpt = [
+                  plan.specialCompetencies?.disabledStudents,
+                  plan.generalCompetencies?.disabledStudents,
+                  plan.qualities?.disabledStudents
+                ]
+                  .map((s) => s?.trim())
+                  .filter(Boolean)
+                  .join(' · ');
+
+                const integrationExcerpt = [
+                  plan.integrations?.addressLabel && `[${plan.integrations.addressLabel}]`,
+                  plan.integrations?.addressContent,
+                  plan.integrations?.digitalSkill && `NLS: ${plan.integrations.digitalSkill}`
+                ]
+                  .filter(Boolean)
+                  .join(' — ');
+
+                const equipmentExcerpt = [
+                  plan.locationEquipment?.location && `Địa điểm: ${plan.locationEquipment.location}`,
+                  plan.locationEquipment?.teacherTools && `GV: ${plan.locationEquipment.teacherTools}`,
+                  plan.locationEquipment?.studentTools && `HS: ${plan.locationEquipment.studentTools}`
+                ]
+                  .filter(Boolean)
+                  .join(' | ');
+
+                const structureItems = rows
+                  .map((r) => cleanAuditExcerpt(String(r.content || '').split('\n')[0], 56))
+                  .filter(Boolean)
+                  .slice(0, 6);
+
+                const lvdExcerpts = rows
+                  .map((r) => cleanAuditExcerpt(r.lvd, 48))
+                  .filter((s) => Boolean(s && /\d/.test(s)))
+                  .slice(0, 5);
+
+                const totalMinutesLabel = extractMinutesTotalLabel(rows.map((r) => r.lvd));
+
+                let contentImgCount = 0;
+                let formationCount = 0;
+                const mediaTitles: string[] = [];
+                rows.forEach((r) => {
+                  if (Array.isArray(r.contentImages) && r.contentImages.length > 0) {
+                    contentImgCount += r.contentImages.length;
+                    r.contentImages.forEach((img) => {
+                      if (img?.title) mediaTitles.push(img.title);
+                    });
+                  } else if (r.contentImgUrl) {
+                    contentImgCount += 1;
+                    if (r.contentImgTitle) mediaTitles.push(r.contentImgTitle);
+                  }
+                  if (Array.isArray(r.hsImages) && r.hsImages.length > 0) {
+                    formationCount += r.hsImages.length;
+                    r.hsImages.forEach((img) => {
+                      if (img?.title) mediaTitles.push(img.title);
+                    });
+                  } else if (r.hsImgUrl) {
+                    formationCount += 1;
+                    if (r.hsImgTitle) mediaTitles.push(r.hsImgTitle);
+                  }
+                });
+                const visualsSummary =
+                  contentImgCount > 0 || formationCount > 0
+                    ? `Đang gắn ${contentImgCount} ảnh động tác & ${formationCount} sơ đồ đội hình${
+                        mediaTitles.length > 0 ? ` (${mediaTitles.slice(0, 3).join(', ')})` : ''
+                      }.`
+                    : hasVisualsOrFormations
+                      ? 'Có mô tả bố trí đội hình trực tiếp trong cột Hoạt động GV/HS.'
+                      : undefined;
+
+                const drillsRow = rows.find((r) => /luyện tập|sửa sai|trò chơi|tổ|nhóm/i.test(`${r.content || ''} ${r.gv || ''}`));
+                const drillsOrErrorsExcerpt = drillsRow
+                  ? cleanAuditExcerpt(`${drillsRow.content || ''}: ${drillsRow.gv || ''}`, 185)
+                  : undefined;
+
+                const assessRow = rows.find((r) => /nhận xét|đánh giá|tuyên dương|vận dụng/i.test(`${r.content || ''} ${r.gv || ''}`));
+                const assessmentExcerpt = assessRow
+                  ? cleanAuditExcerpt(assessRow.gv || assessRow.content, 175)
+                  : undefined;
+
+                return (
+                  <LessonDualStandardScoreBar
+                    lessonLabel={`Lớp ${plan.grade} · Tuần ${plan.week} · Tiết ${plan.lessonNum}`}
+                    insertEnabled={isIntlStandardVi}
+                    onToggleInsert={setIsIntlStandardVi}
+                    auditInput={{
+                      level: 'primary',
+                      grade: Number(plan.grade) || 1,
+                      week: plan.week,
+                      period: plan.lessonNum,
+                      topic: plan.topic || '',
+                      lessonTitle: plan.title || '',
+                      equipment: equipmentStr,
+                      hasObjectives,
+                      hasCompetenciesAndQualities,
+                      hasInclusiveSupport,
+                      hasIntegrations,
+                      hasEquipmentAndVenue,
+                      activityOrRowCount: rows.length,
+                      hasQuantifiedLvd,
+                      hasVisualsOrFormations,
+                      hasCommonErrorsOrDrills,
+                      hasReflectionSection: true,
+                      intlAppendixAttached: isIntlStandardVi,
+                      bodyTextSample: bodySample,
+                      evidence: {
+                        objectivesExcerpt,
+                        competenciesExcerpt,
+                        inclusiveExcerpt,
+                        integrationExcerpt,
+                        equipmentExcerpt,
+                        structureItems,
+                        lvdExcerpts,
+                        totalMinutesLabel,
+                        visualsSummary,
+                        drillsOrErrorsExcerpt,
+                        reflectionExcerpt: plan.postLessonAdjustment?.trim() || undefined,
+                        assessmentExcerpt
+                      }
+                    }}
+                    appendixLessonMeta={{
+                      level: 'primary',
+                      grade: Number(plan.grade) || 1,
+                      week: plan.week,
+                      period: plan.lessonNum,
+                      topic: plan.topic || '',
+                      lessonTitle: plan.title || '',
+                      equipment: equipmentStr
+                    }}
+                    appendixDocMeta={{
+                      schoolName: localSettings.schoolName,
+                      departmentName: localSettings.departmentName,
+                      teacherName: localSettings.teacherName,
+                      schoolYear: localSettings.schoolYear,
+                      dateRange: plan.dateRange
+                    }}
+                  />
+                );
+              })()}
 
               {/* Optional Custom Blueprint Top Administrative Header (School / National Motto) */}
               {activeLayoutBlueprint &&
@@ -7636,6 +7878,22 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                     </p>
                   )}
                 </div>
+              )}
+
+              {/* PHỤ LỤC CHUẨN TRƯỜNG HỌC QUỐC TẾ (IB / CAMBRIDGE / SHAPE) */}
+              {!isEn && (
+                <InternationalStandardViBlock
+                  enabled={isIntlStandardVi}
+                  input={{
+                    level: 'primary',
+                    grade: Number(plan.grade) || 1,
+                    topic: plan.topic || '',
+                    lessonTitle: plan.title || '',
+                    equipment: [plan.locationEquipment?.teacherTools, plan.locationEquipment?.studentTools]
+                      .filter(Boolean)
+                      .join('; ')
+                  }}
+                />
               )}
 
               {/* Ngắt trang in giữa các tiết (in A4 tự động sang trang) */}
