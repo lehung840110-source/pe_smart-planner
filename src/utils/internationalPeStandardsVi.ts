@@ -868,6 +868,37 @@ export interface DualStandardAuditInput extends BuildIntlViPackInput {
   evidence?: LessonAuditEvidenceSnapshot;
 }
 
+export interface FeasibilityCheckItem {
+  id: string;
+  dimension: string;
+  status: AuditCheckStatus;
+  score: number;
+  maxScore: number;
+  lessonEvidence: string;
+  practicalProof: string;
+}
+
+export interface FacilityScenarioProof {
+  tierCode: 'full' | 'standard' | 'constrained';
+  tierTitle: string;
+  schoolContext: string;
+  spaceAndEquipmentPlan: string;
+  organizationMethod: string;
+  expectedOutcome: string;
+}
+
+export interface PracticalFeasibilityReport {
+  levelLabel: string;
+  targetDurationMinutes: number;
+  typicalClassSize: string;
+  feasibilityScore: number;
+  feasibilityRank: string;
+  lessonContextSummary: string;
+  checks: FeasibilityCheckItem[];
+  facilityScenarios: FacilityScenarioProof[];
+  verificationChecklist: string[];
+}
+
 export interface DualStandardAuditReport {
   vnFrameworkName: string;
   vnScore: number; // 0..10 rounded to 1 decimal
@@ -879,6 +910,7 @@ export interface DualStandardAuditReport {
   intlRankLabel: string;
   intlChecks: StandardAuditCheckItem[];
   keyDifferences: LessonStandardDiffRow[];
+  feasibility: PracticalFeasibilityReport;
 }
 
 export function cleanAuditExcerpt(raw: string | undefined | null, maxLen = 195): string {
@@ -1409,6 +1441,8 @@ export function auditLessonPlanDualStandardsVi(
     }
   ];
 
+  const feasibility = buildPracticalFeasibilityReportVi(input);
+
   return {
     vnFrameworkName,
     vnScore,
@@ -1419,8 +1453,482 @@ export function auditLessonPlanDualStandardsVi(
     intlScoreWithAppendix,
     intlRankLabel: scoreToRankVi(intlScore),
     intlChecks,
-    keyDifferences
+    keyDifferences,
+    feasibility
   };
+}
+
+/* ============================================================================
+ * PRACTICAL FEASIBILITY & FACILITY PROOF ENGINE (BY LEVEL & REAL CSVC TIERS)
+ * ============================================================================ */
+
+function buildDomainFacilityScenarios(
+  domain: LessonDomainKey,
+  level: ViEducationLevel,
+  grade: number,
+  eqQuote: string
+): FacilityScenarioProof[] {
+  const classSize = level === 'primary' ? '35–42 HS' : '40–45 HS';
+  const duration = level === 'primary' ? '35 phút' : '45 phút';
+  const eqDisplay = eqQuote ? ` (theo Mục II bài này: "${cleanAuditExcerpt(eqQuote, 90)}")` : '';
+
+  if (domain === 'theory') {
+    return [
+      {
+        tierCode: 'full',
+        tierTitle: 'Mức 1 · Trường Chuẩn / Có phòng học thông minh & máy chiếu',
+        schoolContext: `Lớp ${grade} (${classSize}, ${duration}) học tại phòng học có TV/máy chiếu và bảng nhóm.`,
+        spaceAndEquipmentPlan: `Trình chiếu slide minh họa, tranh động tác chuẩn SGK và phiếu câu hỏi thảo luận${eqDisplay}.`,
+        organizationMethod: 'Chia 4–6 nhóm bàn thảo luận tình huống 5 phút, cử đại diện báo cáo và tự vận động mô phỏng tại chỗ 2 phút.',
+        expectedOutcome: '100% HS nắm rõ nguyên tắc an toàn, dinh dưỡng/luật và vận dụng được ngay vào các tiết thực hành.'
+      },
+      {
+        tierCode: 'standard',
+        tierTitle: 'Mức 2 · Trường công lập phổ thông (Bảng phấn & tranh giấy)',
+        schoolContext: `Phòng học truyền thống (${classSize}), không có máy chiếu hoặc máy chiếu đang bảo trì.`,
+        spaceAndEquipmentPlan: 'Dùng tranh SGK phóng to, sơ đồ vẽ bảng phấn và phiếu học tập in sẵn (1 tờ/nhóm 4–6 HS).',
+        organizationMethod: 'Kỹ thuật cặp đôi chia sẻ (Think–Pair–Share) tại chỗ, GV làm mẫu động tác minh họa trực tiếp trước lớp.',
+        expectedOutcome: 'Đạt ≥ 90% mục tiêu nhận thức, không phụ thuộc thiết bị điện tử.'
+      },
+      {
+        tierCode: 'constrained',
+        tierTitle: 'Mức 3 · Tiết linh hoạt / Ghép phòng hoặc ngày mưa bất chợt',
+        schoolContext: 'Chuyển nhanh từ tiết sân tập sang dạy lý thuyết/kiến thức chung khi thời tiết xấu.',
+        spaceAndEquipmentPlan: 'Chỉ cần SGK GDTC hiện hành, bảng lớp và tình huống thực tế học sinh thường gặp khi tập luyện.',
+        organizationMethod: 'Hỏi đáp nhanh, trò chơi trắc nghiệm giơ thẻ tay (A/B/C) và tổng kết 3 quy tắc an toàn cốt lõi.',
+        expectedOutcome: 'Đảm bảo tiến độ PPCT, giữ kỷ luật lớp tốt và không mất giờ học.'
+      }
+    ];
+  }
+
+  if (domain === 'soccer' || domain === 'basketball' || domain === 'volleyball' || domain === 'general_ball') {
+    const sportLabel =
+      domain === 'soccer'
+        ? 'Bóng đá'
+        : domain === 'basketball'
+          ? 'Bóng rổ'
+          : domain === 'volleyball'
+            ? 'Bóng chuyền'
+            : 'Bóng vận động';
+    const ratioFull = domain === 'basketball' ? '1 bóng/2–3 HS · 2 bảng rổ' : domain === 'volleyball' ? '1 bóng/2–3 HS · 2 lưới' : '1 bóng/2–3 HS · đủ nấm/cầu môn mini';
+    const subGear =
+      domain === 'soccer'
+        ? 'bóng nhựa nhẹ/bóng cao su, chai nước đổ cát làm cọc tiêu, kẻ vạch phấn làm khung thành nhỏ 2m'
+        : domain === 'volleyball'
+          ? 'bóng hơi nhẹ/bóng nhựa mềm, căng dây thun ở độ cao phù hợp thay lưới chuẩn'
+          : domain === 'basketball'
+            ? 'bóng cao su cỡ nhỏ (size 5/6), tập chuyền – dẫn bóng – mô phỏng tư thế ném qua vòng/mục tiêu vẽ tường'
+            : 'bóng nhựa mềm/bóng giấy bọc băng keo, vòng phấn vẽ sân';
+
+    return [
+      {
+        tierCode: 'full',
+        tierTitle: `Mức 1 · Trường đủ CSVC / Sân ${sportLabel} đạt chuẩn`,
+        schoolContext: `Lớp ${grade} (${classSize}, ${duration}) tập tại sân chuyên môn hoặc nhà đa năng rộng ≥ 300m².`,
+        spaceAndEquipmentPlan: `Tỉ lệ tối ưu ${ratioFull}, còi, đồng hồ bấm giờ, nấm đánh dấu${eqDisplay}.`,
+        organizationMethod: 'Khởi động đồng loạt → Chia 4–6 sân/nhóm nhỏ tập song song theo cặp/nhóm 4 → Đấu tập mini (3v3 hoặc 4v4) tăng số lần chạm bóng.',
+        expectedOutcome: 'Mỗi HS chạm bóng 40–60 lần/tiết, MVPA đạt 55–65%, phân hóa rõ 3 mức năng lực.'
+      },
+      {
+        tierCode: 'standard',
+        tierTitle: `Mức 2 · Trường công lập phổ thông (Sân bê tông chung · Thiếu bóng)`,
+        schoolContext: `Sân trường bê tông dùng chung 2–3 lớp (${classSize}), kho trường chỉ có 4–6 quả bóng cho cả lớp.`,
+        spaceAndEquipmentPlan: `Tổ chức 4 trạm xoay vòng (chỉ cần 4–6 bóng + 8 nấm/vạch phấn): 2 trạm có bóng + 2 trạm bổ trợ bước chân/không bóng.`,
+        organizationMethod: 'Chia 4 tổ (10–11 HS/tổ), cứ 4 phút xoay trạm 1 lần theo tiếng còi. Giảm tối đa thời gian đứng chờ hàng dọc.',
+        expectedOutcome: 'Vẫn giữ được MVPA ≥ 50% dù chỉ có 4–6 quả bóng; an toàn sân bê tông nhờ hạn chế va chạm mạnh.'
+      },
+      {
+        tierCode: 'constrained',
+        tierTitle: 'Mức 3 · Điều kiện khó khăn / Sân hẹp / Mưa nắng đột xuất',
+        schoolContext: 'Sân ướt, nắng gắt hoặc thiếu hoàn toàn bóng/lưới chuẩn; chuyển về hành lang rộng hoặc sảnh có mái che.',
+        spaceAndEquipmentPlan: `Dùng dụng cụ thay thế an toàn: ${subGear}. Không dùng bóng nặng trong không gian hẹp.`,
+        organizationMethod: 'Tập mô phỏng kỹ thuật tay – chân không bóng theo nhịp hô, tập phản xạ cặp đôi cự ly gần 2–3m và trò chơi tiếp sức tĩnh.',
+        expectedOutcome: 'Hoàn thành 100% mục tiêu kỹ thuật cơ bản & tư thế đúng, đảm bảo tuyệt đối an toàn cơ sở vật chất.'
+      }
+    ];
+  }
+
+  if (domain === 'badminton' || domain === 'shuttlecock') {
+    const sportLabel = domain === 'badminton' ? 'Cầu lông' : 'Đá cầu';
+    return [
+      {
+        tierCode: 'full',
+        tierTitle: `Mức 1 · Trường đủ CSVC / Có nhà đa năng hoặc sân ${sportLabel} kẻ sẵn`,
+        schoolContext: `Lớp ${grade} (${classSize}, ${duration}) tập tại nhà đa năng kín gió hoặc cụm 4–6 sân kẻ vạch chuẩn.`,
+        spaceAndEquipmentPlan: `Tỉ lệ 1 cặp đôi/1 quả cầu${domain === 'badminton' ? ' + 1 vợt/HS' : ''} · 4 lưới chuẩn${eqDisplay}.`,
+        organizationMethod: 'Chia cặp đối diện cách 3–5m tập kỹ thuật trọng tâm, luân phiên đánh/đá qua lưới theo cặp 3 phút/lượt.',
+        expectedOutcome: 'Tỉ lệ thực hành liên tục cao (≥ 60%), chuẩn kỹ thuật cầm vợt/tiếp xúc cầu và quỹ đạo cầu.'
+      },
+      {
+        tierCode: 'standard',
+        tierTitle: `Mức 2 · Trường phổ thông (Sân ngoài trời có gió · Thiếu lưới/vợt)`,
+        schoolContext: `Tập ngoài sân trường (${classSize}), có gió nhẹ, HS tự mang dụng cụ hoặc dùng chung theo nhóm.`,
+        spaceAndEquipmentPlan: `Căng 1 dây dài ngang sân (hoặc kẻ vạch giữa bằng phấn) thay cho 4 bộ lưới; luân phiên 1 bộ dụng cụ cho nhóm 3 HS (2 tập – 1 nhặt & nhận xét).`,
+        organizationMethod: 'Bố trí hướng đánh xuôi/vuông góc gió; áp dụng mô hình "2 tập – 1 quan sát chấm Peer Check" đổi vai mỗi 2 phút.',
+        expectedOutcome: 'Khắc phục hoàn toàn thiếu lưới/vợt, 100% HS được luân phiên thực hành và biết sửa lỗi cho bạn.'
+      },
+      {
+        tierCode: 'constrained',
+        tierTitle: 'Mức 3 · Điều kiện khó khăn / Sân hẹp hoặc trời mưa gió lớn',
+        schoolContext: 'Gió to không đánh cầu ngoài sân được hoặc mưa phải tập dưới hành lang/nhà xe có mái che.',
+        spaceAndEquipmentPlan: `Dùng cầu nặng hơn/cầu buộc dây hoặc tập tung – đỡ tại chỗ cự ly 1,5–2m; có thể dùng tay mô phỏng động tác khi thiếu vợt.`,
+        organizationMethod: 'Chia hàng giãn cách 1,5m tập bộ pháp di chuyển 4 hướng, động tác mô phỏng không cầu và tâng cầu cá nhân tại chỗ.',
+        expectedOutcome: 'Rèn chắc bộ pháp và cảm giác cầu, giữ nhịp tiết học an toàn không bị gián đoạn.'
+      }
+    ];
+  }
+
+  if (domain === 'locomotor_sprint' || domain === 'endurance' || domain === 'jump' || domain === 'throw') {
+    const sportLabel =
+      domain === 'jump'
+        ? 'Nhảy xa / Nhảy cao'
+        : domain === 'throw'
+          ? 'Ném bóng / Đẩy tạ'
+          : domain === 'endurance'
+            ? 'Chạy bền'
+            : 'Chạy cự ly ngắn / Vận động di chuyển';
+    return [
+      {
+        tierCode: 'full',
+        tierTitle: `Mức 1 · Trường đủ CSVC / Có đường chạy, hố cát hoặc bãi ném riêng`,
+        schoolContext: `Lớp ${grade} (${classSize}, ${duration}) tập tại sân vận động trường có đường chạy 60–100m / hố cát / khu ném an toàn.`,
+        spaceAndEquipmentPlan: `Đủ đường chạy 4–6 làn, hố cát xới tơi hoặc thảm đệm, vạch xuất phát, dây đích, bóng/dụng cụ ném chuẩn${eqDisplay}.`,
+        organizationMethod: 'Chia 4–6 làn chạy/nhảy song song, xuất phát theo đợt 4–6 HS, có vạch hồi phục quay về dọc 2 biên an toàn.',
+        expectedOutcome: 'Đạt chuẩn cự ly & thành tích kiểm tra, kiểm soát tốt kỹ thuật xuất phát, giậm nhảy hoặc góc ra tay.'
+      },
+      {
+        tierCode: 'standard',
+        tierTitle: `Mức 2 · Trường phổ thông (Sân bê tông 25–40m · Không có hố cát)`,
+        schoolContext: `Sân trường bê tông dài khoảng 25–40m (${classSize}), không có đường piste hay hố cát riêng.`,
+        spaceAndEquipmentPlan:
+          domain === 'jump'
+            ? 'Dùng thảm xốp/đệm thể dục (hoặc kẻ vạch phấn tập nhảy bật xa/bước bộ không bật quá cao trên nền cứng) để bảo vệ khớp gối.'
+            : domain === 'throw'
+              ? 'Dùng bóng tennis/bóng cao su mềm thay bóng nặng, ném về 1 hướng an toàn vào tường trống hoặc khu đất mềm có rào chắn.'
+              : 'Kẻ đường chạy con thoi 15–20m hoặc chạy vòng quanh chu vi sân trường (có nấm bo góc chống trơn trượt).',
+        organizationMethod: 'Chia 4 hàng ngang xuất phát luân phiên mỗi 15 giây, bố trí vùng giảm tốc tối thiểu 5m trước tường/vật cản.',
+        expectedOutcome: 'Triển khai trọn vẹn mục tiêu kỹ thuật & sức nhanh/sức bền ngay trên sân trường phổ thông mà không cần hố cát hay piste.'
+      },
+      {
+        tierCode: 'constrained',
+        tierTitle: 'Mức 3 · Điều kiện khó khăn / Sân rất hẹp hoặc trời mưa',
+        schoolContext: 'Sân trơn ướt không chạy tốc độ cao được; chuyển vào sảnh/hành lang mái che hoặc lớp học.',
+        spaceAndEquipmentPlan: 'Không cần dụng cụ đặc thù; chỉ cần vạch kẻ phấn/băng keo dính dưới sàn cách nhau 1–2m.',
+        organizationMethod: 'Tập bài bổ trợ tại chỗ (chạy nâng cao đùi, đạp sau tại chỗ, mô phỏng đánh tay – bật nhẹ trên nửa bàn chân, nhịp thở 2-2).',
+        expectedOutcome: 'Vẫn giữ cường độ vận động tim mạch mục tiêu và củng cố đúng biên độ kỹ thuật, tuyệt đối tránh trượt ngã.'
+      }
+    ];
+  }
+
+  // formation, calisthenics, aerobic, and general_pe
+  return [
+    {
+      tierCode: 'full',
+      tierTitle: 'Mức 1 · Trường đủ CSVC / Sân rộng thoáng & có loa di động',
+      schoolContext: `Lớp ${grade} (${classSize}, ${duration}) tập tại sân trường bằng phẳng có bóng mát hoặc nhà đa năng.`,
+      spaceAndEquipmentPlan: `Còi, loa phát nhạc/nhịp đếm, vạch kẻ ô sân chuẩn và tranh minh họa động tác${eqDisplay}.`,
+      organizationMethod: 'Đội hình 4 hàng ngang so le (giãn cách 1 sải tay) khi đồng loạt → Chia 4 tổ tự quản quay vòng kiểm tra chéo theo nhóm.',
+      expectedOutcome: 'Động tác đồng đều, đúng biên độ – nhịp điệu; HS nắm vững khẩu lệnh và tự điều khiển được tổ tập.'
+    },
+    {
+      tierCode: 'standard',
+      tierTitle: 'Mức 2 · Trường công lập phổ thông (Sân dùng chung nhiều lớp · Sĩ số đông)',
+      schoolContext: `Sân trường bê tông chia khu cho 2–3 lớp học cùng tiết (${classSize}), không có loa phát nhạc.`,
+      spaceAndEquipmentPlan: 'Chỉ cần còi của GV, 4 điểm mốc/vạch phấn cố định khu vực lớp và khẩu lệnh nhịp hô to, dứt khoát (GV kết hợp cán sự lớp hô).',
+      organizationMethod: 'Thu gọn thành đội hình vòng tròn kép hoặc chữ U hướng lưng về phía nắng; quay vòng cán sự lớp đứng trước điều hành tổ.',
+      expectedOutcome: 'Không ảnh hưởng lớp bên cạnh, kiểm soát bao quát 100% học sinh trong không gian chỉ khoảng 10×12m.'
+    },
+    {
+      tierCode: 'constrained',
+      tierTitle: 'Mức 3 · Sân hẹp / Mưa nắng phải tập tại hành lang hoặc trong lớp học',
+      schoolContext: 'Thời tiết mưa bão hoặc nắng nóng gay gắt buộc phải học tại lớp học hoặc hành lang có mái che.',
+      spaceAndEquipmentPlan: 'Không yêu cầu dụng cụ; tận dụng khoảng trống lối đi giữa các dãy bàn hoặc 2 hàng dọc dọc hành lang.',
+      organizationMethod: 'Chuyển sang bài tập tại chỗ giãn cách so le (bỏ các bước di chuyển rộng), tập trung vào đúng tư thế đầu–vai–tay–chân và nhịp hô.',
+      expectedOutcome: 'Đạt ≥ 85% mục tiêu bài dạy ngay trong lớp học/hành lang, không phải hủy tiết.'
+    }
+  ];
+}
+
+export function buildPracticalFeasibilityReportVi(
+  input: DualStandardAuditInput
+): PracticalFeasibilityReport {
+  const domain = detectLessonDomain(input);
+  const ev = input.evidence || {};
+  const isPrimary = input.level === 'primary';
+  const isThcs = input.level === 'thcs';
+
+  const levelLabel = isPrimary
+    ? `Tiểu học · Lớp ${input.grade} (35 phút/tiết)`
+    : isThcs
+      ? `THCS · Lớp ${input.grade} (45 phút/tiết)`
+      : `THPT · Lớp ${input.grade} (45 phút/tiết)`;
+  const targetDurationMinutes = isPrimary ? 35 : 45;
+  const typicalClassSize = isPrimary ? '35–42 học sinh/lớp' : '40–45 học sinh/lớp';
+
+  const eqQuote = cleanAuditExcerpt(ev.equipmentExcerpt || input.equipment, 175);
+  const lvdList = (ev.lvdExcerpts || []).filter(Boolean).slice(0, 4);
+  const visualsText = cleanAuditExcerpt(ev.visualsSummary, 165);
+  const incQuote = cleanAuditExcerpt(ev.inclusiveExcerpt, 165);
+  const drillsQuote = cleanAuditExcerpt(ev.drillsOrErrorsExcerpt, 165);
+
+  // 4 Feasibility Checks (Total 10.0 pts: 2.5 + 2.5 + 2.5 + 2.5)
+  const checks: FeasibilityCheckItem[] = [];
+
+  // F1: Time & Physiological Fit for Grade Level (2.5 pts)
+  const f1Score = input.hasQuantifiedLvd && input.activityOrRowCount >= 4 ? 2.5 : input.hasQuantifiedLvd ? 1.9 : 1.2;
+  checks.push({
+    id: 'feas_time',
+    dimension: `Quỹ thời gian ${targetDurationMinutes} phút & Sức khỏe lứa tuổi Lớp ${input.grade}`,
+    status: f1Score >= 2.2 ? 'pass' : 'partial',
+    score: round1(f1Score),
+    maxScore: 2.5,
+    lessonEvidence:
+      lvdList.length > 0
+        ? `Trích LVD trong giáo án: ${lvdList.join(' | ')}${ev.totalMinutesLabel ? ` → Ước tính tổng ${ev.totalMinutesLabel} (chuẩn tiết ${targetDurationMinutes} phút).` : '.'}`
+        : `Giáo án có ${input.activityOrRowCount} khối hoạt động nhưng chưa ghi đủ mốc phút ở cột LVD để đối chiếu quỹ ${targetDurationMinutes} phút.`,
+    practicalProof: isPrimary
+      ? 'Mạch phân bổ 4 phần (Mở đầu 5–6’ · Khám phá 6–8’ · Luyện tập 15–17’ · Vận dụng/Hồi tĩnh 4–5’) vừa khớp nhịp tập trung của trẻ Tiểu học, xen kẽ trò chơi giúp giữ hứng thú không bị quá tải.'
+      : `Tiến trình 4 hoạt động (HĐ1 6–8’ · HĐ2 10–12’ · HĐ3 18–20’ · HĐ4 5–7’) đảm bảo tối thiểu 55% thời lượng vận động thực tế trong khung 45 phút mà vẫn đủ thời gian hồi tĩnh trước khi vào tiết văn hóa tiếp theo.`
+  });
+
+  // F2: Venue, Equipment & Student-to-Gear Ratio (2.5 pts)
+  const f2Score = input.hasEquipmentAndVenue ? 2.5 : eqQuote ? 1.8 : 1.1;
+  checks.push({
+    id: 'feas_facility',
+    dimension: 'Đáp ứng sân bãi, thiết bị & Tỉ lệ dụng cụ/học sinh',
+    status: f2Score >= 2.2 ? 'pass' : 'partial',
+    score: round1(f2Score),
+    maxScore: 2.5,
+    lessonEvidence: eqQuote
+      ? `Trích Mục II (Địa điểm & Thiết bị): "${eqQuote}"`
+      : 'Chưa liệt kê rõ điều kiện sân bãi và số lượng dụng cụ GV/HS tại Mục II.',
+    practicalProof:
+      domain === 'formation' || domain === 'calisthenics' || domain === 'aerobic' || domain === 'theory'
+        ? 'Yêu cầu CSVC tối giản (chỉ cần sân phẳng/hành lang + còi/tranh mẫu), khả năng triển khai đạt ~100% tại mọi trường học từ đô thị đến nông thôn/miền núi.'
+        : 'Thiết bị hoàn toàn thuộc danh mục tối thiểu của Bộ GD&ĐT; nếu trường thiếu dụng cụ chuẩn vẫn triển khai tốt qua cơ chế chia 4 trạm xoay vòng (4–6 dụng cụ cho cả lớp 40–45 HS).'
+  });
+
+  // F3: Large Class Management (35-45 students) & Formation Safety (2.5 pts)
+  const f3Score =
+    input.hasVisualsOrFormations && input.hasCommonErrorsOrDrills
+      ? 2.5
+      : input.hasVisualsOrFormations || input.hasCommonErrorsOrDrills
+        ? 1.9
+        : 1.2;
+  checks.push({
+    id: 'feas_class_mgmt',
+    dimension: `Điều phối sĩ số đông (${typicalClassSize}) & An toàn đội hình`,
+    status: f3Score >= 2.2 ? 'pass' : 'partial',
+    score: round1(f3Score),
+    maxScore: 2.5,
+    lessonEvidence: visualsText
+      ? visualsText
+      : drillsQuote
+        ? `Trích tổ chức luyện tập trong bài: "${drillsQuote}"`
+        : 'Cần bổ sung sơ đồ đội hình hoặc chỉ dẫn phân tổ cụ thể để giảm thời gian chuyển đội hình.',
+    practicalProof: `Phân tổ luyện tập song song theo 4 tổ (9–11 HS/tổ) kết hợp cán sự lớp tự quản giúp giảm thời gian chờ lượt xuống dưới 30%, đồng thời đảm bảo khoảng cách giãn hàng an toàn (≥ 1,5m) trên sân tập.`
+  });
+
+  // F4: Adaptability for Missing Gear, Bad Weather & Inclusive PE (2.5 pts)
+  const f4Score =
+    input.hasInclusiveSupport || input.intlAppendixAttached
+      ? 2.5
+      : input.hasCommonErrorsOrDrills
+        ? 2.0
+        : 1.4;
+  checks.push({
+    id: 'feas_adaptability',
+    dimension: 'Tính linh hoạt khi thời tiết xấu, thiếu CSVC & Hỗ trợ HS hòa nhập',
+    status: f4Score >= 2.2 ? 'pass' : 'partial',
+    score: round1(f4Score),
+    maxScore: 2.5,
+    lessonEvidence: incQuote
+      ? `Trích mục Hỗ trợ HS khuyết tật/hòa nhập trong bài: "${incQuote}"`
+      : input.intlAppendixAttached
+        ? 'Đã kích hoạt Phụ lục Quốc tế có sẵn 4 chiều phân hóa STEP (Không gian – Nhiệm vụ – Dụng cụ – Nhóm) và Bảng phòng ngừa rủi ro.'
+        : 'Giáo án chính chưa ghi rõ phương án giảm tải riêng cho HS thể trạng yếu/hòa nhập (có thể bổ sung nhanh từ Phụ lục STEP).',
+    practicalProof:
+      'Có sẵn 3 kịch bản triển khai tương ứng 3 mức CSVC (Đủ chuẩn – Phổ thông thiếu dụng cụ – Mưa nắng tập tại hành lang/lớp học), đảm bảo giáo viên luôn chủ động dạy đúng tiến độ PPCT.'
+  });
+
+  const feasibilityScore = round1(checks.reduce((s, c) => s + c.score, 0));
+  const feasibilityRank =
+    feasibilityScore >= 9.0
+      ? 'Khả thi rất cao'
+      : feasibilityScore >= 7.5
+        ? 'Khả thi tốt'
+        : 'Cần bổ sung điều kiện CSVC';
+
+  const facilityScenarios = buildDomainFacilityScenarios(domain, input.level, input.grade, eqQuote);
+
+  const lessonContextSummary = `Bài dạy "${cleanLessonLabel(input.lessonTitle)}" (${levelLabel}, sĩ số điển hình ${typicalClassSize})${
+    ev.totalMinutesLabel ? ` · Tổng thời lượng trích từ LVD: ${ev.totalMinutesLabel}` : ''
+  }${eqQuote ? ` · Điều kiện ghi trong bài: ${cleanAuditExcerpt(eqQuote, 110)}` : ''}.`;
+
+  const verificationChecklist = [
+    `Ảnh/sơ đồ bố trí sân bãi thực tế trước giờ học (đánh dấu ranh giới an toàn và vị trí 4 tổ tập của Lớp ${input.grade}).`,
+    `Thống kê thực tế số lượng dụng cụ hiện có của trường so với sĩ số lớp (${typicalClassSize}) và phương án xoay vòng trạm đã áp dụng.`,
+    'Phiếu ghi nhận thời lượng vận động thực tế (MVPA) hoặc số lượt tập trung bình/học sinh trong 1 tiết dạy mẫu (dự giờ tổ chuyên môn).',
+    'Biên bản góp ý tổ chuyên môn / phiếu tự đánh giá của học sinh (Exit Ticket) và nhật ký điều chỉnh sau tiết dạy (Mục IV).'
+  ];
+
+  return {
+    levelLabel,
+    targetDurationMinutes,
+    typicalClassSize,
+    feasibilityScore,
+    feasibilityRank,
+    lessonContextSummary,
+    checks,
+    facilityScenarios,
+    verificationChecklist
+  };
+}
+
+export function buildPracticalFeasibilityHtmlVi(
+  lesson: StandaloneAppendixLessonMeta,
+  report: PracticalFeasibilityReport,
+  meta: StandaloneAppendixDocMeta = {}
+): string {
+  const schoolName = meta.schoolName || 'TRƯỜNG HỌC ...';
+  const deptName = meta.departmentName || 'TỔ CHUYÊN MÔN GIÁO DỤC THỂ CHẤT';
+  const teacherName = meta.teacherName || '';
+  const schoolYear = meta.schoolYear || '2026 - 2027';
+
+  const checksRows = report.checks
+    .map(
+      (c, i) => `
+      <tr>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;text-align:center;width:6%;">${i + 1}</td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:24%;"><strong>${escapeHtml(c.dimension)}</strong><br/><em>(${c.score.toFixed(1)}/${c.maxScore.toFixed(1)} đ)</em></td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:35%;">${escapeHtml(c.lessonEvidence)}</td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:35%;">${escapeHtml(c.practicalProof)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const scenarioRows = report.facilityScenarios
+    .map(
+      (s) => `
+      <tr>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:22%;"><strong>${escapeHtml(s.tierTitle)}</strong><br/><span style="font-size:10pt;font-style:italic;">${escapeHtml(s.schoolContext)}</span></td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:28%;">${escapeHtml(s.spaceAndEquipmentPlan)}</td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:28%;">${escapeHtml(s.organizationMethod)}</td>
+        <td style="border:1px solid #333;padding:5px 6px;vertical-align:top;width:22%;">${escapeHtml(s.expectedOutcome)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const checklistHtml = report.verificationChecklist
+    .map((item, idx) => `<div style="margin:3px 0 3px 14px;">☐ ${idx + 1}. ${escapeHtml(item)}</div>`)
+    .join('');
+
+  return `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40"
+      lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hồ sơ Minh chứng Triển khai Thực tế — Lớp ${lesson.grade}</title>
+  <style>
+    @page { size: A4 portrait; margin: 1.5cm 1.4cm 1.5cm 1.8cm; }
+    body { font-family: "Times New Roman", Times, serif; font-size: 11.5pt; line-height: 1.38; color: #0f172a; margin: 0; padding: 0; }
+    table { border-collapse: collapse; width: 100%; }
+  </style>
+</head>
+<body>
+  <table style="border:none; margin-bottom:8px;">
+    <tr>
+      <td style="border:none; width:54%; vertical-align:top; font-size:11pt;">
+        <div><strong>${escapeHtml(schoolName)}</strong></div>
+        <div>${escapeHtml(deptName)}</div>
+      </td>
+      <td style="border:none; width:46%; text-align:right; vertical-align:top; font-size:11pt;">
+        <div><strong>HỒ SƠ MINH CHỨNG KHẢ NĂNG TRIỂN KHAI THỰC TẾ</strong></div>
+        <div style="font-style:italic;">Năm học: ${escapeHtml(schoolYear)}</div>
+      </td>
+    </tr>
+  </table>
+
+  <div style="text-align:center; margin:8px 0 10px;">
+    <div style="font-size:13pt; font-weight:bold; text-transform:uppercase;">
+      MINH CHỨNG KHẢ NĂNG TRIỂN KHAI GIÁO ÁN THEO CẤP HỌC &amp; CƠ SỞ VẬT CHẤT
+    </div>
+    <div style="font-size:11.5pt; font-weight:bold; margin-top:2px;">
+      Bài dạy: ${escapeHtml(lesson.lessonTitle)}
+    </div>
+    <div style="font-size:10.5pt; font-style:italic; color:#334155; margin-top:2px;">
+      ${escapeHtml(report.levelLabel)}${lesson.week ? ` · Tuần ${lesson.week}` : ''}${lesson.period ? ` · Tiết ${lesson.period}` : ''} · Điểm khả thi: <strong>${report.feasibilityScore.toFixed(1)}/10 (${escapeHtml(report.feasibilityRank)})</strong>
+    </div>
+  </div>
+
+  <p style="margin:6px 0 10px; font-size:11pt;"><strong>Tóm tắt bối cảnh bài dạy:</strong> ${escapeHtml(report.lessonContextSummary)}</p>
+
+  <div style="font-weight:bold; font-size:11.5pt; margin:8px 0 4px;">I. KIỂM CHỨNG TÍNH KHẢ THI TỪ NỘI DUNG GIÁO ÁN THỰC TẾ</div>
+  <table style="font-size:10.5pt; margin-bottom:10px;">
+    <thead>
+      <tr style="background:#e2e8f0;">
+        <th style="border:1px solid #333;padding:5px 6px;">TT</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Tiêu chí triển khai</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Minh chứng trích từ giáo án</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Cơ sở bảo đảm triển khai tại lớp</th>
+      </tr>
+    </thead>
+    <tbody>${checksRows}</tbody>
+  </table>
+
+  <div style="font-weight:bold; font-size:11.5pt; margin:10px 0 4px;">II. PHƯƠNG ÁN TRIỂN KHAI THEO 3 MỨC CƠ SỞ VẬT CHẤT THỰC TẾ TẠI VIỆT NAM</div>
+  <table style="font-size:10pt; margin-bottom:10px;">
+    <thead>
+      <tr style="background:#e2e8f0;">
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Mức độ CSVC &amp; Bối cảnh</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Phương án sân bãi &amp; Dụng cụ</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Tổ chức lớp học (${escapeHtml(report.typicalClassSize)})</th>
+        <th style="border:1px solid #333;padding:5px 6px;text-align:left;">Kết quả kiểm chứng dự kiến</th>
+      </tr>
+    </thead>
+    <tbody>${scenarioRows}</tbody>
+  </table>
+
+  <div style="font-weight:bold; font-size:11.5pt; margin:10px 0 4px;">III. DANH MỤC MINH CHỨNG THỰC ĐỊA ĐỀ XUẤT LƯU HỒ SƠ (DỰ GIỜ / SKKN / KIỂM ĐỊNH)</div>
+  <div style="font-size:10.5pt; margin-bottom:14px;">${checklistHtml}</div>
+
+  <table style="border:none; margin-top:14px; font-size:11pt;">
+    <tr>
+      <td style="border:none; width:50%; text-align:center; vertical-align:top;">
+        <strong>XÁC NHẬN CỦA TỔ CHUYÊN MÔN</strong><br/>
+        <span style="font-style:italic; font-size:10pt;">(Ký, ghi rõ họ tên)</span>
+      </td>
+      <td style="border:none; width:50%; text-align:center; vertical-align:top;">
+        ${meta.approvalDate ? `<div style="font-style:italic; font-size:10.5pt;">${escapeHtml(meta.approvalDate)}</div>` : ''}
+        <strong>GIÁO VIÊN THỰC HIỆN</strong><br/>
+        <span style="font-style:italic; font-size:10pt;">(Ký, ghi rõ họ tên)</span>
+        ${teacherName ? `<br/><br/><br/><strong>${escapeHtml(teacherName)}</strong>` : ''}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export function downloadPracticalFeasibilityWordVi(
+  lesson: StandaloneAppendixLessonMeta,
+  report: PracticalFeasibilityReport,
+  meta: StandaloneAppendixDocMeta = {},
+  fileName?: string
+): void {
+  const html = buildPracticalFeasibilityHtmlVi(lesson, report, meta);
+  const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const defaultName = `MinhChung_TrienKhaiThucTe_CSVC_Lop${lesson.grade}${lesson.week ? `_Tuan${lesson.week}` : ''}.doc`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName || defaultName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 /* ============================================================================

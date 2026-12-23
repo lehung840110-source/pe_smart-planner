@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
   ClipboardCheck,
   FileDown,
@@ -21,6 +22,7 @@ import {
   StandaloneAppendixLessonMeta,
   auditLessonPlanDualStandardsVi,
   buildInternationalStandardPackVi,
+  downloadPracticalFeasibilityWordVi,
   downloadStandaloneAppendixWordVi,
   isIntlStandardViEnabled,
   printStandaloneAppendixVi,
@@ -192,7 +194,7 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
   lessonLabel
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'vn' | 'intl' | 'diff'>('vn');
+  const [activeTab, setActiveTab] = useState<'vn' | 'intl' | 'feasibility' | 'diff'>('vn');
 
   const report = useMemo(() => auditLessonPlanDualStandardsVi(auditInput), [auditInput]);
 
@@ -207,6 +209,7 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
 
   const vnPassCount = report.vnChecks.filter((c) => c.status === 'pass').length;
   const intlPassCount = report.intlChecks.filter((c) => c.status === 'pass').length;
+  const feasPassCount = report.feasibility.checks.filter((c) => c.status === 'pass').length;
 
   const handleDownloadStandalone = () => {
     downloadStandaloneAppendixWordVi([appendixLessonMeta], appendixDocMeta || {});
@@ -216,12 +219,16 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
     printStandaloneAppendixVi([appendixLessonMeta], appendixDocMeta || {});
   };
 
+  const handleDownloadFeasibilityDoc = () => {
+    downloadPracticalFeasibilityWordVi(appendixLessonMeta, report.feasibility, appendixDocMeta || {});
+  };
+
   return (
     <>
       <div className="no-print mb-2.5 rounded-xl border border-slate-200 bg-slate-50/95 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {lessonLabel && (
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 pr-1 border-r border-slate-300">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 pr-1.5 border-r border-slate-300">
               {lessonLabel}
             </span>
           )}
@@ -240,7 +247,6 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>Chuẩn VN:</span>
             <span className="tabular-nums">{report.vnScore.toFixed(1)}/10</span>
-            <span className="font-medium opacity-80 hidden sm:inline">({report.vnRankLabel})</span>
           </button>
 
           <button
@@ -255,13 +261,29 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
             title="Nhấn để xem chi tiết rà soát chuẩn Quốc tế (IB / Cambridge / SHAPE)"
           >
             <Globe className="w-3.5 h-3.5 shrink-0" />
-            <span>Chuẩn Quốc tế:</span>
+            <span>Quốc tế:</span>
             <span className="tabular-nums">{report.intlScore.toFixed(1)}/10</span>
             {!insertEnabled && (
-              <span className="font-normal text-[11px] opacity-85 hidden md:inline">
-                (→ {report.intlScoreWithAppendix.toFixed(1)} khi kèm Phụ lục)
+              <span className="font-normal text-[11px] opacity-85 hidden xl:inline">
+                (→ {report.intlScoreWithAppendix.toFixed(1)})
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('feasibility');
+              setModalOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold transition cursor-pointer hover:brightness-95 ${getScoreBadgeClasses(
+              report.feasibility.feasibilityScore
+            )}`}
+            title="Nhấn để xem bộ minh chứng khả năng triển khai thực tế theo cấp học & 3 mức cơ sở vật chất"
+          >
+            <Building2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Thực tế &amp; CSVC:</span>
+            <span className="tabular-nums">{report.feasibility.feasibilityScore.toFixed(1)}/10</span>
           </button>
         </div>
 
@@ -346,68 +368,119 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
                 </button>
               </div>
 
-              {/* Dual Score Summary */}
-              <div className="px-5 pt-4 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white border-b border-slate-200">
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+              {/* Triple Score Summary */}
+              <div className="px-5 pt-3.5 pb-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 bg-white border-b border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('vn')}
+                  className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                    activeTab === 'vn'
+                      ? 'border-emerald-400 bg-emerald-50/40'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      Thang điểm Chuẩn Việt Nam
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      Chuẩn Việt Nam
                     </span>
-                    <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-sm">
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-sm">
                       {report.vnRankLabel}
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-2">
-                    <span className="text-2xl font-extrabold tabular-nums text-slate-900">
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-xl font-extrabold tabular-nums text-slate-900">
                       {report.vnScore.toFixed(1)}
                     </span>
-                    <span className="text-xs text-slate-500 font-semibold">/ 10.0 điểm</span>
+                    <span className="text-[11px] text-slate-500 font-semibold">/ 10.0</span>
                   </div>
-                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mt-2">
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1.5">
                     <div
                       className={`h-full transition-all ${getBarColorClass(report.vnScore)}`}
                       style={{ width: `${Math.min(100, report.vnScore * 10)}%` }}
                     />
                   </div>
-                  <div className="text-[11px] text-slate-600 mt-1.5">{report.vnFrameworkName}</div>
-                </div>
+                  <div className="text-[11px] text-slate-600 mt-1 truncate">{report.vnFrameworkName}</div>
+                </button>
 
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('intl')}
+                  className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                    activeTab === 'intl'
+                      ? 'border-sky-400 bg-sky-50/40'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <Globe className="w-4 h-4 text-sky-600" />
-                      Thang điểm Chuẩn Quốc tế
+                      <Globe className="w-4 h-4 text-sky-600 shrink-0" />
+                      Chuẩn Quốc tế
                     </span>
                     <span
-                      className={`text-xs font-bold px-2 py-0.5 rounded-sm ${
+                      className={`text-[11px] font-bold px-1.5 py-0.5 rounded-sm ${
                         insertEnabled
                           ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-amber-100 text-amber-900'
                       }`}
                     >
-                      {insertEnabled ? 'Đã chèn Phụ lục' : 'Phụ lục tách riêng'}
+                      {insertEnabled ? 'Đã chèn' : 'Tách riêng'}
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-2 flex-wrap">
-                    <span className="text-2xl font-extrabold tabular-nums text-slate-900">
+                  <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
+                    <span className="text-xl font-extrabold tabular-nums text-slate-900">
                       {report.intlScore.toFixed(1)}
                     </span>
-                    <span className="text-xs text-slate-500 font-semibold">/ 10.0 điểm</span>
+                    <span className="text-[11px] text-slate-500 font-semibold">/ 10.0</span>
                     {!insertEnabled && (
-                      <span className="text-xs font-semibold text-emerald-700">
-                        (Đạt {report.intlScoreWithAppendix.toFixed(1)}/10 khi kèm Phụ lục)
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        (→ {report.intlScoreWithAppendix.toFixed(1)})
                       </span>
                     )}
                   </div>
-                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mt-2">
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1.5">
                     <div
                       className={`h-full transition-all ${getBarColorClass(report.intlScore)}`}
                       style={{ width: `${Math.min(100, report.intlScore * 10)}%` }}
                     />
                   </div>
-                  <div className="text-[11px] text-slate-600 mt-1.5">{report.intlFrameworkName}</div>
-                </div>
+                  <div className="text-[11px] text-slate-600 mt-1 truncate">{report.intlFrameworkName}</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('feasibility')}
+                  className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                    activeTab === 'feasibility'
+                      ? 'border-indigo-400 bg-indigo-50/40'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                      Thực tế &amp; CSVC
+                    </span>
+                    <span className="text-[11px] font-bold text-indigo-900 bg-indigo-100 px-1.5 py-0.5 rounded-sm">
+                      {report.feasibility.feasibilityRank}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-xl font-extrabold tabular-nums text-slate-900">
+                      {report.feasibility.feasibilityScore.toFixed(1)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-semibold">/ 10.0</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1.5">
+                    <div
+                      className={`h-full transition-all ${getBarColorClass(report.feasibility.feasibilityScore)}`}
+                      style={{ width: `${Math.min(100, report.feasibility.feasibilityScore * 10)}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-1 truncate">
+                    {report.feasibility.levelLabel} · {report.feasibility.typicalClassSize}
+                  </div>
+                </button>
               </div>
 
               {/* Navigation Tabs */}
@@ -415,35 +488,46 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
                 <button
                   type="button"
                   onClick={() => setActiveTab('vn')}
-                  className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                     activeTab === 'vn'
                       ? 'border-emerald-600 text-emerald-800'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Rà soát Chuẩn Việt Nam ({vnPassCount}/{report.vnChecks.length} đạt)
+                  Chuẩn Việt Nam ({vnPassCount}/{report.vnChecks.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('intl')}
-                  className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                     activeTab === 'intl'
                       ? 'border-sky-600 text-sky-800'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Rà soát Chuẩn Quốc tế ({intlPassCount}/{report.intlChecks.length} đạt)
+                  Chuẩn Quốc tế ({intlPassCount}/{report.intlChecks.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('feasibility')}
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                    activeTab === 'feasibility'
+                      ? 'border-indigo-600 text-indigo-800'
+                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Minh chứng Thực tế &amp; CSVC ({feasPassCount}/{report.feasibility.checks.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('diff')}
-                  className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                     activeTab === 'diff'
                       ? 'border-slate-900 text-slate-900'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Điểm khác biệt bộ giáo án hiện tại ({report.keyDifferences.length})
+                  Điểm khác biệt ({report.keyDifferences.length})
                 </button>
               </div>
 
@@ -473,6 +557,129 @@ export const LessonDualStandardScoreBar: React.FC<LessonDualStandardScoreBarProp
                       <CheckItemRow key={item.id} item={item} />
                     ))}
                   </>
+                )}
+
+                {activeTab === 'feasibility' && (
+                  <div className="space-y-4">
+                    <div className="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs text-indigo-950 leading-relaxed flex-1 min-w-[240px]">
+                        <div className="font-bold text-indigo-900 mb-0.5">
+                          Bối cảnh triển khai thực tế: {report.feasibility.levelLabel} · {report.feasibility.typicalClassSize}
+                        </div>
+                        <div>{report.feasibility.lessonContextSummary}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDownloadFeasibilityDoc}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer shrink-0 shadow-2xs"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>Tải Hồ sơ Minh chứng Thực tế (.doc)</span>
+                      </button>
+                    </div>
+
+                    {/* I. 4 tiêu chí kiểm chứng từ giáo án */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        I. Kiểm chứng khả năng triển khai từ dữ liệu bài dạy này
+                      </div>
+                      {report.feasibility.checks.map((fc) => {
+                        const Icon = fc.status === 'pass' ? CheckCircle2 : AlertCircle;
+                        const iconColor = fc.status === 'pass' ? 'text-emerald-600' : 'text-amber-500';
+                        return (
+                          <div
+                            key={fc.id}
+                            className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs flex items-start gap-3"
+                          >
+                            <Icon className={`w-4.5 h-4.5 mt-0.5 shrink-0 ${iconColor}`} />
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="font-bold text-sm text-slate-900">{fc.dimension}</div>
+                                <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-sm bg-slate-100 text-slate-800 border border-slate-200">
+                                  {fc.score.toFixed(1)} / {fc.maxScore.toFixed(1)} đ
+                                </span>
+                              </div>
+                              <div className="rounded-md px-2.5 py-1.5 text-[11.5px] bg-slate-50 border-l-3 border-sky-500 border-y border-r border-slate-200 text-slate-800">
+                                <div className="font-bold text-[10.5px] uppercase tracking-wide text-sky-800 mb-0.5">
+                                  Minh chứng trích từ giáo án
+                                </div>
+                                <div className="italic">{fc.lessonEvidence}</div>
+                              </div>
+                              <div className="rounded-md px-2.5 py-1.5 text-[11.5px] bg-emerald-50/70 border-l-3 border-emerald-500 border-y border-r border-emerald-200 text-emerald-950">
+                                <div className="font-bold text-[10.5px] uppercase tracking-wide text-emerald-800 mb-0.5">
+                                  Cơ sở triển khai thực tế tại lớp
+                                </div>
+                                <div>{fc.practicalProof}</div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* II. 3 Kịch bản Cơ sở vật chất thực tế */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        II. Phương án triển khai theo 3 mức Cơ sở vật chất (CSVC) thực tế tại Việt Nam
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-100 border-b border-slate-200 text-slate-800">
+                              <th className="py-2.5 px-3 font-bold w-[23%]">Mức độ CSVC &amp; Bối cảnh</th>
+                              <th className="py-2.5 px-3 font-bold w-[27%]">Sân bãi &amp; Dụng cụ / Thay thế</th>
+                              <th className="py-2.5 px-3 font-bold w-[28%]">Cách tổ chức lớp học</th>
+                              <th className="py-2.5 px-3 font-bold w-[22%]">Kết quả kiểm chứng</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {report.feasibility.facilityScenarios.map((sc) => {
+                              const badgeClass =
+                                sc.tierCode === 'full'
+                                  ? 'bg-emerald-50/50'
+                                  : sc.tierCode === 'standard'
+                                    ? 'bg-sky-50/40'
+                                    : 'bg-amber-50/50';
+                              return (
+                                <tr key={sc.tierCode} className="align-top">
+                                  <td className={`py-2.5 px-3 ${badgeClass}`}>
+                                    <div className="font-bold text-slate-900">{sc.tierTitle}</div>
+                                    <div className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                                      {sc.schoolContext}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-800 leading-relaxed">
+                                    {sc.spaceAndEquipmentPlan}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-800 leading-relaxed">
+                                    {sc.organizationMethod}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-emerald-950 bg-emerald-50/20 leading-relaxed font-medium">
+                                    {sc.expectedOutcome}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* III. Danh mục hồ sơ minh chứng thực địa */}
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
+                      <div className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                        III. Danh mục minh chứng thực địa đề xuất lưu hồ sơ (Dự giờ · SKKN · Kiểm định)
+                      </div>
+                      <ul className="space-y-1 text-xs text-slate-700 leading-relaxed list-none pl-0">
+                        {report.feasibility.verificationChecklist.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 mt-0.5 shrink-0" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
                 )}
 
                 {activeTab === 'diff' && (
