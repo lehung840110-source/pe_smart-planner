@@ -1141,9 +1141,10 @@ export function renderFormationSvgString(
           `;
         }
         case 'text': {
+          const printSafeFontSize = Math.min(24, Math.max(13.5, Math.round((el.fontSize || 13) * 1.15 * 10) / 10));
           return `
             <g transform="translate(${el.x}, ${el.y}) rotate(${el.rotation || 0})">
-              <text x="0" y="0" font-family="sans-serif" font-size="${el.fontSize || 13}" font-weight="bold" fill="${el.color || '#1e293b'}" text-anchor="middle">
+              <text x="0" y="0" font-family="sans-serif" font-size="${printSafeFontSize}" font-weight="bold" fill="${el.color || '#1e293b'}" text-anchor="middle">
                 ${escXml(el.label || 'Ghi chú')}
               </text>
             </g>

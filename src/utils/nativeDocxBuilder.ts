@@ -366,7 +366,113 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
   const media = new DocxMediaRegistry();
   const bodyBlocks: string[] = [];
 
-  // 1. Page 1: Weekly Schedule Table (optional)
+  // Synchronized metadata from a single source of truth (settings)
+  const schoolNameUpper = (settings.schoolName || '').trim().toUpperCase();
+  const departmentNameUpper = (settings.departmentName || '').trim().toUpperCase();
+  const teacherNameUpper = (settings.teacherName || '').trim().toUpperCase();
+  const schoolYearClean = (settings.schoolYear || '').trim() || '2026 - 2027';
+  const firstPlanForCover = processedPlans[0];
+  const coverDateRange = customDateRange || firstPlanForCover?.dateRange || `Tuần ${week}`;
+  const isWeeklyBooklet = Boolean(includeSchedule && scheduleRows && scheduleRows.length > 0);
+
+  // 0. Page 1: Synchronized Cover Page (Trang bìa) for Weekly Booklet exports
+  if (isWeeklyBooklet) {
+    const coverInnerBlocks: string[] = [];
+    if (departmentNameUpper) {
+      coverInnerBlocks.push(
+        buildTextPara(
+          departmentNameUpper,
+          { sizePt: 13, bold: true },
+          { align: 'center', spaceBeforePt: 16, spaceAfterPt: 2 }
+        )
+      );
+    }
+    if (schoolNameUpper) {
+      coverInnerBlocks.push(
+        buildTextPara(
+          schoolNameUpper,
+          { sizePt: 14, bold: true },
+          { align: 'center', spaceBeforePt: departmentNameUpper ? 0 : 16, spaceAfterPt: 4 }
+        )
+      );
+    }
+    coverInnerBlocks.push(
+      buildTextPara(
+        '──────  ❖  ──────',
+        { sizePt: 11, color: '1E3A8A' },
+        { align: 'center', spaceBeforePt: 2, spaceAfterPt: 0 }
+      ),
+      buildTextPara(
+        'KẾ HOẠCH BÀI DẠY',
+        { sizePt: 26, bold: true, color: '1E3A8A' },
+        { align: 'center', spaceBeforePt: 120, spaceAfterPt: 8 }
+      ),
+      buildTextPara(
+        'MÔN GIÁO DỤC THỂ CHẤT',
+        { sizePt: 18, bold: true, color: '1E3A8A' },
+        { align: 'center', spaceBeforePt: 0, spaceAfterPt: 14 }
+      ),
+      buildTextPara(
+        `TUẦN ${week}`,
+        { sizePt: 22, bold: true, color: '000000' },
+        { align: 'center', spaceBeforePt: 4, spaceAfterPt: 6 }
+      ),
+      buildTextPara(
+        `(${coverDateRange})`,
+        { sizePt: 12, italic: true, color: '444444' },
+        { align: 'center', spaceBeforePt: 0, spaceAfterPt: 0 }
+      ),
+      buildTextPara(
+        'GIÁO VIÊN:',
+        { sizePt: 14, bold: true },
+        { align: 'center', spaceBeforePt: 95, spaceAfterPt: 6 }
+      ),
+      buildTextPara(
+        teacherNameUpper || '................................................',
+        { sizePt: 16, bold: true },
+        { align: 'center', spaceBeforePt: 0, spaceAfterPt: 0 }
+      ),
+      buildTextPara(
+        `NĂM HỌC ${schoolYearClean}`,
+        { sizePt: 13.5, bold: true, color: '1E3A8A' },
+        { align: 'center', spaceBeforePt: 155, spaceAfterPt: 12 }
+      )
+    );
+
+    const coverFrameXml = `<w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="${PRINTABLE_WIDTH_TWIPS}" w:type="dxa"/>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblBorders>
+          <w:top w:val="double" w:sz="18" w:space="0" w:color="1E3A8A"/>
+          <w:left w:val="double" w:sz="18" w:space="0" w:color="1E3A8A"/>
+          <w:bottom w:val="double" w:sz="18" w:space="0" w:color="1E3A8A"/>
+          <w:right w:val="double" w:sz="18" w:space="0" w:color="1E3A8A"/>
+        </w:tblBorders>
+      </w:tblPr>
+      <w:tblGrid><w:gridCol w:w="${PRINTABLE_WIDTH_TWIPS}"/></w:tblGrid>
+      <w:tr>
+        <w:trPr><w:trHeight w:val="14200" w:hRule="atLeast"/></w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="${PRINTABLE_WIDTH_TWIPS}" w:type="dxa"/>
+            <w:tcMar>
+              <w:top w:w="540" w:type="dxa"/>
+              <w:bottom w:w="540" w:type="dxa"/>
+              <w:left w:w="480" w:type="dxa"/>
+              <w:right w:w="480" w:type="dxa"/>
+            </w:tcMar>
+            <w:vAlign w:val="center"/>
+          </w:tcPr>
+          ${coverInnerBlocks.join('')}
+        </w:tc>
+      </w:tr>
+    </w:tbl>`;
+
+    bodyBlocks.push(coverFrameXml, buildPageBreakPara());
+  }
+
+  // 1. Weekly Schedule Table (optional)
   if (includeSchedule && scheduleRows && scheduleRows.length > 0) {
     const firstPlan = processedPlans[0];
     const dateRange = customDateRange || firstPlan?.dateRange || `Tuần ${week}`;
@@ -375,7 +481,7 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
       buildTextPara(
         'KẾ HOẠCH DẠY HỌC MÔN GIÁO DỤC THỂ CHẤT',
         { sizePt: 14, bold: true },
-        { align: 'center', spaceBeforePt: 6, spaceAfterPt: 2 }
+        { align: 'center', spaceBeforePt: 4, spaceAfterPt: 2 }
       ),
       buildTextPara(
         `TUẦN ${week}`,
@@ -396,18 +502,25 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
     const colCount = activeSchedCols.length;
     const effectiveColWidths =
       resolvedScheduleColWidths.length === colCount
-        ? resolvedScheduleColWidths
+        ? activeSchedCols.map((col, idx) => {
+            const w = resolvedScheduleColWidths[idx] ?? col.widthPct;
+            if (colCount <= 8 && col.builtInKey === 'period') return Math.max(7.5, w);
+            if (colCount <= 8 && col.builtInKey === 'ppct') return Math.max(8.5, w);
+            if (colCount <= 8 && col.builtInKey === 'className') return Math.max(8, w);
+            return w;
+          })
         : activeSchedCols.map((c) => c.widthPct);
     const schedTwips = computeColTwips(effectiveColWidths);
 
     const schedHeaderRow = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${activeSchedCols
-      .map((col, idx) =>
-        buildTableCellXml(
-          buildTextPara(col.label, { sizePt: 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
+      .map((col, idx) => {
+        const isNarrow = col.builtInKey === 'period' || col.builtInKey === 'className' || col.builtInKey === 'ppct';
+        return buildTableCellXml(
+          buildTextPara(col.label, { sizePt: isNarrow ? 10 : 10.5, bold: true }, { align: 'center', spaceAfterPt: 0 }),
           schedTwips[idx],
-          { shaded: true, vAlign: 'center', padX: 55, padY: 55 }
-        )
-      )
+          { shaded: true, vAlign: 'center', padX: isNarrow ? 24 : 50, padY: 55 }
+        );
+      })
       .join('')}</w:tr>`;
 
     const schedMergeGrid = buildScheduleMergeGrid(scheduleRows, scheduleMerges || [], colCount);
@@ -807,7 +920,16 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
         return `<w:tr>${rowCells.join('')}</w:tr>`;
       }
 
-      return `<w:tr>${[
+      const totalRowTextLen =
+        (row.content || '').length + (row.gv || '').length + (row.hs || '').length;
+      const totalRowImages =
+        (row.contentImagesProcessed?.length || 0) +
+        (row.gvImagesProcessed?.length || 0) +
+        (row.diagrams?.length || 0) +
+        Object.keys(row.inlineRasterizedMap || {}).length;
+      const trPrXml = totalRowTextLen <= 480 && totalRowImages <= 1 ? '<w:trPr><w:cantSplit/></w:trPr>' : '';
+
+      return `<w:tr>${trPrXml}${[
         buildTableCellXml(col1Xml, tableColTwips[0], { padX: 65, padY: 50 }),
         buildTableCellXml(lvdXml, tableColTwips[1], { padX: 35, padY: 50 }),
         buildTableCellXml(col3Xml, tableColTwips[2], { padX: 65, padY: 50 }),
@@ -817,16 +939,23 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
 
     bodyBlocks.push(buildTableXml(tableColTwips, [headerRowXml, ...bodyRowsXml]));
 
-    // Section IV
+    // Section IV (uniform 2 dotted lines when blank)
     if (showSec4) {
+      const dottedLine = '……………………………………………………………………………………………………………………………………………………………………';
+      const adjText = (plan.postLessonAdjustment || '').trim();
       bodyBlocks.push(
-        buildTextPara(bpSec4.toUpperCase(), { sizePt: 12, bold: true }, { spaceBeforePt: 6, spaceAfterPt: 2 }),
-        buildTextPara(
-          plan.postLessonAdjustment || '……………………………………………………………………………………………………………………………………………………………………',
-          { sizePt: 11, italic: true, color: '444444' },
-          { leftIndentPt: 14, spaceAfterPt: 6 }
-        )
+        buildTextPara(bpSec4.toUpperCase(), { sizePt: 12, bold: true }, { spaceBeforePt: 6, spaceAfterPt: 2, keepNext: true })
       );
+      if (adjText) {
+        bodyBlocks.push(
+          buildTextPara(adjText, { sizePt: 11, italic: true, color: '444444' }, { leftIndentPt: 14, spaceAfterPt: 6 })
+        );
+      } else {
+        bodyBlocks.push(
+          buildTextPara(dottedLine, { sizePt: 11, italic: true, color: '444444' }, { leftIndentPt: 14, spaceAfterPt: 3 }),
+          buildTextPara(dottedLine, { sizePt: 11, italic: true, color: '444444' }, { leftIndentPt: 14, spaceAfterPt: 6 })
+        );
+      }
     }
 
     if (isIntlStandardViEnabled()) {
@@ -928,6 +1057,8 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
   ${hasJpg ? '<Default Extension="jpg" ContentType="image/jpeg"/>' : ''}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
 </Types>`
   );
 
@@ -964,6 +1095,73 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
 </w:styles>`
   );
 
+  // Synchronized Running Header (Pages 2+ for booklet, all pages for single lesson)
+  const headerLeftW = Math.round(PRINTABLE_WIDTH_TWIPS * 0.62);
+  const headerRightW = PRINTABLE_WIDTH_TWIPS - headerLeftW;
+  const headerLeftText = schoolNameUpper || 'TRƯỜNG TIỂU HỌC';
+  const headerRightText = `KẾ HOẠCH BÀI DẠY TUẦN ${week}`;
+  zip.file(
+    'word/header1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:tbl>
+    <w:tblPr>
+      <w:tblW w:w="${PRINTABLE_WIDTH_TWIPS}" w:type="dxa"/>
+      <w:tblLayout w:type="fixed"/>
+      <w:tblBorders>
+        <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
+        <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+      </w:tblBorders>
+    </w:tblPr>
+    <w:tblGrid>
+      <w:gridCol w:w="${headerLeftW}"/>
+      <w:gridCol w:w="${headerRightW}"/>
+    </w:tblGrid>
+    <w:tr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="${headerLeftW}" w:type="dxa"/>
+          <w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tcMar>
+        </w:tcPr>
+        ${buildTextPara(headerLeftText, { sizePt: 10.5, bold: true }, { align: 'left', spaceAfterPt: 0 })}
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="${headerRightW}" w:type="dxa"/>
+          <w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:left w:w="40" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tcMar>
+        </w:tcPr>
+        ${buildTextPara(headerRightText, { sizePt: 10.5, bold: true }, { align: 'right', spaceAfterPt: 0 })}
+      </w:tc>
+    </w:tr>
+  </w:tbl>
+</w:hdr>`
+  );
+
+  // Synchronized Running Footer
+  const footerCenterText = teacherNameUpper
+    ? `GIÁO VIÊN: ${teacherNameUpper}`
+    : `KẾ HOẠCH BÀI DẠY MÔN GIÁO DỤC THỂ CHẤT – TUẦN ${week}`;
+  zip.file(
+    'word/footer1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="single" w:sz="6" w:space="4" w:color="000000"/>
+      </w:pBdr>
+      <w:jc w:val="center"/>
+      <w:spacing w:before="40" w:after="0" w:line="240" w:lineRule="auto"/>
+    </w:pPr>
+    ${buildRunXml(footerCenterText, { sizePt: 10.5 })}
+  </w:p>
+</w:ftr>`
+  );
+
   const imageRels = allMedia
     .map(
       (m) =>
@@ -976,6 +1174,8 @@ export async function buildNativeOpenXmlDocxBlob(params: BuildNativeDocxParams):
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+  <Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
 ${imageRels}
 </Relationships>`
   );
@@ -995,8 +1195,11 @@ ${imageRels}
   <w:body>
     ${bodyBlocks.join('\n    ')}
     <w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdHeader1"/>
+      <w:footerReference w:type="default" r:id="rIdFooter1"/>
+      ${isWeeklyBooklet ? '<w:titlePg/>' : ''}
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="794" w:right="567" w:bottom="794" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>
+      <w:pgMar w:top="960" w:right="567" w:bottom="900" w:left="1134" w:header="420" w:footer="420" w:gutter="0"/>
     </w:sectPr>
   </w:body>
 </w:document>`

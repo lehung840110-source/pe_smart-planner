@@ -635,11 +635,17 @@ export async function buildWordExportPackage(
   const resolvedLessonColWidths = lessonPlanColWidths
     ? normalizeColumnWidths(lessonPlanColWidths, 'lessonPlan')
     : getSavedLessonPlanColWidths();
-  const resolvedScheduleColWidths = hasCustomScheduleColumns(resolvedScheduleColumns)
+  const rawResolvedScheduleColWidths = hasCustomScheduleColumns(resolvedScheduleColumns)
     ? resolvedScheduleColumns.map((c) => c.widthPct)
     : scheduleColWidths && scheduleColWidths.length === resolvedScheduleColumns.length
     ? normalizeColumnWidths(scheduleColWidths, 'weeklySchedule')
     : getSavedWeeklyScheduleColWidths();
+  const resolvedScheduleColWidths = normalizeScheduleColumnWidths(
+    resolvedScheduleColumns.map((col, idx) => ({
+      ...col,
+      widthPct: rawResolvedScheduleColWidths[idx] ?? col.widthPct
+    }))
+  ).map((col) => col.widthPct);
 
   const bpSpec = activeBlueprint ? COLUMN_MODE_SPECS[activeBlueprint.columnMode] : null;
   const bpWidths =
@@ -821,15 +827,63 @@ export async function buildWordExportPackage(
 
   // 3. Build Word HTML structure
   let bodyContent = '';
+  const schoolNameUpper = (settings.schoolName || '').trim().toUpperCase();
+  const departmentNameUpper = (settings.departmentName || '').trim().toUpperCase();
+  const teacherNameUpper = (settings.teacherName || '').trim().toUpperCase();
+  const schoolYearClean = (settings.schoolYear || '').trim() || '2026 - 2027';
+  const isWeeklyBooklet = Boolean(includeSchedule && scheduleRows && scheduleRows.length > 0);
 
-  // Page 1: Kế Hoạch Tuần Chung (if includeSchedule and scheduleRows exist)
+  // Page 1: Synchronized Cover Page (Trang bìa) for Weekly Booklet exports
+  if (isWeeklyBooklet) {
+    const firstPlan = plans[0];
+    const coverDateRange = customDateRangeOption || firstPlan?.dateRange || `Tuần ${week}`;
+    bodyContent += `
+      <!-- TRANG BÌA TỰ ĐỘNG ĐỒNG BỘ TỪ CÀI ĐẶT -->
+      <table border="0" cellspacing="0" cellpadding="0" style="width: 100%; height: 730pt; border: 3pt double #1e3a8a; border-collapse: collapse;">
+        <tr>
+          <td style="vertical-align: middle; text-align: center; padding: 28pt 24pt; border: none;">
+            ${departmentNameUpper ? `<p style="margin: 0 0 3pt 0; font-size: 13pt; font-weight: bold; text-transform: uppercase;">${escapeHtml(departmentNameUpper)}</p>` : ''}
+            ${schoolNameUpper ? `<p style="margin: 0 0 6pt 0; font-size: 14pt; font-weight: bold; text-transform: uppercase;">${escapeHtml(schoolNameUpper)}</p>` : ''}
+            <p style="margin: 0; font-size: 11pt; color: #1e3a8a;">──────  ❖  ──────</p>
+
+            <p style="margin: 115pt 0 8pt 0; font-size: 26pt; font-weight: bold; color: #1e3a8a; text-transform: uppercase;">
+              KẾ HOẠCH BÀI DẠY
+            </p>
+            <p style="margin: 0 0 12pt 0; font-size: 18pt; font-weight: bold; color: #1e3a8a; text-transform: uppercase;">
+              MÔN GIÁO DỤC THỂ CHẤT
+            </p>
+            <p style="margin: 4pt 0 6pt 0; font-size: 22pt; font-weight: bold; color: #000;">
+              TUẦN ${week}
+            </p>
+            <p style="margin: 0; font-size: 12pt; font-style: italic; color: #444;">
+              (${escapeHtml(coverDateRange)})
+            </p>
+
+            <p style="margin: 95pt 0 6pt 0; font-size: 14pt; font-weight: bold;">
+              GIÁO VIÊN:
+            </p>
+            <p style="margin: 0; font-size: 16pt; font-weight: bold; text-transform: uppercase;">
+              ${escapeHtml(teacherNameUpper || '................................................')}
+            </p>
+
+            <p style="margin: 145pt 0 0 0; font-size: 13.5pt; font-weight: bold; color: #1e3a8a;">
+              NĂM HỌC ${escapeHtml(schoolYearClean)}
+            </p>
+          </td>
+        </tr>
+      </table>
+      <br clear="all" style="page-break-before: always;" />
+    `;
+  }
+
+  // Kế Hoạch Tuần Chung (if includeSchedule and scheduleRows exist)
   if (includeSchedule && scheduleRows && scheduleRows.length > 0) {
     const firstPlan = plans[0];
     const dateRange = customDateRangeOption || firstPlan?.dateRange || `Tuần ${week}`;
 
     bodyContent += `
-      <!-- TRANG 1: KẾ HOẠCH DẠY HỌC TUẦN CHUNG -->
-      <div style="text-align: center; margin: 14pt 0 10pt 0;">
+      <!-- KẾ HOẠCH DẠY HỌC TUẦN CHUNG -->
+      <div style="text-align: center; margin: 10pt 0 10pt 0;">
         <h2 style="margin: 0; font-size: 14pt; font-weight: bold; text-transform: uppercase; color: #000;">
           KẾ HOẠCH DẠY HỌC MÔN GIÁO DỤC THỂ CHẤT
         </h2>
@@ -850,13 +904,14 @@ export async function buildWordExportPackage(
             ${resolvedScheduleColumns
               .map((col, idx) => {
                 const w = resolvedScheduleColWidths[idx] ?? col.widthPct;
-                const pad =
-                  col.builtInKey === 'period' || col.builtInKey === 'className' || col.builtInKey === 'ppct'
-                    ? '5pt 3pt'
-                    : col.builtInKey === 'lessonTitle' || col.builtInKey === 'integrationNotes'
-                    ? '5pt 5pt'
-                    : '5pt 4pt';
-                return `<th width="${w}%" style="border: 1pt solid #000; padding: ${pad}; width: ${w}%;">${escapeHtml(col.label)}</th>`;
+                const isNarrow = col.builtInKey === 'period' || col.builtInKey === 'className' || col.builtInKey === 'ppct';
+                const pad = isNarrow
+                  ? '5pt 2pt'
+                  : col.builtInKey === 'lessonTitle' || col.builtInKey === 'integrationNotes'
+                  ? '5pt 5pt'
+                  : '5pt 4pt';
+                const nowrapCss = isNarrow ? ' white-space: nowrap; font-size: 10pt;' : '';
+                return `<th width="${w}%" style="border: 1pt solid #000; padding: ${pad}; width: ${w}%;${nowrapCss}">${escapeHtml(col.label)}</th>`;
               })
               .join('')}
           </tr>
@@ -1309,15 +1364,22 @@ export async function buildWordExportPackage(
 
       ${
         showSec4
-          ? `<!-- IV. ĐIỀU CHỈNH SAU BÀI DẠY -->
-      <div style="margin-bottom: 14pt;">
+          ? (() => {
+              const adjText = (plan.postLessonAdjustment || '').trim();
+              const dottedLine = '…………………………………………………………………………………………………………………………………………………………………………………………';
+              return `<!-- IV. ĐIỀU CHỈNH SAU BÀI DẠY -->
+      <div style="margin-bottom: 14pt; page-break-inside: avoid;">
         <p style="font-size: 12.5pt; font-weight: bold; margin: 6pt 0 3pt 0; text-transform: uppercase;">
           ${escapeHtml(bpSec4)}
         </p>
-        <p style="font-size: 11pt; font-style: italic; margin: 2pt 0 8pt 15pt; color: #444;">
-          ${escapeHtml(plan.postLessonAdjustment || '…………………………………………………………………………………………………………………………………………………………………………………………')}
-        </p>
-      </div>`
+        ${
+          adjText
+            ? `<p style="font-size: 11pt; font-style: italic; margin: 2pt 0 8pt 15pt; color: #444;">${escapeHtml(adjText)}</p>`
+            : `<p style="font-size: 11pt; font-style: italic; margin: 2pt 0 4pt 15pt; color: #444;">${dottedLine}</p>
+        <p style="font-size: 11pt; font-style: italic; margin: 2pt 0 8pt 15pt; color: #444;">${dottedLine}</p>`
+        }
+      </div>`;
+            })()
           : ''
       }
 
@@ -1399,7 +1461,13 @@ export async function buildWordExportPackage(
   }
 
 
-  // 4. Assemble HTML document
+  // 4. Assemble HTML document with synchronized Running Header & Footer (hidden on Cover Page)
+  const headerLeftText = schoolNameUpper || 'TRƯỜNG TIỂU HỌC';
+  const headerRightText = `KẾ HOẠCH BÀI DẠY TUẦN ${week}`;
+  const footerCenterText = teacherNameUpper
+    ? `GIÁO VIÊN: ${teacherNameUpper}`
+    : `KẾ HOẠCH BÀI DẠY MÔN GIÁO DỤC THỂ CHẤT – TUẦN ${week}`;
+
   const wordHtml = `<!DOCTYPE html>
     <html xmlns:o='urn:schemas-microsoft-com:office:office'
           xmlns:w='urn:schemas-microsoft-com:office:word'
@@ -1419,9 +1487,12 @@ export async function buildWordExportPackage(
       <style>
         @page WordSection1 {
           size: 595.3pt 841.9pt; /* Standard A4 */
-          margin: 39.7pt 28.3pt 39.7pt 56.7pt; /* Top 1.4cm, Right 1.0cm, Bottom 1.4cm, Left 2.0cm */
-          mso-header-margin: 31pt;
-          mso-footer-margin: 31pt;
+          margin: 48pt 28.3pt 45pt 56.7pt; /* Top 1.7cm, Right 1.0cm, Bottom 1.6cm, Left 2.0cm */
+          mso-header-margin: 22pt;
+          mso-footer-margin: 22pt;
+          mso-header: h1;
+          mso-footer: f1;
+          ${isWeeklyBooklet ? 'mso-first-header: fh1; mso-first-footer: ff1; mso-title-page: yes;' : ''}
           mso-paper-source: 0;
         }
         div.WordSection1 {
@@ -1440,6 +1511,9 @@ export async function buildWordExportPackage(
           border-collapse: collapse;
           width: 100%;
         }
+        thead {
+          display: table-header-group;
+        }
         th, td {
           vertical-align: top;
           word-wrap: break-word;
@@ -1450,12 +1524,43 @@ export async function buildWordExportPackage(
           margin: 4pt auto;
           max-width: 100%;
         }
+        table.mso-hf-container {
+          margin: 0 0 0 900in;
+          width: 1pt;
+          height: 1pt;
+          overflow: hidden;
+        }
       </style>
     </head>
     <body>
       <div class="WordSection1">
         ${bodyContent}
       </div>
+      <table class="mso-hf-container" border="0" cellspacing="0" cellpadding="0">
+        <tr>
+          <td>
+            <div style="mso-element:header" id="h1">
+              <table border="0" cellspacing="0" cellpadding="0" style="width: 100%; border-collapse: collapse; border-bottom: 0.75pt solid #000;">
+                <tr>
+                  <td style="border: none; padding: 0 0 3pt 0; font-size: 10.5pt; font-weight: bold; text-align: left;">${escapeHtml(headerLeftText)}</td>
+                  <td style="border: none; padding: 0 0 3pt 0; font-size: 10.5pt; font-weight: bold; text-align: right;">${escapeHtml(headerRightText)}</td>
+                </tr>
+              </table>
+            </div>
+            <div style="mso-element:footer" id="f1">
+              <p style="margin: 0; padding-top: 3pt; border-top: 0.75pt solid #000; font-size: 10.5pt; text-align: center;">
+                ${escapeHtml(footerCenterText)}
+              </p>
+            </div>
+            ${
+              isWeeklyBooklet
+                ? `<div style="mso-element:header" id="fh1"><p style="margin:0;">&nbsp;</p></div>
+            <div style="mso-element:footer" id="ff1"><p style="margin:0;">&nbsp;</p></div>`
+                : ''
+            }
+          </td>
+        </tr>
+      </table>
     </body>
     </html>
   `;

@@ -426,6 +426,87 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidTeacherWelcomeSurvey(data) {
+      return data.keys().hasAll([
+        'email',
+        'teacherName',
+        'schoolName',
+        'educationLevel',
+        'teachingGrades',
+        'weekViewed',
+        'q1Satisfied',
+        'q2ImproveUi',
+        'q3CurriculumPedagogy',
+        'q4DifficultyLevel',
+        'q4DifficultyDetail',
+        'q5UsefulAndReturn',
+        'unreasonableSuggestion',
+        'deviceType',
+        'host',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'email',
+        'teacherName',
+        'schoolName',
+        'educationLevel',
+        'teachingGrades',
+        'weekViewed',
+        'q1Satisfied',
+        'q2ImproveUi',
+        'q3CurriculumPedagogy',
+        'q4DifficultyLevel',
+        'q4DifficultyDetail',
+        'q5UsefulAndReturn',
+        'unreasonableSuggestion',
+        'deviceType',
+        'host',
+        'createdAt'
+      ]) &&
+      data.email is string &&
+      data.email.size() >= 3 &&
+      data.email.size() <= 160 &&
+      data.teacherName is string &&
+      data.teacherName.size() <= 120 &&
+      data.schoolName is string &&
+      data.schoolName.size() <= 180 &&
+      data.educationLevel is string &&
+      data.educationLevel.size() <= 20 &&
+      data.educationLevel in ['tieu_hoc', 'thcs', 'thpt', 'lien_cap'] &&
+      data.teachingGrades is string &&
+      data.teachingGrades.size() >= 1 &&
+      data.teachingGrades.size() <= 120 &&
+      data.weekViewed is int &&
+      data.weekViewed >= 0 &&
+      data.weekViewed <= 35 &&
+      data.q1Satisfied is string &&
+      data.q1Satisfied.size() <= 24 &&
+      data.q1Satisfied in ['rat_hai_long', 'hai_long', 'binh_thuong', 'chua_hai_long'] &&
+      data.q2ImproveUi is string &&
+      data.q2ImproveUi.size() <= 32 &&
+      data.q2ImproveUi in ['rat_tot', 'can_don_gian_hon', 'can_bo_cuc_ro_hon', 'can_toi_uu_dien_thoai'] &&
+      data.q3CurriculumPedagogy is string &&
+      data.q3CurriculumPedagogy.size() <= 32 &&
+      data.q3CurriculumPedagogy in ['chuan_xac', 'can_bo_sung_chi_tiet', 'can_dieu_chinh_thuc_te', 'can_them_so_do'] &&
+      data.q4DifficultyLevel is string &&
+      data.q4DifficultyLevel.size() <= 32 &&
+      data.q4DifficultyLevel in ['khong_kho_khan', 'hoi_roi_thao_tac', 'loi_xuat_word_in', 'chua_quen_chinh_sua', 'khac'] &&
+      data.q4DifficultyDetail is string &&
+      data.q4DifficultyDetail.size() <= 800 &&
+      data.q5UsefulAndReturn is string &&
+      data.q5UsefulAndReturn.size() <= 32 &&
+      data.q5UsefulAndReturn in ['rat_huu_ich_se_quay_lai', 'huu_ich_se_dung_tiep', 'can_cai_thien_them', 'chua_phu_hop'] &&
+      data.unreasonableSuggestion is string &&
+      data.unreasonableSuggestion.size() <= 1200 &&
+      data.deviceType is string &&
+      data.deviceType.size() <= 16 &&
+      data.deviceType in ['desktop', 'mobile', 'tablet'] &&
+      data.host is string &&
+      data.host.size() >= 1 &&
+      data.host.size() <= 120 &&
+      data.createdAt is timestamp;
+    }
+
     // 4. Admins Registry (Zero client writes, self-only read)
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && request.auth.uid == adminUid;
@@ -851,6 +932,17 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidId(groupId) &&
         isAdmin();
+    }
+
+    // 12. Append-only Teacher Welcome Surveys (Tab 6 feedback; strictly Admin-only read/delete for PII isolation)
+    match /teacher_welcome_surveys/{surveyId} {
+      allow get: if isValidId(surveyId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(surveyId) &&
+        isValidTeacherWelcomeSurvey(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(surveyId) && isAdmin();
     }
   }
 }

@@ -1,5 +1,6 @@
 import { LessonRow } from '../types/gdtc';
 import {
+  detectMovementCompetencyProfile,
   generateCompetencyDrivenTeacherText,
   generateCompetencyDrivenStudentText
 } from './movementCompetencyAnalyzer';
@@ -98,23 +99,35 @@ export function detectRowPedagogicalRole(content: string = ''): LessonRowPedagog
   if (hasSec('1.2.') || (c.includes('khởi động') && !hasSec('1.1.'))) {
     return 'warmup_sub';
   }
-  if (c.includes('3. hoạt động') || hasSec('3.1.') || c.includes('tập đồng loạt') || c.includes('luyện tập đồng loạt')) {
-    return 'practice_31';
-  }
-  if (hasSec('3.2.') || c.includes('theo tổ') || c.includes('tổ / nhóm') || c.includes('tổ, nhóm')) {
-    return 'practice_32';
-  }
-  if (hasSec('3.3.') || c.includes('cặp đôi')) {
-    return 'practice_33';
-  }
+  // Check Practice Game BEFORE practice_32/31 so games mentioning "theo tổ/nhóm" never misclassify as practice_32
   if (
     (hasSec('3.4.') && c.includes('trò chơi')) ||
-    (hasSec('3.5.') && !c.includes('thể lực')) ||
-    (c.includes('trò chơi') && !c.includes('khởi động'))
+    (hasSec('3.5.') && c.includes('trò chơi') && !c.includes('thể lực')) ||
+    (c.includes('trò chơi') && !c.includes('khởi động') && !hasSec('1.1.') && !hasSec('1.3.'))
   ) {
     return 'practice_game';
   }
-  if ((hasSec('4.1.') || c.includes('hồi tĩnh')) && !hasSec('4.2.') && !c.includes('vận dụng')) {
+  if (
+    !c.includes('trò chơi') &&
+    (c.includes('3. hoạt động') || hasSec('3.1.') || c.includes('tập đồng loạt') || c.includes('luyện tập đồng loạt'))
+  ) {
+    return 'practice_31';
+  }
+  if (!c.includes('trò chơi') && (hasSec('3.2.') || c.includes('theo tổ') || c.includes('tổ / nhóm') || c.includes('tổ, nhóm'))) {
+    return 'practice_32';
+  }
+  if (!c.includes('trò chơi') && (hasSec('3.3.') || c.includes('cặp đôi'))) {
+    return 'practice_33';
+  }
+  // Important: Section 4 header "4. HOẠT ĐỘNG VẬN DỤNG" contains "vận dụng" even on a standalone 4.1 Hồi tĩnh row!
+  if (
+    (hasSec('4.1.') || c.includes('hồi tĩnh')) &&
+    !hasSec('4.2.') &&
+    !hasSec('4.3.') &&
+    !c.includes('câu hỏi vận dụng') &&
+    !c.includes('nhận xét & xuống lớp') &&
+    !c.includes('tiếp tục vận dụng')
+  ) {
     return 'cooldown';
   }
   if ((hasSec('4.3.') || c.includes('xuống lớp')) && !hasSec('4.1.') && !hasSec('4.2.') && !c.includes('vận dụng')) {
@@ -442,6 +455,25 @@ export function buildBalancedGdpt2018StudentText(
  */
 function polishVietnameseLine(line: string): string {
   let s = line
+    // Strip internal software metadata tags (e.g. "(Tiết 1/1 · Học mới · SGV Lớp 3)", "(Tiết 3/6 · Ôn củng cố · ...)", "( · Ôn tổng hợp...)")
+    .replace(/\s*\(\s*Tiết\s*\d+\/\d+\s*[·—–-]\s*[^)]*SGV\s+Lớp\s*\d+[^)]*\)/gi, '')
+    .replace(/\s*\(\s*Tiết\s*\d+\/\d+\s*[·—–-]\s*[^)]*Chuẩn\s+KNTT\s+Lớp\s*\d+[^)]*\)/gi, '')
+    .replace(/\s*\(\s*Tiết\s*\d+\/\d+\s*·\s*(?:Học mới|Ôn củng cố|Ôn nâng cao|Làm quen|Ôn tổng hợp)[^)]*\)/gi, '')
+    .replace(/\s*\(\s*·\s*([^)]+)\)/g, ' ($1)')
+    .replace(/\byêu cầu\s*·\s*/gi, 'yêu cầu: ')
+    // Preserve uppercase Roman numerals in Vietnamese academic terms
+    .replace(/\b(học\s*k[ỳì])\s*ii\b/gi, '$1 II')
+    .replace(/\b(học\s*k[ỳì])\s*i\b/gi, '$1 I')
+    .replace(/\b(chủ\s*đề)\s*(iv|iii|ii|i)\b/gi, (_, p1, p2) => `${p1} ${p2.toUpperCase()}`)
+    // Fix awkward mid-sentence capitalizations & duplicate conjunctions
+    .replace(/\b(tổ chức|vào đội hình)\s+Tham gia chơi\b/g, '$1 tham gia chơi')
+    .replace(/\bHô nhịp rõ ràng\s+Điều hành\b/g, 'Hô nhịp rõ ràng, điều hành')
+    .replace(/,\s*Tổ chức luyện tập\b/g, ', tổ chức luyện tập')
+    .replace(/\bphối hợp tư thế chuẩn xác và thực hiện đúng kỹ thuật\b/gi, 'thực hiện đúng tư thế, kỹ thuật')
+    .replace(/\bgiữ an toàn và tinh thần đoàn kết\b/gi, 'giữ an toàn, phát huy tinh thần đoàn kết')
+    .replace(/\bvà\s+sự\s+(tập trung cao|bình tĩnh|thân thiện|kiên trì)\b/g, '; hình thành sự $1')
+    .replace(/\bvà\s+tính\s+(cẩn thận|bền bỉ)\b/g, '; hình thành tính $1')
+    .replace(/^-\s*Nội dung luyện tập cặp đôi:\s*để tập luyện\.?$/i, '- Luyện tập cặp đôi đối diện, quan sát và góp ý sửa lỗi cho nhau.')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/([,;:])\s*([,;.])/g, '$2')
@@ -741,10 +773,11 @@ export function sanitizeColumn1Content(content: string = ''): string {
         .replace(/\b(?:Toàn lớp|Cả lớp)\s+(?:tập đồng loạt|tập chậm|thực hiện thử|thực hiện|tập|ôn đồng loạt)\b/gi, 'Luyện tập đồng loạt')
         .replace(/\b(?:Mỗi\s+)?(?:học sinh|HS)\s+thực hiện\b/gi, 'Thực hiện')
         .replace(/\b(?:Học sinh|HS)\s+chưa đạt[^.]*\./gi, 'Thực hiện bổ sung hoàn thiện kỹ thuật lượt 2.')
-        .replace(/\bTừng cặp\s*(?:hai bạn quay mặt đối diện nhau|đối diện|đôi)\s*:?\s*(?:1 bạn\s*)?/gi, 'Nội dung luyện tập cặp đôi: ')
+        .replace(/\bTừng cặp\s*(?:hai bạn quay mặt đối diện nhau|đối diện|đôi)\s*:?\s*(?:1 bạn\s*)?/gi, 'Luyện tập cặp đôi: ')
         .replace(/,\s*1 bạn quan sát[^,.]*rồi đổi vai/gi, ', quan sát phát hiện và điều chỉnh lỗi sai kỹ thuật')
         .replace(/\bđể cả lớp quan sát\b/gi, '')
-        .replace(/\b(?:tổ trưởng|cán sự lớp|cán sự|GV|giáo viên|học sinh|HS|các em|thầy\/cô|thầy cô)\b/gi, '');
+        .replace(/\b(?:tổ trưởng|cán sự lớp|cán sự|GV|giáo viên|học sinh|HS|các em|thầy\/cô|thầy cô)\b/gi, '')
+        .replace(/^-\s*Luyện tập cặp đôi:\s*để tập luyện\.?$/i, '- Luyện tập cặp đôi đối diện, quan sát và sửa lỗi kỹ thuật cho nhau.');
     }
 
     if (role === 'practice_31' || role === 'practice_32' || role === 'practice_33') {
@@ -759,6 +792,20 @@ export function sanitizeColumn1Content(content: string = ''): string {
 
   const phase = detectRowPhase(content);
   const compacted = compactVerboseColumn1Lines(cleanedLines, role, phase);
+
+  // Prevent bare movement headings ending with ":" in new-learning 2.1 rows without a brief technique cue
+  if (role === 'knowledge' && (phase === 'intro' || phase === 'new_and_review' || phase === 'default')) {
+    for (let i = 0; i < compacted.length; i++) {
+      const cur = compacted[i];
+      const next = compacted[i + 1] || '';
+      if (
+        /^\*\s+[^:]{6,}:\s*$/.test(cur) &&
+        (!next || /^\*\s+/.test(next) || INTEGRATION_LINE_RE.test(next))
+      ) {
+        compacted[i] = `${cur} Thực hiện đúng TTCB, biên độ và kỹ thuật theo tranh SGK.`;
+      }
+    }
+  }
 
   const joined = compacted.join('\n');
   const lowerJoined = joined.toLowerCase();
@@ -837,12 +884,12 @@ export function sanitizeColumn3Teacher(gv: string = ''): string {
         .replace(/\bCho\s*(?:học sinh|HS)\s+quan sát\b/gi, 'Giới thiệu')
         .replace(/\bCho\s*(?:học sinh|HS)\s+chơi thử\b/gi, 'Tổ chức chơi thử')
         .replace(/\bCho\s*(?:học sinh|HS)\s+bắt cặp\b/gi, 'Tổ chức bắt cặp')
-        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+tập\b/gi, 'Điều hành tập')
-        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+ôn\b/gi, 'Điều hành ôn')
-        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+chơi\b/gi, 'Tổ chức chơi')
-        .replace(/\bCho\s+cán sự điều khiển\b/gi, 'Giao điều hành')
-        .replace(/\bGiao\s+cán sự điều hành\s*(?:cả lớp\s*)?/gi, 'Điều hành ')
-        .replace(/\bGiao\s+tổ trưởng\s*(?:hô nhịp chậm cho tổ ôn|điều hành ôn luyện)\b/gi, 'Tổ chức luyện tập theo tổ, nhóm')
+        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+tập\b/gi, (m, off) => (off <= 2 ? 'Điều hành tập' : 'điều hành tập'))
+        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+ôn\b/gi, (m, off) => (off <= 2 ? 'Điều hành ôn' : 'điều hành ôn'))
+        .replace(/\bCho\s*(?:học sinh|HS|cả lớp|lớp)\s+chơi\b/gi, (m, off) => (off <= 2 ? 'Tổ chức chơi' : 'tổ chức chơi'))
+        .replace(/\bCho\s+cán sự điều khiển\b/gi, (m, off) => (off <= 2 ? 'Giao điều hành' : 'giao điều hành'))
+        .replace(/\bGiao\s+cán sự điều hành\s*(?:cả lớp\s*)?/gi, (m, off) => (off <= 2 ? 'Điều hành ' : 'điều hành '))
+        .replace(/\bGiao\s+tổ trưởng\s*(?:hô nhịp chậm cho tổ ôn|điều hành ôn luyện)\b/gi, (m, off) => (off <= 2 ? 'Tổ chức luyện tập theo tổ, nhóm' : 'tổ chức luyện tập theo tổ, nhóm'))
         .replace(/\bđiều hành\s*(?:học sinh|HS|toàn lớp|cả lớp|lớp)\s+/gi, 'điều hành ')
         .replace(/\bkiểm tra\s+(?:vệ sinh sân bãi,\s*trang phục,\s*)?sức khỏe\s*(?:học sinh|HS)\b/gi, (m) =>
           m.replace(/\s*(?:học sinh|HS)\b/gi, '')
@@ -852,10 +899,10 @@ export function sanitizeColumn3Teacher(gv: string = ''): string {
         .replace(/\bgiúp\s*(?:học sinh|HS)\s+nhận biết\b/gi, 'gợi mở nhận biết')
         .replace(/\bnhắc\s*(?:nhở\s*)?(?:học sinh|HS)\s+(?:khác\s+)?/gi, 'nhắc nhở ')
         .replace(/\bdặn\s*(?:dò\s*)?(?:học sinh|HS)\s+/gi, 'dặn dò ')
-        .replace(/\b(?:tuyên dương|động viên|khích lệ)\s+(?:các\s+)?(?:học sinh|HS)\s+(?:có thể lực yếu|tích cực|hoàn thành tốt|tiến bộ)/gi, (_, verb, qual) =>
+        .replace(/\b(tuyên dương|động viên|khích lệ)\s+(?:các\s+)?(?:học sinh|HS)\s+(có thể lực yếu|tích cực|hoàn thành tốt|tiến bộ)/gi, (_, verb, qual) =>
           `${verb} các cá nhân ${qual}`
         )
-        .replace(/\b(?:tuyên dương|động viên|khích lệ)\s+(?:các\s+)?(?:học sinh|HS|các em)\b/gi, '$1')
+        .replace(/\b(tuyên dương|động viên|khích lệ)\s+(?:các\s+)?(?:học sinh|HS|các em)\b/gi, '$1')
         .replace(/\b(?:kèm|hỗ trợ|bồi dưỡng|uốn nắn)\s+(?:cho\s+)?(?:các\s+)?(?:học sinh|HS)\s+(?:còn\s+)?(?:lúng túng|yếu|chưa đạt yêu cầu|còn sai nhịp)/gi, (m) =>
           m.replace(/\s*(?:cho\s+)?(?:các\s+)?(?:học sinh|HS)\s+/gi, ' kịp thời các trường hợp ')
         )
@@ -1229,19 +1276,49 @@ export function enforceStrict3ColumnSeparation(
       planDomain === 'tu_the_knvd' &&
       /nhịp đếm 8 nhịp|sai nhịp 2\s*[×x]\s*8|trình tự 8 nhịp|bài thể dục phát triển chung/i.test(sanitizedHsBody);
 
+    // Auto-heal Lộn xuôi / Nhào lộn rows that mistakenly carry generic calisthenics/coordination errors or synchronized class-wide drills
+    const isLonXuoiPlan = /lộn xuôi|lộn ngược|nhào lộn|lộn trước/i.test(`${lessonTitle || ''} ${cleanCol1}`);
+    const hasLonXuoiCueDriftInGv =
+      isLonXuoiPlan &&
+      (role === 'knowledge' || role === 'practice_31' || role === 'practice_32' || role === 'practice_33') &&
+      (/lệch nhịp giữa tay và chân|xoay thân vội|quên thứ tự động tác/i.test(sanitizedGvBody) ||
+        (role === 'practice_31' && /tập đồng loạt|hô nhịp rõ/i.test(sanitizedGvBody)));
+    const hasLonXuoiCueDriftInHs =
+      isLonXuoiPlan &&
+      (role === 'knowledge' || role === 'practice_31' || role === 'practice_32' || role === 'practice_33') &&
+      (/lệch nhịp giữa tay và chân|xoay thân vội|quên thứ tự động tác/i.test(sanitizedHsBody) ||
+        (role === 'practice_31' && /tập đồng loạt|4 hàng ngang/i.test(sanitizedHsBody)));
+
+    // Auto-heal 4.1 Hồi tĩnh rows that accidentally duplicated 4.2 Vận dụng / 4.3 Nhận xét in Column 4
+    const hasCooldownDupInHs =
+      role === 'cooldown' && /duy trì tự tập luyện|tự nhận xét\s*\(cht|thu dụng cụ gọn/i.test(sanitizedHsBody);
+    // Auto-heal Practice Game rows that accidentally received practice_32 differentiation block
+    const hasGameMisclassifiedInHs =
+      role === 'practice_game' && /tổ tự quản tập động tác trọng tâm|phân hóa:\s*cht:/i.test(sanitizedHsBody);
+
     const finalGvBody =
       col1WasCompactedForReview ||
       hasCalisthenicsCueDriftInGv ||
+      hasLonXuoiCueDriftInGv ||
       needsContextualTeacherUpgrade(gvSplit.body, sanitizedGvBody, role)
         ? buildBalancedGdpt2018TeacherText(role, effectivePhase, cleanCol1, grade, topic)
         : sanitizedGvBody;
 
-    const finalHsBody =
+    let finalHsBody =
       col1WasCompactedForReview ||
       hasCalisthenicsCueDriftInHs ||
+      hasLonXuoiCueDriftInHs ||
+      hasCooldownDupInHs ||
+      hasGameMisclassifiedInHs ||
       needsContextualStudentUpgrade(hsSplit.body, sanitizedHsBody, role)
         ? buildBalancedGdpt2018StudentText(role, effectivePhase, cleanCol1, grade, topic)
         : sanitizedHsBody;
+
+    // Guarantee uniform 3-level differentiation (CHT – HT – HTT) in every 3.2 (Luyện tập theo tổ/nhóm) row
+    if (role === 'practice_32' && !/phân hóa:\s*cht/i.test(finalHsBody)) {
+      const mp = detectMovementCompetencyProfile(`${lessonTitle || ''} ${cleanCol1}`, topic);
+      finalHsBody = `${finalHsBody}\n- Phân hóa: CHT: ${mp.differentiation.cht}; HT: ${mp.differentiation.ht}; HTT: ${mp.differentiation.htt}.`;
+    }
 
     // 3. Re-attach preserved integration lines cleanly sanitized for their respective column
     const cleanGvIntegrations = gvSplit.integrationLines
@@ -1264,5 +1341,34 @@ export function enforceStrict3ColumnSeparation(
       gv: finalGv,
       hs: finalHs
     };
+  }).map((row, idx, arr) => {
+    // Normalize sequential Section 3 numbering (3.1 -> 3.2 -> 3.3 -> 3.4 -> 3.5) with no skipped or unnumbered sub-sections
+    const role = detectRowPedagogicalRole(row.content || '');
+    const sec3Roles: LessonRowPedagogicalRole[] = ['practice_31', 'practice_32', 'practice_33', 'practice_game', 'fitness'];
+    if (!sec3Roles.includes(role)) return row;
+    let sec3Ordinal = 0;
+    for (let i = 0; i <= idx; i++) {
+      if (sec3Roles.includes(detectRowPedagogicalRole(arr[i].content || ''))) {
+        sec3Ordinal++;
+      }
+    }
+    const targetPrefix = `3.${sec3Ordinal}. `;
+    const lines = (row.content || '').split('\n');
+    let updated = false;
+    for (let li = 0; li < lines.length; li++) {
+      const trimmed = lines[li].trim();
+      if (/^3\.\s*HOẠT ĐỘNG/i.test(trimmed)) continue;
+      if (/^3\.\d+\.\s*/.test(trimmed)) {
+        lines[li] = trimmed.replace(/^3\.\d+\.\s*/, targetPrefix);
+        updated = true;
+        break;
+      }
+      if (/^[-•*]\s*(?:Trò chơi vận động|Bài tập phát triển thể lực)/i.test(trimmed)) {
+        lines[li] = trimmed.replace(/^[-•*]\s*/, targetPrefix);
+        updated = true;
+        break;
+      }
+    }
+    return updated ? { ...row, content: lines.join('\n') } : row;
   });
 }

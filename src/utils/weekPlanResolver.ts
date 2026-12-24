@@ -48,6 +48,7 @@ import { enforceStrict3ColumnSeparation } from './columnSeparationSanitizer';
 import { buildLessonStrategy6C } from './movementCompetencyAnalyzer';
 import { cleanLessonTitleForHeader, getCurriculumRule } from './curriculumAuditSync';
 import { PlanVersionStore, getPreferredVersionForPlan } from './planVersionHistory';
+import { getFormationDiagramForPhaseAndGrade } from '../data/formationDiagrams';
 import { hasInlineMedia } from './inlineImageHelper';
 import {
   detectLessonContextDomain,
@@ -164,10 +165,18 @@ export function buildBaselinePlanForSlot(
     if (t.includes('đi đều') && !resolvedCorpusLower.includes('đi đều')) return true;
     if (t.includes('vươn thở') && !resolvedCorpusLower.includes('vươn thở')) return true;
     if (t.includes('động tác phối hợp') && !resolvedCorpusLower.includes('phối hợp')) return true;
+    if ((t.includes('vặn mình') || t.includes('bài thể dục phát triển chung')) && !resolvedCorpusLower.includes('vặn mình') && !resolvedCorpusLower.includes('bài thể dục') && !resolvedCorpusLower.includes('bài tập thể dục')) return true;
+    if (/\bđộng tác chân,\s*vặn mình,\s*bụng\b/i.test(t) && !resolvedCorpusLower.includes('vặn mình')) return true;
     if (/\bgậy\b/i.test(t) && !resolvedCorpusLower.includes('gậy')) return true;
     if (/\bvòng\b/i.test(t) && !resolvedCorpusLower.includes('vòng')) return true;
     return false;
   };
+
+  const fixRomanCasing = (s: string): string =>
+    s
+      .replace(/\b(học\s*k[ỳì])\s*ii\b/gi, '$1 II')
+      .replace(/\b(học\s*k[ỳì])\s*i\b/gi, '$1 I')
+      .replace(/\b(chủ\s*đề)\s*(iv|iii|ii|i)\b/gi, (_, p1, p2) => `${p1} ${p2.toUpperCase()}`);
 
   const expectedResolvedDomain = detectLessonContextDomain(resolvedTitle, resolvedTopic);
   const baseKnowledgeRow = (normalized.rows || []).find((r) => {
@@ -184,11 +193,21 @@ export function buildBaselinePlanForSlot(
     (cleanBaseTitle !== cleanResolvedTitle &&
       !cleanBaseTitle.includes(cleanResolvedTitle.slice(0, 10)) &&
       !cleanResolvedTitle.includes(cleanBaseTitle.slice(0, 10))) ||
+    hasLeakedTerm(normalized.specialCompetencies?.healthCare) ||
     hasLeakedTerm(normalized.specialCompetencies?.basicMovement) ||
+    hasLeakedTerm(normalized.specialCompetencies?.sportsCompetency) ||
     hasLeakedTerm(normalized.generalCompetencies?.autonomy) ||
     hasLeakedTerm(normalized.qualities?.diligence);
 
-  const mLabel = rule.movementName || resolvedTitle;
+  const rawMLabel = fixRomanCasing((rule.movementName || resolvedTitle || '').trim());
+  const cleanShortTitle = fixRomanCasing(
+    cleanLessonTitleForHeader(resolvedTitle)
+      .replace(/^Bài\s*\d+\s*:\s*/i, '')
+      .replace(/\s*\(tiết\s*\d+[^)]*\)\s*$/i, '')
+      .trim()
+  );
+  // Keep YCCĐ crisp: when movementName concatenates 3+ long sub-movements (>80 chars), use the concise lesson title
+  const mLabel = rawMLabel.length > 80 && cleanShortTitle.length >= 6 ? cleanShortTitle : rawMLabel;
   let rawRows: LessonRow[];
   let specialComp = normalized.specialCompetencies;
   let generalComp = normalized.generalCompetencies;
@@ -537,23 +556,80 @@ export function buildBaselinePlanForSlot(
   }
 
   const resolvedEquipment = ppctPeriod?.equipment || timetableMatch?.equipment || '';
+  const dedupeTeacherTools = (rawEquip: string): string => {
+    const tokens = rawEquip
+      .split(/[,;]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0 && !/^(?:sgk|sgv|giáo án)$/i.test(t));
+    const uniqueTokens = Array.from(new Set(tokens));
+    return uniqueTokens.length > 0
+      ? `Giáo án, SGK, SGV; ${uniqueTokens.join(', ')}.`
+      : 'Giáo án, SGK, SGV, tranh ảnh minh họa động tác, còi thể thao.';
+  };
+  const buildStudentTools = (rawEquip: string): string => {
+    const lowerEq = (rawEquip || '').toLowerCase();
+    const studentPersonalItems: string[] = [];
+    if (/dây nhảy/.test(lowerEq)) studentPersonalItems.push('dây nhảy cá nhân');
+    if (/gậy thể dục|\bgậy\b/.test(lowerEq) && resolvedCorpusLower.includes('gậy')) studentPersonalItems.push('gậy tập theo phân công');
+    if (/vòng thể dục/.test(lowerEq) && resolvedCorpusLower.includes('vòng')) studentPersonalItems.push('vòng tập theo phân công');
+    if (/đồ bơi|kính bơi|bơi/.test(lowerEq) || resolvedCorpusLower.includes('bơi')) {
+      return 'Trang phục bơi gọn gàng, kính bơi, khăn lau, dép chống trơn.';
+    }
+    return studentPersonalItems.length > 0
+      ? `SGK, giày thể thao, trang phục thể thao gọn gàng; ${studentPersonalItems.join(', ')}.`
+      : 'SGK, giày thể thao, trang phục thể thao gọn gàng; bảo đảm vệ sinh và an toàn khi tập luyện.';
+  };
+  const resolveAccurateLocation = (rawLoc?: string): string => {
+    const loc = (rawLoc || '').trim();
+    const locHasLeak =
+      !loc ||
+      (/đi đều/i.test(loc) && !resolvedCorpusLower.includes('đi đều')) ||
+      (/bể bơi/i.test(loc) && !resolvedCorpusLower.includes('bơi')) ||
+      (/sân bóng rổ/i.test(loc) && !resolvedCorpusLower.includes('bóng rổ'));
+    if (!locHasLeak) return loc;
+    if (/lộn xuôi|lộn ngược|nhào lộn|lăn/i.test(resolvedCorpusLower)) {
+      return 'Sân trường hoặc nhà thể chất sạch sẽ, bằng phẳng, bố trí nệm/thảm tập an toàn.';
+    }
+    if (/chướng ngại vật|đường gấp khúc/i.test(resolvedCorpusLower)) {
+      return 'Sân trường rộng, bằng phẳng, kẻ sẵn đường chạy và bố trí chướng ngại vật an toàn.';
+    }
+    if (/bóng rổ/i.test(resolvedCorpusLower)) {
+      return 'Sân trường hoặc sân bóng rổ bằng phẳng, sạch sẽ, an toàn.';
+    }
+    if (/\bbơi\b/i.test(resolvedCorpusLower)) {
+      return 'Bể bơi nhà trường/địa phương bảo đảm tiêu chuẩn an toàn, sạch sẽ.';
+    }
+    return 'Sân trường bằng phẳng, sạch sẽ, thoáng mát, bảo đảm an toàn.';
+  };
+
   const baseLocEquipHasLeak =
     hasLeakedTerm(normalized.locationEquipment?.teacherTools) ||
-    hasLeakedTerm(normalized.locationEquipment?.studentTools);
+    hasLeakedTerm(normalized.locationEquipment?.studentTools) ||
+    hasLeakedTerm(normalized.locationEquipment?.location);
   const resolvedLocationEquipment =
-    resolvedEquipment && /gậy|bóng rổ|thảm|nệm|chướng ngại vật|vòng thể dục|nhảy dây/i.test(resolvedEquipment)
+    resolvedEquipment && /gậy|bóng rổ|thảm|nệm|chướng ngại vật|vòng thể dục|nhảy dây|cọc tiêu|video|màn hình/i.test(resolvedEquipment)
       ? {
-          ...normalized.locationEquipment,
-          teacherTools: `Giáo án, SGK, SGV; ${resolvedEquipment}.`,
-          studentTools: `SGK, giày thể thao, trang phục gọn gàng; dụng cụ luyện tập (${resolvedEquipment}).`
+          location: resolveAccurateLocation(normalized.locationEquipment?.location),
+          teacherTools: dedupeTeacherTools(resolvedEquipment),
+          studentTools: buildStudentTools(resolvedEquipment)
         }
       : baseLocEquipHasLeak
       ? {
-          location: normalized.locationEquipment?.location || 'Sân trường bằng phẳng, sạch sẽ, an toàn.',
-          teacherTools: 'Giáo án, SGK, SGV, tranh ảnh minh họa động tác, còi thể thao.',
-          studentTools: 'Trang phục thể thao gọn gàng, giày thể thao vừa chân.'
+          location: resolveAccurateLocation(normalized.locationEquipment?.location),
+          teacherTools: dedupeTeacherTools(resolvedEquipment),
+          studentTools: buildStudentTools(resolvedEquipment)
         }
-      : normalized.locationEquipment;
+      : {
+          ...normalized.locationEquipment,
+          location: resolveAccurateLocation(normalized.locationEquipment?.location),
+          teacherTools: normalized.locationEquipment?.teacherTools
+            ? normalized.locationEquipment.teacherTools.replace(/Giáo án,\s*SGK,\s*SGV;\s*SGK,\s*/gi, 'Giáo án, SGK, SGV; ')
+            : dedupeTeacherTools(resolvedEquipment),
+          studentTools: normalized.locationEquipment?.studentTools &&
+            !/màn hình|trình chiếu|nệm|thảm|cọc tiêu|chướng ngại vật|\bcòi\b/i.test(normalized.locationEquipment.studentTools)
+            ? normalized.locationEquipment.studentTools
+            : buildStudentTools(resolvedEquipment)
+        };
 
   const standardizedBaselineRows = normalizeLessonRowsForCompactStandard(
     applyOfficialIntegrationsToLessonRows(
@@ -569,6 +645,60 @@ export function buildBaselinePlanForSlot(
     targetWeek
   );
 
+  const isLonXuoiLesson = /lộn xuôi|lộn ngược|nhào lộn|cuộn người|lộn trước/i.test(resolvedCorpusLower);
+  const finalVisualRows = standardizedBaselineRows.map((row, rIdx) => {
+    if (row.userEditedMedia) return row;
+    const cLower = (row.content || '').toLowerCase();
+    const isPair33 = cLower.includes('3.3.') || cLower.includes('cặp đôi');
+    const isFitness = isFitnessRowContent(cLower);
+    if (isPair33 || isFitness) return row;
+
+    let nextRow = row;
+    const hasHsDiag = Boolean((nextRow.hsImages && nextRow.hsImages.length > 0) || nextRow.hsImgUrl);
+    const hsTitleLower = `${nextRow.hsImgTitle || ''} ${(nextRow.hsImages || []).map((x) => x.title || '').join(' ')}`.toLowerCase();
+
+    // 1. For Lộn xuôi / Nhào lộn: guarantee 4-lane tumbling mat formation in 3.1 (never generic facing-rows or 4-horizontal rows)
+    if (isLonXuoiLesson && (cLower.includes('3.1.') || cLower.includes('3.2.'))) {
+      const needsMatDiag = !hasHsDiag || (!hsTitleLower.includes('nệm') && !hsTitleLower.includes('thảm'));
+      if (needsMatDiag) {
+        const matDiag = getFormationDiagramForPhaseAndGrade('dong_loat', g, `${resolvedTitle} ${nextRow.content || ''}`, {
+          week: targetWeek,
+          period: pNum,
+          lessonTitle: resolvedTitle,
+          topic: resolvedTopic,
+          rowContent: nextRow.content
+        });
+        if (matDiag?.svgDataUrl) {
+          nextRow = {
+            ...nextRow,
+            hsImgUrl: matDiag.svgDataUrl,
+            hsImgTitle: matDiag.name,
+            hsImages: [{ id: `diag_mat_${rIdx}`, url: matDiag.svgDataUrl, title: matDiag.name }]
+          };
+        }
+      }
+    }
+
+    // 2. User-requested fallback: if Column 4 still has no suitable formation diagram, fall back to the Column 1 image in Column 4
+    const finalHasHsDiag = Boolean((nextRow.hsImages && nextRow.hsImages.length > 0) || nextRow.hsImgUrl);
+    const col1Url = nextRow.contentImages?.[0]?.url || nextRow.contentImgUrl;
+    const col1Title = nextRow.contentImages?.[0]?.title || nextRow.contentImgTitle || 'Hình minh họa hoạt động';
+    const isCooldownOrDismissal = cLower.includes('4.1.') || cLower.includes('4.2.') || cLower.includes('4.3.') || cLower.includes('hồi tĩnh') || cLower.includes('vận dụng');
+    if (!finalHasHsDiag && !isCooldownOrDismissal && col1Url) {
+      nextRow = {
+        ...nextRow,
+        hsImgUrl: col1Url,
+        hsImgTitle: col1Title,
+        hsImages: [{ id: `diag_fb_c1_${rIdx}`, url: col1Url, title: col1Title }],
+        contentImgUrl: undefined,
+        contentImgTitle: undefined,
+        contentImages: []
+      };
+    }
+
+    return nextRow;
+  });
+
   const resolvedStrategy6C = buildLessonStrategy6C({
     grade: g,
     week: targetWeek,
@@ -577,7 +707,7 @@ export function buildBaselinePlanForSlot(
     topic: resolvedTopic,
     warmupGame: rule.warmupGame,
     practiceGame: rule.practiceGame,
-    rows: standardizedBaselineRows
+    rows: finalVisualRows
   });
 
   return {
@@ -590,7 +720,7 @@ export function buildBaselinePlanForSlot(
     title: resolvedTitle,
     dateRange: targetDateRange,
     locationEquipment: resolvedLocationEquipment,
-    rows: standardizedBaselineRows,
+    rows: finalVisualRows,
     specialCompetencies: specialComp,
     generalCompetencies: generalComp,
     qualities: qualitiesComp,

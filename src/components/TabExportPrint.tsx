@@ -46,8 +46,11 @@ import {
   Undo2,
   Redo2,
   Copy,
-  Clipboard
+  Clipboard,
+  MessageSquareHeart
 } from 'lucide-react';
+import { Tab6WelcomeSurveyModal } from './Tab6WelcomeSurveyModal';
+import { shouldAutoShowTab6WelcomeSurvey } from '../services/teacherSurveyService';
 import { buildClassroomSlideDeck, ClassroomSlideDeck } from '../data/interactiveSlideBuilder';
 import { InteractiveSlideStudioModal } from './InteractiveSlideStudioModal';
 import type { SemesterExportScope } from './SemesterBundleExportModal';
@@ -396,6 +399,16 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
       setSelectedWeek(initialWeek);
     }
   }, [initialWeek]);
+
+  // Welcome greeting & 5-question quick feedback modal when entering Tab 6
+  const [isWelcomeSurveyOpen, setIsWelcomeSurveyOpen] = useState<boolean>(false);
+  useEffect(() => {
+    if (!shouldAutoShowTab6WelcomeSurvey(authUser?.email)) return;
+    const timer = window.setTimeout(() => {
+      setIsWelcomeSurveyOpen(true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [authUser?.email]);
 
   // Mouse-draggable column widths (auto-persisted & synced with Tab 5, A4 Print & Word export)
   const scheduleCols = useResizableTableColumns('weeklySchedule');
@@ -4316,6 +4329,16 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
 
           {/* Right: Harmonized Executive Action Bar */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsWelcomeSurveyOpen(true)}
+              className="px-2.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-emerald-200 cursor-pointer"
+              title="Mở thông báo chào mừng & khảo sát góp ý nhanh PeSmartPlan 2.0"
+            >
+              <MessageSquareHeart className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden md:inline">{bi('Góp ý nhanh', 'Quick Feedback')}</span>
+            </button>
+
             {isEditMode && (
               <button
                 type="button"
@@ -8934,6 +8957,34 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         onToggleEditMode={() => setIsEditMode((v) => !v)}
         onApplyScheduleTextCase={handleApplyScheduleTextCase}
         onNotify={showToast}
+      />
+
+      {/* Welcome Greeting & Quick 5-Question Survey Modal on Tab 6 */}
+      <Tab6WelcomeSurveyModal
+        isOpen={isWelcomeSurveyOpen}
+        onClose={() => setIsWelcomeSurveyOpen(false)}
+        teacherEmail={authUser?.email}
+        teacherName={authUser?.fullName || localSettings.teacherName}
+        schoolName={localSettings.schoolName}
+        weekViewed={selectedWeek}
+        defaultEducationLevel="tieu_hoc"
+        detectedGradesLabel={bundleGradesFullLabel || `Khối ${safeInitialGrade}`}
+        detectedClassesLabel={Array.from(
+          new Set(
+            filteredWeeklyScheduleRows
+              .map((r) => String(r.className || '').trim())
+              .filter(Boolean)
+          )
+        )
+          .slice(0, 10)
+          .join(', ')}
+        onSubmitted={(savedToCloud) => {
+          showToast(
+            savedToCloud
+              ? 'Trân trọng cảm ơn quý thầy cô! Góp ý đã được gửi tới đội ngũ PeSmartPlan 2.0.'
+              : 'Trân trọng cảm ơn quý thầy cô! Góp ý của thầy cô đã được ghi nhận.'
+          );
+        }}
       />
     </div>
   );

@@ -7,6 +7,7 @@ export type MovementArchetypeId =
   | 'chan'
   | 'phoi_hop_than'
   | 'vuot_chuong_ngai'
+  | 'lon_xuoi'
   | 'lan_xoay_than'
   | 'bat_nhay_day'
   | 'di_chay_doi_huong'
@@ -149,6 +150,24 @@ const MOVEMENT_PROFILES: Record<MovementArchetypeId, MovementCompetencyProfile> 
       cht: 'di chuyển tốc độ chậm, cự ly vật cản rộng hơn và chủ động điều chỉnh bước theo gợi ý',
       ht: 'vượt chướng ngại vật đúng đường, không chạm vật cản và tự điều chỉnh được nhịp bước',
       htt: 'di chuyển linh hoạt, giữ tốc độ đều đẹp không chững nhịp và hướng dẫn bạn căn bước chân'
+    }
+  },
+  lon_xuoi: {
+    id: 'lon_xuoi',
+    bodyControlCue:
+      'cúi đầu thu cằm sát ngực, đặt hai tay rộng bằng vai trên nệm, đạp chân nâng hông và cuộn tròn lưng tiếp xúc nệm bằng gáy – vai (không chống đỉnh đầu)',
+    typicalErrorCue:
+      'ngẩng đầu chống đỉnh đầu xuống nệm, mở rộng gối không cuộn tròn lưng hoặc đặt tay lệch làm lăn xiên',
+    whatStudentsLearn:
+      'biết cảm nhận tư thế thu cằm bảo vệ cổ, cuộn tròn lưng trên nệm và tự kiểm soát thăng bằng đứng dậy an toàn sau khi lộn xuôi',
+    skillsCue: 'thu cằm bảo vệ đốt sống cổ, cuộn tròn lưng trên nệm và định hướng thăng bằng sau khi lộn',
+    qualitiesCue: 'sự bình tĩnh, dũng cảm, cẩn trọng và ý thức tự giác bảo đảm an toàn trên nệm tập',
+    realLifeTransfer:
+      'rèn phản xạ thu cằm, cuộn tròn lưng giảm chấn an toàn khi vô tình vấp ngã trong sinh hoạt hằng ngày',
+    differentiation: {
+      cht: 'tập bài bổ trợ ngồi xổm thu cằm lăn tròn lưng trên nệm có hỗ trợ bảo hiểm cổ – vai từng lượt',
+      ht: 'thực hiện đúng trình tự đặt tay rộng bằng vai, thu cằm sát ngực, cuộn lưng lộn xuôi trên nệm và đứng dậy thăng bằng',
+      htt: 'lộn xuôi tròn gọn, thẳng trục trên nệm, đứng dậy nhanh nhẹn và chủ động quan sát nhắc bạn thu cằm an toàn'
     }
   },
   lan_xoay_than: {
@@ -431,6 +450,9 @@ export function detectMovementCompetencyProfile(text: string = '', topic: string
     if (/đầu,\s*cổ|cúi đầu|ngửa đầu|nghiêng đầu|quay đầu|xoay đầu/i.test(lower)) {
       return MOVEMENT_PROFILES.dau_co;
     }
+    if (/lộn xuôi|lộn ngược|nhào lộn|cuộn người|lộn trước/i.test(lower)) {
+      return MOVEMENT_PROFILES.lon_xuoi;
+    }
     if (/lăn phải|lăn trái|nửa vòng|k[ĩỹ]\s*năng lăn|lăn dọc/i.test(lower)) {
       return MOVEMENT_PROFILES.lan_xoay_than;
     }
@@ -477,6 +499,9 @@ export function detectMovementCompetencyProfile(text: string = '', topic: string
   // Fallback content-only detection when no explicit topic is provided
   if (/đầu,\s*cổ|cúi đầu|ngửa đầu|nghiêng đầu|quay đầu|xoay đầu/i.test(lower)) {
     return MOVEMENT_PROFILES.dau_co;
+  }
+  if (/lộn xuôi|lộn ngược|nhào lộn|cuộn người|lộn trước/i.test(lower)) {
+    return MOVEMENT_PROFILES.lon_xuoi;
   }
   if (/lăn phải|lăn trái|nửa vòng|kĩ năng lăn|kỹ năng lăn|lăn dọc/i.test(lower)) {
     return MOVEMENT_PROFILES.lan_xoay_than;
@@ -723,6 +748,12 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
   }
 
   if (role === 'practice_31') {
+    if (mp.id === 'lon_xuoi') {
+      return [
+        `- Tổ chức xếp 4 hàng dọc trước 4 làn nệm/thảm an toàn, cho từng bạn luân phiên thực hiện ${mv} theo hiệu lệnh; trực tiếp đứng cạnh nệm hỗ trợ bảo hiểm cổ – vai.`,
+        `- Kèm sửa kịp thời lỗi ${mp.typicalErrorCue}; tuyệt đối không cho lộn đồng loạt khi chưa có hiệu lệnh bảo đảm an toàn.`
+      ].join('\n');
+    }
     if (phase === 'assessment') {
       return [
         `- Điều hành ôn nhẹ cảm giác ${mp.bodyControlCue}, giữ trật tự và an toàn.`,
@@ -732,7 +763,7 @@ export function generateCompetencyDrivenTeacherText(params: CompetencyTextParams
     if (phase === 'review_consolidate' && reviewStage === 2) {
       return [
         `- Hô nhịp ngắn gọn điều hành ghép liên hoàn ${mv}, tăng dần quyền tự quản nhịp hô.`,
-        `- Chỉnh nhanh lỗi lệch nhịp (${mp.typicalErrorCue}) và tuyên dương nhóm tập đều.`
+        `- Chỉnh nhanh lỗi (${mp.typicalErrorCue}) và tuyên dương nhóm tập đều.`
       ].join('\n');
     }
     if (phase === 'review_consolidate' && reviewStage === 3) {
@@ -983,11 +1014,17 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
 
     return [
       `- ${obsPrefix}; ${mp.whatStudentsLearn}.`,
-      `- Thực hành làm quen (${actCue}); rèn ${mp.skillsCue} và ${mp.qualitiesCue}.`
+      `- Thực hành làm quen (${actCue}); rèn ${mp.skillsCue}; hình thành ${mp.qualitiesCue}.`
     ].join('\n');
   }
 
   if (role === 'practice_31') {
+    if (mp.id === 'lon_xuoi') {
+      return [
+        `- Xếp 4 hàng dọc ngay ngắn trước 4 làn nệm, lần lượt từng bạn thực hiện ${mv} theo hiệu lệnh và quay về cuối hàng an toàn.`,
+        `- Chủ động thu cằm sát ngực, tự chỉnh lỗi (${mp.typicalErrorCue}); rèn ${mp.skillsCue}; hình thành ${mp.qualitiesCue}.`
+      ].join('\n');
+    }
     if (phase === 'assessment') {
       return [
         `- Giữ trật tự, ôn nhẹ cảm giác ${mp.bodyControlCue} trước lượt đánh giá.`,
@@ -997,7 +1034,7 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
     if (phase === 'review_consolidate' && reviewStage === 2) {
       return [
         `- Tập trung ghép liên hoàn ${mv} đều nhịp cùng cả lớp, tận dụng tốt thời gian vận động.`,
-        `- Tự chỉnh khi lệch nhịp; rèn ${mp.skillsCue} và ${mp.qualitiesCue}.`
+        `- Tự chỉnh khi lệch nhịp; rèn ${mp.skillsCue}; hình thành ${mp.qualitiesCue}.`
       ].join('\n');
     }
     if (phase === 'review_consolidate' && reviewStage === 3) {
@@ -1008,7 +1045,7 @@ export function generateCompetencyDrivenStudentText(params: CompetencyTextParams
     }
     return [
       `- Giữ kỷ luật hàng ngũ, tập đồng loạt ${mv} tích cực, dứt khoát.`,
-      `- Tự tin thử sức, tự chỉnh lỗi (${mp.typicalErrorCue}); rèn ${mp.skillsCue} và ${mp.qualitiesCue}.`
+      `- Tự tin thử sức, tự chỉnh lỗi (${mp.typicalErrorCue}); rèn ${mp.skillsCue}; hình thành ${mp.qualitiesCue}.`
     ].join('\n');
   }
 

@@ -26,7 +26,11 @@ import {
   Search,
   Gift,
   RefreshCw,
-  Minus
+  Minus,
+  MessageSquareHeart,
+  Trash2,
+  Mail,
+  GraduationCap
 } from 'lucide-react';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import {
@@ -50,6 +54,17 @@ import {
   AppFeatureKey
 } from '../utils/featureAccess';
 import { formatVnd } from '../utils/subscriptionPlans';
+import {
+  deleteAdminTeacherSurvey,
+  EDUCATION_LEVEL_LABELS,
+  fetchAdminTeacherSurveys,
+  Q1_LABELS,
+  Q2_LABELS,
+  Q3_LABELS,
+  Q4_LABELS,
+  Q5_LABELS,
+  TeacherWelcomeSurveyRecord
+} from '../services/teacherSurveyService';
 
 interface AdminSuperControlPanelProps {
   authToken: string | null;
@@ -57,7 +72,7 @@ interface AdminSuperControlPanelProps {
   onOpenBannerCustomizer?: () => void;
 }
 
-type ControlSubTab = 'app_modules' | 'features' | 'branding' | 'pricing' | 'backup';
+type ControlSubTab = 'app_modules' | 'features' | 'branding' | 'pricing' | 'survey_feedback' | 'backup';
 
 const ANNOUNCEMENT_PRESETS: Array<{ label: string; tone: AnnouncementTone; text: string }> = [
   {
@@ -108,6 +123,33 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
     extraFreeWeeks: number;
     reopenGrantCount: number;
   } | null>(null);
+
+  // Admin Teacher Welcome Survey viewer states
+  const [surveyItems, setSurveyItems] = useState<TeacherWelcomeSurveyRecord[]>([]);
+  const [isLoadingSurveys, setIsLoadingSurveys] = useState(false);
+  const [surveyError, setSurveyError] = useState<string | null>(null);
+  const [surveyNeedsAuth, setSurveyNeedsAuth] = useState(false);
+
+  const loadTeacherSurveys = async () => {
+    setIsLoadingSurveys(true);
+    setSurveyError(null);
+    try {
+      const res = await fetchAdminTeacherSurveys(100);
+      setSurveyNeedsAuth(res.needsAdminAuth);
+      setSurveyItems(res.items);
+      if (res.error) setSurveyError(res.error);
+    } catch (err) {
+      setSurveyError(err instanceof Error ? err.message : 'Không thể tải danh sách khảo sát.');
+    } finally {
+      setIsLoadingSurveys(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'survey_feedback') {
+      void loadTeacherSurveys();
+    }
+  }, [subTab]);
 
   useEffect(() => {
     setDraft(appConfig);
@@ -602,12 +644,13 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
       </div>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-1 p-1.5 bg-slate-100 border-b border-slate-200 text-[11px]">
         {[
           { id: 'app_modules' as ControlSubTab, label: 'Mở Tính Năng', icon: Unlock },
           { id: 'features' as ControlSubTab, label: 'Mở 4 Tuần', icon: CalendarRange },
           { id: 'branding' as ControlSubTab, label: 'Thương hiệu', icon: Megaphone },
           { id: 'pricing' as ControlSubTab, label: 'Giá & QR', icon: Landmark },
+          { id: 'survey_feedback' as ControlSubTab, label: 'Khảo sát GV', icon: MessageSquareHeart },
           { id: 'backup' as ControlSubTab, label: 'Sao lưu', icon: Sliders }
         ].map((t) => {
           const Icon = t.icon;
@@ -1672,6 +1715,190 @@ export const AdminSuperControlPanel: React.FC<AdminSuperControlPanelProps> = ({
                 </p>
               )}
             </div>
+          </div>
+        )}
+
+        {/* SUB-TAB 5: TEACHER TAB 6 WELCOME SURVEY RESPONSES */}
+        {subTab === 'survey_feedback' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div>
+                <p className="font-extrabold text-emerald-950 text-xs flex items-center gap-1.5">
+                  <MessageSquareHeart className="w-4 h-4 text-emerald-600" />
+                  <span>Phản Hồi &amp; Khảo Sát Quý Thầy Cô (Tab 6 — PeSmartPlan 2.0)</span>
+                </p>
+                <p className="text-[11px] text-emerald-800 mt-0.5">
+                  Tổng hợp tự động các phiếu trắc nghiệm 5 câu và góp ý cải thiện thầy cô gửi từ Tab 6.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isLoadingSurveys}
+                onClick={() => void loadTeacherSurveys()}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {isLoadingSurveys ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>Làm mới</span>
+              </button>
+            </div>
+
+            {surveyNeedsAuth && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
+                Hãy đăng nhập Google bằng tài khoản Quản trị viên để đồng bộ toàn bộ phiếu khảo sát từ máy chủ Cloud (hiện đang hiển thị bản lưu cục bộ trên máy này).
+              </div>
+            )}
+
+            {surveyError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-semibold">
+                {surveyError}
+              </div>
+            )}
+
+            {/* Quick KPI Summary */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                <p className="text-[10.5px] font-bold text-slate-500">Tổng phiếu góp ý</p>
+                <p className="text-lg font-extrabold text-slate-900">{surveyItems.length}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                <p className="text-[10.5px] font-bold text-emerald-700">Hài lòng / Rất hài lòng</p>
+                <p className="text-lg font-extrabold text-emerald-800">
+                  {surveyItems.length > 0
+                    ? `${Math.round(
+                        (surveyItems.filter(
+                          (s) => s.q1Satisfied === 'rat_hai_long' || s.q1Satisfied === 'hai_long'
+                        ).length /
+                          surveyItems.length) *
+                          100
+                      )}%`
+                    : '0%'}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-center">
+                <p className="text-[10.5px] font-bold text-sky-700">Sẽ tiếp tục quay lại</p>
+                <p className="text-lg font-extrabold text-sky-800">
+                  {surveyItems.length > 0
+                    ? `${Math.round(
+                        (surveyItems.filter(
+                          (s) =>
+                            s.q5UsefulAndReturn === 'rat_huu_ich_se_quay_lai' ||
+                            s.q5UsefulAndReturn === 'huu_ich_se_dung_tiep'
+                        ).length /
+                          surveyItems.length) *
+                          100
+                      )}%`
+                    : '0%'}
+                </p>
+              </div>
+            </div>
+
+            {isLoadingSurveys && surveyItems.length === 0 ? (
+              <div className="py-8 text-center text-slate-500 flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                <span>Đang tải phản hồi của quý thầy cô...</span>
+              </div>
+            ) : surveyItems.length === 0 ? (
+              <div className="py-8 px-4 text-center rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs">
+                Chưa có phiếu khảo sát nào được gửi từ Tab 6. Khi quý thầy cô truy cập Tab 6 và bấm gửi góp ý, kết quả sẽ hiển thị ngay tại đây.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                {surveyItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-white space-y-2 shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-900">
+                            <Mail className="w-3.5 h-3.5 text-emerald-600" />
+                            {item.email}
+                          </span>
+                          {item.teacherName && (
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              ({item.teacherName})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-500">
+                          <span className="inline-flex items-center gap-1 font-bold text-indigo-700">
+                            <GraduationCap className="w-3 h-3" />
+                            {EDUCATION_LEVEL_LABELS[item.educationLevel]} · {item.teachingGrades}
+                          </span>
+                          {item.schoolName && <span>· {item.schoolName}</span>}
+                          <span>· Tuần {item.weekViewed}</span>
+                          <span>· {new Date(item.createdAt).toLocaleString('vi-VN')}</span>
+                        </div>
+                      </div>
+                      {!surveyNeedsAuth && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await deleteAdminTeacherSurvey(item.id);
+                            if (ok) {
+                              setSurveyItems((prev) => prev.filter((x) => x.id !== item.id));
+                              showStatus('success', 'Đã xóa phiếu khảo sát.');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title="Xóa phiếu này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="font-bold text-slate-500">1. Hài lòng: </span>
+                        <span className="font-bold text-emerald-800">{Q1_LABELS[item.q1Satisfied]}</span>
+                      </div>
+                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="font-bold text-slate-500">2. Giao diện: </span>
+                        <span className="font-bold text-slate-800">{Q2_LABELS[item.q2ImproveUi]}</span>
+                      </div>
+                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="font-bold text-slate-500">3. CT &amp; Sư phạm: </span>
+                        <span className="font-bold text-slate-800">
+                          {Q3_LABELS[item.q3CurriculumPedagogy]}
+                        </span>
+                      </div>
+                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="font-bold text-slate-500">4. Khó khăn: </span>
+                        <span className="font-bold text-slate-800">
+                          {Q4_LABELS[item.q4DifficultyLevel]}
+                        </span>
+                      </div>
+                      <div className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-sky-50/70 border border-sky-200">
+                        <span className="font-bold text-sky-700">5. Hữu ích &amp; Quay lại: </span>
+                        <span className="font-bold text-sky-950">
+                          {Q5_LABELS[item.q5UsefulAndReturn]}
+                        </span>
+                      </div>
+                    </div>
+
+                    {item.q4DifficultyDetail && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                        <span className="font-bold">Chi tiết khó khăn: </span>
+                        {item.q4DifficultyDetail}
+                      </div>
+                    )}
+
+                    {item.unreasonableSuggestion && (
+                      <div className="px-2.5 py-2 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11.5px] text-emerald-950">
+                        <span className="font-extrabold">Đề xuất / Điểm chưa phù hợp: </span>
+                        {item.unreasonableSuggestion}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

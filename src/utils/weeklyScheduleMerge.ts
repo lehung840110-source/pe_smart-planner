@@ -43,12 +43,12 @@ export interface ScheduleColumnDef {
 }
 
 export const DEFAULT_SCHEDULE_COLUMNS: ScheduleColumnDef[] = [
-  { id: 'dayOfWeek', label: 'Thứ', widthPct: 14, isBuiltIn: true, builtInKey: 'dayOfWeek', defaultAlign: 'center', defaultBold: true },
-  { id: 'period', label: 'Tiết', widthPct: 7, isBuiltIn: true, builtInKey: 'period', defaultAlign: 'center', defaultBold: true },
+  { id: 'dayOfWeek', label: 'Thứ', widthPct: 13, isBuiltIn: true, builtInKey: 'dayOfWeek', defaultAlign: 'center', defaultBold: true },
+  { id: 'period', label: 'Tiết', widthPct: 8, isBuiltIn: true, builtInKey: 'period', defaultAlign: 'center', defaultBold: true },
   { id: 'className', label: 'Lớp', widthPct: 9, isBuiltIn: true, builtInKey: 'className', defaultAlign: 'center', defaultBold: true },
-  { id: 'lessonTitle', label: 'Bài học', widthPct: 30, isBuiltIn: true, builtInKey: 'lessonTitle', defaultAlign: 'left', defaultBold: false },
-  { id: 'ppct', label: 'PPCT', widthPct: 9, isBuiltIn: true, builtInKey: 'ppct', defaultAlign: 'center', defaultBold: true },
-  { id: 'integrationNotes', label: 'ND Tích hợp/điều chỉnh', widthPct: 19, isBuiltIn: true, builtInKey: 'integrationNotes', defaultAlign: 'left', defaultBold: false },
+  { id: 'lessonTitle', label: 'Bài học', widthPct: 28.5, isBuiltIn: true, builtInKey: 'lessonTitle', defaultAlign: 'left', defaultBold: false },
+  { id: 'ppct', label: 'PPCT', widthPct: 9.5, isBuiltIn: true, builtInKey: 'ppct', defaultAlign: 'center', defaultBold: true },
+  { id: 'integrationNotes', label: 'ND Tích hợp/điều chỉnh', widthPct: 20, isBuiltIn: true, builtInKey: 'integrationNotes', defaultAlign: 'left', defaultBold: false },
   { id: 'equipment', label: 'ĐDDH', widthPct: 12, isBuiltIn: true, builtInKey: 'equipment', defaultAlign: 'center', defaultBold: false }
 ];
 
@@ -61,12 +61,21 @@ export function getScheduleColumnsStorageKey(week: number): string {
 
 export function normalizeScheduleColumnWidths(cols: ScheduleColumnDef[]): ScheduleColumnDef[] {
   if (!cols.length) return DEFAULT_SCHEDULE_COLUMNS.map((c) => ({ ...c }));
+  const enforceReadableFloors = cols.length <= 8;
+  const minWidthFor = (c: ScheduleColumnDef): number => {
+    if (!enforceReadableFloors) return 4;
+    if (c.builtInKey === 'period') return 7.5;
+    if (c.builtInKey === 'ppct') return 8.5;
+    if (c.builtInKey === 'className') return 8;
+    return 4;
+  };
   const rawSum = cols.reduce((acc, c) => acc + (Number.isFinite(c.widthPct) && c.widthPct > 0 ? c.widthPct : 8), 0) || 100;
   const scaled = cols.map((c) => {
     const base = Number.isFinite(c.widthPct) && c.widthPct > 0 ? c.widthPct : 8;
+    const minW = minWidthFor(c);
     return {
       ...c,
-      widthPct: Math.max(4, Math.round((base / rawSum) * 1000) / 10)
+      widthPct: Math.max(minW, Math.round((base / rawSum) * 1000) / 10)
     };
   });
   const total = scaled.reduce((a, b) => a + b.widthPct, 0);
@@ -79,7 +88,7 @@ export function normalizeScheduleColumnWidths(cols: ScheduleColumnDef[]): Schedu
     }
     scaled[widestIdx] = {
       ...scaled[widestIdx],
-      widthPct: Math.max(4, Math.round((scaled[widestIdx].widthPct + diff) * 10) / 10)
+      widthPct: Math.max(minWidthFor(scaled[widestIdx]), Math.round((scaled[widestIdx].widthPct + diff) * 10) / 10)
     };
   }
   return scaled;

@@ -721,6 +721,120 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TeacherWelcomeSurvey": {
+      "title": "TeacherWelcomeSurvey",
+      "description": "Append-only teacher welcome feedback and quick 5-question survey submitted after entering Tab 6. Strictly readable by Admin only to protect teacher PII.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Teacher login email."
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Teacher display name."
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Teacher school name."
+        },
+        "educationLevel": {
+          "type": "string",
+          "enum": ["tieu_hoc", "thcs", "thpt", "lien_cap"],
+          "maxLength": 20,
+          "description": "Education level currently taught by the teacher."
+        },
+        "teachingGrades": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Grade levels or classes currently taught."
+        },
+        "weekViewed": {
+          "type": "number",
+          "description": "Lesson week viewed in Tab 6 (0..35)."
+        },
+        "q1Satisfied": {
+          "type": "string",
+          "enum": ["rat_hai_long", "hai_long", "binh_thuong", "chua_hai_long"],
+          "maxLength": 24,
+          "description": "Question 1: Overall satisfaction with the app."
+        },
+        "q2ImproveUi": {
+          "type": "string",
+          "enum": ["rat_tot", "can_don_gian_hon", "can_bo_cuc_ro_hon", "can_toi_uu_dien_thoai"],
+          "maxLength": 32,
+          "description": "Question 2: UI improvement feedback."
+        },
+        "q3CurriculumPedagogy": {
+          "type": "string",
+          "enum": ["chuan_xac", "can_bo_sung_chi_tiet", "can_dieu_chinh_thuc_te", "can_them_so_do"],
+          "maxLength": 32,
+          "description": "Question 3: Curriculum and pedagogy alignment feedback."
+        },
+        "q4DifficultyLevel": {
+          "type": "string",
+          "enum": ["khong_kho_khan", "hoi_roi_thao_tac", "loi_xuat_word_in", "chua_quen_chinh_sua", "khac"],
+          "maxLength": 32,
+          "description": "Question 4: Usage difficulty category."
+        },
+        "q4DifficultyDetail": {
+          "type": "string",
+          "maxLength": 800,
+          "description": "Optional detailed description of difficulties encountered."
+        },
+        "q5UsefulAndReturn": {
+          "type": "string",
+          "enum": ["rat_huu_ich_se_quay_lai", "huu_ich_se_dung_tiep", "can_cai_thien_them", "chua_phu_hop"],
+          "maxLength": 32,
+          "description": "Question 5: Usefulness for lesson planning and intention to return."
+        },
+        "unreasonableSuggestion": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Teacher suggestions on unreasonable or unsuitable parts to improve."
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["desktop", "mobile", "tablet"],
+          "maxLength": 16,
+          "description": "Device form factor."
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Deployment hostname."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the survey was submitted."
+        }
+      },
+      "required": [
+        "email",
+        "teacherName",
+        "schoolName",
+        "educationLevel",
+        "teachingGrades",
+        "weekViewed",
+        "q1Satisfied",
+        "q2ImproveUi",
+        "q3CurriculumPedagogy",
+        "q4DifficultyLevel",
+        "q4DifficultyDetail",
+        "q5UsefulAndReturn",
+        "unreasonableSuggestion",
+        "deviceType",
+        "host",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -755,6 +869,10 @@
     "/admin_teacher_groups/{groupId}": {
       "schema": { "$ref": "#/entities/AdminTeacherGroup" },
       "description": "Strictly Admin-only curated list of Facebook Teacher Groups with anti-spam cooldown tracking."
+    },
+    "/teacher_welcome_surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/TeacherWelcomeSurvey" },
+      "description": "Append-only teacher welcome feedback and quick 5-question surveys submitted from Tab 6. Strictly Admin-only read/list/delete to protect teacher PII."
     }
   }
 }

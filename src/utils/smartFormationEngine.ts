@@ -159,7 +159,7 @@ export function analyzeLessonFormationContext(ctx: SmartFormationContext): Analy
   ) {
     domain = 'dhdn';
   } else if (
-    /\b(tu the|van dong co ban|vdcb|dau va co|vach ke|chuong ngai vat|chay doi huong|lan phai|lan trai|nhay day|bat nhay|quy|ngoi co ban|phoi hop di chuyen)\b/.test(
+    /\b(tu the|van dong co ban|vdcb|dau va co|vach ke|chuong ngai vat|chay doi huong|lan phai|lan trai|lon xuoi|lon nguoc|nhao lon|cuon nguoi|nhay day|bat nhay|quy|ngoi co ban|phoi hop di chuyen)\b/.test(
       normTitleTopic
     )
   ) {
@@ -202,7 +202,7 @@ export function analyzeLessonFormationContext(ctx: SmartFormationContext): Analy
     apparatus = 'ball';
   } else if (/\b(chuong ngai vat|vuot rao|vat can|chui qua ham|vuot chuong ngai)\b/.test(normAll)) {
     apparatus = 'hurdle';
-  } else if (/\b(tham|nem tap|lan phai|lan trai|lan ngang|lan doc|quy cao|quy thap|tu the quy|tu the ngoi)\b/.test(normAll)) {
+  } else if (/\b(tham|nem tap|nem|lon xuoi|lon nguoc|nhao lon|cuon nguoi|lon truoc|lan phai|lan trai|lan ngang|lan doc|quy cao|quy thap|tu the quy|tu the ngoi)\b/.test(normAll)) {
     apparatus = 'mat';
   } else if (/\b(nhay day|bat nhay|bat xa|lo co|nhay o|giat co|bat qua)\b/.test(normTitleTopic)) {
     apparatus = 'rope';
@@ -1197,22 +1197,43 @@ function buildDongLoatVariant(
     };
   }
 
-  // --- D. SPECIALIZED: MAT / ROLLING / KNEELING / SITTING (Standard 4 parallel mats only) ---
+  // --- D. SPECIALIZED: MAT / TUMBLING (LỘN XUÔI) / ROLLING / KNEELING / SITTING (Standard 4 parallel mats) ---
   if (analysis.apparatus === 'mat') {
+    const isTumbling = /\b(lon xuoi|lon nguoc|nhao lon|cuon nguoi|lon truoc)\b/.test(analysis.normalizedText);
     return {
-      layoutKey: 'dl_mat_4song_song_chuan',
-      name: `Luyện tập · 4 thảm tập song song theo tổ (K${grade})`,
-      description: 'Mỗi tổ phụ trách 1 thảm xếp hàng dọc ngay ngắn; lần lượt từng HS thực hiện tư thế lăn/quỳ/ngồi an toàn.',
+      layoutKey: isTumbling ? 'dl_mat_4lan_lon_xuoi_chuan' : 'dl_mat_4song_song_chuan',
+      name: isTumbling
+        ? `Luyện tập Lộn xuôi · 4 làn nệm/thảm an toàn (K${grade})`
+        : `Luyện tập · 4 thảm tập song song theo tổ (K${grade})`,
+      description: isTumbling
+        ? '4 tổ xếp hàng dọc trước 4 làn nệm tập; lần lượt từng HS thực hiện lộn xuôi theo hiệu lệnh, GV trực tiếp bảo hiểm bên cạnh nệm.'
+        : 'Mỗi tổ phụ trách 1 thảm xếp hàng dọc ngay ngắn; lần lượt từng HS thực hiện tư thế lăn/quỳ/ngồi an toàn.',
       elements: [
-        add({ type: 'gv', x: 320, y: 84, color: '#dc2626', label: 'GV hướng dẫn' }),
+        add({ type: 'gv', x: isTumbling ? 188 : 320, y: isTumbling ? 140 : 84, color: '#dc2626', label: isTumbling ? 'GV bảo hiểm' : 'GV hướng dẫn' }),
         ...[126, 255, 385, 514].flatMap((x, idx) => [
-          add({ type: 'mat', x, y: 178, width: 96, height: 52, color: '#0284c7', label: `Thảm ${idx + 1}` }),
-          add({ type: 'arrow_curved', x: x - 28, y: 178, endX: x + 28, endY: 178, color: '#ea580c' }),
-          add({ type: 'tt', x, y: 244, radius: 10, color: '#ea580c', label: `T${idx + 1}` }),
-          add({ type: 'hs', x, y: 276, radius: 9.5, color: c.hs }),
+          add({ type: 'mat', x, y: 178, width: 98, height: 56, color: '#0284c7', label: isTumbling ? `Nệm ${idx + 1}` : `Thảm ${idx + 1}` }),
+          add({
+            type: isTumbling ? 'arrow_straight' : 'arrow_curved',
+            x: isTumbling ? x : x - 28,
+            y: isTumbling ? 218 : 178,
+            endX: isTumbling ? x : x + 28,
+            endY: isTumbling ? 148 : 178,
+            color: '#ea580c'
+          }),
+          add({ type: 'tt', x, y: 248, radius: 10, color: '#ea580c', label: `T${idx + 1}` }),
+          add({ type: 'hs', x, y: 278, radius: 9.5, color: c.hs }),
           add({ type: 'hs', x, y: 306, radius: 9.5, color: c.hs })
         ]),
-        add({ type: 'text', x: 320, y: 346, fontSize: 11.5, color: '#475569', label: '4 thảm tập song song theo 4 tổ · Quen thuộc & an toàn' })
+        add({
+          type: 'text',
+          x: 320,
+          y: 348,
+          fontSize: 13.5,
+          color: '#334155',
+          label: isTumbling
+            ? '4 làn nệm tập theo 4 tổ · Luân phiên từng lượt & GV bảo hiểm'
+            : '4 thảm tập song song theo 4 tổ · Quen thuộc & an toàn'
+        })
       ]
     };
   }
