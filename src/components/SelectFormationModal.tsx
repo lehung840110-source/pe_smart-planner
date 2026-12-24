@@ -382,8 +382,8 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
           phase: selectedPhase === 'custom' ? 'tro_choi' : selectedPhase
         })
       });
-      const data = await res.json();
-      if (data.success && data.svgDataUrl) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data?.svgDataUrl) {
         const aiDiag: FormationDiagram = {
           id: 'ai_' + Date.now(),
           name: data.name || `Sơ đồ AI: ${aiPrompt}`,
@@ -405,7 +405,12 @@ export const SelectFormationModal: React.FC<SelectFormationModalProps> = ({
         setAiPrompt('');
         showToast(`✨ AI đã tạo xong sơ đồ: "${aiDiag.name}"!`);
       } else {
-        showToast('⚠️ Không thể tạo sơ đồ, vui lòng thử lại.');
+        showToast(
+          data?.error ||
+            (!res.ok
+              ? `⚠️ Không thể kết nối máy chủ AI tạo sơ đồ (HTTP ${res.status}).`
+              : '⚠️ Không thể tạo sơ đồ, vui lòng thử lại.')
+        );
       }
     } catch (e) {
       console.error(e);

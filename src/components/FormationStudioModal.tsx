@@ -1273,15 +1273,53 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
     }
   };
 
-  // Helper: convert blob:/http(s) image URL to base64 dataURL when needed so server Vision API can always inspect it
+  // Helper: convert & resize any image URL (/assets/, /sgk-library/, blob:, http(s):, or large data URL)
+  // into a compact JPEG data URL (<=1024px) so Vercel serverless Vision API receives it reliably without 413/CORS issues.
   const resolveImagePayloadForServer = async (url: string): Promise<string> => {
-    if (!url || url.startsWith('data:image/') || url.startsWith('/assets/')) {
+    if (!url) return url;
+    const isDataUrl = url.startsWith('data:image/');
+    // Small data URLs (< 750KB) can be sent directly without re-encoding
+    if (isDataUrl && url.length < 750_000) {
       return url;
     }
+
+    const resizeBlobToJpegDataUrl = async (blob: Blob): Promise<string | null> => {
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Image load failed'));
+          el.src = objectUrl;
+        });
+        const maxSide = 1024;
+        const naturalW = img.naturalWidth || img.width || maxSide;
+        const naturalH = img.naturalHeight || img.height || maxSide;
+        const scale = Math.min(1, maxSide / Math.max(naturalW, naturalH));
+        const targetW = Math.max(1, Math.round(naturalW * scale));
+        const targetH = Math.max(1, Math.round(naturalH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        return canvas.toDataURL('image/jpeg', 0.85);
+      } catch {
+        return null;
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
     try {
       const response = await fetch(url);
       if (!response.ok) return url;
       const blob = await response.blob();
+      const resized = await resizeBlobToJpegDataUrl(blob);
+      if (resized) return resized;
       return await new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : url);
@@ -1337,8 +1375,8 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
           phaseHint: inferredPhaseHint
         })
       });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.elements) && data.elements.length > 0) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && Array.isArray(data.elements) && data.elements.length > 0) {
         recordHistory(data.elements);
         setTitle(data.name || (activeTitle ? `SƠ ĐỒ ĐỘI HÌNH: ${activeTitle.toUpperCase()}` : 'SƠ ĐỒ ĐỘI HÌNH TẬP LUYỆN'));
         setSubtitle(data.subtitle || data.description || `Khối ${activeGrade} · Chuẩn đội hình thực tế sân trường`);
@@ -1371,7 +1409,12 @@ export const FormationStudioModal: React.FC<FormationStudioModalProps> = ({
             : '✨ AI đã phân tích bức ảnh & dựng sơ đồ đội hình chuẩn thực tế sân trường! Nhấn Áp Dụng để gắn vào Cột 4.'
         );
       } else {
-        showToast('Không thể phân tích bức ảnh này, vui lòng thử lại.');
+        showToast(
+          data?.error ||
+            (!res.ok
+              ? `Không thể kết nối máy chủ AI phân tích ảnh (HTTP ${res.status}).`
+              : 'Không thể phân tích bức ảnh này, vui lòng thử lại.')
+        );
       }
     } catch (err) {
       console.error(err);
