@@ -87,8 +87,14 @@ export function detectLessonContextDomain(
   const explicitTopicNorm = normalizeViSearch(topic);
   const folderTopicNorm = normalizeViSearch(`${targetLesson?.topicName || ''} ${targetLesson?.topicId || ''}`);
 
-  if (/kiem tra|danh gia|tong ket|so ket|xep loai|tieu chuan ren luyen/.test(tNorm)) {
+  if (
+    /kiem tra|danh gia|tong ket|so ket|xep loai|tieu chuan ren luyen/.test(tNorm) ||
+    /^on tap (hoc ki|hoc ky|cuoi nam|giua ki|giua ky)\s*(i|ii|1|2)?$/.test(tNorm)
+  ) {
     return 'danh_gia';
+  }
+  if (/gioi thieu noi dung chuong trinh|noi dung chuong trinh mon hoc/.test(tNorm)) {
+    return 'other';
   }
 
   // 1. Explicit PPCT / lesson topic ALWAYS takes highest authority so a mis-resolved folder can never hijack domain
@@ -255,6 +261,50 @@ export function isCalisthenicsImage(img: SgkImageItem): boolean {
   );
 }
 
+/**
+ * Authoritatively detects the curriculum domain of a library image itself
+ * using its own topicId / lessonId / calisthenics signature / title / caption / topicTitle
+ * (NEVER borrowing the target lesson's domain!).
+ */
+export function detectImageContextDomain(img: SgkImageItem): LessonContextDomain {
+  if (!img) return 'other';
+  const tid = (img.topicId || '').toLowerCase();
+  const lid = (img.lessonId || '').toLowerCase();
+
+  if (tid.includes('cd3') || lid.includes('cd3')) return 'tu_the_vdcb';
+  if (tid.includes('cd2') || lid.includes('cd2')) return 'bai_the_duc';
+  if (tid.includes('cd1') || lid.includes('cd1')) return 'dhdn';
+  if (tid.includes('tttc') || lid.includes('tttc')) return 'tttc';
+
+  if (isCalisthenicsImage(img)) return 'bai_the_duc';
+
+  const imgSubject = (img.title || '').split(/\s+-\s+sgk/i)[0] || img.title || '';
+  const imgCapHead = (img.caption || '').split('•')[0] || '';
+  const combined = `${imgSubject} ${img.lessonTitle || ''} ${imgCapHead} ${(img.matchKeywords || []).join(' ')}`.trim();
+  const norm = normalizeViSearch(combined);
+
+  // Explicit Chủ đề 3 cues including short teacher labels like "vận dụng đầu cổ", "luyện tập đầu cổ"
+  if (
+    /\b(dau co|cui dau|ngua dau|nghieng dau|xoay dau|lon xuoi|ki nang lan|ki nang leo|ki nang treo|nhay day)\b/.test(norm) ||
+    isBasicPostureMotorSkillText(combined)
+  ) {
+    return 'tu_the_vdcb';
+  }
+
+  return detectLessonContextDomain(combined, img.topicTitle || '');
+}
+
+/**
+ * Returns the domain family prefix of a CompoundConceptId ('btd', 'vd', 'dhdn', 'tttc', or 'generic').
+ */
+export function getConceptDomain(concept: CompoundConceptId): LessonContextDomain {
+  if (concept.startsWith('btd_')) return 'bai_the_duc';
+  if (concept.startsWith('vd_')) return 'tu_the_vdcb';
+  if (concept.startsWith('dhdn_')) return 'dhdn';
+  if (concept.startsWith('tttc_')) return 'tttc';
+  return 'other';
+}
+
 export type CompoundConceptId =
   | 'btd_vuon_tho'
   | 'btd_tay'
@@ -305,8 +355,8 @@ export function detectCompoundConceptId(
   const n = normalizeViSearch(rawText);
   if (!n) return 'generic';
 
-  // 1. Sport / TTTC concepts
-  if (domainHint !== 'bai_the_duc') {
+  // 1. Sport / TTTC concepts (skip when explicitly inside ĐHĐN or Bài thể dục or Tư thế VĐCB)
+  if (domainHint !== 'bai_the_duc' && domainHint !== 'dhdn' && domainHint !== 'tu_the_vdcb') {
     if (/phoi hop dan bong|dan bong nem ro|dan bong.*nem ro/.test(n)) return 'tttc_phoi_hop_dan_nem';
     if (/nem ro|ban ro/.test(n)) return 'tttc_nem_ro';
     if (/chuyen bong|chuyen bat bong/.test(n)) return 'tttc_chuyen_bong';
@@ -316,26 +366,43 @@ export function detectCompoundConceptId(
     if (/trong nuoc|boi ech|tap tho|lan nhin tho|ngup tho/.test(n)) return 'tttc_boi';
   }
 
-  // 2. Tư thế & KN vận động cơ bản (Chủ đề 3) — ALWAYS check before Bài thể dục single words!
-  if (domainHint !== 'bai_the_duc') {
-    if (/dau co|van dong cua dau|tu the.*dau|cui dau|ngua dau|nghieng dau|xoay dau|phoi hop dau|phoi hop van dong dau/.test(n)) {
+  // 2. Đội hình đội ngũ (Chủ đề 1) — evaluate BEFORE Chủ đề 3 whenever domain is dhdn or unambiguous ĐHĐN phrases appear
+  //    so phrases like "Các tư thế đứng nghiêm, đứng nghỉ (hai gót chân chạm nhau, đầu thẳng)" NEVER hijack into vd_dau_co / vd_chan!
+  const hasExplicitDhdnSignal =
+    domainHint === 'dhdn' ||
+    /dung nghiem|dung nghi|doi hinh|doi ngu|tap hop|dong hang|diem so|dan hang|don hang|quay cac huong|quay phai|quay trai|quay sau|di deu|dung lai|doi chan/.test(n);
+  if (domainHint !== 'bai_the_duc' && domainHint !== 'tu_the_vdcb' && domainHint !== 'tttc' && hasExplicitDhdnSignal) {
+    if (/di deu|dung lai|doi chan/.test(n)) return 'dhdn_di_deu';
+    if (/quay cac huong|quay phai|quay trai|quay sau/.test(n)) return 'dhdn_quay';
+    if (/vong tron/.test(n)) return 'dhdn_vong_tron';
+    if (/hang ngang|dan hang|don hang/.test(n)) return 'dhdn_hang_ngang';
+    if (/hang doc/.test(n)) return 'dhdn_hang_doc';
+    if (/dung nghiem|dung nghi/.test(n)) return 'dhdn_nghiem_nghi';
+    if (/phoi hop doi hinh|phoi hop bien doi|bien doi doi hinh|doi hinh doi ngu/.test(n)) return 'dhdn_phoi_hop';
+  }
+
+  // 3. Tư thế & KN vận động cơ bản (Chủ đề 3) — STRICTLY skipped for ĐHĐN / Bài thể dục / TTTC!
+  if (domainHint !== 'bai_the_duc' && domainHint !== 'dhdn' && domainHint !== 'tttc') {
+    if (
+      /dau co|van dong cua dau|tu the\s*(co ban|van dong)\s*(cua\s*)?(dau|co\b)|van dung\s*(cua\s*)?dau|cui dau|ngua dau|nghieng dau|xoay dau|phoi hop dau|phoi hop van dong dau/.test(n)
+    ) {
       return 'vd_dau_co';
     }
     if (
-      (/van dong cua tay|van dong tay|tu the.*(van dong\s*)?(co ban\s*)?(cua\s*)?tay|phoi hop van dong tay|dua hai tay|dua tay ra truoc|dua tay len cao|dang hai tay|cac huong tay/.test(n) ||
+      (/van dong cua tay|van dong tay|tu the\s*(van dong\s*)?(co ban\s*)?(cua\s*)?tay|phoi hop van dong tay|dua hai tay|dua tay ra truoc|dua tay len cao|dang hai tay|cac huong tay/.test(n) ||
         (domainHint === 'tu_the_vdcb' && /\btay\b/.test(n) && !/\bchan\b/.test(n))) &&
       !n.includes('chan')
     ) {
       return 'vd_tay';
     }
     if (
-      (/van dong cua chan|van dong chan|tu the.*(van dong\s*)?(co ban\s*)?(cua\s*)?chan|phoi hop van dong chan|dung kieng got|dung dua mot chan|dung co mot chan|dung mot chan|thang bang chan/.test(n) ||
+      (/van dong cua chan|van dong chan|tu the\s*(van dong\s*)?(co ban\s*)?(cua\s*)?chan|phoi hop van dong chan|dung kieng got|dung dua mot chan|dung co mot chan|dung mot chan|thang bang chan/.test(n) ||
         (domainHint === 'tu_the_vdcb' && /\bchan\b/.test(n) && !/\btay\b/.test(n))) &&
       !n.includes('tay')
     ) {
       return 'vd_chan';
     }
-    if (/van dong phoi hop|phoi hop cua co the|phoi hop van dong tay chan|phoi hop tay chan|di kieng got|di bang got chan|di chuyen huong/.test(n)) {
+    if (/van dong phoi hop|phoi hop cua co the|phoi hop van dong.*co the|phoi hop van dong tay chan|phoi hop tay chan|di kieng got|di bang got chan|di chuyen huong/.test(n)) {
       return 'vd_co_the';
     }
     if (/di chuyen tung bat|vua di vua tung|chuyen bong khi di chuyen/.test(n)) {
@@ -362,17 +429,6 @@ export function detectCompoundConceptId(
     if (/phoi hop di chuyen|chuong ngai vat|vuot qua/.test(n)) {
       return 'vd_di_chuyen_chung';
     }
-  }
-
-  // 3. Đội hình đội ngũ (Chủ đề 1)
-  if (domainHint !== 'bai_the_duc' && domainHint !== 'tu_the_vdcb') {
-    if (/di deu|dung lai|doi chan/.test(n)) return 'dhdn_di_deu';
-    if (/quay cac huong|quay phai|quay trai|quay sau/.test(n)) return 'dhdn_quay';
-    if (/vong tron/.test(n)) return 'dhdn_vong_tron';
-    if (/hang ngang|dan hang|don hang/.test(n)) return 'dhdn_hang_ngang';
-    if (/hang doc/.test(n)) return 'dhdn_hang_doc';
-    if (/dung nghiem|dung nghi/.test(n)) return 'dhdn_nghiem_nghi';
-    if (/phoi hop doi hinh|phoi hop bien doi|bien doi doi hinh|doi hinh doi ngu/.test(n)) return 'dhdn_phoi_hop';
   }
 
   // 4. Bài tập thể dục phát triển chung (Chủ đề 2) — STRICTLY forbidden when domainHint is tu_the_vdcb / dhdn / tttc!
@@ -535,7 +591,13 @@ function extractBigrams(raw: string): string[] {
       pair === 'sgk gdtc' ||
       pair === 'hinh anh' ||
       pair === 'van dong' ||
-      pair === 'luyen tap'
+      pair === 'luyen tap' ||
+      pair === 'tu the' ||
+      pair === 'co ban' ||
+      pair === 'van dung' ||
+      pair === 'noi dung' ||
+      pair === 'chuong trinh' ||
+      pair === 'mon hoc'
     ) {
       continue;
     }
@@ -544,9 +606,14 @@ function extractBigrams(raw: string): string[] {
   return Array.from(new Set(bigrams));
 }
 
-function areConceptsCompatible(targetConcept: CompoundConceptId, imgConcept: CompoundConceptId): boolean {
+export function areConceptsCompatible(targetConcept: CompoundConceptId, imgConcept: CompoundConceptId): boolean {
   if (targetConcept === 'generic' || imgConcept === 'generic') return true;
   if (targetConcept === imgConcept) return true;
+
+  // Never allow cross-domain concepts to be compatible
+  if (getConceptDomain(targetConcept) !== getConceptDomain(imgConcept)) {
+    return false;
+  }
 
   // Compatible movement sub-families within the exact same domain
   const diChuyenGroup = new Set<CompoundConceptId>([
@@ -588,6 +655,11 @@ export function matchTechnicalImagesByContext(
   if (!userImages || userImages.length === 0) return [];
 
   const lessonDomain = detectLessonContextDomain(lessonTitle, topic, targetLesson);
+  // Orientation / assessment / semester review periods NEVER auto-pull topic-specific movement images
+  if (lessonDomain === 'danh_gia' || lessonDomain === 'other') {
+    return [];
+  }
+
   const sgkItemNames = (targetLesson?.subFolders?.kyThuat?.items || []).map((it) => it.name);
   const targetConcept = detectCompoundConceptId(
     `${lessonTitle} ${targetLesson?.lessonName || ''} ${sgkItemNames.join(' ')}`,
@@ -629,9 +701,13 @@ export function matchTechnicalImagesByContext(
     }
     if (helpers.getImageEffectiveSubFolder(img) !== 'kyThuat') continue;
 
-    // 1. HARD DOMAIN GUARD: never put a Bài thể dục image into a non-Bài-thể-dục lesson (or vice versa)!
+    // 1. HARD 4-WAY TOPIC & DOMAIN BARRIER:
+    //    NEVER put Chủ đề 3 (Tư thế & KNVĐ cơ bản) into Chủ đề 1 (ĐHĐN), Chủ đề 2 (Bài thể dục), or TTTC (and vice versa)!
+    if (img.topicId && targetLesson?.topicId && img.topicId !== targetLesson.topicId && img.topicId !== targetLesson.id) {
+      continue;
+    }
     const imgIsBtd = isCalisthenicsImage(img);
-    if (lessonDomain !== 'bai_the_duc' && lessonDomain !== 'other' && imgIsBtd) {
+    if (lessonDomain !== 'bai_the_duc' && imgIsBtd) {
       continue;
     }
     if (lessonDomain === 'bai_the_duc' && !imgIsBtd && isNonCalisthenicsCoordinationText(`${img.title} ${img.lessonTitle || ''}`)) {
@@ -640,20 +716,29 @@ export function matchTechnicalImagesByContext(
 
     const imgSubject = (img.title || '').split(/\s+-\s+sgk/i)[0] || img.title || '';
     const imgCapHead = (img.caption || '').split('•')[0] || '';
-    const imgDomain = imgIsBtd
-      ? 'bai_the_duc'
-      : detectLessonContextDomain(`${imgSubject} ${img.lessonTitle || ''}`, img.topicTitle || '');
+    const imgDomain = detectImageContextDomain(img);
+    if (imgDomain !== 'other' && imgDomain !== lessonDomain) {
+      continue;
+    }
+
     const imgConcept = detectCompoundConceptId(`${imgSubject} ${imgCapHead} ${img.lessonTitle || ''}`, imgDomain);
+    const imgConceptDomain = getConceptDomain(imgConcept);
+    if (imgConceptDomain !== 'other' && imgConceptDomain !== lessonDomain) {
+      continue;
+    }
 
     // 2. HARD CONCEPT GUARD: e.g., never match "vận động tay" or "phối hợp di chuyển" into "vận động đầu, cổ"!
     if (!areConceptsCompatible(targetConcept, imgConcept)) {
       continue;
     }
 
+    const pageAllowed =
+      Boolean(img.page && targetLesson && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage) &&
+      (!img.topicId || img.topicId === targetLesson?.topicId) &&
+      (imgDomain === 'other' || imgDomain === lessonDomain);
+
     const exactLessonMatch = Boolean(
-      targetLesson &&
-        (doesImageBelongToSgkLesson(img, targetLesson) ||
-          (img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage))
+      targetLesson && (doesImageBelongToSgkLesson(img, targetLesson) || pageAllowed)
     );
 
     const imgTextNorm = normalizeViSearch(`${imgSubject} ${imgCapHead}`);

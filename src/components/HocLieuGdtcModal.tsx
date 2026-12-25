@@ -61,13 +61,21 @@ import {
 } from './TeacherVoiceInputControl';
 import { TacticalMotionDiagramStudio } from './TacticalMotionDiagramStudio';
 import { renderFreePeStoryboardVideo } from '../utils/freePeVideoRenderer';
+import {
+  deleteHocLieuVideoFromDB,
+  formatVideoFileSize,
+  loadSavedHocLieuVideos,
+  saveHocLieuVideoToDB,
+} from '../utils/hocLieuVideoStore';
 import { useAppConfig } from '../contexts/AppConfigContext';
 
 const HOC_LIEU_TIER_STORAGE_KEY = 'pe_smartplan_hoclieu_tier_mode_v1';
 
 export const HOC_LIEU_GDTC_URL = 'https://x-ng-in-40-60-ng-t-c-ph-i-h-p.ai.studio/';
 const HISTORY_DB_KEY = 'hoc_lieu_ai_history_v1';
+const VIDEO_HISTORY_DB_KEY = 'hoc_lieu_ai_video_history_v1';
 const MAX_HISTORY_ITEMS = 40;
+const MAX_VIDEO_HISTORY_ITEMS = 12;
 
 type StudioTab = 'ai' | 'motion_diagram' | 'extractor';
 type StageView = 'detail' | 'history';
@@ -222,6 +230,10 @@ interface GeneratedVideoAsset {
   durationSec?: number;
   canExtend?: boolean;
   voiceLabel?: string;
+  savedToLocalDb?: boolean;
+  mimeType?: string;
+  sizeBytes?: number;
+  remoteVideoUrl?: string;
   createdAt: number;
 }
 
@@ -1064,12 +1076,15 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     };
   }, [stopVideoPolling]);
 
-  // Load persistent AI image generation history from IndexedDB + backfill from libraryImages
+  // Load persistent AI image & video generation history from IndexedDB + backfill images from libraryImages
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     (async () => {
-      const savedHistory = await getAppStateDB<GeneratedImageAsset[]>(HISTORY_DB_KEY, []);
+      const [savedHistory, savedVideos] = await Promise.all([
+        getAppStateDB<GeneratedImageAsset[]>(HISTORY_DB_KEY, []),
+        loadSavedHocLieuVideos<GeneratedVideoAsset>(VIDEO_HISTORY_DB_KEY),
+      ]);
       if (cancelled) return;
       const safeSaved = Array.isArray(savedHistory) ? savedHistory : [];
       const existingLibIds = new Set(
@@ -1089,6 +1104,25 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
 
       setGeneratedImages(merged);
       setActiveImageId((prev) => prev || merged[0]?.id || null);
+
+      const safeVideos = Array.isArray(savedVideos)
+        ? savedVideos
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, MAX_VIDEO_HISTORY_ITEMS)
+        : [];
+      setGeneratedVideos((prev) => {
+        if (safeVideos.length === 0) return prev;
+        const map = new Map<string, GeneratedVideoAsset>();
+        for (const item of [...prev, ...safeVideos]) {
+          if (!map.has(item.id)) map.set(item.id, item);
+        }
+        return Array.from(map.values())
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, MAX_VIDEO_HISTORY_ITEMS);
+      });
+      if (safeVideos.length > 0) {
+        setActiveVideoId((prev) => prev || safeVideos[0]?.id || null);
+      }
       setHistoryLoaded(true);
     })();
     return () => {
@@ -1100,6 +1134,58 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     const trimmed = items.slice(0, MAX_HISTORY_ITEMS);
     setAppStateDB(HISTORY_DB_KEY, trimmed).catch(() => {});
   }, []);
+
+  const persistAndPrependGeneratedVideo = useCallback(
+    async (asset: GeneratedVideoAsset, prebuiltBlob?: Blob | null): Promise<GeneratedVideoAsset> => {
+      setGeneratedVideos((prev) =>
+        [asset, ...prev.filter((v) => v.id !== asset.id)].slice(0, MAX_VIDEO_HISTORY_ITEMS)
+      );
+      setActiveVideoId(asset.id);
+
+      try {
+        const saved = await saveHocLieuVideoToDB<GeneratedVideoAsset>(
+          VIDEO_HISTORY_DB_KEY,
+          asset,
+          {
+            blob: prebuiltBlob,
+            maxItems: MAX_VIDEO_HISTORY_ITEMS,
+          }
+        );
+        const finalized: GeneratedVideoAsset = {
+          ...asset,
+          videoUrl: saved.resolvedVideoUrl || asset.videoUrl,
+          savedToLocalDb: saved.savedBlob || saved.savedMetadata,
+          sizeBytes: saved.sizeBytes ?? asset.sizeBytes,
+          mimeType: saved.mimeType ?? asset.mimeType,
+        };
+        if (isMountedRef.current) {
+          setGeneratedVideos((prev) =>
+            prev.map((v) => (v.id === asset.id ? finalized : v))
+          );
+        }
+        return finalized;
+      } catch (err) {
+        console.warn('Auto-save video to IndexedDB failed:', err);
+        return asset;
+      }
+    },
+    []
+  );
+
+  const handleDeleteGeneratedVideo = useCallback(
+    (videoId: string) => {
+      setGeneratedVideos((prev) => {
+        const next = prev.filter((item) => item.id !== videoId);
+        if (activeVideoId === videoId) {
+          setActiveVideoId(next[0]?.id || null);
+        }
+        return next;
+      });
+      deleteHocLieuVideoFromDB<GeneratedVideoAsset>(VIDEO_HISTORY_DB_KEY, videoId).catch(() => {});
+      showToast?.('Đã xóa video khỏi Lịch sử Học liệu.');
+    },
+    [activeVideoId, showToast]
+  );
 
   const selectLibraryImageAsReference = useCallback(
     (item: SgkImageItem, notify = false) => {
@@ -1264,6 +1350,18 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       );
     });
   }, [generatedImages, historySearch]);
+
+  const filteredHistoryVideos = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return generatedVideos;
+    return generatedVideos.filter((vid) => {
+      return (
+        vid.title.toLowerCase().includes(q) ||
+        vid.resolution.toLowerCase().includes(q) ||
+        (vid.voiceLabel || '').toLowerCase().includes(q)
+      );
+    });
+  }, [generatedVideos, historySearch]);
 
   const activeImage = useMemo(
     () => generatedImages.find((g) => g.id === activeImageId) || generatedImages[0] || null,
@@ -1761,14 +1859,15 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
               : rendered.hasAudio
                 ? 'Nhạc nền GDTC'
                 : undefined,
+          mimeType: rendered.mimeType,
+          sizeBytes: rendered.blob.size,
           createdAt: Date.now(),
         };
-        setGeneratedVideos((prev) => [vidAsset, ...prev].slice(0, 8));
-        setActiveVideoId(vidAsset.id);
+        const savedVid = await persistAndPrependGeneratedVideo(vidAsset, rendered.blob);
         setIsGeneratingVideo(false);
         setVideoProgressLabel('');
         showToast?.(
-          `Đã tạo xong Video trải nghiệm Miễn phí (${rendered.durationSec}s · 4 nhịp có phụ đề & logo PE SmartPlan)!`
+          `Đã tạo xong Video trải nghiệm Miễn phí (${rendered.durationSec}s · 4 nhịp)${savedVid.savedToLocalDb ? ' và tự động lưu vào Lịch sử Học liệu!' : '!'}`
         );
         return;
       }
@@ -1857,12 +1956,11 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         voiceLabel: pollData.hasVoiceover ? requestedVoiceLabel : undefined,
         createdAt: Date.now(),
       };
-      setGeneratedVideos((prev) => [vidAsset, ...prev].slice(0, 8));
-      setActiveVideoId(vidAsset.id);
+      const savedVid = await persistAndPrependGeneratedVideo(vidAsset);
       setIsGeneratingVideo(false);
       setVideoProgressLabel('');
       showToast?.(
-        `Đã hoàn tất Video thị phạm GDTC (${requestedRes.toUpperCase()} · ${pollData.durationSec ? `${pollData.durationSec}s` : requestedDur})${pollData.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''} & logo bản quyền PE SmartPlan!`
+        `Đã hoàn tất Video thị phạm GDTC (${requestedRes.toUpperCase()} · ${pollData.durationSec ? `${pollData.durationSec}s` : requestedDur})${pollData.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''}${savedVid.savedToLocalDb ? ' và tự động lưu vào Lịch sử Học liệu!' : ' & logo bản quyền PE SmartPlan!'}`
       );
     } catch (err: any) {
       stopVideoPolling();
@@ -1940,12 +2038,11 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         voiceLabel: pollData.hasVoiceover ? requestedVoiceLabel || video.voiceLabel : undefined,
         createdAt: Date.now(),
       };
-      setGeneratedVideos((prev) => [extendedAsset, ...prev].slice(0, 8));
-      setActiveVideoId(extendedAsset.id);
+      const savedExt = await persistAndPrependGeneratedVideo(extendedAsset);
       setExtendPromptText('');
       setExtendTeacherText('');
       showToast?.(
-        `Đã nối dài liền mạch video lên ${Math.round(nextDurSec)} giây (${extendedAsset.resolution.toUpperCase()})!`
+        `Đã nối dài liền mạch video lên ${Math.round(nextDurSec)} giây (${extendedAsset.resolution.toUpperCase()})${savedExt.savedToLocalDb ? ' và tự động lưu vào Lịch sử!' : '!'}`
       );
     } catch (err: any) {
       if (isMountedRef.current) {
@@ -2187,10 +2284,9 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         voiceLabel: masterPoll.hasVoiceover ? requestedVoiceLabel : undefined,
         createdAt: Date.now(),
       };
-      setGeneratedVideos((prev) => [masterAsset, ...prev].slice(0, 8));
-      setActiveVideoId(masterAsset.id);
+      const savedMaster = await persistAndPrependGeneratedVideo(masterAsset);
       showToast?.(
-        `Đã ghép mượt ${sceneJobIds.length} phân cảnh (${Math.round(totalSec)}s) thành Video dài hoàn chỉnh${masterPoll.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''} & logo PE SmartPlan!`
+        `Đã ghép mượt ${sceneJobIds.length} phân cảnh (${Math.round(totalSec)}s) thành Video hoàn chỉnh${masterPoll.hasVoiceover ? ` kèm ${requestedVoiceLabel}` : ''}${savedMaster.savedToLocalDb ? ' và tự động lưu vào Lịch sử Học liệu!' : '!'}`
       );
     } catch (err: any) {
       if (isMountedRef.current) {
@@ -2273,9 +2369,10 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
         voiceLabel: pollData.hasVoiceover ? voiceLabel : undefined,
         createdAt: Date.now(),
       };
-      setGeneratedVideos((prev) => [updatedAsset, ...prev].slice(0, 8));
-      setActiveVideoId(updatedAsset.id);
-      showToast?.('Đã lồng lại giọng nói & nhạc nền mới vào video thành công!');
+      const savedAud = await persistAndPrependGeneratedVideo(updatedAsset);
+      showToast?.(
+        `Đã lồng lại giọng nói & nhạc nền mới vào video thành công${savedAud.savedToLocalDb ? ' và tự động lưu vào Lịch sử!' : '!'}`
+      );
     } catch (err: any) {
       if (isMountedRef.current) {
         setAiError(err?.message || 'Lỗi khi lồng lại âm thanh.');
@@ -2558,7 +2655,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       await downloadVideoWithWatermarkFallback(
         video.videoUrl,
         filenameBase,
-        Boolean(video.watermarked)
+        Boolean(video.watermarked),
+        video.mimeType
       );
       showToast?.(`Đã tải Video thị phạm "${video.title}" kèm logo bản quyền PE SmartPlan!`);
     } finally {
@@ -4119,32 +4217,43 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                     }`}
                   >
                     <History className="w-3.5 h-3.5" />
-                    <span>Lịch sử đã tạo ({generatedImages.length})</span>
+                    <span>
+                      Lịch sử đã tạo ({generatedImages.length} ảnh
+                      {generatedVideos.length > 0 ? ` · ${generatedVideos.length} video` : ''})
+                    </span>
                   </button>
                 </div>
 
-                {activeImage?.savedToLibrary && stageView === 'detail' && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>
-                      Đã lưu Học liệu · Khối {activeImage.grade} · {getFolderLabel(activeImage.folder)}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeImage?.savedToLibrary && stageView === 'detail' && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>
+                        Đã lưu Học liệu · Khối {activeImage.grade} · {getFolderLabel(activeImage.folder)}
+                      </span>
                     </span>
-                  </span>
-                )}
+                  )}
+                  {activeVideo?.savedToLocalDb && stageView === 'detail' && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
+                      <Check className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Video đã tự lưu ({generatedVideos.length})</span>
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Stage Scrollable Content */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
                 {stageView === 'history' ? (
                   /* ==================== FULL PERSISTENT HISTORY GALLERY VIEW ==================== */
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                          Lịch Sử Tạo Hình Ảnh Học Liệu Số GDTC ({generatedImages.length})
+                          Lịch Sử Học Liệu Số GDTC Đã Tạo ({generatedImages.length} ảnh · {generatedVideos.length} video)
                         </h3>
                         <p className="text-xs text-slate-500">
-                          Tất cả hình ảnh đã tạo và thông tin phân tích AI đều được lưu bền vững để thầy cô xem lại bất cứ lúc nào.
+                          Tất cả hình ảnh và video học liệu sau khi tạo đều được tự động lưu bền vững trên máy để thầy cô xem lại hoặc tải về bất cứ lúc nào.
                         </p>
                       </div>
                       <div className="relative w-full sm:w-72">
@@ -4153,25 +4262,146 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           type="text"
                           value={historySearch}
                           onChange={(e) => setHistorySearch(e.target.value)}
-                          placeholder="Tìm theo tên động tác, chuyên đề, khối..."
+                          placeholder="Tìm theo tên động tác, video, chuyên đề, khối..."
                           className="w-full bg-white border border-slate-300 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                         />
                       </div>
                     </div>
 
-                    {filteredHistoryImages.length === 0 ? (
+                    {/* SAVED VIDEOS SECTION IN HISTORY */}
+                    {filteredHistoryVideos.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-xs sm:text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
+                            <Clapperboard className="w-4 h-4 text-indigo-600" />
+                            <span>Video Học Liệu Đã Tự Lưu ({filteredHistoryVideos.length})</span>
+                          </h4>
+                          <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            Tự động lưu tối đa {MAX_VIDEO_HISTORY_ITEMS} video gần nhất
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                          {filteredHistoryVideos.map((vid) => (
+                            <div
+                              key={vid.id}
+                              className={`rounded-2xl bg-white border shadow-2xs overflow-hidden flex flex-col transition ${
+                                activeVideo?.id === vid.id
+                                  ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+                                  : 'border-slate-200 hover:border-indigo-300'
+                              }`}
+                            >
+                              <div
+                                onClick={() => {
+                                  setActiveVideoId(vid.id);
+                                  setStageView('detail');
+                                }}
+                                className="h-44 bg-slate-950 flex items-center justify-center relative cursor-pointer group overflow-hidden"
+                              >
+                                <video
+                                  src={vid.videoUrl}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  className="h-full w-full object-contain group-hover:scale-[1.02] transition"
+                                />
+                                <div className="absolute inset-0 bg-slate-950/25 group-hover:bg-slate-950/10 flex items-center justify-center transition">
+                                  <span className="w-10 h-10 rounded-full bg-indigo-600/90 text-white flex items-center justify-center shadow-md">
+                                    <Play className="w-4 h-4 ml-0.5" />
+                                  </span>
+                                </div>
+                                <span className="absolute top-2 left-2 text-[10px] font-extrabold bg-slate-900/85 text-white px-2 py-0.5 rounded-md tabular-nums">
+                                  {vid.resolution.toUpperCase()} · {vid.durationSec ? `${vid.durationSec}s` : vid.duration} · {vid.aspectRatio}
+                                </span>
+                                {vid.savedToLocalDb && (
+                                  <span className="absolute top-2 right-2 text-[10px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-md flex items-center gap-1">
+                                    <Check className="w-3 h-3" />
+                                    Đã tự lưu
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
+                                <div className="space-y-1">
+                                  <h4 className="text-xs font-extrabold text-slate-900 line-clamp-1">
+                                    {vid.title}
+                                  </h4>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
+                                    {vid.voiceLabel && (
+                                      <span className="font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                                        {vid.voiceLabel}
+                                      </span>
+                                    )}
+                                    {vid.sizeBytes ? (
+                                      <span className="font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded tabular-nums">
+                                        {formatVideoFileSize(vid.sizeBytes)}
+                                      </span>
+                                    ) : null}
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Clock className="w-3 h-3" />
+                                      {formatDateTime(vid.createdAt)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveVideoId(vid.id);
+                                      setStageView('detail');
+                                    }}
+                                    className="flex-1 py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    <Play className="w-3 h-3" />
+                                    <span>Xem &amp; Phát</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDownloadingVideo}
+                                    onClick={() => handleDownloadGeneratedVideo(vid)}
+                                    className="py-1.5 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                    title="Tải video học liệu về máy"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Tải</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteGeneratedVideo(vid.id)}
+                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                                    title="Xóa video khỏi lịch sử"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* SAVED IMAGES SECTION IN HISTORY */}
+                    {filteredHistoryImages.length === 0 && filteredHistoryVideos.length === 0 ? (
                       <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center space-y-2">
                         <History className="w-8 h-8 text-slate-300 mx-auto" />
                         <div className="text-sm font-bold text-slate-700">
-                          {generatedImages.length === 0
-                            ? 'Chưa có hình ảnh nào được tạo trong lịch sử.'
-                            : 'Không tìm thấy ảnh phù hợp với từ khóa tìm kiếm.'}
+                          {generatedImages.length === 0 && generatedVideos.length === 0
+                            ? 'Chưa có hình ảnh hoặc video nào được tạo trong lịch sử.'
+                            : 'Không tìm thấy học liệu phù hợp với từ khóa tìm kiếm.'}
                         </div>
                         <p className="text-xs text-slate-500">
-                          Chọn ảnh mẫu từ Kho SGK bên trái và bấm Tạo Ảnh GDTC — hình ảnh sẽ tự động lưu tại đây và vào Học liệu.
+                          Chọn ảnh mẫu từ Kho SGK bên trái và bấm Tạo Ảnh hoặc Tạo Video GDTC — học liệu sẽ tự động lưu tại đây.
                         </p>
                       </div>
-                    ) : (
+                    ) : filteredHistoryImages.length > 0 ? (
+                      <section className="space-y-3">
+                        {filteredHistoryVideos.length > 0 && (
+                          <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                            <ImageIcon className="w-4 h-4 text-blue-600" />
+                            <span>Hình Ảnh Học Liệu Đã Tạo ({filteredHistoryImages.length})</span>
+                          </h4>
+                        )}
                       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                         {filteredHistoryImages.map((item) => (
                           <div
@@ -4296,7 +4526,8 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           </div>
                         ))}
                       </div>
-                    )}
+                      </section>
+                    ) : null}
                   </div>
                 ) : (
                   /* ==================== ACTIVE DETAIL VIEW: IMAGE + ANALYSIS + QUICK HISTORY ==================== */
@@ -5107,6 +5338,14 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           </div>
                           {activeVideo ? (
                             <div className="flex items-center gap-1.5 flex-wrap">
+                              {activeVideo.savedToLocalDb && (
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                  <span>
+                                    Đã tự lưu{activeVideo.sizeBytes ? ` · ${formatVideoFileSize(activeVideo.sizeBytes)}` : ''}
+                                  </span>
+                                </span>
+                              )}
                               {activeVideo.voiceLabel && (
                                 <span className="text-[10.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
                                   {activeVideo.voiceLabel}
@@ -5177,12 +5416,15 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           <div className="p-4 border-t border-slate-100 space-y-3 bg-white">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs text-slate-600 font-medium">
+                                {activeVideo.savedToLocalDb
+                                  ? 'Đã tự động lưu vào Lịch sử Học liệu · '
+                                  : ''}
                                 Đã gắn logo bản quyền <strong>PE SmartPlan 2.0</strong>
                                 {activeVideo.hasVoiceover ? ' · Có khẩu lệnh & giọng GV' : ''}
                                 {activeVideo.hasBgm ? ' · Có nhạc nền thể thao' : ''} · Sẵn sàng chiếu TV hoặc PowerPoint.
                               </span>
                               <div className="flex flex-wrap items-center gap-2">
-                                {activeVideo.jobId && !isGeneratingVideo && (
+                                {activeVideo.jobId && !activeVideo.jobId.startsWith('free_anim_') && !isGeneratingVideo && (
                                     <button
                                       type="button"
                                       disabled={isRemasteringAudio || isGeneratingVideo}
@@ -5212,9 +5454,17 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                   ) : (
                                     <>
                                       <Download className="w-3.5 h-3.5" />
-                                      <span>Tải Video MP4</span>
+                                      <span>Tải Video về máy</span>
                                     </>
                                   )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteGeneratedVideo(activeVideo.id)}
+                                  className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition cursor-pointer"
+                                  title="Xóa video này khỏi Lịch sử Học liệu"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </div>
@@ -5326,20 +5576,39 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                               key={vid.id}
                               type="button"
                               onClick={() => setActiveVideoId(vid.id)}
-                              className={`w-32 shrink-0 rounded-xl border p-1.5 text-left transition cursor-pointer ${
+                              className={`w-36 shrink-0 rounded-xl border p-1.5 text-left transition cursor-pointer ${
                                 activeVideo?.id === vid.id
                                   ? 'border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-500/30'
                                   : 'border-slate-200 bg-slate-50 hover:border-slate-300'
                               }`}
                             >
-                              <div className="h-20 w-full rounded-lg bg-slate-900 flex items-center justify-center text-indigo-300">
-                                <Play className="w-6 h-6" />
+                              <div className="h-20 w-full rounded-lg bg-slate-900 flex items-center justify-center text-indigo-300 relative overflow-hidden">
+                                <video
+                                  src={vid.videoUrl}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  className="h-full w-full object-cover opacity-80"
+                                />
+                                <span className="absolute inset-0 flex items-center justify-center">
+                                  <span className="w-7 h-7 rounded-full bg-indigo-600/90 text-white flex items-center justify-center shadow">
+                                    <Play className="w-3.5 h-3.5 ml-0.5" />
+                                  </span>
+                                </span>
+                                {vid.savedToLocalDb && (
+                                  <span
+                                    className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center"
+                                    title="Video đã tự động lưu vào Lịch sử Học liệu"
+                                  >
+                                    <Check className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
                               </div>
                               <div className="mt-1 text-[10.5px] font-bold text-slate-900 truncate">
                                 {vid.title}
                               </div>
-                              <div className="text-[9.5px] text-indigo-600 font-semibold tabular-nums">
-                                Video {vid.resolution} · {vid.duration}
+                              <div className="text-[9.5px] text-indigo-600 font-semibold tabular-nums truncate">
+                                Video {vid.resolution} · {vid.durationSec ? `${vid.durationSec}s` : vid.duration}
                               </div>
                             </button>
                           ))}

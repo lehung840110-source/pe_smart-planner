@@ -4582,11 +4582,15 @@ export function getEffectiveSgkCurriculumTree(): SgkLessonFolder[] {
 export function doesImageBelongToSgkLesson(img: SgkImageItem, folder: SgkLessonFolder): boolean {
   if (!img || String(img.grade) !== String(folder.grade)) return false;
 
-  // Reject images explicitly bound to a different topic unless page clearly places them here
+  // HARD TOPIC BARRIER: an image explicitly tagged with a different topicId NEVER belongs here,
+  // even if PDF page numbers differ across textbook editions / default assets!
   if (img.topicId && folder.topicId && img.topicId !== folder.topicId && img.topicId !== folder.id) {
-    if (!(img.page && img.page >= folder.startPage && img.page <= folder.endPage)) {
-      return false;
-    }
+    return false;
+  }
+
+  // HARD FULL-LESSON-ID BARRIER: if img.lessonId is a full folder ID (e.g. "k1_cd3_b1") for a different lesson, reject immediately
+  if (img.lessonId && /^k\d+_/i.test(img.lessonId) && img.lessonId !== folder.id) {
+    return false;
   }
 
   // Exact folder ID or (topicId + lessonId) match
@@ -4597,27 +4601,40 @@ export function doesImageBelongToSgkLesson(img: SgkImageItem, folder: SgkLessonF
     return true;
   }
 
-  // Explicit SGK page range match
+  // HARD DOMAIN BARRIER for untagged/uploaded images (no topicId): detect domain from image text
+  const folderDomain = getFolderCurriculumDomain(folder);
+  const imgTextForDomain = normalizeCurriculumMatchText(`${img.title || ''} ${img.lessonTitle || ''} ${(img.caption || '').split('•')[0] || ''}`);
+  const imgTopicForDomain = normalizeCurriculumMatchText(img.topicTitle || '');
+  const imgDomain = detectQueryCurriculumDomain(imgTextForDomain, imgTopicForDomain);
+  if (folderDomain !== 'other' && imgDomain !== 'other' && imgDomain !== folderDomain) {
+    return false;
+  }
+
+  // Explicit SGK page range match (only when topic/domain did not conflict above)
   if (img.page && img.page >= folder.startPage && img.page <= folder.endPage) {
     return true;
   }
 
-  // Movement / Game name overlap within same grade
+  // Movement / Game name overlap within same grade & compatible domain
   const textCorpus = `${img.title || ''} ${img.caption || ''} ${img.lessonTitle || ''}`.toLowerCase();
   const hasMovementMatch = folder.movements.some((m) => {
     const cleanM = m.toLowerCase().trim();
-    return cleanM.length > 3 && textCorpus.includes(cleanM);
+    return cleanM.length >= 6 && textCorpus.includes(cleanM);
   });
   if (hasMovementMatch) return true;
 
   const warmupGameName = (folder.subFolders.troChoiKhoiDong.items[0]?.gameName || '').toLowerCase();
   const practiceGameName = (folder.subFolders.troChoi.items[0]?.gameName || '').toLowerCase();
-  if ((warmupGameName && textCorpus.includes(warmupGameName)) || (practiceGameName && textCorpus.includes(practiceGameName))) {
+  if ((warmupGameName.length >= 4 && textCorpus.includes(warmupGameName)) || (practiceGameName.length >= 4 && textCorpus.includes(practiceGameName))) {
     return true;
   }
 
-  const cleanLessonName = folder.lessonName.toLowerCase().replace(/\s*\(.*?\)\s*/g, '').trim();
-  if (cleanLessonName.length > 5 && textCorpus.includes(cleanLessonName)) {
+  const cleanLessonName = folder.lessonName
+    .toLowerCase()
+    .replace(/^bài\s*\d+\s*[:\-–]?\s*/i, '')
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .trim();
+  if (cleanLessonName.length > 6 && textCorpus.includes(cleanLessonName)) {
     return true;
   }
 
@@ -4694,12 +4711,17 @@ function normalizeCurriculumMatchText(input: string): string {
 /**
  * Finds the most accurate lesson folder from the effective SGK Curriculum tree matching grade, title, or topic.
  * Uses movement/topic/SGK-item scoring instead of hard-rejecting when PPCT Bài numbers differ from SGK Bài numbers,
- * and NEVER blindly defaults to Bài 1 when no authentic textbook lesson matches (e.g., assessment/review-only slots).
+ * and NEVER blindly defaults to Bài 1 when no authentic textbook lesson matches (e.g., orientation/assessment/review-only slots).
  */
 function detectQueryCurriculumDomain(
   normTitle: string,
   normTopic: string
 ): 'dhdn' | 'bai_the_duc' | 'tu_the_vdcb' | 'tttc' | 'other' {
+  // 0. Orientation / intro periods never belong to a movement domain
+  if (/gioi thieu noi dung chuong trinh|noi dung chuong trinh mon hoc/.test(normTitle)) {
+    return 'other';
+  }
+
   // 1. Explicit PPCT topic always wins
   if (normTopic) {
     if (
@@ -4738,7 +4760,7 @@ function detectQueryCurriculumDomain(
   const isDhdnTitle = /doi hinh|doi ngu|dung nghiem|dung nghi|tap hop|dong hang|diem so|dan hang|don hang|quay cac huong|quay phai|quay trai|quay sau|bien doi|di deu|dung lai|doi chan|giam chan tai cho/.test(normTitle);
   if (!isDhdnTitle) {
     if (
-      /tu the\s*(va\s*ki\s*nang\s*)?van dong\s*co ban|tu the\s*co ban|van dong\s*co ban|van dong\s*cua\s*(dau|co\b|tay|chan|than|co the)|van dong\s*phoi hop\s*cua\s*co the|cac dong tac\s*(quy|ngoi)|quy ngoi|phoi hop di chuyen|chuong ngai vat|vach ke thang|duong thang|gap khuc|dia hinh|tung bat bong|nhay day|chay doi huong|chay cu ly|ki nang lan|lan phai|lan trai/.test(normTitle)
+      /tu the\s*(va\s*ki\s*nang\s*)?van dong\s*co ban|tu the\s*co ban|van dong\s*co ban|van dong\s*cua\s*(dau|co\b|tay|chan|than|co the)|van dung\s*(dau\s*co|tay|chan|co the)|dau\s*co\b|van dong\s*phoi hop\s*(cua\s*)?co the|phoi hop\s*van dong\s*(cua\s*)?co the|cac dong tac\s*(quy|ngoi)|quy ngoi|phoi hop di chuyen|chuong ngai vat|vach ke thang|duong thang|gap khuc|dia hinh|tung bat bong|nhay day|chay doi huong|chay cu ly|ki nang lan|lan phai|lan trai|lon xuoi|ki nang leo|ki nang treo/.test(normTitle)
     ) {
       return 'tu_the_vdcb';
     }
@@ -4781,12 +4803,16 @@ export function findSgkLessonByTopicOrTitle(
   const normTopic = normalizeCurriculumMatchText(topic || '');
   const combinedNorm = `${normTopic} ${normTitle}`.trim();
 
-  // Assessment / end-of-term evaluation periods do not map to a single SGK lesson's technical photos
-  if (/\b(kiem tra|danh gia|tong ket|xep loai|tieu chuan ren luyen)\b/.test(normTitle)) {
+  // Orientation / intro / assessment / semester review & summary periods do NOT map to a single SGK lesson's technical photos
+  if (
+    /\b(kiem tra|danh gia|tong ket|so ket|xep loai|tieu chuan ren luyen)\b/.test(normTitle) ||
+    /gioi thieu noi dung chuong trinh|noi dung chuong trinh mon hoc/.test(normTitle) ||
+    /^(on tap (hoc ki|hoc ky|cuoi nam|giua ki|giua ky)\s*(i|ii|1|2)?)$/.test(normTitle)
+  ) {
     return undefined;
   }
 
-  // HARD DOMAIN ISOLATION: Chủ đề 2 (Bài tập thể dục) and Chủ đề 3 (Tư thế & KNVĐ cơ bản) NEVER cross-match!
+  // HARD DOMAIN ISOLATION: Chủ đề 1 (ĐHĐN), Chủ đề 2 (Bài tập thể dục), Chủ đề 3 (Tư thế & KNVĐ cơ bản), and TTTC NEVER cross-match!
   const queryDomain = detectQueryCurriculumDomain(normTitle, normTopic);
   const domainFilteredFolders =
     queryDomain !== 'other'
@@ -4794,19 +4820,20 @@ export function findSgkLessonByTopicOrTitle(
       : gradeFolders;
   const searchPool = domainFilteredFolders.length > 0 ? domainFilteredFolders : gradeFolders;
 
-  const bMatchTitle = cleanTitle.match(/bài\s*(\d+)/i);
-  const stopWords = new Set(['dong', 'tac', 'thuc', 'hien', 'bai', 'tap', 'phoi', 'hop', 'voi', 'cho', 'cac', 'trong', 'tren', 'cua', 'tu', 'the', 'co', 'ban', 'van']);
+  const bMatchTitle = cleanTitle.match(/^bài\s*(\d+)\b|(?:\s|^)bài\s*(\d+)\s*[:\-–]/i);
+  const parsedLessonNum = bMatchTitle ? (bMatchTitle[1] || bMatchTitle[2]) : undefined;
+  const stopWords = new Set(['dong', 'tac', 'thuc', 'hien', 'bai', 'tap', 'voi', 'cho', 'cac', 'trong', 'tren', 'cua', 'tu', 'ban', 'van']);
 
   let bestFolder: SgkLessonFolder | undefined;
   let bestScore = 0;
 
   for (const folder of searchPool) {
     const folderDomain = getFolderCurriculumDomain(folder);
-    // Double-lock barrier even if searchPool fell back
-    if (queryDomain === 'tu_the_vdcb' && folderDomain === 'bai_the_duc') continue;
-    if (queryDomain === 'bai_the_duc' && folderDomain === 'tu_the_vdcb') continue;
+    // Double-lock barrier across all 4 curriculum domains
+    if (queryDomain !== 'other' && folderDomain !== 'other' && folderDomain !== queryDomain) continue;
 
     let score = 0;
+    let contentMatchScore = 0;
     const normLessonName = normalizeCurriculumMatchText(folder.lessonName.replace(/\s*\([^)]*\)/g, ''));
     const normTopicName = normalizeCurriculumMatchText(folder.topicName);
 
@@ -4817,12 +4844,14 @@ export function findSgkLessonByTopicOrTitle(
       const mCore = mNorm.replace(/^dong tac\s+/, '').replace(/\s+voi gay$/, '').replace(/\s+voi vong.*$/, '').trim();
       if (mNorm && normTitle.includes(mNorm)) {
         score += 34;
+        contentMatchScore += 34;
       } else if (
         mCore.length >= 3 &&
         normTitle.includes(mCore) &&
         (!AMBIGUOUS_SINGLE_CORES.has(mCore) || folderDomain === queryDomain)
       ) {
         score += 20;
+        contentMatchScore += 20;
       }
     }
 
@@ -4831,10 +4860,59 @@ export function findSgkLessonByTopicOrTitle(
       const ktNorm = normalizeCurriculumMatchText(kt.name.replace(/\s*\([^)]*\)/g, ''));
       if (ktNorm.length >= 5 && normTitle.includes(ktNorm)) {
         score += 24;
+        contentMatchScore += 24;
       }
     }
 
-    // 2. Topic alignment
+    // 1c. High-precision compound phrase anchors for lessons whose PPCT wording omits prepositions
+    //     (e.g. "VẬN ĐỘNG PHỐI HỢP CƠ THỂ" / "PHÁT TRIỂN NĂNG LỰC PHỐI HỢP VẬN ĐỘNG CỦA CƠ THỂ" -> k1_cd3_b4,
+    //      "HAI TAY CHUYỂN BÓNG CHO NHAU, TUNG BÓNG" -> k1_tttc_br_b1, "CHẠY THEO ĐƯỜNG THẲNG" -> k1_tttc_br_b2)
+    if (
+      folderDomain === 'tu_the_vdcb' &&
+      normLessonName.includes('cua tay') &&
+      /cua tay|dong tac.*tay/.test(normTitle) &&
+      !normTitle.includes('co the')
+    ) {
+      score += 48;
+      contentMatchScore += 48;
+    }
+    if (
+      folderDomain === 'tu_the_vdcb' &&
+      normLessonName.includes('cua chan') &&
+      /cua chan|dong tac.*chan/.test(normTitle) &&
+      !normTitle.includes('co the')
+    ) {
+      score += 48;
+      contentMatchScore += 48;
+    }
+    if (
+      folderDomain === 'tu_the_vdcb' &&
+      normLessonName.includes('phoi hop') &&
+      normLessonName.includes('co the') &&
+      normTitle.includes('phoi hop') &&
+      normTitle.includes('co the')
+    ) {
+      score += 48;
+      contentMatchScore += 48;
+    }
+    if (
+      folderDomain === 'tttc' &&
+      normLessonName.includes('lam quen voi bong') &&
+      /chuyen bong cho nhau|tung bong len cao|bat bong|don bong nay|chuyen bong qua lai/.test(normTitle)
+    ) {
+      score += 42;
+      contentMatchScore += 42;
+    }
+    if (
+      folderDomain === 'tttc' &&
+      normLessonName.includes('di chuyen khong bong') &&
+      /chay theo duong thang|chay doi huong|di chuyen khong bong/.test(normTitle)
+    ) {
+      score += 42;
+      contentMatchScore += 42;
+    }
+
+    // 2. Topic alignment (provides tie-break support ONLY — cannot win with 0 content match!)
     if (queryDomain !== 'other' && folderDomain === queryDomain) {
       score += 20;
     } else if (normTopic || normTitle) {
@@ -4847,30 +4925,37 @@ export function findSgkLessonByTopicOrTitle(
       if (normTopicName.includes('boi') && combinedNorm.includes('boi')) score += 18;
     }
 
-    // 3. Lesson number tie-breaker (only boosts when topic also aligns or lesson words overlap)
+    // 3. Lesson number tie-breaker (only boosts when real lesson number "Bài N:" appears in title AND topic aligns)
     const bMatchFolder = folder.lessonName.toLowerCase().match(/bài\s*(\d+)/i);
-    if (bMatchFolder && bMatchTitle && bMatchFolder[1] === bMatchTitle[1] && score > 0) {
-      score += 10;
+    if (bMatchFolder && parsedLessonNum && bMatchFolder[1] === parsedLessonNum && score > 0) {
+      score += 12;
+      contentMatchScore += 12;
     }
 
-    // 4. Meaningful word overlap in lessonName
+    // 4. Meaningful word overlap in lessonName (against normTitle so topic words don't cause false positives)
     const cleanLessonCore = normLessonName.replace(/^bai\s*\d+\s*/, '').trim();
     if (cleanLessonCore.length >= 6 && normTitle.includes(cleanLessonCore)) {
       score += 40;
+      contentMatchScore += 40;
     }
     const words = cleanLessonCore
       .split(' ')
       .filter((w) => w.length >= 3 && !stopWords.has(w));
     let wordHits = 0;
     for (const w of words) {
-      if (combinedNorm.includes(w)) {
-        score += 6;
+      if (normTitle.includes(w)) {
+        score += 7;
+        contentMatchScore += 7;
         wordHits++;
       }
     }
     if (words.length > 0 && wordHits >= Math.ceil(words.length * 0.6)) {
       score += 18;
+      contentMatchScore += 18;
     }
+
+    // NEVER let topic-only score blindly default to Bài 1 when 0 lesson words/movements matched!
+    if (contentMatchScore < 7) continue;
 
     if (score > bestScore) {
       bestScore = score;
@@ -4878,7 +4963,7 @@ export function findSgkLessonByTopicOrTitle(
     }
   }
 
-  return bestScore >= 10 ? bestFolder : undefined;
+  return bestScore >= 14 ? bestFolder : undefined;
 }
 
 /**

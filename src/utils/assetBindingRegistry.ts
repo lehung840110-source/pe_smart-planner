@@ -1,7 +1,11 @@
 import { SgkImageItem, SubFolderType } from '../types/gdtc';
 import { SgkLessonFolder } from '../data/sgkCurriculumTree';
 import { FormationDiagram } from '../data/formationDiagrams';
-import { normalizeViSearch } from './keywordImageMatcher';
+import {
+  detectImageContextDomain,
+  detectLessonContextDomain,
+  normalizeViSearch
+} from './keywordImageMatcher';
 
 export const ASSET_BINDINGS_STORAGE_KEY = 'gdtc_asset_binding_registry_v1';
 export const ASSET_BINDINGS_EVENT = 'gdtc-asset-bindings-updated';
@@ -225,21 +229,62 @@ export function resolveBoundImageForSlot(
     return null;
   };
 
-  // 1. Exact (grade, lessonId, slot) pin
+  const targetDomain = detectLessonContextDomain(
+    lessonTitleHint || targetLesson?.lessonName || '',
+    targetLesson?.topicName || '',
+    targetLesson
+  );
+
+  // Orientation / assessment / semester summary periods never pull pinned topic-specific images (except generic khoiDong)
+  if (slot !== 'khoiDong' && (targetDomain === 'danh_gia' || targetDomain === 'other')) {
+    return null;
+  }
+
+  const isBindingDomainCompatible = (
+    binding: LessonSlotBinding,
+    liveImg?: SgkImageItem
+  ): boolean => {
+    if (slot === 'khoiDong') return true;
+    // Reject explicit topicId mismatch
+    if (liveImg?.topicId && targetLesson?.topicId && liveImg.topicId !== targetLesson.topicId && liveImg.topicId !== targetLesson.id) {
+      return false;
+    }
+    const imgDomain = liveImg
+      ? detectImageContextDomain(liveImg)
+      : detectLessonContextDomain(`${binding.imageTitle || ''} ${binding.lessonName || ''}`, '');
+    if (targetDomain !== 'other' && imgDomain !== 'other' && imgDomain !== targetDomain) {
+      return false;
+    }
+    return true;
+  };
+
+  // 1. Exact (grade, full folder id like "k1_cd3_b1", slot) pin
   if (targetLesson) {
     const exactByFullId = reg.lessonSlots[getLessonSlotBindingKey(grade, targetLesson.id, slot)];
     if (exactByFullId) {
-      const resolved = findLiveImage(exactByFullId.imageId, exactByFullId.imageUrl, exactByFullId.imageTitle);
-      if (resolved) return { ...resolved, source: 'pinned_lesson' };
+      const live = userImages.find((img) => img.id === exactByFullId.imageId);
+      if (isBindingDomainCompatible(exactByFullId, live)) {
+        const resolved = findLiveImage(exactByFullId.imageId, exactByFullId.imageUrl, exactByFullId.imageTitle);
+        if (resolved) return { ...resolved, source: 'pinned_lesson' };
+      }
     }
+    // Legacy bare lessonId (e.g. "b1") lookup ONLY if domain is strictly compatible AND full lessonId matches topic
     const exactByLessonId = reg.lessonSlots[getLessonSlotBindingKey(grade, targetLesson.lessonId, slot)];
     if (exactByLessonId) {
-      const resolved = findLiveImage(exactByLessonId.imageId, exactByLessonId.imageUrl, exactByLessonId.imageTitle);
-      if (resolved) return { ...resolved, source: 'pinned_lesson' };
+      const live = userImages.find((img) => img.id === exactByLessonId.imageId);
+      const liveTopicOk = !live?.topicId || !targetLesson.topicId || live.topicId === targetLesson.topicId;
+      if (liveTopicOk && isBindingDomainCompatible(exactByLessonId, live)) {
+        const resolved = findLiveImage(exactByLessonId.imageId, exactByLessonId.imageUrl, exactByLessonId.imageTitle);
+        if (resolved) return { ...resolved, source: 'pinned_lesson' };
+      }
     }
   }
 
-  // 2. Keyword match among pinned bindings for the same grade & slot
+  // 2. Keyword match among pinned bindings for the same grade & slot (with strict domain barrier & generic-word filter)
+  const GENERIC_PIN_KEYWORDS = new Set([
+    'van dung', 'luyen tap', 'khoi dong', 'tro choi', 'dong tac', 'ky thuat', 'ki thuat',
+    'tu the', 'co ban', 'van dong', 'phoi hop', 'bai tap', 'bai 1', 'bai 2', 'bai 3', 'bai 4'
+  ]);
   const targetCorpus = normalizeViSearch(
     `${lessonTitleHint || ''} ${targetLesson?.lessonName || ''} ${(targetLesson?.movements || []).join(' ')}`
   );
@@ -248,12 +293,15 @@ export function resolveBoundImageForSlot(
       (b) => b.grade === grade && b.slot === slot && b.keywords && b.keywords.length > 0
     );
     for (const b of sameGradeSlotBindings) {
+      const live = userImages.find((img) => img.id === b.imageId);
+      if (!isBindingDomainCompatible(b, live)) continue;
       const hit = b.keywords.some((kw) => {
         const kwNorm = normalizeViSearch(kw);
-        if (kwNorm.length < 3) return false;
+        if (kwNorm.length < 4 || GENERIC_PIN_KEYWORDS.has(kwNorm)) return false;
         // Strip slot prefix like "van dung" when comparing against lesson title
-        const coreKw = kwNorm.replace(/^(van dung|khoi dong|luyen tap|tro choi|dong tac|ky thuat)\s+/, '').trim();
-        return targetCorpus.includes(kwNorm) || (coreKw.length >= 4 && targetCorpus.includes(coreKw));
+        const coreKw = kwNorm.replace(/^(van dung|khoi dong|luyen tap|tro choi|dong tac|ky thuat|ki thuat)\s+/, '').trim();
+        if (!coreKw || coreKw.length < 4 || GENERIC_PIN_KEYWORDS.has(coreKw)) return false;
+        return targetCorpus.includes(kwNorm) || targetCorpus.includes(coreKw);
       });
       if (hit) {
         const resolved = findLiveImage(b.imageId, b.imageUrl, b.imageTitle);

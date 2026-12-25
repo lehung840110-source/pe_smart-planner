@@ -2588,8 +2588,11 @@ export function findOfficialSgvLesson(
   const normTopic = normalizeViText(topic);
   if (!normTitle && !normTopic) return undefined;
 
-  // Never override assessment / review-only test lessons with a random movement lesson
-  if (/kiểm tra|đánh giá cuối|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(normTitle)) {
+  // Never override orientation / assessment / semester review & summary lessons with a random movement lesson
+  if (
+    /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện|giới thiệu nội dung chương trình|nội dung chương trình môn học/i.test(normTitle) ||
+    /^ôn tập\s+(?:học\s*k[ìỳ]|cuối\s*năm|giữa\s*k[ìỳ])\s*(?:i|ii|1|2)?$/i.test(normTitle)
+  ) {
     return undefined;
   }
 

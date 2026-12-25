@@ -717,21 +717,63 @@ export async function getAppStateDB<T>(key: string, defaultValue: T): Promise<T>
 }
 
 export async function setAppStateDB<T>(key: string, value: T): Promise<void> {
+  await setAppStateDBPersisted(key, value);
+}
+
+export async function setAppStateDBPersisted<T>(key: string, value: T): Promise<boolean> {
   memoryAppStateCache.set(key, value);
   if (lastPersistedAppStateRefs.has(key) && lastPersistedAppStateRefs.get(key) === value) {
-    return;
+    return !isIdbTemporarilyDisabled();
   }
   if (!(await hasEnoughDiskSpaceForWrite())) {
     lastPersistedAppStateRefs.set(key, value);
-    return;
+    return false;
   }
+  try {
+    const db = await openDatabase();
+    const persisted = await new Promise<boolean>((resolve) => {
+      try {
+        const tx = db.transaction(STORES.APP_STATE, 'readwrite');
+        const store = tx.objectStore(STORES.APP_STATE);
+        const req = store.put({ key, value });
+        req.onerror = (ev) => {
+          suppressIdbEvent(ev);
+        };
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error || req.error);
+          resolve(false);
+        };
+        tx.onabort = (ev) => {
+          suppressIdbEvent(ev);
+          handleIdbStorageFailure(tx.error);
+          resolve(false);
+        };
+      } catch (err) {
+        handleIdbStorageFailure(err);
+        resolve(false);
+      }
+    });
+    lastPersistedAppStateRefs.set(key, value);
+    return persisted;
+  } catch (err) {
+    handleIdbStorageFailure(err);
+    return false;
+  }
+}
+
+export async function deleteAppStateDB(key: string): Promise<void> {
+  memoryAppStateCache.delete(key);
+  lastPersistedAppStateRefs.delete(key);
+  if (isIdbTemporarilyDisabled()) return;
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve) => {
       try {
         const tx = db.transaction(STORES.APP_STATE, 'readwrite');
         const store = tx.objectStore(STORES.APP_STATE);
-        const req = store.put({ key, value });
+        const req = store.delete(key);
         req.onerror = (ev) => {
           suppressIdbEvent(ev);
         };
@@ -751,7 +793,6 @@ export async function setAppStateDB<T>(key: string, value: T): Promise<void> {
         resolve();
       }
     });
-    lastPersistedAppStateRefs.set(key, value);
   } catch (err) {
     handleIdbStorageFailure(err);
   }

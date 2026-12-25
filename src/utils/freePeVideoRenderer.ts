@@ -20,6 +20,7 @@ export interface RenderFreePeVideoOptions {
 
 export interface RenderedFreePeVideoResult {
   videoUrl: string;
+  blob: Blob;
   durationSec: number;
   hasAudio: boolean;
   mimeType: string;
@@ -408,6 +409,7 @@ export async function renderFreePeStoryboardVideo(
       options.onProgress?.(100, isEn ? 'Free demo video ready!' : 'Đã hoàn tất Video trải nghiệm miễn phí!');
       resolve({
         videoUrl,
+        blob,
         durationSec: clampedDuration,
         hasAudio,
         mimeType: outMime,

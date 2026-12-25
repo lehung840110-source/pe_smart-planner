@@ -140,7 +140,8 @@ export async function applySmartPlanImageWatermark(imageDataUrl: string): Promis
 export async function downloadVideoWithWatermarkFallback(
   videoUrl: string,
   filenameBase: string,
-  alreadyServerWatermarked: boolean
+  alreadyServerWatermarked: boolean,
+  preferredMimeType?: string
 ): Promise<{ usedClientBurn: boolean; ext: string }> {
   const triggerDownload = (href: string, name: string) => {
     const a = document.createElement('a');
@@ -151,9 +152,11 @@ export async function downloadVideoWithWatermarkFallback(
     document.body.removeChild(a);
   };
 
+  const preferredExt = preferredMimeType && /webm/i.test(preferredMimeType) ? 'webm' : 'mp4';
+
   if (alreadyServerWatermarked || typeof MediaRecorder === 'undefined') {
-    triggerDownload(videoUrl, `${filenameBase}.mp4`);
-    return { usedClientBurn: false, ext: 'mp4' };
+    triggerDownload(videoUrl, `${filenameBase}.${preferredExt}`);
+    return { usedClientBurn: false, ext: preferredExt };
   }
 
   const wmImg = await loadWatermarkImage();

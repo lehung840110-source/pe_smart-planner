@@ -23,8 +23,11 @@ import {
 import { applyOfficialIntegrationsToLessonRows } from '../data/integrationAddressesData';
 import { sortLibraryImages, detectPracticeSubSlotType } from './libraryImageOrder';
 import {
+  areConceptsCompatible,
   detectCompoundConceptId,
+  detectImageContextDomain,
   detectLessonContextDomain,
+  getConceptDomain,
   isBasicPostureMotorSkillText,
   isCalisthenicsMovementLesson,
   isNonCalisthenicsCoordinationText,
@@ -537,36 +540,57 @@ export function isInvalidColumn1AttachmentForRow(
     return true;
   }
 
-  // 4. 2.1 Khám phá kiến thức mới MUST NEVER hold game photos, Bài thể dục in Assessment, or cross-domain hijacked photos
+  // 4. 2.1 Khám phá, 3.1-3.4 Luyện tập, and 4.2 Vận dụng MUST NEVER hold cross-domain / cross-topic hijacked photos
+  //    (e.g. Chủ đề 3 "Vận dụng đầu cổ" / "Tư thế cơ bản của chân" inside Week 1 ĐHĐN or Intro lesson, or Chủ đề 2 "Động tác Lườn" inside Chủ đề 3!)
+  const isPracticeRow =
+    !isGameRow &&
+    !isFitnessRow &&
+    (cLower.includes('3.1.') || cLower.includes('3.2.') || cLower.includes('3.3.') || cLower.includes('3.4.') || cLower.includes('luyện tập'));
+  const isVanDungRow =
+    !isGameRow &&
+    !isFitnessRow &&
+    (cLower.includes('4.2.') || cLower.includes('vận dụng'));
+
   if (isKnowledgeRow) {
     if (gameTitlePattern.test(tNorm)) return true;
-    const isAssessment = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(`${lessonTitle} ${rowContent}`);
+    const isAssessment = /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện|giới thiệu nội dung chương trình/i.test(`${lessonTitle} ${rowContent}`);
     if (isAssessment && (tNorm.includes('vươn thở') || uLower.includes('vuon_tho'))) return true;
+  }
 
-    if (lessonTitle || topic) {
-      const lessonDomain = detectLessonContextDomain(lessonTitle, topic);
-      const isBtdPhotoTitle =
-        !isNonCalisthenicsCoordinationText(tNorm) &&
-        !isBasicPostureMotorSkillText(tNorm) &&
-        (/động\s*tác\s*(vươn\s*thở|tay|chân|lườn|bụng|vặn\s*mình|toàn\s*thân|phối\s*hợp|nhảy|điều\s*h[oò]a)\b/i.test(tNorm) ||
-          /\/k[1-5]_(?:cd2_)?(vuon_tho|tay|chan|luon|bung|van_minh|toan_than|phoi_hop|dieu_hoa)/i.test(uLower));
+  if ((isKnowledgeRow || isPracticeRow || isVanDungRow) && (lessonTitle || topic)) {
+    const lessonDomain = detectLessonContextDomain(lessonTitle, topic);
+    const imgTitleDomain = detectLessonContextDomain(imgTitle || '', '');
+    const imgUrlDomain =
+      /\/k[1-5]_cd3_|\/k[1-5]_vd_/i.test(uLower)
+        ? 'tu_the_vdcb'
+        : /\/k[1-5]_(?:cd2_)?(vuon_tho|tay|chan|luon|bung|van_minh|toan_than|phoi_hop|dieu_hoa|tro_choi_tho|chuyen_gay_tiep_suc)/i.test(uLower)
+        ? 'bai_the_duc'
+        : /\/k[1-5]_cd1_|di_deu|bien_doi_hang/i.test(uLower)
+        ? 'dhdn'
+        : /\/k[1-5]_tttc_|dan_bong_ro/i.test(uLower)
+        ? 'tttc'
+        : 'other';
 
-      // Reject Bài thể dục (Chủ đề 2) movement photos sitting inside non-BTD lessons (e.g. Chủ đề 3 Tư thế & kĩ năng VĐCB)
-      if (
-        (lessonDomain === 'dhdn' || lessonDomain === 'tu_the_vdcb' || lessonDomain === 'tttc') &&
-        isBtdPhotoTitle
-      ) {
-        return true;
-      }
+    const effectiveImgDomain = imgUrlDomain !== 'other' ? imgUrlDomain : imgTitleDomain;
 
-      // Reject Chủ đề 3 basic posture / coordination photos sitting inside Chủ đề 2 Bài thể dục lessons
-      const isBasicPosturePhotoTitle =
-        isNonCalisthenicsCoordinationText(tNorm) ||
-        isBasicPostureMotorSkillText(tNorm) ||
-        /\/k[1-5]_(?:cd3|vd_)/i.test(uLower);
-      if (lessonDomain === 'bai_the_duc' && isBasicPosturePhotoTitle) {
-        return true;
-      }
+    // Orientation / Assessment / Semester review periods MUST NOT carry topic-specific movement/practice/vanDung photos
+    if ((lessonDomain === 'danh_gia' || lessonDomain === 'other') && effectiveImgDomain !== 'other') {
+      return true;
+    }
+
+    // Strict 4-way domain barrier: dhdn <-> bai_the_duc <-> tu_the_vdcb <-> tttc NEVER mix!
+    if (lessonDomain !== 'other' && effectiveImgDomain !== 'other' && effectiveImgDomain !== lessonDomain) {
+      return true;
+    }
+
+    // Explicit "đầu cổ" / "vận dụng đầu cổ" guard whenever lesson is NOT about đầu/cổ
+    const imgNormAscii = normalizeViSearch(imgTitle || '');
+    const lessonNormAscii = normalizeViSearch(`${lessonTitle} ${topic}`);
+    if (
+      /\b(dau co|cui dau|ngua dau|nghieng dau|xoay dau)\b/.test(imgNormAscii) &&
+      !/\b(dau|co)\b/.test(lessonNormAscii)
+    ) {
+      return true;
     }
   }
 
@@ -1523,12 +1547,13 @@ export function resolveAccurateMovement(
     !titleLower.includes('tiết 21') &&
     !titleLower.includes('tiết 23');
 
-  // 0b. Assessment / Evaluation Weeks (Week 17-18 HK I & Week 33-35 Cuối năm) — NEVER fall back to Bài thể dục / Vươn thở!
+  // 0b. Assessment / Evaluation / Semester Summary Weeks (Week 17-18 HK I & Week 33-35 Cuối năm) — NEVER fall back to Bài thể dục / Vươn thở or attach unrelated photos!
   const isAssessmentTopic =
-    /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(titleLower);
+    /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện/i.test(titleLower);
   if (isAssessmentTopic) {
     const cleanTitle = title.replace(/\s*\([^)]*\)/g, '').trim() || 'Kiểm tra, đánh giá thể lực và năng lực thể chất';
-    const isHki = /học kỳ\s*i|hk\s*i|học kì\s*i/i.test(titleLower);
+    const isSummaryOnly = /sơ kết|tổng kết/i.test(titleLower) && !/kiểm tra|đánh giá/i.test(titleLower);
+    const isHki = /học kỳ\s*i\b|hk\s*i\b|học kì\s*i\b/i.test(titleLower);
     const stations =
       grade === 1
         ? isHki
@@ -1550,16 +1575,36 @@ export function resolveAccurateMovement(
         ? 'biến đổi đội hình, phối hợp động tác với gậy và kỹ năng vận động HK I'
         : 'chạy cự ly ngắn 50m, bật xa tại chỗ và các chỉ số Tiêu chuẩn rèn luyện thân thể (RLTT) cuối cấp Tiểu học';
 
-    const assessmentImg =
-      userImages.find((img) => {
-        if (!img.imgUrl || isSvgImageUrl(img.imgUrl) || String(img.grade) !== String(grade)) return false;
-        if (hasConflictingGradeTag(img.imgUrl, grade) || hasConflictingGradeTag(img.title, grade)) return false;
-        const eff = getImageEffectiveSubFolder(img);
-        return eff === 'luyenTap' || eff === 'vanDung';
-      }) || null;
+    const imgUrl = '';
+    const imgTitle = '';
 
-    const imgUrl = assessmentImg?.imgUrl || '';
-    const imgTitle = assessmentImg?.title || '';
+    if (isSummaryOnly) {
+      const termLabel = isHki ? 'Học kì I' : 'Năm học';
+      const steps =
+        `* Nội dung ${cleanTitle}:\n` +
+        `- Nhận xét, đánh giá kết quả rèn luyện và học tập môn Giáo dục thể chất ${termLabel} theo Thông tư 27/BGDĐT (các nội dung trọng tâm: ${stations}).\n` +
+        `- Biểu dương, tuyên dương các cá nhân và tổ/nhóm tích cực, có tiến bộ nổi bật; động viên, nhắc nhở HS cần cố gắng hơn.\n` +
+        `- Phổ biến định hướng rèn luyện thể lực an toàn và chuẩn bị cho giai đoạn học tập tiếp theo.`;
+      const gv =
+        `- GV tổng hợp, nhận xét công bằng, khích lệ kết quả học tập môn GDTC ${termLabel} của từng tổ và cả lớp.\n` +
+        `- Tuyên dương những HS có ý thức kỉ luật tốt, tích cực tập luyện; hướng dẫn cách tự rèn luyện thể chất hằng ngày.\n` +
+        `- Tổ chức biểu diễn ngắn hoặc trò chơi vận động vui tươi giúp lớp khép lại ${termLabel} hào hứng, gắn kết.`;
+      const hs =
+        `- Đội hình 4 hàng ngang ngồi/đứng ngay ngắn, nghiêm túc lắng nghe GV nhận xét kết quả ${termLabel}.\n` +
+        `- Tự đánh giá sự tiến bộ của bản thân, chúc mừng bạn có thành tích tốt và tham gia trò chơi tổng kết sôi nổi.`;
+      return {
+        movementName: normalizeAllCapsForSentenceBody(cleanTitle),
+        imgUrl,
+        imgTitle,
+        movementSteps: steps,
+        gvExplanation: gv,
+        hsTask: hs,
+        practiceFocus: `tự đánh giá kết quả rèn luyện ${termLabel} và củng cố tinh thần tập luyện tự giác`,
+        newMovements: [cleanTitle],
+        reviewMovements: [],
+        allImages: []
+      };
+    }
 
     const periodLabel = isPeriod2 ? 'Tiết 2 (Đánh giá bổ sung & tổng hợp)' : 'Tiết 1 (Kiểm tra chính thức theo tổ)';
     const steps =
@@ -1589,7 +1634,38 @@ export function resolveAccurateMovement(
       practiceFocus: `tư thế xuất phát đúng luật, nỗ lực tối đa và giữ an toàn khi thực hiện ${stations}`,
       newMovements: [cleanTitle],
       reviewMovements: [],
-      allImages: imgUrl ? [{ id: 'img_assess_1', url: imgUrl, title: imgTitle }] : []
+      allImages: []
+    };
+  }
+
+  // 0b2. Opening / Orientation Period (Week 1 Period 1: Giới thiệu nội dung chương trình môn học) — NEVER inherit random movement text or photos!
+  const isOrientationTopic =
+    /giới thiệu nội dung chương trình|nội dung chương trình môn học/i.test(titleLower);
+  if (isOrientationTopic) {
+    const cleanTitle = title.replace(/\s*\([^)]*\)/g, '').trim() || 'Giới thiệu nội dung chương trình môn học';
+    const steps =
+      `* Giới thiệu chương trình GDTC Lớp ${grade} (SGK Kết nối tri thức):\n` +
+      `- Khái quát các chủ đề học tập chính trong năm học: Đội hình đội ngũ, Bài tập thể dục, Tư thế và kĩ năng vận động cơ bản, Thể thao tự chọn.\n` +
+      `- Phổ biến nội quy giờ học GDTC: trang phục gọn gàng, đi giày thể thao, giữ vệ sinh sân tập và bảo đảm an toàn khi tập luyện.\n` +
+      `- Biên chế tổ tập luyện, bầu cán sự môn học và quy ước tín hiệu còi, khẩu lệnh tập hợp lớp.`;
+    const gv =
+      `- GV giới thiệu ngắn gọn, sinh động cấu trúc sách giáo khoa và các nội dung trọng tâm của môn Giáo dục thể chất Lớp ${grade}.\n` +
+      `- Hướng dẫn cụ thể yêu cầu về trang phục, giày tập, vị trí tập hợp, tín hiệu còi và nguyên tắc bảo đảm an toàn sân bãi.\n` +
+      `- Phân chia 4 tổ tập luyện, chọn cán sự lớp (lớp trưởng, tổ trưởng) và cho HS thực hành nhanh quy ước xếp hàng, báo cáo.`;
+    const hs =
+      `- Đội hình 4 hàng ngang ngồi/đứng ngay ngắn, chú ý lắng nghe GV phổ biến chương trình và nội quy giờ học.\n` +
+      `- Ghi nhớ vị trí tổ của mình, chủ động phối hợp với tổ trưởng và thực hiện đúng tín hiệu tập hợp, giải tán.`;
+    return {
+      movementName: normalizeAllCapsForSentenceBody(cleanTitle),
+      imgUrl: '',
+      imgTitle: '',
+      movementSteps: steps,
+      gvExplanation: gv,
+      hsTask: hs,
+      practiceFocus: 'ghi nhớ nội quy sân tập, biên chế tổ và thực hiện đúng tín hiệu tập hợp lớp',
+      newMovements: [cleanTitle],
+      reviewMovements: [],
+      allImages: []
     };
   }
 
@@ -2544,7 +2620,8 @@ export function resolveLessonSlotImage(
   targetSubFolder: 'khoiDong' | 'luyenTap' | 'vanDung',
   targetLesson: SgkLessonFolder | undefined,
   userImages: SgkImageItem[] = [],
-  lessonTitleHint: string = ''
+  lessonTitleHint: string = '',
+  lessonTopicHint: string = ''
 ): { url: string; title: string } | null {
   // 0. 100% Deterministic Teacher-Pinned Binding Registry (highest priority)
   const pinned = resolveBoundImageForSlot(grade, targetLesson, targetSubFolder, userImages, lessonTitleHint);
@@ -2605,21 +2682,28 @@ export function resolveLessonSlotImage(
     return best ? { url: best.imgUrl, title: best.title } : null;
   }
 
-  // 2. 'luyenTap' & 'vanDung': Exact SGK lesson OR exact compound concept / normalized Vietnamese keyword match (e.g. "vận dụng đầu cổ")
+  // 2. 'luyenTap' & 'vanDung': Strictly scoped to same grade + same domain/topic + exact SGK lesson or compound concept
   const effectiveTitleText = `${lessonTitleHint || ''} ${targetLesson?.lessonName || ''} ${(targetLesson?.movements || []).join(' ')}`.trim();
   if (!targetLesson && !effectiveTitleText) return null;
 
   const lessonDomain = detectLessonContextDomain(
     lessonTitleHint || targetLesson?.lessonName || '',
-    targetLesson?.topicName || '',
+    lessonTopicHint || targetLesson?.topicName || '',
     targetLesson
   );
+
+  // Orientation / assessment / semester review & summary periods NEVER pull random topic-specific luyenTap / vanDung images!
+  if (lessonDomain === 'danh_gia' || lessonDomain === 'other') {
+    return null;
+  }
+
   const targetConcept = detectCompoundConceptId(effectiveTitleText, lessonDomain);
 
   const SLOT_STOP_WORDS = new Set([
     'bai', 'tiet', 'hoc', 'tap', 'cac', 'cua', 'voi', 'cho', 'khi', 'trong', 'theo', 'tren', 'duoi',
     'sgk', 'gdtc', 'lop', 'khoi', 'trang', 'chu', 'de', 'hoat', 'dong', 'van', 'dung', 'thuc', 'te',
-    'luyen', 'cau', 'hoi', 'hinh', 'anh', 'minh', 'hoa', 'dong', 'tac', 'tu', 'the', 'ban', 'va'
+    'luyen', 'cau', 'hoi', 'hinh', 'anh', 'minh', 'hoa', 'dong', 'tac', 'tu', 'the', 'co', 'ban', 'va',
+    'phoi', 'hop', 'hai', 'mot', 'nhom', 'cap', 'doi', 'sinh', 'quan', 'sat', 'sua', 'sai', 'bien', 'do'
   ]);
   const extractCoreTokens = (text: string): string[] =>
     Array.from(
@@ -2661,6 +2745,16 @@ export function resolveLessonSlotImage(
     const isGradeAgnostic = !gradeStr || gradeStr.toLowerCase() === 'chung' || gradeStr === 'all';
     if (!isSameGrade && !isGradeAgnostic) continue;
 
+    // HARD TOPIC & DOMAIN BARRIER: NEVER leak an image from another topic/domain (e.g. Chủ đề 3 "Vận dụng đầu cổ" into Week 1 ĐHĐN,
+    // or Chủ đề 2 "Luyện tập cặp đôi" into Chủ đề 3 / Bóng rổ!)
+    if (img.topicId && targetLesson?.topicId && img.topicId !== targetLesson.topicId && img.topicId !== targetLesson.id) {
+      continue;
+    }
+    const imgDomain = detectImageContextDomain(img);
+    if (imgDomain !== 'other' && imgDomain !== lessonDomain) {
+      continue;
+    }
+
     const effectiveSub = getImageEffectiveSubFolder(img);
     const imgSearchRaw = `${img.title || ''} ${(img.matchKeywords || []).join(' ')} ${(img.caption || '').split('•')[0] || ''} ${img.lessonTitle || ''}`;
     const imgTitleNorm = normalizeViSearch(`${img.title || ''} ${(img.matchKeywords || []).join(' ')}`);
@@ -2672,6 +2766,7 @@ export function resolveLessonSlotImage(
     const isExclusiveVanDungPage = Boolean(
       targetSubFolder === 'vanDung' &&
         isSameGrade &&
+        (!img.topicId || img.topicId === targetLesson?.topicId) &&
         targetLesson?.subFolders?.vanDung?.suggestedPage &&
         img.page === targetLesson.subFolders.vanDung.suggestedPage &&
         !targetLesson.subFolders.kyThuat.items.some((it) => it.page === img.page)
@@ -2681,18 +2776,26 @@ export function resolveLessonSlotImage(
       (targetSubFolder === 'vanDung' && (isExplicitVanDungCue || isExclusiveVanDungPage));
     if (!slotMatches) continue;
 
+    const pageAllowed =
+      Boolean(img.page && targetLesson && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage) &&
+      (!img.topicId || img.topicId === targetLesson?.topicId) &&
+      (imgDomain === 'other' || imgDomain === lessonDomain);
+
     const belongsExact = Boolean(
-      targetLesson &&
-        isSameGrade &&
-        (doesImageBelongToSgkLesson(img, targetLesson) ||
-          (img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage))
+      targetLesson && isSameGrade && (doesImageBelongToSgkLesson(img, targetLesson) || pageAllowed)
     );
 
-    const imgConcept = detectCompoundConceptId(imgSearchRaw, lessonDomain);
+    // Detect image concept using the IMAGE's own domain (NEVER borrowing lessonDomain!)
+    const imgConcept = detectCompoundConceptId(imgSearchRaw, imgDomain);
+    const imgConceptDomain = getConceptDomain(imgConcept);
+    if (imgConceptDomain !== 'other' && imgConceptDomain !== lessonDomain) {
+      continue;
+    }
+
     const conceptExactMatch =
       targetConcept !== 'generic' && imgConcept !== 'generic' && imgConcept === targetConcept;
     const conceptConflict =
-      targetConcept !== 'generic' && imgConcept !== 'generic' && imgConcept !== targetConcept;
+      targetConcept !== 'generic' && imgConcept !== 'generic' && !areConceptsCompatible(targetConcept, imgConcept);
 
     // Never match a conflicting concept unless image is explicitly bound to this exact lessonId
     const exactLessonIdMatch = Boolean(
@@ -2703,12 +2806,13 @@ export function resolveLessonSlotImage(
     );
     if (conceptConflict && !exactLessonIdMatch) continue;
 
-    // Explicit teacher matchKeywords check
+    // Explicit teacher matchKeywords check (reject generic stop-words)
     const customKwHit = (img.matchKeywords || []).some((kw) => {
       const kwNorm = normalizeViSearch(kw);
-      if (kwNorm.length < 3) return false;
-      const coreKw = kwNorm.replace(/^(van dung|khoi dong|luyen tap|tro choi|dong tac|ky thuat)\s+/, '').trim();
-      return targetNormFull.includes(kwNorm) || (coreKw.length >= 4 && targetNormFull.includes(coreKw));
+      if (kwNorm.length < 4) return false;
+      const coreKw = kwNorm.replace(/^(van dung|khoi dong|luyen tap|tro choi|dong tac|ky thuat|ki thuat)\s+/, '').trim();
+      if (!coreKw || coreKw.length < 4 || SLOT_STOP_WORDS.has(coreKw)) return false;
+      return targetNormFull.includes(kwNorm) || targetNormFull.includes(coreKw);
     });
 
     // Normalized Vietnamese token & bigram overlap (catches "vận dụng đầu cổ" <-> "Vận động của đầu, cổ")
@@ -2770,6 +2874,7 @@ export function resolvePracticeSlotImages(
   if (!targetLesson || !userImages || userImages.length === 0) return empty;
 
   const ordered = sortLibraryImages(userImages, 'sgk');
+  const lessonDomain = detectLessonContextDomain(targetLesson.lessonName || '', targetLesson.topicName || '', targetLesson);
   const lessonPracticeImgs = ordered.filter((img) => {
     if (!img.imgUrl || isSvgImageUrl(img.imgUrl)) return false;
     if (isGameImage(img)) return false;
@@ -2782,10 +2887,18 @@ export function resolvePracticeSlotImages(
       return false;
     }
     if (getImageEffectiveSubFolder(img) !== 'luyenTap') return false;
-    return (
-      doesImageBelongToSgkLesson(img, targetLesson) ||
-      Boolean(img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage)
-    );
+    // HARD TOPIC & DOMAIN BARRIER: never let another topic's practice photo leak via overlapping page numbers
+    if (img.topicId && targetLesson.topicId && img.topicId !== targetLesson.topicId && img.topicId !== targetLesson.id) {
+      return false;
+    }
+    const imgDomain = detectImageContextDomain(img);
+    if (lessonDomain !== 'other' && imgDomain !== 'other' && imgDomain !== lessonDomain) {
+      return false;
+    }
+    const pageAllowed =
+      Boolean(img.page && img.page >= targetLesson.startPage && img.page <= targetLesson.endPage) &&
+      (!img.topicId || img.topicId === targetLesson.topicId);
+    return doesImageBelongToSgkLesson(img, targetLesson) || pageAllowed;
   });
 
   if (lessonPracticeImgs.length === 0) return empty;
@@ -2921,7 +3034,7 @@ export function resolveLessonSlotAssets(
     detectAuthenticLessonLibraryGame('troChoi') ||
     '';
 
-  const khoiDongImg = resolveLessonSlotImage(grade, 'khoiDong', effectiveLesson, userImages, title);
+  const khoiDongImg = resolveLessonSlotImage(grade, 'khoiDong', effectiveLesson, userImages, title, topic);
   const pinnedWarmupGame = resolveBoundImageForSlot(grade, effectiveLesson, 'troChoiKhoiDong', userImages, title);
   const warmupGameImg = pinnedWarmupGame?.url
     ? { url: pinnedWarmupGame.url, title: pinnedWarmupGame.title }
@@ -2941,14 +3054,14 @@ export function resolveLessonSlotAssets(
   const pinnedLuyenTap = resolveBoundImageForSlot(grade, effectiveLesson, 'luyenTap', userImages, title);
   const luyenTapImg = pinnedLuyenTap?.url
     ? { url: pinnedLuyenTap.url, title: pinnedLuyenTap.title }
-    : luyenTapBySlot.primary || resolveLessonSlotImage(grade, 'luyenTap', effectiveLesson, userImages, title);
+    : luyenTapBySlot.primary || resolveLessonSlotImage(grade, 'luyenTap', effectiveLesson, userImages, title, topic);
   const pinnedPracticeGame = resolveBoundImageForSlot(grade, effectiveLesson, 'troChoi', userImages, title);
   const practiceGameImg = pinnedPracticeGame?.url
     ? { url: pinnedPracticeGame.url, title: pinnedPracticeGame.title }
     : practiceGameName
     ? resolveAccurateGameImage(practiceGameName, grade, 'tro_choi_vd', userImages, effectiveLesson)
     : { url: '', title: '' };
-  const vanDungImg = resolveLessonSlotImage(grade, 'vanDung', effectiveLesson, userImages, title);
+  const vanDungImg = resolveLessonSlotImage(grade, 'vanDung', effectiveLesson, userImages, title, topic);
 
   const appDetails = getLessonSpecificApplication(finalMovementDetails.movementName, title, grade, effectiveLesson);
 
@@ -3009,7 +3122,7 @@ export function createBalanced7LessonRows(
   const practiceImg = resolved.practiceGameImg;
   const appDetails = getLessonSpecificApplication(mName, title, grade, resolved.effectiveLesson);
 
-  const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
+  const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
   const equipmentDesc =
     isAssessmentLesson
       ? 'Đồng hồ bấm giây, còi, vạch xuất phát, phiếu đánh giá.'
@@ -3999,7 +4112,7 @@ export function createBalancedGranularLessonRows(
   const practiceImg = resolved.practiceGameImg;
   const appDetails = getLessonSpecificApplication(mName, title, grade, resolved.effectiveLesson);
 
-  const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
+  const isAssessmentLesson = /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện/i.test(title);
   const sgvSlice = !isAssessmentLesson ? resolved.sgvPeriodSlice : undefined;
   const isPeriodGt1 =
     /\(\s*tiết\s*[2-9](?:\s*\/\s*\d+)?\s*\)/i.test(title) ||

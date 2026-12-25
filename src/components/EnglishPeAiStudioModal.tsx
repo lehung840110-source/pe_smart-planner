@@ -18,14 +18,23 @@ import {
   Plus,
   Layers,
   BookOpen,
-  Lock
+  Lock,
+  Play
 } from 'lucide-react';
 import { GradeLevel, SgkImageItem } from '../types/gdtc';
 import { getAppStateDB, setAppStateDB } from '../utils/db';
 import { renderFreePeStoryboardVideo } from '../utils/freePeVideoRenderer';
+import {
+  deleteHocLieuVideoFromDB,
+  formatVideoFileSize,
+  loadSavedHocLieuVideos,
+  saveHocLieuVideoToDB
+} from '../utils/hocLieuVideoStore';
 import { useAppConfig } from '../contexts/AppConfigContext';
 
 const HOC_LIEU_TIER_STORAGE_KEY = 'pe_smartplan_hoclieu_tier_mode_v1';
+const VIDEO_HISTORY_EN_DB_KEY = 'hoc_lieu_ai_video_history_en_v1';
+const MAX_EN_SAVED_VIDEOS = 12;
 
 type EducationLevelKey = 'primary' | 'thcs' | 'thpt';
 type GenerateMode = 'image' | 'video' | 'both';
@@ -60,6 +69,10 @@ interface GeneratedVideoRecord {
   resolution: VideoResolution;
   aspectRatio: VideoAspectRatio;
   duration: VideoDuration;
+  savedToLocalDb?: boolean;
+  mimeType?: string;
+  sizeBytes?: number;
+  remoteVideoUrl?: string;
   createdAt: number;
 }
 
@@ -415,11 +428,30 @@ export const EnglishPeAiStudioModal: React.FC<
   useEffect(() => {
     if (!isOpen) return;
     setAiLevel(educationLevel);
-    getAppStateDB<GeneratedImageRecord[]>(HISTORY_EN_DB_KEY, [])
-      .then((saved) => {
-        if (isMountedRef.current && Array.isArray(saved) && saved.length > 0) {
-          setGeneratedImages(saved);
-          setActiveImageId((curr) => curr || saved[0].id);
+    Promise.all([
+      getAppStateDB<GeneratedImageRecord[]>(HISTORY_EN_DB_KEY, []),
+      loadSavedHocLieuVideos<GeneratedVideoRecord>(VIDEO_HISTORY_EN_DB_KEY)
+    ])
+      .then(([savedImages, savedVideos]) => {
+        if (!isMountedRef.current) return;
+        if (Array.isArray(savedImages) && savedImages.length > 0) {
+          setGeneratedImages(savedImages);
+          setActiveImageId((curr) => curr || savedImages[0].id);
+        }
+        if (Array.isArray(savedVideos) && savedVideos.length > 0) {
+          const sorted = [...savedVideos]
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, MAX_EN_SAVED_VIDEOS);
+          setGeneratedVideos((prev) => {
+            const map = new Map<string, GeneratedVideoRecord>();
+            for (const item of [...prev, ...sorted]) {
+              if (!map.has(item.id)) map.set(item.id, item);
+            }
+            return Array.from(map.values())
+              .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+              .slice(0, MAX_EN_SAVED_VIDEOS);
+          });
+          setActiveVideoId((curr) => curr || sorted[0].id);
         }
       })
       .catch(() => {});
@@ -445,6 +477,48 @@ export const EnglishPeAiStudioModal: React.FC<
 
   const persistHistory = (items: GeneratedImageRecord[]) => {
     setAppStateDB(HISTORY_EN_DB_KEY, items.slice(0, 24)).catch(() => {});
+  };
+
+  const persistAndPrependVideo = async (
+    vid: GeneratedVideoRecord,
+    prebuiltBlob?: Blob | null
+  ): Promise<GeneratedVideoRecord> => {
+    setGeneratedVideos((prev) =>
+      [vid, ...prev.filter((v) => v.id !== vid.id)].slice(0, MAX_EN_SAVED_VIDEOS)
+    );
+    setActiveVideoId(vid.id);
+    try {
+      const saved = await saveHocLieuVideoToDB<GeneratedVideoRecord>(
+        VIDEO_HISTORY_EN_DB_KEY,
+        vid,
+        { blob: prebuiltBlob, maxItems: MAX_EN_SAVED_VIDEOS }
+      );
+      const finalized: GeneratedVideoRecord = {
+        ...vid,
+        videoUrl: saved.resolvedVideoUrl || vid.videoUrl,
+        savedToLocalDb: saved.savedBlob || saved.savedMetadata,
+        sizeBytes: saved.sizeBytes ?? vid.sizeBytes,
+        mimeType: saved.mimeType ?? vid.mimeType
+      };
+      if (isMountedRef.current) {
+        setGeneratedVideos((prev) => prev.map((v) => (v.id === vid.id ? finalized : v)));
+      }
+      return finalized;
+    } catch {
+      return vid;
+    }
+  };
+
+  const handleDeleteSavedVideo = (videoId: string) => {
+    setGeneratedVideos((prev) => {
+      const next = prev.filter((v) => v.id !== videoId);
+      if (activeVideoId === videoId) {
+        setActiveVideoId(next[0]?.id || null);
+      }
+      return next;
+    });
+    deleteHocLieuVideoFromDB<GeneratedVideoRecord>(VIDEO_HISTORY_EN_DB_KEY, videoId).catch(() => {});
+    showToast?.('Removed video from saved history.');
   };
 
   const applyStarterPreset = (preset: QuickStarterPreset) => {
@@ -679,11 +753,14 @@ export const EnglishPeAiStudioModal: React.FC<
           resolution: '720p',
           aspectRatio: videoRatio,
           duration: `${rendered.durationSec}s` as VideoDuration,
+          mimeType: rendered.mimeType,
+          sizeBytes: rendered.blob.size,
           createdAt: Date.now()
         };
-        setGeneratedVideos((prev) => [vid, ...prev].slice(0, 12));
-        setActiveVideoId(vid.id);
-        showToast?.(`Free PE preview video "${vid.title}" is ready to play & download!`);
+        const savedVid = await persistAndPrependVideo(vid, rendered.blob);
+        showToast?.(
+          `Free PE preview video "${vid.title}" is ready${savedVid.savedToLocalDb ? ' & auto-saved to History!' : ' to play & download!'}`
+        );
         return;
       }
 
@@ -738,9 +815,10 @@ export const EnglishPeAiStudioModal: React.FC<
             duration: videoDuration,
             createdAt: Date.now()
           };
-          setGeneratedVideos((prev) => [vid, ...prev].slice(0, 12));
-          setActiveVideoId(vid.id);
-          showToast?.(`PE demo video "${vid.title}" is ready to play & download!`);
+          const savedVid = await persistAndPrependVideo(vid);
+          showToast?.(
+            `PE demo video "${vid.title}" is ready${savedVid.savedToLocalDb ? ' & auto-saved to History!' : ' to play & download!'}`
+          );
           return;
         }
         if (pollData.status === 'failed') {
@@ -926,7 +1004,10 @@ export const EnglishPeAiStudioModal: React.FC<
               className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <History className="w-4 h-4" />
-              <span>History ({generatedImages.length})</span>
+              <span>
+                History ({generatedImages.length}
+                {generatedVideos.length > 0 ? ` · ${generatedVideos.length} vid` : ''})
+              </span>
             </button>
             <button
               type="button"
@@ -1487,10 +1568,10 @@ export const EnglishPeAiStudioModal: React.FC<
           {/* RIGHT: Live Preview & History Stage */}
           <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-4 bg-white">
             {stageTab === 'history' ? (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    Your Generated PE Visuals ({generatedImages.length})
+                    Your Generated PE Media ({generatedImages.length} images · {generatedVideos.length} videos)
                   </h3>
                   <button
                     type="button"
@@ -1500,11 +1581,86 @@ export const EnglishPeAiStudioModal: React.FC<
                     Back to Live Preview
                   </button>
                 </div>
-                {generatedImages.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-500">
-                    No AI visuals generated yet. Pick any preset on the left and click Create!
+
+                {generatedVideos.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-extrabold text-indigo-900 flex items-center gap-1.5">
+                      <Film className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Auto-Saved PE Demo Videos ({generatedVideos.length})</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {generatedVideos.map((vid) => {
+                        const dlExt = vid.mimeType && /webm/i.test(vid.mimeType) ? 'webm' : 'mp4';
+                        return (
+                          <div
+                            key={vid.id}
+                            className="rounded-2xl border border-slate-200 overflow-hidden bg-white flex flex-col"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveVideoId(vid.id);
+                                setStageTab('preview');
+                              }}
+                              className="h-32 bg-slate-950 relative flex items-center justify-center cursor-pointer group overflow-hidden"
+                            >
+                              <video
+                                src={vid.videoUrl}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                className="h-full w-full object-contain"
+                              />
+                              <span className="absolute inset-0 bg-slate-950/25 group-hover:bg-slate-950/10 flex items-center justify-center transition">
+                                <span className="w-9 h-9 rounded-full bg-indigo-600/90 text-white flex items-center justify-center shadow">
+                                  <Play className="w-4 h-4 ml-0.5" />
+                                </span>
+                              </span>
+                              {vid.savedToLocalDb && (
+                                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold inline-flex items-center gap-0.5">
+                                  <Check className="w-2.5 h-2.5" /> Saved
+                                </span>
+                              )}
+                            </button>
+                            <div className="p-2.5 flex items-center justify-between gap-1.5 text-[11px]">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-800 truncate">{vid.title}</div>
+                                <div className="text-[10px] text-slate-500">
+                                  {vid.duration} · {vid.resolution}
+                                  {vid.sizeBytes ? ` · ${formatVideoFileSize(vid.sizeBytes)}` : ''}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <a
+                                  href={vid.videoUrl}
+                                  download={`${vid.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.${dlExt}`}
+                                  className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+                                  title="Download video"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSavedVideo(vid.id)}
+                                  className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                                  aria-label="Delete saved video"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                ) : (
+                )}
+
+                {generatedImages.length === 0 && generatedVideos.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-500">
+                    No AI visuals or videos generated yet. Pick any preset on the left and click Create!
+                  </div>
+                ) : generatedImages.length > 0 ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {generatedImages.map((item) => (
                       <div
@@ -1541,7 +1697,7 @@ export const EnglishPeAiStudioModal: React.FC<
                       </div>
                     ))}
                   </div>
-                )}
+                ) : null}
               </div>
             ) : (
               <>
@@ -1637,9 +1793,17 @@ export const EnglishPeAiStudioModal: React.FC<
                       <span>AI PE Demonstration Video</span>
                     </div>
                     {activeVideo && (
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10.5px] font-bold">
-                        {activeVideo.duration} · {activeVideo.resolution}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {activeVideo.savedToLocalDb && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10.5px] font-bold inline-flex items-center gap-1">
+                            <Check className="w-3 h-3" /> Auto-saved
+                            {activeVideo.sizeBytes ? ` · ${formatVideoFileSize(activeVideo.sizeBytes)}` : ''}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10.5px] font-bold">
+                          {activeVideo.duration} · {activeVideo.resolution}
+                        </span>
+                      </div>
                     )}
                   </div>
 
@@ -1664,13 +1828,25 @@ export const EnglishPeAiStudioModal: React.FC<
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-extrabold text-slate-900">{activeVideo.title}</div>
-                        <a
-                          href={activeVideo.videoUrl}
-                          download={`${activeVideo.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.mp4`}
-                          className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                        >
-                          <Download className="w-3.5 h-3.5" /> Download MP4
-                        </a>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={activeVideo.videoUrl}
+                            download={`${activeVideo.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.${
+                              activeVideo.mimeType && /webm/i.test(activeVideo.mimeType) ? 'webm' : 'mp4'
+                            }`}
+                            className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download Video
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSavedVideo(activeVideo.id)}
+                            className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 cursor-pointer"
+                            title="Delete saved video"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </>
                   ) : (

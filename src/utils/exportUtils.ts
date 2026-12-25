@@ -705,7 +705,7 @@ export async function buildWordExportPackage(
       const standardizedRows = normalizeLessonRowsForCompactStandard(plan.rows, plan.grade, plan.title, plan.topic, plan.week);
       const processedRows = await Promise.all(
         standardizedRows.map(async (rawRow) => {
-          const row = compactOverlongKnowledgeRow(sanitizeRowColumn1Media(rawRow, plan.grade, plan.title));
+          const row = compactOverlongKnowledgeRow(sanitizeRowColumn1Media(rawRow, plan.grade, plan.title, plan.topic));
           let contentImgInfo: ProcessedWordImage = { pngBase64: '', widthPt: 0, heightPt: 0 };
           if (row.contentImgUrl) {
             contentImgInfo = await convertSvgOrImageToPngBase64(row.contentImgUrl, col1ImgMaxW, col1ImgMaxH);

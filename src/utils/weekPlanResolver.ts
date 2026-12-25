@@ -157,7 +157,7 @@ export function buildBaselinePlanForSlot(
   const cleanBaseTitle = cleanLessonTitleForHeader(base.title || '').toLowerCase();
   const cleanResolvedTitle = cleanLessonTitleForHeader(resolvedTitle).toLowerCase();
   const resolvedCorpusLower = `${cleanResolvedTitle} ${(resolvedTopic || '').toLowerCase()}`;
-  const isAssessmentResolved = /kiểm tra|đánh giá|tổng kết|xếp loại|tiêu chuẩn rèn luyện/i.test(cleanResolvedTitle);
+  const isAssessmentResolved = /kiểm tra|đánh giá|tổng kết|sơ kết|xếp loại|tiêu chuẩn rèn luyện|giới thiệu nội dung chương trình|nội dung chương trình môn học/i.test(cleanResolvedTitle);
 
   const hasLeakedTerm = (txt?: string): boolean => {
     const t = (txt || '').toLowerCase();
@@ -214,14 +214,8 @@ export function buildBaselinePlanForSlot(
   let qualitiesComp = normalized.qualities;
 
   if (isMismatched) {
-    if (targetWeek === 9 && masterPlansTuan9[key]) {
-      const auth9 = masterPlansTuan9[key];
-      rawRows = auth9.rows;
-      specialComp = auth9.specialCompetencies;
-      generalComp = auth9.generalCompetencies;
-      qualitiesComp = auth9.qualities;
-    } else {
-      rawRows = createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum, undefined, resolvedTopic);
+    // Always regenerate from live PPCT + SGV whenever the template does not match (including Week 9 when PPCT diverges from masterPlansTuan9)
+    rawRows = createBalanced7LessonRows(g, resolvedTitle, images, rule.warmupGame, rule.practiceGame, targetWeek, pNum, undefined, resolvedTopic);
       specialComp = {
         healthCare: `Biết chuẩn bị trang phục, giày tập, vệ sinh sân tập; gắn kết kiến thức an toàn và tự chăm sóc sức khỏe trước, trong và sau khi tập luyện nội dung ${mLabel}.`,
         basicMovement: `Tự tin thực hiện được ${mLabel} theo hướng dẫn ngắn gọn, trực quan; biết lựa chọn mức độ luyện tập phù hợp và xử lí tình huống đơn giản trong trò chơi vận động.`,
@@ -248,7 +242,6 @@ export function buildBaselinePlanForSlot(
           'Có trách nhiệm bảo đảm an toàn cho bản thân và bạn; đoàn kết, tôn trọng, gắn kết và sẵn sàng giúp đỡ bạn khi luyện tập.',
         disabledStudents: 'Giảm nhẹ các yêu cầu về phẩm chất, tham gia các hoạt động vui vẻ cùng bạn.'
       };
-    }
   } else {
     rawRows =
       normalized.rows && normalized.rows.length >= 5
@@ -273,7 +266,16 @@ export function buildBaselinePlanForSlot(
     };
   }
 
-  const slotAssets = resolveLessonSlotAssets(g, resolvedTitle, resolvedTopic, images, rule.warmupGame, rule.practiceGame);
+  const slotAssets = resolveLessonSlotAssets(
+    g,
+    resolvedTitle,
+    resolvedTopic,
+    images,
+    rule.warmupGame,
+    rule.practiceGame,
+    targetWeek,
+    pNum
+  );
   const cleanedRawRows = stripFabricatedGameRows(rawRows);
   const isGranularRaw = cleanedRawRows.length >= 9;
 
@@ -297,19 +299,21 @@ export function buildBaselinePlanForSlot(
     const isWarmupGame = r.content.includes('1.3') || (rLower.includes('trò chơi') && rLower.includes('khởi động'));
     const isKhoiDongChung = !isWarmupGame && (r.content.includes('1.2.') || (rLower.includes('khởi động') && !r.content.includes('1.1.')));
     const isMovement = r.content.includes('2.1') || rLower.includes('khám phá') || rLower.includes('kỹ thuật mới') || (!isGranularRaw && rIdx === 1);
+    const isCooldownRow = (r.content.includes('4.1') || rLower.includes('hồi tĩnh')) && !r.content.includes('4.2') && !rLower.includes('câu hỏi vận dụng');
+    const isVanDung = !isCooldownRow && (r.content.includes('4.2') || rLower.includes('vận dụng') || rLower.includes('4. hoạt động vận dụng'));
     const isPracticeGame =
       !isCompete34 &&
+      !isVanDung &&
+      !isCooldownRow &&
       (r.content.includes('3.5') ||
         (r.content.includes('3.4') && rLower.includes('trò chơi')) ||
         (rLower.includes('trò chơi') && rLower.includes('vận động')));
-    const isPracticeSubRow = !isPracticeGame && (r.content.includes('3.1.') || r.content.includes('3.2.') || r.content.includes('3.3.') || r.content.includes('3.4.'));
-    const isCooldownRow = (r.content.includes('4.1') || rLower.includes('hồi tĩnh')) && !r.content.includes('4.2') && !rLower.includes('câu hỏi vận dụng');
-    const isVanDung = !isCooldownRow && (r.content.includes('4.2') || rLower.includes('vận dụng'));
+    const isPracticeSubRow = !isPracticeGame && !isVanDung && !isCooldownRow && (r.content.includes('3.1.') || r.content.includes('3.2.') || r.content.includes('3.3.') || r.content.includes('3.4.'));
 
     if (isKhoiDongChung) {
       if (
         slotAssets.khoiDongImg?.url &&
-        (!r.contentImgUrl || isInvalidColumn1AttachmentForRow(r.content, r.contentImgUrl, r.contentImgTitle, g, resolvedTitle))
+        (!r.contentImgUrl || isInvalidColumn1AttachmentForRow(r.content, r.contentImgUrl, r.contentImgTitle, g, resolvedTitle, false, resolvedTopic))
       ) {
         return {
           ...r,
@@ -318,13 +322,13 @@ export function buildBaselinePlanForSlot(
           contentImages: [{ id: `kdc_${rIdx}`, url: slotAssets.khoiDongImg.url, title: slotAssets.khoiDongImg.title }]
         };
       }
-      return sanitizeRowColumn1Media(r, g, resolvedTitle);
+      return sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic);
     }
 
     if (isWarmupGame) {
       const wName = (slotAssets.warmupGameName || rule.warmupGame || '').trim();
       if (!wName) {
-        return sanitizeRowColumn1Media(r, g, resolvedTitle);
+        return sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic);
       }
       const gameImg = slotAssets.warmupGameImg;
       let contentText = r.content || '';
@@ -415,7 +419,7 @@ export function buildBaselinePlanForSlot(
           hsImages: []
         };
       }
-      const cleanedPractice = sanitizeRowColumn1Media(r, g, resolvedTitle);
+      const cleanedPractice = sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic);
       const rLowerP = (r.content || '').toLowerCase();
       const isThiDuaRow = rLowerP.includes('thi đua') || rLowerP.includes('trình diễn');
       const targetLtImg = r.content.includes('3.1.')
@@ -440,7 +444,7 @@ export function buildBaselinePlanForSlot(
     if (isPracticeGame) {
       const pName = (slotAssets.practiceGameName || rule.practiceGame || '').trim();
       if (!pName) {
-        return sanitizeRowColumn1Media(r, g, resolvedTitle);
+        return sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic);
       }
       const gameImg = slotAssets.practiceGameImg;
       let contentText = r.content || '';
@@ -472,7 +476,7 @@ export function buildBaselinePlanForSlot(
       const gameCorpus = `${currentGameUrl} ${r.contentImgTitle || ''}`.toLowerCase();
       const isWrongGameImg =
         !currentGameUrl ||
-        isInvalidColumn1AttachmentForRow(r.content, currentGameUrl, r.contentImgTitle, g, resolvedTitle) ||
+        isInvalidColumn1AttachmentForRow(r.content, currentGameUrl, r.contentImgTitle, g, resolvedTitle, false, resolvedTopic) ||
         (g === 5 && (pName.includes('Trao gậy') || contentText.includes('Trao gậy')) && !gameCorpus.includes('trao gậy') && !gameCorpus.includes('trao_gay')) ||
         (g === 5 && currentGameUrl.includes('k1_tro_choi'));
 
@@ -491,7 +495,7 @@ export function buildBaselinePlanForSlot(
     }
 
     if (isVanDung) {
-      const cleanedVd = sanitizeVanDungRow(sanitizeRowColumn1Media(r, g, resolvedTitle));
+      const cleanedVd = sanitizeVanDungRow(sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic));
       if (slotAssets.vanDungImg?.url && !cleanedVd.contentImgUrl) {
         return {
           ...cleanedVd,
@@ -503,7 +507,7 @@ export function buildBaselinePlanForSlot(
       return cleanedVd;
     }
 
-    return sanitizeRowColumn1Media(r, g, resolvedTitle);
+    return sanitizeRowColumn1Media(r, g, resolvedTitle, resolvedTopic);
   });
 
   const officialInteg = buildMasterPlanIntegrationsFromAddress(g, targetWeek, pNum, resolvedTitle);
@@ -809,7 +813,9 @@ export function resolveWeekSlotPlan(
       lessonTopicStr,
       images,
       warmupGameHint,
-      practiceGameHint
+      practiceGameHint,
+      targetWeek,
+      pNum
     );
     const isGranular = rowsIn.length >= 9;
     const isAssessmentPlan =
@@ -972,7 +978,14 @@ export function resolveWeekSlotPlan(
 
     if (!(isUnpinnedAutoDraft && (hasStaleExerciseLeakInAssessment(snap) || hasStalePpctTitleMismatch(snap) || hasCrossTopicContamination(snap)))) {
       const finalRows = isUserEditedSource
-        ? stripFabricatedGameRows(snap.rows)
+        ? stripFabricatedGameRows(snap.rows).map((r) =>
+            sanitizeRowColumn1Media(
+              r,
+              g,
+              snap.title || expectedRule.cleanTitle,
+              snap.topic || expectedRule.topic
+            )
+          )
         : applyGradeDistinctFormationsToRows(
             sanitizePlanRowsVanDung(
               hydrateEmptySlotImages(
