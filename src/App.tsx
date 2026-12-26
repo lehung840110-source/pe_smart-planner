@@ -1109,11 +1109,16 @@ export default function App() {
   const [selectedBatchGrades, setSelectedBatchGrades] = useState<GradeLevel[]>(() =>
     loadSavedBatchGrades()
   );
+  // Single-Grade Focus Mode (Default TRUE: selecting Khối X hides other grades across all tabs to reduce CTA clutter)
+  const [isMultiGradeMode, setIsMultiGradeMode] = useState<boolean>(false);
 
   const handleChangeBatchGrades = useCallback((nextGrades: GradeLevel[]) => {
     const normalized = normalizeBatchGrades(nextGrades);
     setSelectedBatchGrades(normalized);
     saveBatchGrades(normalized);
+    if (normalized.length > 1) {
+      setIsMultiGradeMode(true);
+    }
   }, []);
 
   // Toast
@@ -5452,6 +5457,93 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Row 2: Global Focused Grade (Khối 1–5) & Week (Tuần 1–35) Bar — Primary Level */}
+              {educationLevel === 'primary' && !isEn && (
+                <div className="bg-white border border-blue-200/80 rounded-2xl p-2 shadow-2xs grid grid-cols-1 lg:grid-cols-12 items-center gap-2">
+                  {/* Left: 5 Equal-Width Grade Selector Buttons */}
+                  <div className="lg:col-span-7 grid grid-cols-5 gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/70">
+                    {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => {
+                      const isActive = safeGradeLevel === g && !isMultiGradeMode;
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => {
+                            const nextP = resolvePpctPeriodForWeek(g, week, lessonNum);
+                            setIsMultiGradeMode(false);
+                            setSelectedBatchGrades([g]);
+                            saveBatchGrades([g]);
+                            setScanInitialGrade(g);
+                            setScanInitialPage(undefined);
+                            handleChangeGeneratorContext(week, g, nextP);
+                          }}
+                          aria-pressed={isActive}
+                          className={`w-full min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'text-slate-700 hover:bg-white hover:text-blue-700'
+                          }`}
+                        >
+                          <span>Khối {g}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Right: Week Selector + 1-Grade vs Multi-Grade Toggle */}
+                  <div className="lg:col-span-5 grid grid-cols-12 gap-1.5 items-center">
+                    <select
+                      value={week}
+                      aria-label="Chọn tuần dạy"
+                      onChange={(e) => {
+                        const nw = parseInt(e.target.value, 10);
+                        const nextP = resolvePpctPeriodForWeek(safeGradeLevel, nw, lessonNum);
+                        handleChangeGeneratorContext(nw, safeGradeLevel, nextP);
+                      }}
+                      className="col-span-7 w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-900 focus:border-blue-500 focus:outline-none cursor-pointer tabular-nums"
+                    >
+                      {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
+                        <option key={w} value={w}>
+                          Tuần {w} (Tiết {(w - 1) * 2 + 1}–{(w - 1) * 2 + 2})
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMultiGradeMode((prev) => {
+                          const next = !prev;
+                          if (!next) {
+                            setSelectedBatchGrades([safeGradeLevel]);
+                            saveBatchGrades([safeGradeLevel]);
+                          } else if (selectedBatchGrades.length <= 1) {
+                            const preset: GradeLevel[] = [1, 2, 3, 4, 5];
+                            setSelectedBatchGrades(preset);
+                            saveBatchGrades(preset);
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`col-span-5 w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
+                        isMultiGradeMode
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                      }`}
+                      title={
+                        isMultiGradeMode
+                          ? 'Đang bật chế độ gộp nhiều khối — Bấm để quay về chế độ tập trung 1 khối cho gọn'
+                          : `Đang tập trung riêng Khối ${safeGradeLevel} (ẩn các khối khác) — Bấm nếu muốn gộp nhiều khối`
+                      }
+                    >
+                      <span className="truncate">
+                        {isMultiGradeMode ? `Đang gộp ${selectedBatchGrades.length} khối` : `Chỉ Khối ${safeGradeLevel}`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* On-Demand Expandable Utility Drawer (Only renders the selected utility — zero stacked clutter) */}
               {activeUtilityDrawer === 'guide' && educationLevel === 'primary' && (
                 <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
@@ -5638,8 +5730,9 @@ export default function App() {
                 handleTabChange('tab-img-library');
               }}
               showToast={showToast}
-              initialGrade={scanInitialGrade}
+              initialGrade={scanInitialGrade || safeGradeLevel}
               initialPage={scanInitialPage}
+              singleGradeFocus={!isMultiGradeMode}
             />
           )
         )}
@@ -5678,6 +5771,8 @@ export default function App() {
                 openAuthModal('billing', 'Mở khóa tải học liệu chất lượng cao')
               }
               onRequireAuth={(feature) => requireAuth(feature)}
+              focusedGrade={safeGradeLevel}
+              singleGradeFocus={!isMultiGradeMode}
             />
           )
         )}
@@ -5737,6 +5832,8 @@ export default function App() {
                 setActiveTab('tab-generator');
                 showToast(`Đã chuyển giáo án mẫu sang Trình tạo bài giảng (Tuần ${targetWeek})!`);
               }}
+              focusedGrade={safeGradeLevel}
+              singleGradeFocus={!isMultiGradeMode}
               showToast={showToast}
             />
           )
@@ -5775,6 +5872,8 @@ export default function App() {
               showToast={showToast}
               isGuest={isAccessLocked}
               onRequireAuth={(feature) => requireAuth(feature)}
+              focusedGrade={safeGradeLevel}
+              singleGradeFocus={!isMultiGradeMode}
             />
           )
         )}
@@ -5868,8 +5967,15 @@ export default function App() {
             onNavigateToScan={handleNavigateToScanFromLesson}
             onAutoSaveGeneratedPlan={handleAutoSaveGeneratedPlan}
             onOpenWeeklyLibrary={() => setIsWeeklyLibraryOpen(true)}
-            selectedBatchGrades={selectedBatchGrades}
+            selectedBatchGrades={isMultiGradeMode ? selectedBatchGrades : [safeGradeLevel]}
             onChangeBatchGrades={handleChangeBatchGrades}
+            singleGradeFocus={!isMultiGradeMode}
+            onEnableMultiGradeMode={() => {
+              setIsMultiGradeMode(true);
+              if (selectedBatchGrades.length <= 1) {
+                handleChangeBatchGrades([1, 2, 3, 4, 5]);
+              }
+            }}
             resolveWeekPlansForBatch={resolveWeekPlansForBatchApp}
             onBatchSavePlans={handleBatchSavePlansFromGenerator}
             versionRefreshNonce={versionRefreshNonce}
@@ -5959,8 +6065,21 @@ export default function App() {
               const nextPeriod = resolvePpctPeriodForWeek(safeGradeLevel, nw, lessonNum);
               handleChangeGeneratorContext(nw, safeGradeLevel, nextPeriod);
             }}
-            selectedBatchGrades={selectedBatchGrades}
+            selectedBatchGrades={isMultiGradeMode ? selectedBatchGrades : [safeGradeLevel]}
             onChangeBatchGrades={handleChangeBatchGrades}
+            singleGradeFocus={!isMultiGradeMode}
+            onToggleMultiGradeMode={() => {
+              setIsMultiGradeMode((prev) => {
+                const next = !prev;
+                if (!next) {
+                  setSelectedBatchGrades([safeGradeLevel]);
+                  saveBatchGrades([safeGradeLevel]);
+                } else if (selectedBatchGrades.length <= 1) {
+                  handleChangeBatchGrades([1, 2, 3, 4, 5]);
+                }
+                return next;
+              });
+            }}
             userCustomTemplates={userCustomTemplates}
             activeCustomTemplateId={activeCustomTemplateId}
             onSelectCustomTemplate={(id) => {

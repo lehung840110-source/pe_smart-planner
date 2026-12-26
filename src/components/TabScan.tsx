@@ -82,6 +82,7 @@ interface TabScanProps {
   showToast?: (msg: string) => void;
   initialGrade?: GradeLevel;
   initialPage?: number;
+  singleGradeFocus?: boolean;
 }
 
 const SUBFOLDER_LABELS: Record<SubFolderType, string> = {
@@ -103,6 +104,7 @@ export const TabScan: React.FC<TabScanProps> = ({
   showToast,
   initialGrade,
   initialPage,
+  singleGradeFocus = false,
 }) => {
   // Active Grade & Textbook selection
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(initialGrade || 1);
@@ -1649,31 +1651,38 @@ export const TabScan: React.FC<TabScanProps> = ({
       {/* Top Controls & Navigation Bar */}
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-2.5">
-          {/* Grade Selector (5 Equal-Width Columns) */}
-          <div className="lg:col-span-5 grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
-            {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setSelectedGrade(g)}
-                className={`w-full min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center justify-center gap-1 cursor-pointer ${
-                  selectedGrade === g ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
-                <span>Khối {g}</span>
-              </button>
-            ))}
-          </div>
+          {singleGradeFocus ? (
+            <div className="lg:col-span-3 min-h-[42px] px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center gap-2 text-blue-900">
+              <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="text-xs font-extrabold truncate">SGK GDTC Khối {selectedGrade}</span>
+            </div>
+          ) : (
+            /* Grade Selector (5 Equal-Width Columns) */
+            <div className="lg:col-span-5 grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
+              {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSelectedGrade(g)}
+                  className={`w-full min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center justify-center gap-1 cursor-pointer ${
+                    selectedGrade === g ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                  <span>Khối {g}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Search Box by Lesson or Movement */}
-          <div className="relative lg:col-span-5">
+          <div className={`relative ${singleGradeFocus ? 'lg:col-span-7' : 'lg:col-span-5'}`}>
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo bài học, động tác (Vươn thở, Đi đều, Gậy...)"
+              placeholder={`Tìm trong SGK Khối ${selectedGrade} theo bài học, động tác...`}
               className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
             />
           </div>

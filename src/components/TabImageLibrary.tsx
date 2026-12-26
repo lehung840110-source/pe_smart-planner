@@ -38,7 +38,7 @@ import {
   Wrench
 } from 'lucide-react';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
-import { SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
+import { GradeLevel, SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
 import { downloadZipOfImages, downloadJsonFile } from '../utils/exportUtils';
 import { removeBackgroundCanvas, autoCropCanvas, enhanceContrastCanvas } from '../utils/imageProcessing';
 import { isCalisthenicsMovementLesson, isNonCalisthenicsCoordinationText, normalizeViSearch } from '../utils/keywordImageMatcher';
@@ -96,6 +96,8 @@ interface TabImageLibraryProps {
   onOpenContactUpgrade?: () => void;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
+  focusedGrade?: GradeLevel;
+  singleGradeFocus?: boolean;
 }
 
 interface ImageLibraryCardProps {
@@ -484,9 +486,13 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   onOpenContactUpgrade,
   onRequireAuth,
   showToast,
+  focusedGrade,
+  singleGradeFocus = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [filterGrade, setFilterGrade] = useState<string>('all'); // 'all' | '1' | '2' | '3' | '4' | '5'
+  const [filterGrade, setFilterGrade] = useState<string>(() =>
+    singleGradeFocus && focusedGrade ? String(focusedGrade) : 'all'
+  ); // 'all' | '1' | '2' | '3' | '4' | '5'
   const [selectedTopicId, setSelectedTopicId] = useState<string>('all');
   const [selectedLessonId, setSelectedLessonId] = useState<string>('all');
   const [selectedSubFolder, setSelectedSubFolder] = useState<string>('all'); // 'all' | 'khoiDong' | 'troChoiKhoiDong' | 'kyThuat' | 'luyenTap' | 'troChoi' | 'vanDung'
@@ -495,6 +501,17 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   const [isBindingManagerOpen, setIsBindingManagerOpen] = useState<boolean>(false);
   const [studioRefImage, setStudioRefImage] = useState<SgkImageItem | null>(null);
   const [lockedDownloadItem, setLockedDownloadItem] = useState<SgkImageItem | null>(null);
+
+  useEffect(() => {
+    if (singleGradeFocus && focusedGrade) {
+      const next = String(focusedGrade);
+      if (filterGrade !== next) {
+        setFilterGrade(next);
+        setSelectedTopicId('all');
+        setSelectedLessonId('all');
+      }
+    }
+  }, [singleGradeFocus, focusedGrade]);
 
   const [treeRevision, setTreeRevision] = useState<number>(0);
   const effectiveTree = useMemo(() => getEffectiveSgkCurriculumTree(), [images, treeRevision]);
@@ -1680,14 +1697,18 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
 
       {/* Top Banner Toolbar */}
       <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
                 <Layers className="text-blue-600 w-5 h-5 shrink-0" />
-                <span>Thư Viện Ảnh SGK ({images.length} ảnh)</span>
+                <span>
+                  {singleGradeFocus && focusedGrade
+                    ? `Thư Viện Ảnh SGK · Khối ${focusedGrade} (${countByGrade(String(focusedGrade))} ảnh)`
+                    : `Thư Viện Ảnh SGK (${images.length} ảnh)`}
+                </span>
               </h2>
-              <span className="text-[11px] font-semibold text-emerald-700">
+              <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
                 · IndexedDB
               </span>
             </div>
@@ -1696,7 +1717,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full lg:w-[540px] shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full xl:w-[540px] shrink-0">
             {isAdminOwner && onPublishLibraryToRepo && repoSyncState && (
               <button
                 type="button"
@@ -1844,96 +1865,109 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </div>
           )}
 
-        {/* Grade Quick Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-          <span className="text-slate-500 font-semibold mr-1 flex items-center gap-1">
-            <BookOpen className="w-3.5 h-3.5 text-blue-600" /> Chọn Khối Lớp:
-          </span>
+        {/* Grade Quick Filter Tabs (Hidden in Single-Grade Focus Mode) */}
+        {singleGradeFocus && focusedGrade ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex items-center gap-2 text-blue-900">
+              <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold text-xs shrink-0">
+                Khối {focusedGrade} ({countByGrade(String(focusedGrade))} ảnh)
+              </span>
+              <span className="text-slate-600 font-medium">
+                Đang hiển thị riêng kho ảnh Khối {focusedGrade} — các khối khác đã ẩn.
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+            <span className="text-slate-500 font-semibold mr-1 flex items-center gap-1">
+              <BookOpen className="w-3.5 h-3.5 text-blue-600" /> Chọn Khối Lớp:
+            </span>
 
-          <button
-            onClick={() => {
-              setFilterGrade('all');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border ${
-              filterGrade === 'all'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Tất Cả Khối ({images.length})
-          </button>
+            <button
+              onClick={() => {
+                setFilterGrade('all');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border ${
+                filterGrade === 'all'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Tất Cả Khối ({images.length})
+            </button>
 
-          <button
-            onClick={() => {
-              setFilterGrade('1');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-              filterGrade === '1'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Khối 1 ({countByGrade('1')})
-          </button>
+            <button
+              onClick={() => {
+                setFilterGrade('1');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
+                filterGrade === '1'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Khối 1 ({countByGrade('1')})
+            </button>
 
-          <button
-            onClick={() => {
-              setFilterGrade('2');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-              filterGrade === '2'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Khối 2 ({countByGrade('2')})
-          </button>
+            <button
+              onClick={() => {
+                setFilterGrade('2');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
+                filterGrade === '2'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Khối 2 ({countByGrade('2')})
+            </button>
 
-          <button
-            onClick={() => {
-              setFilterGrade('3');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-              filterGrade === '3'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Khối 3 ({countByGrade('3')})
-          </button>
+            <button
+              onClick={() => {
+                setFilterGrade('3');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
+                filterGrade === '3'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Khối 3 ({countByGrade('3')})
+            </button>
 
-          <button
-            onClick={() => {
-              setFilterGrade('4');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-              filterGrade === '4'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Khối 4 ({countByGrade('4')})
-          </button>
+            <button
+              onClick={() => {
+                setFilterGrade('4');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
+                filterGrade === '4'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Khối 4 ({countByGrade('4')})
+            </button>
 
-          <button
-            onClick={() => {
-              setFilterGrade('5');
-              setSelectedLessonId('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-              filterGrade === '5'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Khối 5 ({countByGrade('5')})
-          </button>
-        </div>
+            <button
+              onClick={() => {
+                setFilterGrade('5');
+                setSelectedLessonId('all');
+              }}
+              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
+                filterGrade === '5'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Khối 5 ({countByGrade('5')})
+            </button>
+          </div>
+        )}
 
         {/* Sub-folder Quick Filter Buttons (6 chuẩn SGK) */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">

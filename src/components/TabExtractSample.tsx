@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileSpreadsheet,
   Edit3,
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import { MasterPlanItem, masterPlansTuan8, normalizeMasterPlan } from '../data/masterTemplateTuan8';
-import { LessonRow, SgkImageItem, UserCustomTemplate } from '../types/gdtc';
+import { GradeLevel, LessonRow, SgkImageItem, UserCustomTemplate } from '../types/gdtc';
 import { customTemplateToMasterPlan } from '../utils/documentParser';
 import { SelectFormationModal } from './SelectFormationModal';
 import { SelectMovementImageModal } from './SelectMovementImageModal';
@@ -43,6 +43,8 @@ interface TabExtractSampleProps {
   onOpenImport?: () => void;
   onApplyMasterToGenerator: (plan: MasterPlanItem) => void;
   showToast: (msg: string) => void;
+  focusedGrade?: GradeLevel;
+  singleGradeFocus?: boolean;
 }
 
 export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
@@ -57,11 +59,26 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
   onOpenImport,
   onApplyMasterToGenerator,
   showToast,
+  focusedGrade,
+  singleGradeFocus = false,
 }) => {
   const plan = normalizeMasterPlan(currentMasterPlan);
-  const [selectedKey, setSelectedKey] = useState<string>('k1_t15');
+  const [selectedKey, setSelectedKey] = useState<string>(() =>
+    singleGradeFocus && focusedGrade ? `k${focusedGrade}_t15` : 'k1_t15'
+  );
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const [showObjectivesAccordion, setShowObjectivesAccordion] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (singleGradeFocus && focusedGrade && !selectedKey.startsWith(`k${focusedGrade}_`)) {
+      const nextKey = `k${focusedGrade}_t15`;
+      setSelectedKey(nextKey);
+      const chosen = masterPlansTuan8[nextKey];
+      if (chosen) {
+        setCurrentMasterPlan(normalizeMasterPlan(chosen));
+      }
+    }
+  }, [singleGradeFocus, focusedGrade]);
 
   const activeUserTemplate =
     userCustomTemplates.find((t) => t.id === activeCustomTemplateId) || null;
@@ -384,16 +401,24 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
             onChange={(e) => handleSelectPreset(e.target.value)}
             className="sm:col-span-6 w-full min-h-[40px] bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3 py-2 focus:border-blue-500 focus:outline-none"
           >
-            <option value="k1_t15">Khối 1 · Tiết 15: Vươn thở, Tay (Tiết 1)</option>
-            <option value="k1_t16">Khối 1 · Tiết 16: Vươn thở, Tay (Tiết 2)</option>
-            <option value="k2_t15">Khối 2 · Tiết 15: Động tác vươn thở và động tác tay (Tiết 1)</option>
-            <option value="k2_t16">Khối 2 · Tiết 16: Động tác vươn thở và động tác tay (Tiết 2)</option>
-            <option value="k3_t15">Khối 3 · Tiết 15: Đi đều, Đứng lại (Tiết 3)</option>
-            <option value="k3_t16">Khối 3 · Tiết 16: Đi đều, Đứng lại (Tiết 4 - Ôn tập)</option>
-            <option value="k4_t15">Khối 4 · Tiết 15: Động tác vươn thở, tay với vòng (Tiết 1)</option>
-            <option value="k4_t16">Khối 4 · Tiết 16: Động tác vươn thở, tay với vòng (Tiết 2)</option>
-            <option value="k5_t15">Khối 5 · Tiết 15: Vươn thở, Tay, Chân với gậy (Tiết 1)</option>
-            <option value="k5_t16">Khối 5 · Tiết 16: Vươn thở, Tay, Chân với gậy (Tiết 2)</option>
+            {[
+              { key: 'k1_t15', grade: 1, label: 'Khối 1 · Tiết 15: Vươn thở, Tay (Tiết 1)' },
+              { key: 'k1_t16', grade: 1, label: 'Khối 1 · Tiết 16: Vươn thở, Tay (Tiết 2)' },
+              { key: 'k2_t15', grade: 2, label: 'Khối 2 · Tiết 15: Động tác vươn thở và động tác tay (Tiết 1)' },
+              { key: 'k2_t16', grade: 2, label: 'Khối 2 · Tiết 16: Động tác vươn thở và động tác tay (Tiết 2)' },
+              { key: 'k3_t15', grade: 3, label: 'Khối 3 · Tiết 15: Đi đều, Đứng lại (Tiết 3)' },
+              { key: 'k3_t16', grade: 3, label: 'Khối 3 · Tiết 16: Đi đều, Đứng lại (Tiết 4 - Ôn tập)' },
+              { key: 'k4_t15', grade: 4, label: 'Khối 4 · Tiết 15: Động tác vươn thở, tay với vòng (Tiết 1)' },
+              { key: 'k4_t16', grade: 4, label: 'Khối 4 · Tiết 16: Động tác vươn thở, tay với vòng (Tiết 2)' },
+              { key: 'k5_t15', grade: 5, label: 'Khối 5 · Tiết 15: Vươn thở, Tay, Chân với gậy (Tiết 1)' },
+              { key: 'k5_t16', grade: 5, label: 'Khối 5 · Tiết 16: Vươn thở, Tay, Chân với gậy (Tiết 2)' }
+            ]
+              .filter((opt) => !(singleGradeFocus && focusedGrade) || opt.grade === focusedGrade)
+              .map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
           </select>
 
           <div className="sm:col-span-6 grid grid-cols-2 gap-2">

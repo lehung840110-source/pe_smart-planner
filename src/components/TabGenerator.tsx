@@ -178,6 +178,8 @@ interface TabGeneratorProps {
   onOpenWeeklyLibrary?: () => void;
   selectedBatchGrades?: GradeLevel[];
   onChangeBatchGrades?: (grades: GradeLevel[]) => void;
+  singleGradeFocus?: boolean;
+  onEnableMultiGradeMode?: () => void;
   resolveWeekPlansForBatch?: (targetW: number, grades: GradeLevel[]) => MasterPlanItem[];
   onBatchSavePlans?: (plans: MasterPlanItem[], actionKind?: WeekLibraryActionKind) => void;
   versionRefreshNonce?: number;
@@ -221,6 +223,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   onOpenWeeklyLibrary,
   selectedBatchGrades: propBatchGrades,
   onChangeBatchGrades,
+  singleGradeFocus = false,
+  onEnableMultiGradeMode,
   resolveWeekPlansForBatch,
   onBatchSavePlans,
   versionRefreshNonce = 0,
@@ -1807,49 +1811,52 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
 
       {/* Week & Lesson Setup Card */}
       <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide flex items-center gap-2 min-w-0">
             <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
             <span className="truncate tabular-nums">
-              {workScopeMode === 'batch'
-                ? `Tuần ${week} · PPCT Tiết ${currentWeekPpct.periods[0]}–${currentWeekPpct.periods[1]} · Đồng loạt ${formatBatchGradesShort(activeBatchGrades)}`
-                : `Thông Tin Tiết Dạy (Tuần ${week} · Khối ${grade} · Tiết PPCT ${lessonNum})`}
+              {singleGradeFocus
+                ? `Khối ${grade} · Tuần ${week} · PPCT Tiết ${currentWeekPpct.periods[0]}–${currentWeekPpct.periods[1]}`
+                : workScopeMode === 'batch'
+                  ? `Tuần ${week} · PPCT Tiết ${currentWeekPpct.periods[0]}–${currentWeekPpct.periods[1]} · Đồng loạt ${formatBatchGradesShort(activeBatchGrades)}`
+                  : `Thông Tin Tiết Dạy (Tuần ${week} · Khối ${grade} · Tiết PPCT ${lessonNum})`}
             </span>
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] items-center gap-2 w-full sm:w-auto">
-            {/* Mode Toggle: Batch 3/5 Grades vs Single 4-Column Detail (Equal-Width 2-Col) */}
-            <div className="grid grid-cols-2 items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs gap-1 sm:w-[340px]">
-              <button
-                type="button"
-                onClick={() => setWorkScopeMode('batch')}
-                className={`w-full min-h-[34px] px-2.5 py-1 rounded-lg font-bold transition cursor-pointer flex items-center justify-center truncate ${
-                  workScopeMode === 'batch'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span className="truncate">Đồng loạt ({activeBatchGrades.length} khối)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkScopeMode('single')}
-                className={`w-full min-h-[34px] px-2.5 py-1 rounded-lg font-bold transition cursor-pointer flex items-center justify-center truncate ${
-                  workScopeMode === 'single'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span className="truncate">Chi tiết 4 cột (K{grade}·T.{lessonNum})</span>
-              </button>
-            </div>
+          {/* 3 Equal-Height Aligned Controls (No bumpy edges) */}
+          <div className="grid grid-cols-3 gap-1.5 w-full sm:w-[440px] shrink-0">
+            <button
+              type="button"
+              onClick={() => setWorkScopeMode('batch')}
+              className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center ${
+                workScopeMode === 'batch'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span className="truncate">
+                {singleGradeFocus ? `2 tiết Khối ${grade}` : `Đồng loạt (${activeBatchGrades.length}K)`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkScopeMode('single')}
+              className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center ${
+                workScopeMode === 'single'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span className="truncate">Bảng 4 cột (T.{lessonNum})</span>
+            </button>
 
             <button
               type="button"
               onClick={() => setIsLessonMetaOpen((v) => !v)}
-              className="w-full sm:w-[104px] min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition"
             >
-              <span>{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
+              <span className="truncate">{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
               {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
             </button>
           </div>
@@ -1858,13 +1865,15 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
         {isLessonMetaOpen && (
           <>
 
-        {/* Inputs: Always show Week selector + live PPCT period auto-jump */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* Inputs: Perfectly Level Row (items-end + uniform min-h labels + uniform h-[42px] fields) */}
+        <div className={`grid grid-cols-1 ${singleGradeFocus ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'} gap-3 items-end`}>
           {/* Tuần */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Tuần Học (tự nhảy Tiết PPCT):
-            </label>
+            <div className="min-h-[26px] flex items-center justify-between gap-1 mb-1">
+              <label className="text-[11px] font-semibold text-slate-600 truncate">
+                Tuần học (PPCT):
+              </label>
+            </div>
             <select
               value={week}
               onChange={(e) => {
@@ -1877,49 +1886,53 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                   setLessonNum(nl);
                 }
               }}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
+              className="w-full h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
             >
               {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
                 <option key={w} value={w}>
-                  Tuần {w} (PPCT Tiết {(w - 1) * 2 + 1}–{(w - 1) * 2 + 2})
+                  Tuần {w} (Tiết {(w - 1) * 2 + 1}–{(w - 1) * 2 + 2})
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Khối lớp (chi tiết đang xem) */}
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Khối Đang Mở Bảng 4 Cột:
-            </label>
-            <select
-              value={grade}
-              onChange={(e) => {
-                const ng = parseInt(e.target.value, 10) as GradeLevel;
-                const nl = resolvePpctPeriodForWeek(ng, week, lessonNum);
-                if (onChangeLessonContext) onChangeLessonContext(week, ng, nl);
-                else {
-                  setGrade(ng);
-                  setLessonNum(nl);
-                }
-              }}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
-            >
-              <option value={1}>Khối 1 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
-              <option value={2}>Khối 2 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
-              <option value={3}>Khối 3 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
-              <option value={4}>Khối 4 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
-              <option value={5}>Khối 5 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
-            </select>
-          </div>
+          {/* Khối lớp (Chỉ hiện khi đang ở chế độ Gộp nhiều khối — đã có thanh chọn Khối ở trên) */}
+          {!singleGradeFocus && (
+            <div>
+              <div className="min-h-[26px] flex items-center justify-between gap-1 mb-1">
+                <label className="text-[11px] font-semibold text-slate-600 truncate">
+                  Khối đang mở bảng:
+                </label>
+              </div>
+              <select
+                value={grade}
+                onChange={(e) => {
+                  const ng = parseInt(e.target.value, 10) as GradeLevel;
+                  const nl = resolvePpctPeriodForWeek(ng, week, lessonNum);
+                  if (onChangeLessonContext) onChangeLessonContext(week, ng, nl);
+                  else {
+                    setGrade(ng);
+                    setLessonNum(nl);
+                  }
+                }}
+                className="w-full h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+              >
+                <option value={1}>Khối 1 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+                <option value={2}>Khối 2 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+                <option value={3}>Khối 3 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+                <option value={4}>Khối 4 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+                <option value={5}>Khối 5 (Tiết {currentWeekPpct.periods[0]}–{currentWeekPpct.periods[1]})</option>
+              </select>
+            </div>
+          )}
 
           {/* Tiết PPCT with instant 2-period chips */}
           <div>
-            <div className="flex items-center justify-between gap-1 mb-1">
-              <label className="block text-[11px] font-semibold text-slate-600">
+            <div className="min-h-[26px] flex items-center justify-between gap-1 mb-1">
+              <label className="text-[11px] font-semibold text-slate-600 truncate">
                 Tiết PPCT:
               </label>
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex items-center gap-1 shrink-0">
                 {currentWeekPpct.periods.map((pVal, idx) => (
                   <button
                     key={pVal}
@@ -1928,7 +1941,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                       if (onChangeLessonContext) onChangeLessonContext(week, safeGrade, pVal);
                       else setLessonNum(pVal);
                     }}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums transition cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold tabular-nums transition cursor-pointer ${
                       lessonNum === pVal
                         ? 'bg-blue-600 text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700'
@@ -1956,15 +1969,15 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                   setLessonNum(nl);
                 }
               }}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
+              className="w-full h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none tabular-nums"
             />
           </div>
 
           {/* Chủ đề */}
           <div data-case-field>
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-[11px] font-semibold text-slate-600">
-                Chủ Đề:
+            <div className="min-h-[26px] flex items-center justify-between gap-2 mb-1">
+              <label className="text-[11px] font-semibold text-slate-600 truncate">
+                Chủ đề:
               </label>
               <TextCaseButtons />
             </div>
@@ -1972,33 +1985,33 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
               type="text"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="w-full h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Tên bài học */}
         <div data-case-field>
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <label className="block text-[11px] font-semibold text-slate-600">
+          <div className="min-h-[26px] flex items-center justify-between gap-2 mb-1">
+            <label className="text-[11px] font-semibold text-slate-600 truncate">
               Tên Bài Dạy Mới (Chứa các động tác cần học):
             </label>
             <TextCaseButtons />
           </div>
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ví dụ: Bài 2: ĐỘNG TÁC CHÂN, ĐỘNG TÁC LƯỜN (BỤNG) (Tiết 1)"
-              className="flex-1 bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-blue-900 focus:border-blue-500 focus:outline-none"
+              className="sm:col-span-7 w-full h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 text-xs font-bold text-blue-900 focus:border-blue-500 focus:outline-none"
             />
 
-            <div className="grid grid-cols-2 gap-2 w-full sm:w-[350px] shrink-0">
+            <div className="sm:col-span-5 grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={handleAutoGenerateFromMaster}
-                className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
+                className="w-full h-[42px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
                 title="Tự động bóc tách tên động tác, tìm ảnh SGK và sơ đồ đội hình"
               >
                 <Wand2 className="w-4 h-4 text-amber-300 shrink-0" />
@@ -2008,7 +2021,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => openFloatingMenuTab('tools')}
-                className="w-full min-h-[40px] bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                className="w-full h-[42px] bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 title="Mở menu Công cụ SGK, SGV, Tách ô, Quét ảnh & Gemini AI"
               >
                 <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -2218,6 +2231,8 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           }}
           isGuest={isGuest}
           onRequireAuth={onRequireAuth}
+          singleGradeFocus={singleGradeFocus}
+          onEnableMultiGradeMode={onEnableMultiGradeMode}
         />
       )}
 
@@ -3063,53 +3078,58 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                       />
                       {effectiveEditMode ? (
                         <>
-                          {/* Row management toolbar */}
-                          <div className="flex items-center justify-between bg-blue-50/90 border border-blue-200 px-2 py-1 rounded text-[10.5px]">
-                            <div className="flex items-center gap-1">
-                              <span className="px-1.5 py-0.5 bg-blue-700 text-white font-bold rounded text-[9px]">
+                          {/* Row management toolbar — Clean stacked rows so controls NEVER overflow onto Column 2 */}
+                          <div className="space-y-1.5 bg-blue-50/90 border border-blue-200 p-1.5 rounded-lg text-[10.5px] overflow-hidden">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="px-1.5 py-0.5 bg-blue-700 text-white font-bold rounded text-[10px] shrink-0">
                                 Dòng {idx + 1}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleAddRowBelow(idx)}
-                                className="p-0.5 text-emerald-700 hover:bg-emerald-100 rounded transition"
-                                title="Thêm 1 dòng mới bên dưới dòng này"
-                              >
-                                <PlusCircle className="w-3.5 h-3.5" />
-                              </button>
-                              {idx > 0 && (
+                              <div className="flex items-center gap-0.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => handleMoveRow(idx, 'up')}
-                                  className="p-0.5 text-slate-600 hover:bg-slate-200 rounded transition text-[10px]"
-                                  title="Chuyển dòng lên"
+                                  onClick={() => handleAddRowBelow(idx)}
+                                  className="p-1 text-emerald-700 hover:bg-emerald-100 rounded transition cursor-pointer"
+                                  title="Thêm 1 dòng mới bên dưới dòng này"
                                 >
-                                  <MoveUp className="w-3 h-3" />
+                                  <PlusCircle className="w-3.5 h-3.5" />
                                 </button>
-                              )}
-                              {idx < lessonRows.length - 1 && (
+                                {idx > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMoveRow(idx, 'up')}
+                                    className="p-1 text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                                    title="Chuyển dòng lên"
+                                  >
+                                    <MoveUp className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {idx < lessonRows.length - 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMoveRow(idx, 'down')}
+                                    className="p-1 text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                                    title="Chuyển dòng xuống"
+                                  >
+                                    <MoveDown className="w-3 h-3" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => handleMoveRow(idx, 'down')}
-                                  className="p-0.5 text-slate-600 hover:bg-slate-200 rounded transition text-[10px]"
-                                  title="Chuyển dòng xuống"
+                                  onClick={() => handleDeleteRow(idx)}
+                                  className="p-1 text-red-600 hover:bg-red-100 rounded transition cursor-pointer"
+                                  title="Xóa dòng hoạt động này"
                                 >
-                                  <MoveDown className="w-3 h-3" />
+                                  <Trash2 className="w-3 h-3" />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRow(idx)}
-                                className="p-0.5 text-red-600 hover:bg-red-100 rounded transition"
-                                title="Xóa dòng hoạt động này"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
+                              </div>
                             </div>
 
-                            {/* Inline Insertion at cursor for Column 1 */}
-                            <div className="flex items-center gap-1 flex-wrap justify-end">
+                            <div className="flex justify-end">
                               <TextCaseButtons />
+                            </div>
+
+                            {/* Equal-width 2-Column Insert Actions */}
+                            <div className="grid grid-cols-2 gap-1">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -3124,11 +3144,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold flex items-center gap-0.5 transition shadow-2xs text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition shadow-2xs text-[10px] cursor-pointer"
                                 title="Chèn ảnh vào vị trí con trỏ hoặc dòng chữ đang chọn"
                               >
-                                <ImageIcon className="w-3 h-3 text-amber-300" />
-                                <span>📷 Chèn ảnh</span>
+                                <ImageIcon className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn ảnh</span>
                               </button>
                               <button
                                 type="button"
@@ -3144,11 +3164,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold flex items-center gap-0.5 transition shadow-2xs text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition shadow-2xs text-[10px] cursor-pointer"
                                 title="Chèn sơ đồ đội hình vào vị trí con trỏ"
                               >
-                                <Compass className="w-3 h-3 text-amber-300" />
-                                <span>📐 Chèn sơ đồ</span>
+                                <Compass className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn sơ đồ</span>
                               </button>
                             </div>
                           </div>
@@ -3521,10 +3541,12 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                       />
                       {effectiveEditMode ? (
                         <>
-                          <div className="flex items-center justify-between gap-1 flex-wrap bg-emerald-50/80 border border-emerald-200 px-2 py-0.5 rounded text-[10.5px]">
-                            <span className="font-bold text-emerald-800 text-[10px]">Cột 3: Kịch Bản GV</span>
-                            <div className="flex items-center gap-1 flex-wrap">
+                          <div className="space-y-1.5 bg-emerald-50/80 border border-emerald-200 p-1.5 rounded-lg text-[10.5px] overflow-hidden">
+                            <div className="flex items-center justify-between gap-1 flex-wrap">
+                              <span className="font-bold text-emerald-800 text-[10px] truncate">Cột 3: Kịch Bản GV</span>
                               <TextCaseButtons />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -3539,11 +3561,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold flex items-center gap-0.5 transition text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition text-[10px] cursor-pointer"
                                 title="Chèn ảnh vào vị trí con trỏ trong Hoạt động GV"
                               >
-                                <ImageIcon className="w-3 h-3 text-amber-300" />
-                                <span>📷 Chèn ảnh</span>
+                                <ImageIcon className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn ảnh</span>
                               </button>
                               <button
                                 type="button"
@@ -3559,11 +3581,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold flex items-center gap-0.5 transition text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition text-[10px] cursor-pointer"
                                 title="Chèn sơ đồ vị trí GV vào dòng này"
                               >
-                                <Compass className="w-3 h-3 text-amber-300" />
-                                <span>📐 Chèn sơ đồ</span>
+                                <Compass className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn sơ đồ</span>
                               </button>
                             </div>
                           </div>
@@ -3656,10 +3678,12 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                     <td className="p-2.5 align-top leading-relaxed text-slate-800 space-y-2 break-words">
                       {effectiveEditMode ? (
                         <>
-                          <div className="flex items-center justify-between gap-1 flex-wrap bg-purple-50/80 border border-purple-200 px-2 py-0.5 rounded text-[10.5px]">
-                            <span className="font-bold text-purple-800 text-[10px]">Cột 4: Hoạt Động HS</span>
-                            <div className="flex items-center gap-1 flex-wrap">
+                          <div className="space-y-1.5 bg-purple-50/80 border border-purple-200 p-1.5 rounded-lg text-[10.5px] overflow-hidden">
+                            <div className="flex items-center justify-between gap-1 flex-wrap">
+                              <span className="font-bold text-purple-800 text-[10px] truncate">Cột 4: Hoạt Động HS</span>
                               <TextCaseButtons />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -3674,11 +3698,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-purple-600 hover:bg-purple-700 text-white rounded font-bold flex items-center gap-0.5 transition text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition text-[10px] cursor-pointer"
                                 title="Chèn ảnh vào vị trí con trỏ trong Hoạt động HS"
                               >
-                                <ImageIcon className="w-3 h-3 text-amber-300" />
-                                <span>📷 Chèn ảnh</span>
+                                <ImageIcon className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn ảnh</span>
                               </button>
                               <button
                                 type="button"
@@ -3694,11 +3718,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
                                     cursorEnd: end
                                   });
                                 }}
-                                className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold flex items-center gap-0.5 transition text-[10px]"
+                                className="w-full min-h-[28px] px-1.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-bold flex items-center justify-center gap-1 transition text-[10px] cursor-pointer"
                                 title="Chèn sơ đồ đội hình vào vị trí con trỏ trong Hoạt động HS"
                               >
-                                <Compass className="w-3 h-3 text-amber-300" />
-                                <span>📐 Chèn sơ đồ</span>
+                                <Compass className="w-3 h-3 text-amber-300 shrink-0" />
+                                <span className="truncate">Chèn sơ đồ</span>
                               </button>
                             </div>
                           </div>

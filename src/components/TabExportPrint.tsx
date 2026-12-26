@@ -301,6 +301,8 @@ interface TabExportPrintProps {
   onActiveWeekChange?: (w: number) => void;
   selectedBatchGrades?: GradeLevel[];
   onChangeBatchGrades?: (grades: GradeLevel[]) => void;
+  singleGradeFocus?: boolean;
+  onToggleMultiGradeMode?: () => void;
   userCustomTemplates?: UserCustomTemplate[];
   activeCustomTemplateId?: string | null;
   onSelectCustomTemplate?: (id: string | null) => void;
@@ -356,6 +358,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   onActiveWeekChange,
   selectedBatchGrades: propBatchGrades,
   onChangeBatchGrades,
+  singleGradeFocus = false,
+  onToggleMultiGradeMode,
   userCustomTemplates = [],
   activeCustomTemplateId = null,
   onSelectCustomTemplate,
@@ -755,12 +759,19 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   const [includeScheduleInBundle, setIncludeScheduleInBundle] = useState<boolean>(true);
   const [isBatchEditorOpen, setIsBatchEditorOpen] = useState<boolean>(false);
 
-  // Keep Tab 6 bundle grades synced whenever Tab 5 updates shared batch grades
+  // Keep Tab 6 bundle grades synced whenever Tab 5 or Global Bar updates shared batch grades
   useEffect(() => {
     if (propBatchGrades && propBatchGrades.length > 0 && !isSameGradeSet(propBatchGrades, selectedBundleGrades)) {
       setSelectedBundleGrades(normalizeBatchGrades(propBatchGrades));
     }
   }, [propBatchGrades]);
+
+  // In single-grade focus mode, ensure viewMode doesn't remain stuck on another grade's individual tab
+  useEffect(() => {
+    if (singleGradeFocus && viewMode.startsWith('grade_')) {
+      setViewMode('all_grades');
+    }
+  }, [singleGradeFocus, viewMode]);
 
   useEffect(() => {
     try {
@@ -4375,12 +4386,19 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               aria-expanded={!isTopStripCollapsed}
               title={
                 isTopStripCollapsed
-                  ? bi('Hiện thanh chọn Khối 1–5 & Chế độ xem', 'Show Grade 1–5 selector strip')
-                  : bi('Thu gọn thanh chọn Khối 1–5 cho gọn màn hình', 'Collapse Grade 1–5 selector strip')
+                  ? bi(
+                      singleGradeFocus ? 'Hiện tùy chọn xem & lịch tuần' : 'Hiện thanh chọn Khối 1–5 & Chế độ xem',
+                      singleGradeFocus ? 'Show view & schedule options' : 'Show Grade 1–5 selector strip'
+                    )
+                  : bi('Thu gọn thanh tùy chọn cho gọn màn hình', 'Collapse options strip')
               }
               className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
             >
-              <span>{isTopStripCollapsed ? bi('Chọn khối', 'Grades') : bi('Thu gọn', 'Hide')}</span>
+              <span>
+                {isTopStripCollapsed
+                  ? bi(singleGradeFocus ? 'Tùy chọn xem' : 'Chọn khối', singleGradeFocus ? 'View' : 'Grades')
+                  : bi('Thu gọn', 'Hide')}
+              </span>
               {isTopStripCollapsed ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronUp className="w-3.5 h-3.5 shrink-0" />}
             </button>
           </div>
@@ -4411,7 +4429,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <span className="truncate">
               {isEn
-                ? `Batch (${selectedBundleGrades.length})`
+                ? singleGradeFocus
+                  ? `Quick Edit G${safeInitialGrade}`
+                  : `Batch (${selectedBundleGrades.length})`
+                : singleGradeFocus
+                ? `Sửa Nhanh Khối ${safeInitialGrade}`
                 : `Sửa Đồng Loạt (${selectedBundleGrades.length}K)`}
             </span>
             {isGuest && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
@@ -4813,83 +4835,126 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               </div>
             </div>
 
-            {/* 4 Equal-Width Multi-Grade Quick Presets */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {BATCH_GRADE_PRESETS.map((preset) => {
-                const isPresetActive = viewMode === 'all_grades' && isSameGradeSet(selectedBundleGrades, preset.grades);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyBundleGradePreset(preset.grades)}
-                    title={preset.description}
-                    className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center ${
-                      isPresetActive
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                    }`}
-                  >
-                    <span className="truncate">{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {singleGradeFocus ? (
+              <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/90 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="sm:col-span-6 flex items-center gap-2 text-emerald-900">
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold shrink-0">
+                    Khối {safeInitialGrade}
+                  </span>
+                  <span className="font-semibold text-xs truncate">
+                    Chỉ xem &amp; xuất riêng Khối {safeInitialGrade} · Tuần {selectedWeek} (
+                    {plansByGrade.filter((p) => selectedBundleGrades.includes(p.grade as GradeLevel)).length} tiết)
+                  </span>
+                </div>
 
-            {/* Equal-Width Grade K1-K5 Tick-Box Grid + Weekly Schedule Checkbox */}
-            <div className="p-2.5 rounded-xl bg-blue-50/55 border border-blue-200/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {(
-                [
-                  { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
-                  { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
-                  { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
-                  { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
-                  { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
-                ] as const
-              ).map(({ grade: g, label }) => {
-                const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
-                const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
-                return (
+                <label
+                  className="sm:col-span-3 w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-950 cursor-pointer select-none bg-white px-2.5 py-1.5 rounded-xl border border-emerald-200 hover:border-emerald-400 transition"
+                  title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung của khối đang chọn"
+                >
+                  <input
+                    type="checkbox"
+                    checked={includeScheduleInBundle}
+                    onChange={(e) => {
+                      setViewMode('all_grades');
+                      setIncludeScheduleInBundle(e.target.checked);
+                    }}
+                    className="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer shrink-0"
+                  />
+                  <span className="truncate">Lịch tuần ({filteredWeeklyScheduleRows.length}t)</span>
+                </label>
+
+                {onToggleMultiGradeMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleMultiGradeMode}
+                    className="sm:col-span-3 w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer"
+                    title="Chuyển sang chế độ gộp nhiều khối để xuất chung 1 file Word"
+                  >
+                    <span className="truncate">+ Gộp thêm khối khác</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* 4 Equal-Width Multi-Grade Quick Presets */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {BATCH_GRADE_PRESETS.map((preset) => {
+                    const isPresetActive = viewMode === 'all_grades' && isSameGradeSet(selectedBundleGrades, preset.grades);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyBundleGradePreset(preset.grades)}
+                        title={preset.description}
+                        className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center ${
+                          isPresetActive
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                        }`}
+                      >
+                        <span className="truncate">{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Equal-Width Grade K1-K5 Tick-Box Grid + Weekly Schedule Checkbox */}
+                <div className="p-2.5 rounded-xl bg-blue-50/55 border border-blue-200/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                  {(
+                    [
+                      { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
+                      { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
+                      { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
+                      { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
+                      { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
+                    ] as const
+                  ).map(({ grade: g, label }) => {
+                    const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
+                    const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
+                    return (
+                      <label
+                        key={g}
+                        className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border cursor-pointer select-none transition ${
+                          isChecked
+                            ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
+                        }`}
+                        title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleBundleGrade(g)}
+                          className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer shrink-0"
+                        />
+                        <span className="truncate">
+                          K{g}{' '}
+                          <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
+                            ({label})
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+
                   <label
-                    key={g}
-                    className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border cursor-pointer select-none transition ${
-                      isChecked
-                        ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
-                    }`}
-                    title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
+                    className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-950 cursor-pointer select-none bg-white px-2 py-1.5 rounded-xl border border-blue-200 hover:border-blue-400 transition"
+                    title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung 7 cột của tuần ở đầu bộ giáo án"
                   >
                     <input
                       type="checkbox"
-                      checked={isChecked}
-                      onChange={() => toggleBundleGrade(g)}
-                      className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer shrink-0"
+                      checked={includeScheduleInBundle}
+                      onChange={(e) => {
+                        setViewMode('all_grades');
+                        setIncludeScheduleInBundle(e.target.checked);
+                      }}
+                      className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer shrink-0"
                     />
-                    <span className="truncate">
-                      K{g}{' '}
-                      <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
-                        ({label})
-                      </span>
-                    </span>
+                    <span className="truncate">Lịch tuần ({filteredWeeklyScheduleRows.length}t)</span>
                   </label>
-                );
-              })}
-
-              <label
-                className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-950 cursor-pointer select-none bg-white px-2 py-1.5 rounded-xl border border-blue-200 hover:border-blue-400 transition"
-                title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung 7 cột của tuần ở đầu bộ giáo án"
-              >
-                <input
-                  type="checkbox"
-                  checked={includeScheduleInBundle}
-                  onChange={(e) => {
-                    setViewMode('all_grades');
-                    setIncludeScheduleInBundle(e.target.checked);
-                  }}
-                  className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer shrink-0"
-                />
-                <span className="truncate">Lịch tuần ({filteredWeeklyScheduleRows.length}t)</span>
-              </label>
-            </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -4902,6 +4967,8 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
               onChangeSelectedGrades={applyBundleGradePreset}
               weekPlans={plansByGrade}
               compact
+              singleGradeFocus={singleGradeFocus}
+              onEnableMultiGradeMode={onToggleMultiGradeMode}
               onUpdateSinglePlanTitleTopic={(targetG, targetP, nextTopic, nextTitle) => {
                 const updated = plansByGrade.map((p) =>
                   Number(p.grade) === Number(targetG) && Number(p.lessonNum) === Number(targetP)

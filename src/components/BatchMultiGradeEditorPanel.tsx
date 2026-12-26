@@ -43,6 +43,8 @@ interface BatchMultiGradeEditorPanelProps {
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
   compact?: boolean;
+  singleGradeFocus?: boolean;
+  onEnableMultiGradeMode?: () => void;
 }
 
 export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProps> = ({
@@ -60,7 +62,9 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
   onInspectSinglePlan,
   isGuest = false,
   onRequireAuth,
-  compact = false
+  compact = false,
+  singleGradeFocus = false,
+  onEnableMultiGradeMode
 }) => {
   const [activeTool, setActiveTool] = useState<'overview' | 'section' | 'meta' | 'find_replace'>('overview');
 
@@ -124,20 +128,37 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-      {/* Header & 3-Grade / 5-Grade Quick Scope Selector */}
+      {/* Header & Focused / Multi-Grade Scope Selector */}
       <div className="px-4 py-3.5 bg-slate-50/90 border-b border-slate-200 space-y-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-            <Layers className="w-4 h-4" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                {singleGradeFocus
+                  ? `Soạn & Sửa Nhanh — Khối ${selectedGrades[0] || 1} · Tuần ${week} (${totalLessonsCount} tiết PPCT)`
+                  : `Chọn & Sửa Đồng Loạt — Tuần ${week} · ${scopeLabel} (${totalLessonsCount} tiết PPCT)`}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {singleGradeFocus
+                  ? `Đang hiển thị riêng Khối ${selectedGrades[0] || 1} — các khối khác đã được ẩn gọn.`
+                  : 'Chọn nhanh nhóm 3 khối hoặc cả 5 khối để sinh, đồng bộ PPCT và chỉnh sửa đồng loạt trong 1 thao tác.'}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-              Chọn &amp; Sửa Đồng Loạt — Tuần {week} · {scopeLabel} ({totalLessonsCount} tiết PPCT)
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Chọn nhanh nhóm 3 khối hoặc cả 5 khối để sinh, đồng bộ PPCT và chỉnh sửa đồng loạt trong 1 thao tác.
-            </p>
-          </div>
+
+          {singleGradeFocus && onEnableMultiGradeMode && (
+            <button
+              type="button"
+              onClick={onEnableMultiGradeMode}
+              className="min-h-[34px] px-3 py-1 rounded-xl border border-slate-200 bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 text-slate-600 text-xs font-bold transition cursor-pointer shrink-0"
+              title="Mở rộng để chọn gộp nhiều khối cùng lúc"
+            >
+              + Gộp thêm khối khác
+            </button>
+          )}
         </div>
 
         {/* Row 1: Primary Batch Action Buttons (Equal-Width Flush Grid) */}
@@ -147,7 +168,7 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
               <button
                 type="button"
                 onClick={() => {
-                  if (guardGuest(`Đồng bộ PPCT đồng loạt ${scopeLabel}`)) return;
+                  if (guardGuest(`Đồng bộ PPCT ${scopeLabel}`)) return;
                   onBatchSyncPpctSelectedGrades();
                 }}
                 className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
@@ -161,14 +182,18 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
               <button
                 type="button"
                 onClick={() => {
-                  if (guardGuest(`Sinh giáo án đồng loạt ${scopeLabel}`)) return;
+                  if (guardGuest(`Sinh giáo án ${scopeLabel}`)) return;
                   onBatchGenerateSelectedGrades();
                 }}
                 className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
-                title={`Tự động sinh & chuẩn hóa đồng loạt ${totalLessonsCount} tiết cho ${scopeLabel}`}
+                title={`Tự động sinh & chuẩn hóa ${totalLessonsCount} tiết cho ${scopeLabel}`}
               >
                 <Wand2 className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-                <span className="truncate">Sinh đồng loạt {selectedGrades.length} khối ({totalLessonsCount} tiết)</span>
+                <span className="truncate">
+                  {singleGradeFocus
+                    ? `Sinh Khối ${selectedGrades[0] || 1} (${totalLessonsCount} tiết)`
+                    : `Sinh đồng loạt ${selectedGrades.length} khối (${totalLessonsCount} tiết)`}
+                </span>
                 {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
               </button>
             )}
@@ -177,71 +202,76 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
                 type="button"
                 onClick={onSaveBatchAndOpenExport}
                 className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
-                title="Lưu đồng loạt và mở thẳng bộ giáo án đã chọn ở Tab 6 để xem trước & xuất Word"
+                title="Lưu và mở thẳng bộ giáo án đã chọn ở Tab 6 để xem trước & xuất Word"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Lưu &amp; Xuất Word ({selectedGrades.length} khối)</span>
+                <span className="truncate">
+                  {singleGradeFocus
+                    ? `Lưu & Xuất Word (K${selectedGrades[0] || 1})`
+                    : `Lưu & Xuất Word (${selectedGrades.length} khối)`}
+                </span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             )}
           </div>
         )}
 
-        {/* Row 2: 1-Click Grade Group Presets (4 Equal Columns) */}
-        <div className="space-y-1.5 pt-0.5">
-          <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-            Chọn nhanh nhóm khối &amp; khối lớp cụ thể:
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {BATCH_GRADE_PRESETS.map((preset) => {
-              const active = isSameGradeSet(selectedGrades, preset.grades);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onChangeSelectedGrades(preset.grades)}
-                  title={preset.description}
-                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center text-center ${
-                    active
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                  }`}
-                >
-                  <span className="truncate">{preset.label}</span>
-                </button>
-              );
-            })}
-          </div>
+        {/* Row 2 & Row 3: Multi-Grade Presets & K1–K5 Checkboxes — ONLY shown when NOT in singleGradeFocus */}
+        {!singleGradeFocus && (
+          <div className="space-y-1.5 pt-0.5">
+            <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
+              Chọn nhanh nhóm khối &amp; khối lớp cụ thể:
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BATCH_GRADE_PRESETS.map((preset) => {
+                const active = isSameGradeSet(selectedGrades, preset.grades);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onChangeSelectedGrades(preset.grades)}
+                    title={preset.description}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center text-center ${
+                      active
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                    }`}
+                  >
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Row 3: 5 Individual Grade Checkboxes (5 Equal Columns) */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => {
-              const checked = selectedSet.has(g);
-              const ppct = ppctByGrade[g];
-              return (
-                <label
-                  key={g}
-                  className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer select-none transition tabular-nums ${
-                    checked
-                      ? 'bg-blue-50 text-blue-900 border-blue-400 font-bold'
-                      : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300 font-medium'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => handleToggleGrade(g)}
-                    className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer shrink-0"
-                  />
-                  <span>Khối {g}</span>
-                  <span className="text-[11px] text-slate-500 font-semibold">
-                    (T.{ppct.periods[0]}–{ppct.periods[1]})
-                  </span>
-                </label>
-              );
-            })}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => {
+                const checked = selectedSet.has(g);
+                const ppct = ppctByGrade[g];
+                return (
+                  <label
+                    key={g}
+                    className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer select-none transition tabular-nums ${
+                      checked
+                        ? 'bg-blue-50 text-blue-900 border-blue-400 font-bold'
+                        : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300 font-medium'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleToggleGrade(g)}
+                      className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer shrink-0"
+                    />
+                    <span className="whitespace-nowrap">K{g}</span>
+                    <span className="text-[11px] text-slate-500 font-semibold whitespace-nowrap">
+                      (T.{ppct.periods[0]}–{ppct.periods[1]})
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Row 4: Mode Switcher Tabs inside Batch Editor (4 Equal Columns) */}

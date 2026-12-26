@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
   PlusCircle,
@@ -13,7 +13,7 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { ScenarioItem } from '../types/gdtc';
+import { GradeLevel, ScenarioItem } from '../types/gdtc';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 
 interface TabScenarioLibraryProps {
@@ -25,6 +25,8 @@ interface TabScenarioLibraryProps {
   isGuest?: boolean;
   onRequireAuth?: (feature: string) => void;
   showToast: (msg: string) => void;
+  focusedGrade?: GradeLevel;
+  singleGradeFocus?: boolean;
 }
 
 const SCENARIO_CATEGORIES = [
@@ -45,15 +47,25 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
   isGuest = false,
   onRequireAuth,
   showToast,
+  focusedGrade,
+  singleGradeFocus = false,
 }) => {
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [filterGrade, setFilterGrade] = useState<string>('all');
+  const [filterGrade, setFilterGrade] = useState<string>(() =>
+    singleGradeFocus && focusedGrade ? String(focusedGrade) : 'all'
+  );
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [showFiltersMobile, setShowFiltersMobile] = useState<boolean>(false);
   const [isToolsDrawerOpen, setIsToolsDrawerOpen, toggleToolsDrawer] = useFloatingToolsOpenState(
     'gdtc_tab4_tools_open',
     false
   );
+
+  useEffect(() => {
+    if (singleGradeFocus && focusedGrade) {
+      setFilterGrade(String(focusedGrade));
+    }
+  }, [singleGradeFocus, focusedGrade]);
 
   const handleOpenAdd = () => {
     if (isGuest && onRequireAuth) {
@@ -65,7 +77,7 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
 
   const handleResetFilters = () => {
     setFilterCategory('all');
-    setFilterGrade('all');
+    setFilterGrade(singleGradeFocus && focusedGrade ? String(focusedGrade) : 'all');
     setSearchTerm('');
   };
 
@@ -259,17 +271,19 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
         </div>
 
         {/* Search always handy + collapsible filter selects on mobile */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="md:col-span-2 md:order-3">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tìm Kiếm Từ Khóa</label>
+        <div className={`grid grid-cols-1 ${singleGradeFocus && focusedGrade ? 'md:grid-cols-3' : 'md:grid-cols-4'} gap-3 pt-2 border-t border-slate-100 text-xs items-end`}>
+          <div className={`${singleGradeFocus && focusedGrade ? 'md:col-span-2 md:order-2' : 'md:col-span-2 md:order-3'}`}>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Tìm Kiếm Từ Khóa {singleGradeFocus && focusedGrade ? `(Khối ${focusedGrade} & Dùng chung)` : ''}
+            </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Nhập tên động tác, trò chơi, khẩu lệnh giáo viên..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 p-2 text-xs focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
@@ -279,7 +293,7 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
             <select
               value={filterCategory}
               onChange={(e) => setFilterCategory(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 font-medium text-slate-800 focus:outline-none focus:border-blue-500"
+              className="w-full min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium text-slate-800 focus:outline-none focus:border-blue-500"
             >
               {SCENARIO_CATEGORIES.map((cat) => (
                 <option key={cat.value} value={cat.value}>
@@ -289,21 +303,23 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
             </select>
           </div>
 
-          <div className={`${showFiltersMobile ? 'block' : 'hidden'} md:block md:order-2`}>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Khối Lớp</label>
-            <select
-              value={filterGrade}
-              onChange={(e) => setFilterGrade(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 font-medium text-slate-800 focus:outline-none focus:border-blue-500"
-            >
-              <option value="all">Tất cả khối lớp</option>
-              <option value="1">Khối 1</option>
-              <option value="2">Khối 2</option>
-              <option value="3">Khối 3</option>
-              <option value="4">Khối 4</option>
-              <option value="5">Khối 5</option>
-            </select>
-          </div>
+          {!(singleGradeFocus && focusedGrade) && (
+            <div className={`${showFiltersMobile ? 'block' : 'hidden'} md:block md:order-2`}>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Khối Lớp</label>
+              <select
+                value={filterGrade}
+                onChange={(e) => setFilterGrade(e.target.value)}
+                className="w-full min-h-[40px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-medium text-slate-800 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">Tất cả khối lớp</option>
+                <option value="1">Khối 1</option>
+                <option value="2">Khối 2</option>
+                <option value="3">Khối 3</option>
+                <option value="4">Khối 4</option>
+                <option value="5">Khối 5</option>
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
