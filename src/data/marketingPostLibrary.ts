@@ -177,6 +177,54 @@ const CORE_HASHTAGS = [
 ];
 
 const RAW_MARKETING_POST_LIBRARY: MarketingLibraryPost[] = [
+  // ===================== 00. BÀI VIẾT TÁC GIẢ MỚI NHẤT (CÀ PHÊ CUỐI TUẦN & GIAO DIỆN MỚI) =====================
+  {
+    id: 'founder_sunday_coffee_clean_ui_v2',
+    category: 'founder_story_value',
+    title: 'Nhâm Nhi Ly Cà Phê Cuối Tuần Mà Soạn Giảng Vẫn Trôi Chảy — Giao Diện PE SmartPlan 2.0 Mới Gọn Gàng Hơn',
+    bilingualTitle: 'Sip Your Weekend Coffee While Lesson Planning Flows — Meet the Cleaner PE SmartPlan 2.0 ☕',
+    angle: 'Bài viết gốc tâm huyết của tác giả: chạm trực tiếp cảm giác thư giãn cuối tuần, giới thiệu giao diện mới tinh gọn theo từng khối/tuần, hướng dẫn chọn đúng thiết bị (Máy tính/iPad soạn giảng — Điện thoại xem nhanh) và kêu gọi góp ý qua quantri@smartplan.pro.vn.',
+    suggestedMedia: 'Ảnh chụp giao diện PE SmartPlan 2.0 mới tinh gọn hoặc ảnh ly cà phê sáng Chủ nhật thảnh thơi',
+    illustrationUrl: imgSundayCoffeePeace,
+    illustrationCaption: 'PE SmartPlan 2.0 — Trả lại ngày Chủ nhật thảnh thơi! Reset, relax, remember to use it.',
+    openingQuestion: 'Làm thế nào để quý thầy cô có những giây phút thư giãn sau một tuần học vất vả, nhâm nhi ly cà phê mà công việc soạn giảng vẫn trôi chảy?',
+    shortEn: `☕ How can PE teachers truly unwind after a busy week, sip a warm coffee, and still keep weekly lesson planning flowing smoothly?
+
+Meet the newly streamlined PE SmartPlan 2.0 — cleaner layout, larger readable typography, and focused single-grade/week editing:
+👉 Try it free: https://pe.smartplan.pro.vn/
+
+💻 Best on Laptop/iPad for full lesson authoring & Word/PDF export; 📱 handy on mobile for quick weekly previews before class.
+📩 Feedback: quantri@smartplan.pro.vn
+#PESmartPlan #SmartPlan — Reset, relax, remember to use it.`,
+    shortVi: `☕ Làm thế nào để quý thầy cô có những giây phút thư giãn sau một tuần học vất vả, nhâm nhi ly cà phê mà công việc soạn giảng vẫn trôi chảy? Nếu quý thầy cô biết đến PE SmartPlan 2.0 thì nhẹ gánh biết bao!
+
+👉 Trải nghiệm tại: https://pe.smartplan.pro.vn/
+✨ Giao diện mới gọn, linh hoạt hơn rất nhiều — máy tính/iPad tối ưu cho soạn giảng, điện thoại xem nhanh bài dạy trong tuần.
+📩 Góp ý cải tiến: quantri@smartplan.pro.vn — Like & chia sẻ để nhiều đồng nghiệp cùng dùng miễn phí nhé!`,
+    body: `☕ Làm thế nào để quý thầy cô có những giây phút thư giãn sau một tuần học vất vả, nhâm nhi ly cà phê mà công việc soạn giảng vẫn trôi chảy? Nếu quý thầy cô biết đến ứng dụng soạn giáo án tự động PE SmartPlan 2.0 này thì hay biết mấy!
+
+👉 Truy cập liên kết trang trải nghiệm ứng dụng tại website: https://pe.smartplan.pro.vn/
+
+✨ Giao diện PE SmartPlan 2.0 mới trông đã gọn và linh hoạt hơn rất nhiều — mở rộng cỡ chữ dễ nhìn, tập trung đúng theo từng khối lớp và tuần học đang soạn. Hy vọng những nâng cấp này sẽ tối ưu không gian và tăng hiệu quả làm việc của quý thầy cô.
+
+💻 Mẹo chọn thiết bị tối ưu:
+• Máy tính / iPad: tối ưu nhất cho công việc soạn giảng, chỉnh sửa chi tiết và xuất giáo án Word / PDF.
+• Điện thoại: thuận tiện để xem trước và truy cập nhanh nội dung cần dạy trong tuần mọi lúc mọi nơi.
+
+📩 Mọi góp ý cải tiến của quý thầy cô xin gửi về địa chỉ email: quantri@smartplan.pro.vn
+Nếu thấy hữu ích, quý thầy cô hãy Like và Chia sẻ để nhiều đồng nghiệp cùng được sử dụng miễn phí nhé! ❤️`,
+    hashtags: [
+      '#PESmartPlan',
+      '#TraLaiNgayChuNhatThanhThoi',
+      '#SmartPlan',
+      '#ResetRelaxRememberToUseIt',
+      '#GiaoAnGDTC',
+      '#PeSmartPlan20',
+    ],
+    ctaText: 'Trải nghiệm ngay giao diện mới tinh gọn tại website chính thức:',
+    firstComment: '👉 Trải nghiệm miễn phí PE SmartPlan 2.0 tại: https://pe.smartplan.pro.vn/\n📩 Gửi góp ý cải tiến về email: quantri@smartplan.pro.vn\n#PESmartPlan — Trả lại ngày Chủ nhật thảnh thơi! | #SmartPlan: Reset, relax, remember to use it. ☕',
+    bilingualFirstComment: '👉 Try PE SmartPlan 2.0 free: https://pe.smartplan.pro.vn/ | Feedback: quantri@smartplan.pro.vn\n🇻🇳 Trải nghiệm miễn phí PE SmartPlan 2.0 tại: https://pe.smartplan.pro.vn/ — Trả lại ngày Chủ nhật thảnh thơi! ☕',
+  },
   // ===================== 00A. TRANH LUẬN · CHÊ & PHẢN BIỆN THẲNG THẮN =====================
   {
     id: 'debate_01_lo_ma_day_di_vn',

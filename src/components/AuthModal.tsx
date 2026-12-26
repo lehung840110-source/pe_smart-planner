@@ -84,6 +84,7 @@ import {
 } from '../services/googleAuth';
 import {
   ADMIN_NOTIFICATION_EMAIL,
+  isSmartPlanMailboxReady,
   sendEmailViaGmailApi,
   buildRegistrationNotificationEmail,
   buildActivationSuccessEmailToUser,
@@ -506,18 +507,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     setSendingQuotaNoticeEmail(u.email);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setErrorMsg(`Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi cho ${u.email}.`);
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setErrorMsg(`Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi cho ${u.email}.`);
+          return;
+        }
       }
       const payload = buildUserQuotaNoticePayload(u);
-      await sendEmailViaGmailApi(buildFreeQuotaNoticeEmailToUser(payload));
-      const msg = `📧 Đã gửi thông báo lượt miễn phí (còn ${payload.remainingFreeWeeks}/${payload.freeWeeksLimit} lượt) tới ${u.email}!`;
+      const sendRes = await sendEmailViaGmailApi(buildFreeQuotaNoticeEmailToUser(payload));
+      const viaLabel = sendRes.transport === 'smtp_smartplan' ? ` từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}` : '';
+      const msg = `📧 Đã gửi thông báo lượt miễn phí${viaLabel} (còn ${payload.remainingFreeWeeks}/${payload.freeWeeksLimit} lượt) tới ${u.email}!`;
       setSuccessMsg(msg);
       showToast(msg);
     } catch (err: any) {
@@ -896,14 +901,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setSendingManualKeyCode(keyRec.code);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setErrorMsg('Chưa cấp quyền gửi tự động qua Gmail. Thầy có thể bấm "Mở Gmail gửi mã" để gửi nhanh.');
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setErrorMsg('Chưa cấp quyền gửi tự động qua Gmail. Thầy có thể bấm "Mở Gmail gửi mã" để gửi nhanh.');
+          return;
+        }
       }
       const link = buildLicenseKeyActivationLink(keyRec.code, cleanEmail);
       const mailParams = buildActivationSuccessEmailToUser({
@@ -913,8 +921,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         licenseCode: keyRec.code,
         activationLink: link
       });
-      await sendEmailViaGmailApi(mailParams);
-      const msg = `📧 Đã gửi Mã (${keyRec.code}) & Link kích hoạt gói ${keyRec.planLabel} về email ${cleanEmail}! Giáo viên đăng nhập và nhập mã để mở khóa tải theo gói.`;
+      const sendRes = await sendEmailViaGmailApi(mailParams);
+      const viaLabel = sendRes.transport === 'smtp_smartplan' ? ` từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}` : '';
+      const msg = `📧 Đã gửi Mã (${keyRec.code}) & Link kích hoạt${viaLabel} gói ${keyRec.planLabel} về email ${cleanEmail}! Giáo viên đăng nhập và nhập mã để mở khóa tải theo gói.`;
       setSuccessMsg(msg);
       showToast(`📧 Đã gửi mã ${keyRec.code} về ${cleanEmail}!`);
     } catch (err: any) {
@@ -960,13 +969,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setSendingActivationEmailId(req.id);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token && allowPromptSignIn) {
-        const signInRes = await googleGmailSignIn();
-        token = signInRes?.accessToken || null;
-      }
-      if (!token) {
-        return false;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token && allowPromptSignIn) {
+          const signInRes = await googleGmailSignIn();
+          token = signInRes?.accessToken || null;
+        }
+        if (!token) {
+          return false;
+        }
       }
       const mailParams = buildActivationSuccessEmailToUser({
         recipientEmail: req.email,
@@ -975,7 +987,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         licenseCode: code,
         activationLink: link
       });
-      await sendEmailViaGmailApi(mailParams);
+      const sendRes = await sendEmailViaGmailApi(mailParams);
       await adminMarkPaymentRequestEmailed(req.id);
       setAdminPaymentRequests((prev) =>
         prev.map((item) =>
@@ -984,7 +996,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             : item
         )
       );
-      showToast(`📧 Đã tự động gửi Mã & Link kích hoạt về email ${req.email}!`);
+      const viaLabel = sendRes.transport === 'smtp_smartplan' ? ` từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}` : '';
+      showToast(`📧 Đã tự động gửi Mã & Link kích hoạt${viaLabel} về email ${req.email}!`);
       return true;
     } catch (err: any) {
       setErrorMsg(
@@ -1132,14 +1145,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     setSendingWeeklyNoticeId(item.id);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setErrorMsg('Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm nút "Mở Gmail" ngay bên cạnh để gửi nhanh.');
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setErrorMsg('Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm nút "Mở Gmail" ngay bên cạnh để gửi nhanh.');
+          return;
+        }
       }
       const mailParams = buildWeeklyCreationNoticeEmailToUser({
         recipientEmail: item.email,
@@ -1151,14 +1167,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         createdAt: item.createdAt,
         appUrl: window.location.origin
       });
-      await sendEmailViaGmailApi(mailParams);
+      const sendRes = await sendEmailViaGmailApi(mailParams);
       await adminMarkLessonHistoryEmailed(item.id);
       setAdminLessonHistory((prev) =>
         prev.map((h) =>
           h.id === item.id ? { ...h, notifiedEmailSent: true, notifiedEmailSentAt: Date.now() } : h
         )
       );
-      const msg = `📧 Đã gửi email xác nhận giáo án Tuần ${item.week} tới ${item.email}!`;
+      const viaLabel = sendRes.transport === 'smtp_smartplan' ? ` từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}` : '';
+      const msg = `📧 Đã gửi email xác nhận giáo án Tuần ${item.week}${viaLabel} tới ${item.email}!`;
       setSuccessMsg(msg);
       showToast(msg);
     } catch (err: any) {
@@ -1204,14 +1221,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const signInRes = await googleSignIn();
-        token = signInRes?.accessToken || null;
-      }
-      if (!token) {
-        setIsSendingGmail(false);
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const signInRes = await googleSignIn();
+          token = signInRes?.accessToken || null;
+        }
+        if (!token) {
+          setIsSendingGmail(false);
+          return;
+        }
       }
       const params: SendGmailParams = {
         to: ADMIN_NOTIFICATION_EMAIL,
@@ -1246,16 +1266,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsSendingGmail(true);
     setErrorMsg(null);
     try {
-      let token = getCachedAccessTokenSync();
-      let senderEmail = user?.email || '';
-      if (!token) {
-        const signInRes = await googleSignIn();
-        token = signInRes?.accessToken || null;
-        senderEmail = signInRes?.user?.email || senderEmail;
-      }
-      if (!token) {
-        setIsSendingGmail(false);
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      let senderEmail = user?.email || ADMIN_NOTIFICATION_EMAIL;
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const signInRes = await googleSignIn();
+          token = signInRes?.accessToken || null;
+          senderEmail = signInRes?.user?.email || senderEmail;
+        }
+        if (!token) {
+          setIsSendingGmail(false);
+          return;
+        }
       }
       const emailParams = buildRegistrationNotificationEmail({
         fullName: notif.fullName,
@@ -1265,7 +1288,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         confirmationCode: notif.confirmationCode
       });
       const res = await sendEmailViaGmailApi(emailParams);
-      await markNotificationSent(notif.id, { gmailMessageId: res.id, sentByEmail: senderEmail });
+      await markNotificationSent(notif.id, {
+        gmailMessageId: res.id,
+        sentByEmail: res.fromEmail || senderEmail
+      });
       await loadNotifications();
       showToast(`📧 Đã thông báo đăng ký tới ${ADMIN_NOTIFICATION_EMAIL}!`);
     } catch (err: any) {

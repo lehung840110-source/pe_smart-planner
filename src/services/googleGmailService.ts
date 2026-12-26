@@ -1,9 +1,118 @@
 import { getAccessToken } from './googleAuth';
+import { auth } from '../firebase';
 
 export const ADMIN_NOTIFICATION_EMAIL = 'quantri@smartplan.pro.vn';
+export const SMARTPLAN_WEBMAIL_INBOX_URL = 'https://mail.smartplan.pro.vn/mail/inbox';
 const ADMIN_OWNER_LEGACY_EMAIL = 'lehung840110@gmail.com';
 
 const GMAIL_SEND_ENDPOINT = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+
+export interface SmartPlanMailboxStatus {
+  configured: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  fromEmail: string;
+  fromName: string;
+  webmailUrl: string;
+}
+
+let cachedMailboxStatus: { value: SmartPlanMailboxStatus; fetchedAt: number } | null = null;
+const MAILBOX_STATUS_TTL_MS = 30_000;
+
+export async function getSmartPlanMailboxStatus(forceRefresh = false): Promise<SmartPlanMailboxStatus> {
+  const now = Date.now();
+  if (!forceRefresh && cachedMailboxStatus && now - cachedMailboxStatus.fetchedAt < MAILBOX_STATUS_TTL_MS) {
+    return cachedMailboxStatus.value;
+  }
+  const fallback: SmartPlanMailboxStatus = {
+    configured: false,
+    host: 'mail.smartplan.pro.vn',
+    port: 465,
+    secure: true,
+    fromEmail: ADMIN_NOTIFICATION_EMAIL,
+    fromName: 'PE SmartPlan 2.0',
+    webmailUrl: SMARTPLAN_WEBMAIL_INBOX_URL,
+  };
+  try {
+    const res = await fetch('/api/mail/status', { method: 'GET', cache: 'no-store' });
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    const status: SmartPlanMailboxStatus = {
+      configured: Boolean(data?.configured),
+      host: String(data?.host || fallback.host),
+      port: Number(data?.port || fallback.port),
+      secure: data?.secure !== undefined ? Boolean(data.secure) : true,
+      fromEmail: String(data?.fromEmail || fallback.fromEmail),
+      fromName: String(data?.fromName || fallback.fromName),
+      webmailUrl: String(data?.webmailUrl || fallback.webmailUrl),
+    };
+    cachedMailboxStatus = { value: status, fetchedAt: now };
+    return status;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function isSmartPlanMailboxReady(forceRefresh = false): Promise<boolean> {
+  const status = await getSmartPlanMailboxStatus(forceRefresh);
+  return status.configured && Boolean(auth.currentUser);
+}
+
+async function getCurrentFirebaseIdToken(): Promise<string | null> {
+  try {
+    const fbUser = auth.currentUser;
+    if (!fbUser) return null;
+    const token = await fbUser.getIdToken();
+    return token || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendSmartPlanTestEmail(targetEmail?: string): Promise<{
+  ok: boolean;
+  messageId?: string;
+  fromEmail?: string;
+  toEmail?: string;
+  error?: string;
+}> {
+  const idToken = await getCurrentFirebaseIdToken();
+  if (!idToken) {
+    return {
+      ok: false,
+      error: 'Vui lòng đăng nhập tài khoản Quản trị viên Google trước khi gửi thư kiểm tra.',
+    };
+  }
+  try {
+    const res = await fetch('/api/mail/test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-Id-Token': idToken,
+      },
+      body: JSON.stringify(targetEmail ? { to: targetEmail } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return {
+        ok: false,
+        error: String(data?.error || `Gửi thư kiểm tra thất bại (${res.status}).`),
+      };
+    }
+    return {
+      ok: true,
+      messageId: data.messageId,
+      fromEmail: data.fromEmail || ADMIN_NOTIFICATION_EMAIL,
+      toEmail: data.toEmail || targetEmail || ADMIN_NOTIFICATION_EMAIL,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Không thể kết nối máy chủ gửi thư.',
+    };
+  }
+}
 
 export interface GmailAttachment {
   filename: string;
@@ -22,6 +131,8 @@ export interface SendGmailParams {
 export interface SendGmailResult {
   id: string;
   threadId?: string;
+  transport?: 'smtp_smartplan' | 'gmail_api';
+  fromEmail?: string;
 }
 
 /**
@@ -74,12 +185,61 @@ export function parseDataUrlAttachment(dataUrl: string, filename = 'anh-chuyen-k
 }
 
 /**
- * Send an HTML email (with optional image attachments) through the authenticated user's Gmail account.
+ * Send an HTML notification email (with optional attachments):
+ * 1. Primary: Official SmartPlan SMTP mailbox (quantri@smartplan.pro.vn via /api/mail/send)
+ * 2. Fallback: Authenticated user's Google Gmail API (if SMTP_PASS is not yet configured on server)
  */
 export async function sendEmailViaGmailApi(params: SendGmailParams): Promise<SendGmailResult> {
+  // 1. Try sending directly from official quantri@smartplan.pro.vn SMTP mailbox first
+  const fbIdToken = await getCurrentFirebaseIdToken();
+  if (fbIdToken) {
+    try {
+      const mailboxStatus = await getSmartPlanMailboxStatus();
+      if (mailboxStatus.configured) {
+        const smtpRes = await fetch('/api/mail/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Firebase-Id-Token': fbIdToken,
+          },
+          body: JSON.stringify({
+            to: params.to,
+            subject: params.subject,
+            htmlBody: params.htmlBody,
+            replyTo: params.replyTo || ADMIN_NOTIFICATION_EMAIL,
+            attachments: params.attachments,
+          }),
+        });
+        const smtpData = await smtpRes.json().catch(() => ({}));
+        if (smtpRes.ok && smtpData?.success) {
+          return {
+            id: String(smtpData.id || `smtp_${Date.now()}`),
+            transport: 'smtp_smartplan',
+            fromEmail: String(smtpData.fromEmail || ADMIN_NOTIFICATION_EMAIL),
+          };
+        }
+        // Only fall back to Gmail API if SMTP isn't configured or recipient wasn't eligible for non-admin relay
+        const fallbackCodes = new Set(['SMTP_NOT_CONFIGURED', 'UNAUTHORIZED']);
+        if (!fallbackCodes.has(String(smtpData?.code || ''))) {
+          throw new Error(
+            String(smtpData?.error || `Gửi thư từ ${ADMIN_NOTIFICATION_EMAIL} thất bại (${smtpRes.status}).`)
+          );
+        }
+      }
+    } catch (smtpErr: any) {
+      // If SMTP explicitly returned a delivery/auth error, surface it unless it's a pure network miss
+      if (smtpErr instanceof Error && smtpErr.message && !/Failed to fetch|NetworkError/i.test(smtpErr.message)) {
+        throw smtpErr;
+      }
+    }
+  }
+
+  // 2. Fallback: Gmail OAuth API
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('Chưa đăng nhập Google hoặc chưa cấp quyền Gmail. Vui lòng đăng nhập Google trước khi gửi email.');
+    throw new Error(
+      `Chưa cấu hình mật khẩu hộp thư ${ADMIN_NOTIFICATION_EMAIL} (SMTP_PASS) trên máy chủ và chưa cấp quyền Gmail. Vui lòng thiết lập SMTP_PASS trong Secrets hoặc đăng nhập Google cấp quyền Gmail.`
+    );
   }
 
   let rawMime: string;
@@ -164,7 +324,8 @@ export async function sendEmailViaGmailApi(params: SendGmailParams): Promise<Sen
   const data = await res.json();
   return {
     id: data.id,
-    threadId: data.threadId
+    threadId: data.threadId,
+    transport: 'gmail_api'
   };
 }
 

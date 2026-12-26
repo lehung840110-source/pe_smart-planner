@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.ts';
+import { analyzeSgkStructureWithGemini } from './src/utils/sgkStructureServer.ts';
 import {
   type AudioGuideLang,
   getChapterScriptVersion,
@@ -53,6 +54,12 @@ import {
   type TutorialDubJobState,
   type TutorialOperationStep,
 } from './src/utils/tutorialMediaLibraryServer.ts';
+import {
+  getSmtpMailboxStatus,
+  sendAdminSmtpTestEmail,
+  validateAndSendSmtpNotification,
+  verifyMailCallerFromToken,
+} from './src/utils/smtpMailerServer.ts';
 
 dotenv.config();
 
@@ -11361,6 +11368,26 @@ ${cleanText ? `\nVăn bản phụ trợ trích từ PDF:\n${cleanText}` : ''}`
   }
 });
 
+// ============================================================================
+// SGK PDF STRUCTURE ANALYZER (GRADES 1–12: TIỂU HỌC, THCS, THPT)
+// ============================================================================
+app.post('/api/ai/parse-sgk-structure', async (req: Request, res: Response) => {
+  if (!aiClient) {
+    return res.status(503).json({
+      success: false,
+      error: 'Dịch vụ AI phân tích mục lục SGK chưa được cấu hình GEMINI_API_KEY trên máy chủ.'
+    });
+  }
+  const result = await analyzeSgkStructureWithGemini(aiClient, req.body || {});
+  if (result.success) {
+    return res.status(200).json({ success: true, structure: result.structure });
+  }
+  return res.status(result.status || 502).json({
+    success: false,
+    error: result.error || 'Không thể phân tích cấu trúc SGK.'
+  });
+});
+
 // =========================================================================
 // OPEN EDUCATIONAL RESOURCES (OER) PLATFORM SEARCH: Free / Login-Only Upload
 // =========================================================================
@@ -14449,6 +14476,79 @@ app.post('/api/verify-email', async (req: Request, res: Response) => {
   res.status(200).json({ success: true, result: results[0] });
 });
 
+// API: Trạng thái & gửi thư thông báo trực tiếp từ hộp thư chính thức quantri@smartplan.pro.vn (SMTP)
+function extractExpressFirebaseIdToken(req: Request): string {
+  const headerToken = String(req.headers['x-firebase-id-token'] || '').trim();
+  if (headerToken) return headerToken;
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
+app.get('/api/mail/status', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ success: true, ...getSmtpMailboxStatus() });
+});
+
+app.post('/api/mail/send', async (req: Request, res: Response) => {
+  try {
+    const caller = await verifyMailCallerFromToken(extractExpressFirebaseIdToken(req));
+    if (!caller.ok) {
+      res.status(401).json({ success: false, code: 'UNAUTHORIZED', error: caller.reason });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = await validateAndSendSmtpNotification({
+      caller,
+      payload: {
+        to: body.to,
+        subject: body.subject,
+        htmlBody: body.htmlBody,
+        replyTo: body.replyTo,
+        attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
+      },
+    });
+    res.status(result.status).json({
+      success: result.ok,
+      code: result.code,
+      id: result.messageId,
+      fromEmail: result.fromEmail,
+      error: result.error,
+    });
+  } catch (err: any) {
+    console.error('[/api/mail/send] Error:', err?.message || err);
+    res.status(500).json({ success: false, error: 'Lỗi máy chủ khi gửi thư thông báo.' });
+  }
+});
+
+app.post('/api/mail/test', async (req: Request, res: Response) => {
+  try {
+    const caller = await verifyMailCallerFromToken(extractExpressFirebaseIdToken(req));
+    if (!caller.ok) {
+      res.status(401).json({ success: false, code: 'UNAUTHORIZED', error: caller.reason });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = await sendAdminSmtpTestEmail({
+      caller,
+      targetEmail: typeof body.to === 'string' ? body.to : undefined,
+    });
+    res.status(result.status).json({
+      success: result.ok,
+      code: result.code,
+      messageId: result.messageId,
+      fromEmail: result.fromEmail,
+      toEmail: result.toEmail,
+      error: result.error,
+    });
+  } catch (err: any) {
+    console.error('[/api/mail/test] Error:', err?.message || err);
+    res.status(500).json({ success: false, error: 'Lỗi máy chủ khi kiểm tra hộp thư.' });
+  }
+});
+
 // Setup Vite middleware in dev or static files in production / fresh AI Studio build
 async function startServer() {
   const distDir = path.resolve(__dirname, 'dist');
@@ -14516,6 +14616,20 @@ async function startServer() {
         } else {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
+      },
+    })
+  );
+
+  const PUBLIC_PDFJS_DIR = path.resolve(__dirname, 'public', 'pdfjs');
+  app.use(
+    '/pdfjs',
+    express.static(PUBLIC_PDFJS_DIR, {
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.wasm')) {
+          res.setHeader('Content-Type', 'application/wasm');
+        }
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       },
     })
   );

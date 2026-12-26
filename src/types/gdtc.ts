@@ -54,6 +54,22 @@ export interface ScenarioItem {
 }
 
 export type GradeLevel = 1 | 2 | 3 | 4 | 5;
+export type SgkGradeLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type SgkEducationLevel = 'primary' | 'thcs' | 'thpt';
+
+export interface ImportedSgkBookMeta {
+  grade: SgkGradeLevel;
+  educationLevel: SgkEducationLevel;
+  bookTitle: string;
+  bookSeries: string;
+  fileName: string;
+  totalPages: number;
+  pdfPageOffset: number;
+  topicCount: number;
+  lessonCount: number;
+  analyzedBy: 'gemini-ai' | 'local-toc' | 'manual';
+  analyzedAt: number;
+}
 
 export interface WeeklyMasterScheduleRow {
   id: string;

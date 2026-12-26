@@ -1,5 +1,6 @@
 import { LessonRow, UserCustomTemplate, DiagramAttachment } from '../types/gdtc';
 import { MasterPlanItem, normalizeMasterPlan } from '../data/masterTemplateTuan8';
+import { getPdfJsDocumentOptions } from './pdfjsConfig';
 
 export interface ParsedLessonFileResult {
   name?: string;
@@ -496,7 +497,7 @@ async function parsePdfLessonFile(
 
   onProgress?.(`Đang mở tệp PDF "${file.name}"...`, 10);
   const arrayBuffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pdf = await pdfjsLib.getDocument(getPdfJsDocumentOptions({ data: arrayBuffer })).promise;
   const totalPages = pdf.numPages;
   const pageChunks: string[] = [];
 

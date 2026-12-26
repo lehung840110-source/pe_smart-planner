@@ -1554,9 +1554,10 @@ export const EnglishVisualLibrary: React.FC<{
         const workerMod: any = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default || workerMod;
       }
+      const { getPdfJsDocumentOptions } = await import('../utils/pdfjsConfig');
       const resp = await fetch(doc.dataUrl);
       const bytes = new Uint8Array(await resp.arrayBuffer());
-      const pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+      const pdfDoc = await pdfjsLib.getDocument(getPdfJsDocumentOptions({ data: bytes })).promise;
       const totalPages = Math.min(pdfDoc.numPages || 1, 6);
       const extractedImages: SgkImageItem[] = [];
       const baseTitle = doc.name.replace(/\.pdf$/i, '').slice(0, 50);

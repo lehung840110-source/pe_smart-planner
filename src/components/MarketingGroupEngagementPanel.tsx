@@ -45,7 +45,11 @@ import {
   generateGroupMemberReplyWithAI,
 } from '../services/adminMarketingService';
 import { getCachedAccessTokenSync, googleGmailReadAndSendSignIn } from '../services/googleAuth';
-import { sendEmailViaGmailApi } from '../services/googleGmailService';
+import {
+  ADMIN_NOTIFICATION_EMAIL,
+  isSmartPlanMailboxReady,
+  sendEmailViaGmailApi,
+} from '../services/googleGmailService';
 import { MarketingTeacherRadarPanel } from './MarketingTeacherRadarPanel';
 import { getAutoSeaSchoolHashtags, mergeHashtagList } from '../data/seaPeHashtags';
 import { InternationalPostingTimeWidget } from './InternationalPostingTimeWidget';
@@ -391,27 +395,32 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
 
     setIsSendingGmail(true);
     try {
-      // Ensure Gmail OAuth token inside user click gesture
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const signInRes = await googleGmailReadAndSendSignIn();
-        token = signInRes?.accessToken || null;
-      }
-      if (!token) {
-        onNotify('info', 'Bạn đã đóng cửa sổ cấp quyền Gmail. Bấm lại khi sẵn sàng gửi thư mời.');
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        // Ensure Gmail OAuth token inside user click gesture
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const signInRes = await googleGmailReadAndSendSignIn();
+          token = signInRes?.accessToken || null;
+        }
+        if (!token) {
+          onNotify('info', 'Bạn đã đóng cửa sổ cấp quyền Gmail. Bấm lại khi sẵn sàng gửi thư mời.');
+          return;
+        }
       }
 
       const htmlBody = buildSafeInviteHtml(finalBody, appLink);
       let successCount = 0;
+      let usedSmtp = false;
       let latestLogs = sentInvites;
 
       for (const email of validEmails) {
-        await sendEmailViaGmailApi({
+        const res = await sendEmailViaGmailApi({
           to: email,
           subject: finalSubject,
           htmlBody,
         });
+        if (res.transport === 'smtp_smartplan') usedSmtp = true;
         successCount += 1;
         latestLogs = appendSentColleagueInvite({
           recipientName: recipientName.trim() || 'Đồng nghiệp GDTC',
@@ -425,7 +434,7 @@ export const MarketingGroupEngagementPanel: React.FC<MarketingGroupEngagementPan
       setRecipientEmailsRaw('');
       onNotify(
         'success',
-        `Đã gửi thành công ${successCount} thư mời cá nhân qua Gmail của bạn! Đồng nghiệp có thể bấm link dùng thử miễn phí 120 ngày ngay.`
+        `Đã gửi thành công ${successCount} thư mời cá nhân ${usedSmtp ? `từ ${ADMIN_NOTIFICATION_EMAIL}` : 'qua Gmail'}! Đồng nghiệp có thể bấm link dùng thử miễn phí 120 ngày ngay.`
       );
     } catch (err: any) {
       onNotify('error', `Chưa gửi được Email qua Gmail: ${String(err?.message || 'Vui lòng thử cấp quyền Gmail lại.')}`);

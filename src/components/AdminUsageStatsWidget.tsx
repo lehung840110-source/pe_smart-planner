@@ -83,6 +83,8 @@ import {
   isAdminUser
 } from '../services/usageStatsService';
 import {
+  ADMIN_NOTIFICATION_EMAIL,
+  SMARTPLAN_WEBMAIL_INBOX_URL,
   buildFreeQuotaNoticeEmailToUser,
   buildFreeQuotaNoticePlainText,
   buildThankYouSurveyEmailToUser,
@@ -93,7 +95,11 @@ import {
   checkGmailBouncedEmailsViaApi,
   getFeedbackSurveyUrl,
   getPublicAppUrl,
-  sendEmailViaGmailApi
+  getSmartPlanMailboxStatus,
+  isSmartPlanMailboxReady,
+  sendEmailViaGmailApi,
+  sendSmartPlanTestEmail,
+  type SmartPlanMailboxStatus
 } from '../services/googleGmailService';
 import {
   getCachedAccessTokenSync,
@@ -288,9 +294,52 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
   const [unsyncedLocalCount, setUnsyncedLocalCount] = useState<number>(0);
   const [isSyncingLocalToCloud, setIsSyncingLocalToCloud] = useState<boolean>(false);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [mailboxStatus, setMailboxStatus] = useState<SmartPlanMailboxStatus | null>(null);
+  const [isTestingMailbox, setIsTestingMailbox] = useState<boolean>(false);
   const [adminZoomPct, setAdminZoomPct] = useState<AdminZoomPct>(() => loadAdminZoomPct());
   const [isFullscreenModal, setIsFullscreenModal] = useState<boolean>(false);
   const [layoutPrefs, setLayoutPrefs] = useState<AdminLayoutPrefs>(() => loadAdminLayoutPrefs());
+
+  useEffect(() => {
+    if (!isAdmin || !isModalOpen) return;
+    let active = true;
+    getSmartPlanMailboxStatus(true).then((st) => {
+      if (active) setMailboxStatus(st);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, isModalOpen]);
+
+  const handleTestSmartPlanMailbox = async () => {
+    setIsTestingMailbox(true);
+    setNoticeBanner(null);
+    try {
+      const latest = await getSmartPlanMailboxStatus(true);
+      setMailboxStatus(latest);
+      if (!latest.configured) {
+        setNoticeBanner({
+          type: 'error',
+          text: `Chưa thiết lập biến mật khẩu SMTP_PASS cho ${latest.fromEmail} trên máy chủ (AI Studio Secrets / Vercel Env). Khi chưa có SMTP_PASS, ứng dụng tự dự phòng qua Gmail.`
+        });
+        return;
+      }
+      const res = await sendSmartPlanTestEmail(latest.fromEmail);
+      if (res.ok) {
+        setNoticeBanner({
+          type: 'success',
+          text: `✅ Đã gửi thư kiểm tra thành công từ ${res.fromEmail} tới ${res.toEmail}! Thầy mở hộp thư mail.smartplan.pro.vn để kiểm tra nhé.`
+        });
+      } else {
+        setNoticeBanner({
+          type: 'error',
+          text: res.error || `Không thể gửi thư kiểm tra từ ${latest.fromEmail}.`
+        });
+      }
+    } finally {
+      setIsTestingMailbox(false);
+    }
+  };
   const [expandedCardActions, setExpandedCardActions] = useState<Record<string, boolean>>({});
   const [expandedCardDevices, setExpandedCardDevices] = useState<Record<string, boolean>>({});
   const [modalFilter, setModalFilter] = useState<
@@ -560,17 +609,20 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     setSendingNoticeEmail(acc.email);
     setNoticeBanner(null);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setNoticeBanner({
-          type: 'error',
-          text: `Chưa cấp quyền gửi Gmail tự động. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
-        });
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setNoticeBanner({
+            type: 'error',
+            text: `Chưa kết nối hộp thư ${ADMIN_NOTIFICATION_EMAIL} (SMTP_PASS) và chưa cấp quyền Gmail. Hãy bấm "Mở Gmail" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
+          });
+          return;
+        }
       }
       const extraGranted = getEffectiveExtraForEmail(acc.email);
       const effectiveLimit = (acc.freeWeeksLimit || 4) + extraGranted;
@@ -580,18 +632,22 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         freeWeeksLimit: effectiveLimit,
         remainingFreeWeeks: effectiveRemaining
       });
-      await sendEmailViaGmailApi(mailParams);
+      const sendRes = await sendEmailViaGmailApi(mailParams);
       markQuotaInquirySent(acc.email);
+      const senderLabel =
+        sendRes.transport === 'smtp_smartplan'
+          ? `từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}`
+          : 'qua Gmail';
       setNoticeBanner({
         type: 'success',
-        text: `Đã gửi email thông báo hết/còn lượt & hỏi thăm mức độ phù hợp soạn giảng tới ${acc.email}!`
+        text: `Đã gửi email thông báo hết/còn lượt (${senderLabel}) tới ${acc.email}!`
       });
     } catch (err: any) {
       setNoticeBanner({
         type: 'error',
         text:
           err?.message ||
-          `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail" hoặc "Chép tin" để gửi tới ${acc.email}.`
+          `Không gửi tự động được. Hãy bấm "Mở Gmail" hoặc "Chép tin" để gửi tới ${acc.email}.`
       });
     } finally {
       setSendingNoticeEmail(null);
@@ -825,31 +881,38 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     setSendingThankYouEmail(acc.email);
     setNoticeBanner(null);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setNoticeBanner({
-          type: 'error',
-          text: `Chưa cấp quyền gửi Gmail tự động. Hãy bấm "Mở Gmail Cảm ơn" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
-        });
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setNoticeBanner({
+            type: 'error',
+            text: `Chưa kết nối hộp thư ${ADMIN_NOTIFICATION_EMAIL} (SMTP_PASS) và chưa cấp quyền Gmail. Hãy bấm "Mở Gmail Cảm ơn" ngay bên cạnh để gửi nhanh cho ${acc.email}.`
+          });
+          return;
+        }
       }
       const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
-      await sendEmailViaGmailApi(mailParams);
+      const sendRes = await sendEmailViaGmailApi(mailParams);
       markThankYouSent(acc.email, 'gmail_api', Date.now(), mailParams.subject);
+      const senderLabel =
+        sendRes.transport === 'smtp_smartplan'
+          ? `từ ${sendRes.fromEmail || ADMIN_NOTIFICATION_EMAIL}`
+          : 'qua Gmail';
       setNoticeBanner({
         type: 'success',
-        text: `Đã gửi email cảm ơn, khảo sát & mời tặng sao PE SmartPlan 2.0 tới ${acc.fullName} (${acc.email})!`
+        text: `Đã gửi email cảm ơn & khảo sát (${senderLabel}) tới ${acc.fullName} (${acc.email})!`
       });
     } catch (err: any) {
       setNoticeBanner({
         type: 'error',
         text:
           err?.message ||
-          `Không gửi tự động qua Gmail được. Hãy bấm "Mở Gmail Cảm ơn" hoặc "Chép tin Cảm ơn" để gửi tới ${acc.email}.`
+          `Không gửi tự động được. Hãy bấm "Mở Gmail Cảm ơn" hoặc "Chép tin Cảm ơn" để gửi tới ${acc.email}.`
       });
     } finally {
       setSendingThankYouEmail(null);
@@ -1169,21 +1232,25 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
     }
     setNoticeBanner(null);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setNoticeBanner({
-          type: 'error',
-          text: 'Chưa cấp quyền Gmail tự động. Thầy/cô hãy bấm "Mở Gmail gửi đồng loạt" ngay bên cạnh để gửi nhanh bằng Gmail Web!'
-        });
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setNoticeBanner({
+            type: 'error',
+            text: `Chưa kết nối hộp thư ${ADMIN_NOTIFICATION_EMAIL} (SMTP_PASS) và chưa cấp quyền Gmail. Thầy/cô hãy bấm "Soạn Gmail Web" ngay bên cạnh để gửi nhanh!`
+          });
+          return;
+        }
       }
 
       let sent = 0;
       let failed = 0;
+      let usedSmtp = false;
       const sentNames: string[] = [];
       for (let i = 0; i < targets.length; i++) {
         const acc = targets[i];
@@ -1196,7 +1263,8 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         });
         try {
           const mailParams = buildThankYouSurveyEmailToUser(buildThankYouPayloadForAccount(acc));
-          await sendEmailViaGmailApi(mailParams);
+          const sendRes = await sendEmailViaGmailApi(mailParams);
+          if (sendRes.transport === 'smtp_smartplan') usedSmtp = true;
           sent += 1;
           sentNames.push(acc.fullName || acc.email);
           markThankYouSent(acc.email, 'gmail_api', Date.now(), mailParams.subject);
@@ -1209,12 +1277,13 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
         setSelectedBulkEmails([]);
       }
 
+      const viaLabel = usedSmtp ? ` từ ${ADMIN_NOTIFICATION_EMAIL}` : '';
       setNoticeBanner({
         type: failed === 0 ? 'success' : 'error',
         text:
           failed === 0
-            ? `Đã gửi đồng loạt thành công tới ${sent}/${targets.length} thầy/cô (${sentNames.slice(0, 4).join(', ')}${sentNames.length > 4 ? '...' : ''})!`
-            : `Đã gửi thành công ${sent}/${targets.length} email (${failed} email chưa gửi được — thầy/cô có thể bấm "Mở Gmail Cảm ơn" ở từng thẻ).`
+            ? `Đã gửi đồng loạt thành công${viaLabel} tới ${sent}/${targets.length} thầy/cô (${sentNames.slice(0, 4).join(', ')}${sentNames.length > 4 ? '...' : ''})!`
+            : `Đã gửi thành công ${sent}/${targets.length} email${viaLabel} (${failed} email chưa gửi được — thầy/cô có thể bấm "Mở Gmail Cảm ơn" ở từng thẻ).`
       });
     } finally {
       setBulkSendProgress(null);
@@ -2206,6 +2275,54 @@ export const AdminUsageStatsWidget: React.FC<AdminUsageStatsWidgetProps> = ({
               {/* Collapsible 1-Row Batch Mail & Verification Command Bar */}
               {layoutPrefs.showCampaignToolbar && (
                 <div className="px-3.5 py-2 bg-gradient-to-r from-emerald-50/90 via-teal-50/60 to-blue-50/90 border-b border-emerald-200/80 shrink-0 space-y-2">
+                  {/* Official SmartPlan Mailbox Bar (quantri@smartplan.pro.vn -> mail.smartplan.pro.vn) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 border border-emerald-200 text-[11px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Mail className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span className="font-bold text-slate-800 truncate">
+                        Hộp thư gửi thông báo: <span className="text-emerald-700">{mailboxStatus?.fromEmail || ADMIN_NOTIFICATION_EMAIL}</span>
+                      </span>
+                      {mailboxStatus?.configured ? (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] shrink-0">
+                          SMTP Sẵn sàng ({mailboxStatus.host}:{mailboxStatus.port})
+                        </span>
+                      ) : (
+                        <span
+                          className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold text-[10px] shrink-0"
+                          title="Thêm biến môi trường SMTP_PASS (mật khẩu hộp thư quantri@smartplan.pro.vn) trong Settings -> Secrets hoặc Vercel Env để kích hoạt gửi trực tiếp"
+                        >
+                          Chờ SMTP_PASS (dự phòng Gmail)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isTestingMailbox}
+                        onClick={handleTestSmartPlanMailbox}
+                        className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                        title={`Gửi 1 thư kiểm tra kết nối từ ${mailboxStatus?.fromEmail || ADMIN_NOTIFICATION_EMAIL}`}
+                      >
+                        {isTestingMailbox ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Send className="w-3 h-3" />
+                        )}
+                        <span>{isTestingMailbox ? 'Đang gửi thử...' : 'Gửi thư kiểm tra'}</span>
+                      </button>
+                      <a
+                        href={mailboxStatus?.webmailUrl || SMARTPLAN_WEBMAIL_INBOX_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold inline-flex items-center gap-1 transition whitespace-nowrap"
+                        title="Mở hộp thư đến quantri@smartplan.pro.vn trên Webmail"
+                      >
+                        <Inbox className="w-3 h-3" />
+                        <span>Mở Hộp Thư Webmail</span>
+                      </a>
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-950 pr-1.5 border-r border-emerald-300/80">

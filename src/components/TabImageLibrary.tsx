@@ -51,8 +51,11 @@ import {
   resetSgkTreeLessonOverride,
   doesImageBelongToSgkLesson,
   findSgkLessonByPage,
-  SGK_TREE_OVERRIDES_EVENT
+  SGK_TREE_OVERRIDES_EVENT,
+  getAvailableSgkGrades,
+  getImportedSgkBooks
 } from '../data/sgkCurriculumTree';
+import { getEducationLevelShortBadge } from '../utils/sgkStructureParser';
 import { deleteImageDB, saveImagesDB } from '../utils/db';
 import { BatchImageUploadModal } from './BatchImageUploadModal';
 import { EditImageModal } from './EditImageModal';
@@ -287,11 +290,24 @@ const ImageLibraryCard = React.memo<ImageLibraryCardProps>(({
               onChange={(e) => onUpdateMeta(img.id, { grade: e.target.value })}
               className="w-full bg-slate-50 border border-slate-200 rounded p-1 text-slate-800 font-semibold focus:outline-none"
             >
-              <option value="1">Khối 1</option>
-              <option value="2">Khối 2</option>
-              <option value="3">Khối 3</option>
-              <option value="4">Khối 4</option>
-              <option value="5">Khối 5</option>
+              <optgroup label="Tiểu học (Cấp 1)">
+                <option value="1">Khối 1</option>
+                <option value="2">Khối 2</option>
+                <option value="3">Khối 3</option>
+                <option value="4">Khối 4</option>
+                <option value="5">Khối 5</option>
+              </optgroup>
+              <optgroup label="THCS (Cấp 2)">
+                <option value="6">Khối 6 (THCS)</option>
+                <option value="7">Khối 7 (THCS)</option>
+                <option value="8">Khối 8 (THCS)</option>
+                <option value="9">Khối 9 (THCS)</option>
+              </optgroup>
+              <optgroup label="THPT (Cấp 3)">
+                <option value="10">Khối 10 (THPT)</option>
+                <option value="11">Khối 11 (THPT)</option>
+                <option value="12">Khối 12 (THPT)</option>
+              </optgroup>
             </select>
           </div>
 
@@ -516,6 +532,19 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   const [treeRevision, setTreeRevision] = useState<number>(0);
   const effectiveTree = useMemo(() => getEffectiveSgkCurriculumTree(), [images, treeRevision]);
   const treeOverridesMap = useMemo(() => getSgkTreeOverrides(), [treeRevision]);
+  const importedBooksMap = useMemo(() => getImportedSgkBooks(), [treeRevision]);
+  const availableLibraryGrades = useMemo(() => {
+    const gradeSet = new Set<number>(getAvailableSgkGrades());
+    for (const img of images) {
+      const g = parseInt(String(img.grade || ''), 10);
+      if (Number.isFinite(g) && g >= 1 && g <= 12) gradeSet.add(g);
+    }
+    return Array.from(gradeSet).sort((a, b) => a - b);
+  }, [images, treeRevision]);
+  const secondaryLibraryGrades = useMemo(
+    () => availableLibraryGrades.filter((g) => g >= 6),
+    [availableLibraryGrades]
+  );
   const [inlineTreeEdit, setInlineTreeEdit] = useState<{
     lessonId: string;
     field: 'lessonName' | 'warmupGame' | 'practiceGame';
@@ -1873,8 +1902,47 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                 Khối {focusedGrade} ({countByGrade(String(focusedGrade))} ảnh)
               </span>
               <span className="text-slate-600 font-medium">
-                Đang hiển thị riêng kho ảnh Khối {focusedGrade} — các khối khác đã ẩn.
+                Đang hiển thị riêng kho ảnh Khối {filterGrade === 'all' ? focusedGrade : filterGrade}
+                {Number(filterGrade) >= 6 ? ` (${getEducationLevelShortBadge(Number(filterGrade))})` : ' — các khối khác đã ẩn.'}
               </span>
+              {secondaryLibraryGrades.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                  {focusedGrade && filterGrade !== String(focusedGrade) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterGrade(String(focusedGrade));
+                        setSelectedLessonId('all');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] border border-slate-200 transition cursor-pointer"
+                    >
+                      ← Khối {focusedGrade} (TH)
+                    </button>
+                  )}
+                  {secondaryLibraryGrades.map((g) => {
+                    const gStr = String(g);
+                    const isAct = filterGrade === gStr;
+                    return (
+                      <button
+                        key={`sec_focus_${g}`}
+                        type="button"
+                        onClick={() => {
+                          setFilterGrade(gStr);
+                          setSelectedLessonId('all');
+                          setExpandedGrades((prev) => ({ ...prev, [gStr]: true }));
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          isAct
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                            : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                        }`}
+                      >
+                        Khối {g} · {getEducationLevelShortBadge(g)} ({countByGrade(gStr)})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -1897,75 +1965,43 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
               Tất Cả Khối ({images.length})
             </button>
 
-            <button
-              onClick={() => {
-                setFilterGrade('1');
-                setSelectedLessonId('all');
-              }}
-              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-                filterGrade === '1'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Khối 1 ({countByGrade('1')})
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterGrade('2');
-                setSelectedLessonId('all');
-              }}
-              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-                filterGrade === '2'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Khối 2 ({countByGrade('2')})
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterGrade('3');
-                setSelectedLessonId('all');
-              }}
-              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-                filterGrade === '3'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Khối 3 ({countByGrade('3')})
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterGrade('4');
-                setSelectedLessonId('all');
-              }}
-              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-                filterGrade === '4'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Khối 4 ({countByGrade('4')})
-            </button>
-
-            <button
-              onClick={() => {
-                setFilterGrade('5');
-                setSelectedLessonId('all');
-              }}
-              className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 ${
-                filterGrade === '5'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Khối 5 ({countByGrade('5')})
-            </button>
+            {availableLibraryGrades.map((g) => {
+              const gStr = String(g);
+              const isSecondary = g >= 6;
+              const isAct = filterGrade === gStr;
+              return (
+                <button
+                  key={`filter_g_${g}`}
+                  onClick={() => {
+                    setFilterGrade(gStr);
+                    setSelectedLessonId('all');
+                    if (isSecondary) {
+                      setExpandedGrades((prev) => ({ ...prev, [gStr]: true }));
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition border whitespace-nowrap shrink-0 flex items-center gap-1 ${
+                    isAct
+                      ? isSecondary
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                      : isSecondary
+                        ? 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>Khối {g} ({countByGrade(gStr)})</span>
+                  {isSecondary && (
+                    <span
+                      className={`text-[9.5px] px-1 py-0.2 rounded font-extrabold ${
+                        isAct ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-700'
+                      }`}
+                    >
+                      {getEducationLevelShortBadge(g)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -2210,13 +2246,15 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
               </span>
             </div>
 
-            {/* Tree Nodes by Grade: 1, 2, 3, 4, 5 */}
-            {([1, 2, 3, 4, 5] as const).map((g) => {
+            {/* Tree Nodes by Grade: Primary 1–5 + Imported THCS (6–9) & THPT (10–12) */}
+            {availableLibraryGrades.map((g) => {
               const gradeStr = String(g);
               const isGradeExpanded = !!expandedGrades[gradeStr];
               const isGradeActive = filterGrade === gradeStr && selectedLessonId === 'all';
               const gradeLessons = effectiveTree.filter((f) => f.grade === g);
               const gCount = countByGrade(gradeStr);
+              const isSecondary = g >= 6;
+              const importedMeta = importedBooksMap[gradeStr]?.meta;
 
               return (
                 <div key={`grade_${g}`} className="space-y-1 pt-1">
@@ -2224,19 +2262,31 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                   <div
                     className={`p-2 rounded-xl flex items-center justify-between cursor-pointer transition ${
                       isGradeActive
-                        ? 'bg-blue-50 border border-blue-300 text-blue-900 font-bold'
+                        ? isSecondary
+                          ? 'bg-indigo-50 border border-indigo-300 text-indigo-900 font-bold'
+                          : 'bg-blue-50 border border-blue-300 text-blue-900 font-bold'
                         : 'hover:bg-slate-100 text-slate-800 font-semibold'
                     }`}
                   >
                     <div
-                      className="flex items-center gap-1.5 flex-1"
+                      className="flex items-center gap-1.5 flex-1 min-w-0"
                       onClick={() => {
                         setFilterGrade(gradeStr);
                         setSelectedLessonId('all');
                       }}
                     >
-                      <BookOpen className="w-4 h-4 text-blue-600" />
-                      <span className="text-xs font-bold uppercase">Khối Lớp {g}</span>
+                      <BookOpen className={`w-4 h-4 shrink-0 ${isSecondary ? 'text-indigo-600' : 'text-blue-600'}`} />
+                      <span className="text-xs font-bold uppercase truncate">Khối Lớp {g}</span>
+                      {isSecondary && (
+                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-extrabold shrink-0">
+                          {getEducationLevelShortBadge(g)}
+                        </span>
+                      )}
+                      {importedMeta && (
+                        <span className="text-[9.5px] text-slate-400 truncate hidden sm:inline">
+                          · {gradeLessons.length} bài
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">

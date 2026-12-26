@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
+import { getPdfJsDocumentOptions } from '../utils/pdfjsConfig';
 import {
   BookOpen,
   ChevronLeft,
@@ -269,7 +270,7 @@ export const FaithfulOriginalDocumentViewer: React.FC<FaithfulOriginalDocumentVi
         }
 
         const freshBytes = new Uint8Array(origDoc.pdfBytes.slice());
-        loadedTask = pdfjsLib.getDocument({ data: freshBytes });
+        loadedTask = pdfjsLib.getDocument(getPdfJsDocumentOptions({ data: freshBytes }));
         loadedPdf = await loadedTask.promise;
         if (cancelled) {
           loadedPdf.destroy?.();

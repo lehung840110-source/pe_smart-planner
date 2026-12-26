@@ -1,4 +1,4 @@
-import { GradeLevel, SgkImageItem } from '../types/gdtc';
+import { ImportedSgkBookMeta, SgkGradeLevel, SgkImageItem } from '../types/gdtc';
 
 export interface SgkSubFolderItem {
   name: string;
@@ -12,7 +12,7 @@ export interface SgkGameSubFolderItem extends SgkSubFolderItem {
 
 export interface SgkLessonFolder {
   id: string;
-  grade: GradeLevel;
+  grade: SgkGradeLevel;
   topicId: string;
   topicName: string;
   lessonId: string;
@@ -4477,11 +4477,105 @@ export function resetSgkTreeLessonOverride(lessonId: string): Record<string, Sgk
   return next;
 }
 
-export function getEffectiveSgkCurriculumTree(): SgkLessonFolder[] {
-  const overrides = getSgkTreeOverrides();
-  if (!overrides || Object.keys(overrides).length === 0) return sgkCurriculumTree;
+export const SGK_IMPORTED_BOOKS_STORAGE_KEY = 'gdtc_imported_sgk_trees_v1';
 
-  return sgkCurriculumTree.map((folder) => {
+export interface ImportedSgkBookRecord {
+  meta: ImportedSgkBookMeta;
+  lessons: SgkLessonFolder[];
+}
+
+export function getImportedSgkBooks(): Record<string, ImportedSgkBookRecord> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(SGK_IMPORTED_BOOKS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getImportedSgkBookForGrade(grade: number): ImportedSgkBookRecord | null {
+  const books = getImportedSgkBooks();
+  const rec = books[String(grade)];
+  if (!rec || !Array.isArray(rec.lessons) || rec.lessons.length === 0) return null;
+  return rec;
+}
+
+export function saveImportedSgkBook(
+  meta: ImportedSgkBookMeta,
+  lessons: SgkLessonFolder[]
+): Record<string, ImportedSgkBookRecord> {
+  const current = getImportedSgkBooks();
+  const next: Record<string, ImportedSgkBookRecord> = {
+    ...current,
+    [String(meta.grade)]: {
+      meta,
+      lessons,
+    },
+  };
+  try {
+    localStorage.setItem(SGK_IMPORTED_BOOKS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  emitSgkTreeOverridesUpdated();
+  return next;
+}
+
+export function deleteImportedSgkBook(grade: number): Record<string, ImportedSgkBookRecord> {
+  const current = getImportedSgkBooks();
+  const next = { ...current };
+  delete next[String(grade)];
+  try {
+    localStorage.setItem(SGK_IMPORTED_BOOKS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  emitSgkTreeOverridesUpdated();
+  return next;
+}
+
+export function getAvailableSgkGrades(): SgkGradeLevel[] {
+  const grades = new Set<number>([1, 2, 3, 4, 5]);
+  const imported = getImportedSgkBooks();
+  for (const [key, rec] of Object.entries(imported)) {
+    const g = parseInt(key, 10);
+    if (Number.isFinite(g) && g >= 1 && g <= 12 && Array.isArray(rec?.lessons) && rec.lessons.length > 0) {
+      grades.add(g);
+    }
+  }
+  return Array.from(grades).sort((a, b) => a - b) as SgkGradeLevel[];
+}
+
+export function getEffectiveSgkCurriculumTree(): SgkLessonFolder[] {
+  const importedBooks = getImportedSgkBooks();
+  const importedGrades = new Set<number>();
+  const importedLessons: SgkLessonFolder[] = [];
+
+  const sortedImportedKeys = Object.keys(importedBooks).sort((a, b) => Number(a) - Number(b));
+  for (const key of sortedImportedKeys) {
+    const rec = importedBooks[key];
+    if (rec && Array.isArray(rec.lessons) && rec.lessons.length > 0) {
+      const gNum = Number(rec.meta?.grade || key);
+      if (Number.isFinite(gNum)) {
+        importedGrades.add(gNum);
+        importedLessons.push(...rec.lessons);
+      }
+    }
+  }
+
+  // Merge built-in Primary (1–5) + imported books (Grades 6–12, or custom imported Primary book replacing that grade)
+  const baseCombined: SgkLessonFolder[] = [
+    ...sgkCurriculumTree.filter((f) => !importedGrades.has(f.grade)),
+    ...importedLessons,
+  ];
+
+  const overrides = getSgkTreeOverrides();
+  if (!overrides || Object.keys(overrides).length === 0) return baseCombined;
+
+  return baseCombined.map((folder) => {
     const ov = overrides[folder.id];
     if (!ov) return folder;
 

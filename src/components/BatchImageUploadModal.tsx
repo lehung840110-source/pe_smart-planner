@@ -787,6 +787,13 @@ export const BatchImageUploadModal: React.FC<BatchImageUploadModalProps> = ({
                           <option value="3">K3</option>
                           <option value="4">K4</option>
                           <option value="5">K5</option>
+                          <option value="6">K6 (THCS)</option>
+                          <option value="7">K7 (THCS)</option>
+                          <option value="8">K8 (THCS)</option>
+                          <option value="9">K9 (THCS)</option>
+                          <option value="10">K10 (THPT)</option>
+                          <option value="11">K11 (THPT)</option>
+                          <option value="12">K12 (THPT)</option>
                         </select>
 
                         {/* Folder selector */}

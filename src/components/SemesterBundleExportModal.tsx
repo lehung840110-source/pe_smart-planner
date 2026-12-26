@@ -51,6 +51,7 @@ import {
 import {
   buildPaymentProofToAdminEmail,
   buildGmailWebComposeUrl,
+  isSmartPlanMailboxReady,
   sendEmailViaGmailApi
 } from '../services/googleGmailService';
 import { getCachedAccessTokenSync, googleGmailSignIn } from '../services/googleAuth';
@@ -572,18 +573,21 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
     setIsSendingGmailNotice(true);
     setProofNotice(null);
     try {
-      let token = getCachedAccessTokenSync();
-      if (!token) {
-        const gRes = await googleGmailSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setProofNotice({
-          type: 'error',
-          text: 'Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm nút "Mở Gmail" ngay bên cạnh để mở sẵn thư kèm link ảnh chuyển khoản.',
-          needsManualGmail: true
-        });
-        return;
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      if (!useSmtpMailbox) {
+        let token = getCachedAccessTokenSync();
+        if (!token) {
+          const gRes = await googleGmailSignIn();
+          token = gRes?.accessToken || null;
+        }
+        if (!token) {
+          setProofNotice({
+            type: 'error',
+            text: 'Chưa cấp quyền gửi tự động qua Gmail. Hãy bấm nút "Mở Gmail" ngay bên cạnh để mở sẵn thư kèm link ảnh chuyển khoản.',
+            needsManualGmail: true
+          });
+          return;
+        }
       }
       const receiptImageUrl = getReceiptImageUrl(submittedRequest);
       const adminReviewUrl = `${window.location.origin}/?adminTab=payments`;
@@ -632,9 +636,10 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
     setIsUploadingProof(true);
     setProofNotice(null);
     try {
-      // 1. Obtain Gmail send permission inside the direct click gesture BEFORE async upload so popup is never blocked
-      let gmailToken = getCachedAccessTokenSync();
-      if (!gmailToken) {
+      const useSmtpMailbox = await isSmartPlanMailboxReady();
+      // 1. Obtain Gmail send permission inside the direct click gesture only if SMTP mailbox is not configured
+      let gmailToken = useSmtpMailbox ? null : getCachedAccessTokenSync();
+      if (!useSmtpMailbox && !gmailToken) {
         const gRes = await googleGmailSignIn();
         gmailToken = gRes?.accessToken || null;
       }
@@ -665,9 +670,9 @@ export const SemesterBundleExportModal: React.FC<SemesterBundleExportModalProps>
       const receiptImageUrl = getReceiptImageUrl(savedReq);
       const adminReviewUrl = `${window.location.origin}/?adminTab=payments`;
 
-      // 3. Automatically send email WITH attached receipt image + direct view link via Gmail API
+      // 3. Automatically send email WITH attached receipt image + direct view link via quantri@smartplan.pro.vn SMTP or Gmail API
       let sentViaGmail = false;
-      if (gmailToken) {
+      if (useSmtpMailbox || gmailToken) {
         try {
           const emailPayload = buildPaymentProofToAdminEmail({
             requestId: savedReq.id,

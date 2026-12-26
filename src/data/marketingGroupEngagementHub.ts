@@ -250,6 +250,36 @@ export const GROUP_REPLY_SCENARIOS: GroupReplyScenario[] = [
 
 export const GROUP_VALUE_POST_TEMPLATES: GroupValuePostTemplate[] = [
   {
+    id: 'val_post_0_sunday_coffee_new_ui',
+    badge: 'Bài tâm huyết tác giả · Giao diện mới',
+    title: 'Nhâm Nhi Ly Cà Phê Cuối Tuần Mà Soạn Giảng Vẫn Trôi Chảy — PE SmartPlan 2.0 Mới',
+    benefitSummary: 'Mở đầu gần gũi về cuối tuần thư giãn + giới thiệu giao diện mới gọn gàng & link pe.smartplan.pro.vn',
+    recommendedChannel: 'both',
+    facebookContent: `☕ Làm thế nào để quý thầy cô có những giây phút thư giãn sau một tuần học vất vả, nhâm nhi ly cà phê mà công việc soạn giảng vẫn trôi chảy? Nếu quý thầy cô biết đến ứng dụng soạn giáo án tự động PE SmartPlan 2.0 này thì hay biết mấy!
+
+👉 Truy cập liên kết trang trải nghiệm ứng dụng tại website: https://pe.smartplan.pro.vn/
+
+✨ Giao diện PE SmartPlan 2.0 trông đã gọn và linh hoạt hơn rất nhiều. Hy vọng những nâng cấp này sẽ tối ưu không gian và tăng khả năng làm việc của quý thầy cô.
+
+💻 Mẹo dùng hiệu quả:
+- Máy tính / iPad: tối ưu nhất cho công việc soạn giảng và xuất giáo án.
+- Điện thoại: thuận tiện để xem trước, truy cập nhanh nội dung cần dạy cho tuần.
+
+📩 Mọi góp ý cải tiến của quý thầy cô xin gửi về địa chỉ email: quantri@smartplan.pro.vn
+Nếu thấy hữu ích, thầy cô hãy Like và Chia sẻ để nhiều đồng nghiệp được sử dụng miễn phí nhé! ❤️
+
+#PESmartPlan — Trả lại ngày Chủ nhật thảnh thơi!
+#SmartPlan — Reset, relax, remember to use it.`,
+    facebookFirstComment: `👉 Trải nghiệm miễn phí PE SmartPlan 2.0 tại: https://pe.smartplan.pro.vn/\n📩 Mọi góp ý cải tiến xin gửi về: quantri@smartplan.pro.vn\nChúc quý thầy cô một cuối tuần thật thảnh thơi bên ly cà phê! ☕❤️`,
+    zaloContent: `☕ Làm thế nào để quý thầy cô có những giây phút thư giãn cuối tuần, nhâm nhi ly cà phê mà công việc soạn giảng vẫn trôi chảy?
+👉 Mời quý thầy cô trải nghiệm phiên bản giao diện mới gọn gàng hơn của PE SmartPlan 2.0 tại: https://pe.smartplan.pro.vn/
+- Máy tính / iPad: tối ưu cho công việc soạn giảng & xuất Word/PDF.
+- Điện thoại: xem trước và truy cập nhanh bài dạy trong tuần.
+📩 Góp ý cải tiến xin gửi về: quantri@smartplan.pro.vn
+#PESmartPlan — Trả lại ngày Chủ nhật thảnh thơi! ☕❤️`,
+    hashtags: ['#PESmartPlan', '#TraLaiNgayChuNhatThanhThoi', '#SmartPlan', '#GiaoAnGDTC'],
+  },
+  {
     id: 'val_post_1_word_table',
     badge: 'Mẹo thực chiến · Rất dễ được lưu & share',
     title: '3 Mẹo Sửa Giáo Án GDTC Không Lo Vỡ Bảng Word + Công Cụ Miễn Phí 120 Ngày',

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { getPdfJsDocumentOptions } from '../utils/pdfjsConfig';
 import {
   BookOpen,
   X,
@@ -729,7 +730,7 @@ export const SgvGuideModal: React.FC<SgvGuideModalProps> = ({
     setExtractError(null);
     setExtractedLesson(null);
     try {
-      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const loadingTask = pdfjsLib.getDocument(getPdfJsDocumentOptions({ data: arrayBuffer }));
       const doc = await loadingTask.promise;
       pdfDocRef.current = doc;
       setPdfFileName(name);

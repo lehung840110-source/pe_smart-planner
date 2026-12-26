@@ -39,12 +39,21 @@ import {
   Pin,
   Tag,
   Move,
-  Wrench
+  Wrench,
+  Loader2,
+  RefreshCw
 } from 'lucide-react';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { GradeLevel, SgkImageItem, ImageCategory, SubFolderType } from '../types/gdtc';
+import { getPdfJsDocumentOptions, ensurePdfJsWorkerConfigured } from '../utils/pdfjsConfig';
+import {
+  GradeLevel,
+  SgkGradeLevel,
+  ImportedSgkBookMeta,
+  SgkImageItem,
+  ImageCategory,
+  SubFolderType
+} from '../types/gdtc';
 import {
   removeBackgroundCanvas,
   autoCropCanvas,
@@ -58,8 +67,18 @@ import {
   saveSgkTreeLessonOverride,
   resetSgkTreeLessonOverride,
   doesImageBelongToSgkLesson,
-  SGK_TREE_OVERRIDES_EVENT
+  SGK_TREE_OVERRIDES_EVENT,
+  getImportedSgkBooks,
+  saveImportedSgkBook,
+  deleteImportedSgkBook,
+  getAvailableSgkGrades
 } from '../data/sgkCurriculumTree';
+import {
+  analyzeUploadedSgkPdf,
+  buildShortTopicChipLabel,
+  getEducationLevelLabel,
+  getEducationLevelShortBadge
+} from '../utils/sgkStructureParser';
 import { ImageProvenanceTooltip } from './ImageProvenanceTooltip';
 import { resolveImageUsageProvenance } from '../utils/imageProvenance';
 import { standardMovementsLibrary } from '../data/movementLibrary';
@@ -67,10 +86,8 @@ import { standardFormationDiagrams } from '../data/formationDiagrams';
 import { saveLessonSlotBinding } from '../utils/assetBindingRegistry';
 import { AssetBindingManagerModal } from './AssetBindingManagerModal';
 
-// Set up pdf.js worker with local Vite asset URL
-if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
-}
+// Configure pdf.js worker once
+ensurePdfJsWorkerConfigured();
 
 interface TabScanProps {
   images?: SgkImageItem[];
@@ -106,8 +123,8 @@ export const TabScan: React.FC<TabScanProps> = ({
   initialPage,
   singleGradeFocus = false,
 }) => {
-  // Active Grade & Textbook selection
-  const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(initialGrade || 1);
+  // Active Grade & Textbook selection (Supports Grades 1–12: Tiểu học, THCS, THPT)
+  const [selectedGrade, setSelectedGrade] = useState<SgkGradeLevel>(initialGrade || 1);
   const [fileName, setFileName] = useState<string>('SGK GDTC Lớp 1 (Kết nối tri thức)');
   const [currentPage, setCurrentPage] = useState<number>(initialPage || 28); // Default to Bài 1 (Trang 28 PDF)
   const [totalPages, setTotalPages] = useState<number>(97);
@@ -115,10 +132,25 @@ export const TabScan: React.FC<TabScanProps> = ({
   const [loadingText, setLoadingText] = useState<string>('Đang mở trang sách...');
   const [zoomScale, setZoomScale] = useState<number>(0.85); // Cố định canvas xem trang sách ở 85% theo yêu cầu
 
+  // Automatic SGK Structure Recognition (Cấp 2, Cấp 3 & Custom PDFs)
+  const [isAnalyzingStructure, setIsAnalyzingStructure] = useState<boolean>(false);
+  const [analysisStatusText, setAnalysisStatusText] = useState<string>('');
+  const [lastAnalysisBanner, setLastAnalysisBanner] = useState<{
+    meta: ImportedSgkBookMeta;
+    warning?: string;
+    firstLessonPage?: number;
+  } | null>(null);
+
   // Effective Tree + Inline Tree Metadata Editing
   const [treeRevision, setTreeRevision] = useState<number>(0);
   const effectiveTree = useMemo(() => getEffectiveSgkCurriculumTree(), [treeRevision]);
   const treeOverridesMap = useMemo(() => getSgkTreeOverrides(), [treeRevision]);
+  const importedBooksMap = useMemo(() => getImportedSgkBooks(), [treeRevision]);
+  const importedSecondaryGrades = useMemo(
+    () => getAvailableSgkGrades().filter((g) => g >= 6),
+    [treeRevision]
+  );
+  const activeImportedBook = importedBooksMap[String(selectedGrade)] || null;
   const [isEditingLessonMeta, setIsEditingLessonMeta] = useState<boolean>(false);
   const [editWarmupGame, setEditWarmupGame] = useState<string>('');
   const [editPracticeGame, setEditPracticeGame] = useState<string>('');
@@ -141,7 +173,7 @@ export const TabScan: React.FC<TabScanProps> = ({
   const [isTreeExpanded, setIsTreeExpanded] = useState<boolean>(true);
   const [selectedFolderId, setSelectedFolderId] = useState<string>('k1_cd2_b1');
   const [selectedSubCategory, setSelectedSubCategory] = useState<SubFolderType>('kyThuat');
-  const [selectedTopicFilter, setSelectedTopicFilter] = useState<'all' | 'dhdn' | 'the_duc' | 'knvd' | 'bong_ro' | 'boi'>('all');
+  const [selectedTopicFilter, setSelectedTopicFilter] = useState<string>('all');
 
   // Extraction states & Auto-save prevention
   const [autoSaveOnCrop, setAutoSaveOnCrop] = useState<boolean>(false); // Mặc định FALSE: chỉ quét khi người dùng bấm Lưu
@@ -166,6 +198,9 @@ export const TabScan: React.FC<TabScanProps> = ({
 
   // Refs
   const pdfDocRef = useRef<any>(null);
+  const renderTaskRef = useRef<any>(null);
+  const uploadedPdfCacheRef = useRef<Map<SgkGradeLevel, { pdf: any; fileName: string; totalPages: number }>>(new Map());
+  const skipNextGradeLoadRef = useRef<boolean>(false);
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -187,8 +222,38 @@ export const TabScan: React.FC<TabScanProps> = ({
 
   // Load Grade PDF on mount or grade switch
   useEffect(() => {
+    setSelectedTopicFilter('all');
+    if (skipNextGradeLoadRef.current) {
+      skipNextGradeLoadRef.current = false;
+      return;
+    }
     subFolderLockRef.current = null;
-    loadPdfFromPath(gradePdfMap[selectedGrade].file, gradePdfMap[selectedGrade].name, initialPage || gradePdfMap[selectedGrade].defaultPage);
+
+    const cachedUploaded = uploadedPdfCacheRef.current.get(selectedGrade);
+    if (cachedUploaded) {
+      pdfDocRef.current = cachedUploaded.pdf;
+      setFileName(cachedUploaded.fileName);
+      setTotalPages(cachedUploaded.totalPages);
+      const firstLesson = effectiveTree.find((f) => f.grade === selectedGrade);
+      const targetPg = Math.min(cachedUploaded.totalPages, firstLesson?.startPage || 1);
+      setCurrentPage(targetPg);
+      renderPdfPage(cachedUploaded.pdf, targetPg, zoomScale);
+      return;
+    }
+
+    if (selectedGrade <= 5) {
+      const preset = gradePdfMap[selectedGrade as GradeLevel];
+      loadPdfFromPath(preset.file, preset.name, initialPage || preset.defaultPage);
+    } else {
+      const importedRec = getImportedSgkBooks()[String(selectedGrade)];
+      const firstLesson = effectiveTree.find((f) => f.grade === selectedGrade);
+      pdfDocRef.current = null;
+      setFileName(importedRec?.meta?.bookTitle || `SGK GDTC Lớp ${selectedGrade}`);
+      setTotalPages(importedRec?.meta?.totalPages || 100);
+      const targetPg = firstLesson?.startPage || 1;
+      setCurrentPage(targetPg);
+      renderFallbackPage(targetPg);
+    }
   }, [selectedGrade]);
 
   // Sync when initialGrade or initialPage changes from parent
@@ -251,7 +316,7 @@ export const TabScan: React.FC<TabScanProps> = ({
     setLoadingText(`Đang mở sách ${name}...`);
     pdfDocRef.current = null;
     try {
-      const loadingTask = pdfjsLib.getDocument({ url });
+      const loadingTask = pdfjsLib.getDocument(getPdfJsDocumentOptions({ url }));
       const pdf = await loadingTask.promise;
       pdfDocRef.current = pdf;
       setFileName(name);
@@ -276,39 +341,70 @@ export const TabScan: React.FC<TabScanProps> = ({
   const renderPdfPage = async (pdfDoc: any, pageNum: number, scale: number) => {
     if (!pdfDoc) return;
     try {
+      // Cancel any previous overlapping render task cleanly to prevent corrupted or blank pages
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // ignore cancel errors
+        }
+        renderTaskRef.current = null;
+      }
+
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale });
       const canvas = pdfCanvasRef.current;
       const drawCanvas = drawCanvasRef.current;
       if (!canvas || !drawCanvas) return;
 
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+      // Supersample backing canvas to >= 2.25x High-DPI so text, JBIG2 layers & cropped PNGs are razor-sharp
+      const renderDpr = Math.min(3, Math.max(window.devicePixelRatio || 1, 2.25));
+      const cssW = Math.max(1, Math.floor(viewport.width));
+      const cssH = Math.max(1, Math.floor(viewport.height));
+      const backingW = Math.floor(viewport.width * renderDpr);
+      const backingH = Math.floor(viewport.height * renderDpr);
 
-      drawCanvas.width = Math.floor(viewport.width * dpr);
-      drawCanvas.height = Math.floor(viewport.height * dpr);
-      drawCanvas.style.width = `${Math.floor(viewport.width)}px`;
-      drawCanvas.style.height = `${Math.floor(viewport.height)}px`;
+      canvas.width = backingW;
+      canvas.height = backingH;
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
 
-      const ctx = canvas.getContext('2d');
+      drawCanvas.width = backingW;
+      drawCanvas.height = backingH;
+      drawCanvas.style.width = `${cssW}px`;
+      drawCanvas.style.height = `${cssH}px`;
+
+      const ctx = canvas.getContext('2d', { alpha: false });
       if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const renderContext = {
+      // Paint opaque white background so transparent/JBIG2 MRC text masks composite cleanly
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, backingW, backingH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.setTransform(renderDpr, 0, 0, renderDpr, 0, 0);
+
+      const renderContext: any = {
         canvasContext: ctx,
         viewport,
+        intent: 'display',
       };
 
-      await page.render(renderContext).promise;
+      const task = page.render(renderContext);
+      renderTaskRef.current = task;
+      await task.promise;
+      if (renderTaskRef.current === task) {
+        renderTaskRef.current = null;
+      }
 
       // Clear drawing layer
       const dCtx = drawCanvas.getContext('2d');
       dCtx?.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-    } catch (e) {
-      console.warn('Page render error:', e);
+    } catch (e: any) {
+      if (e?.name !== 'RenderingCancelledException') {
+        console.warn('Page render error:', e);
+      }
     }
   };
 
@@ -413,25 +509,99 @@ export const TabScan: React.FC<TabScanProps> = ({
     }
   };
 
+  const runStructureAnalysis = async (pdf: any, uploadedName: string) => {
+    setIsAnalyzingStructure(true);
+    setAnalysisStatusText('Đang nhận diện bìa sách & trích xuất Mục lục SGK...');
+    try {
+      const result = await analyzeUploadedSgkPdf(pdf, uploadedName, (statusMsg) => {
+        setAnalysisStatusText(statusMsg);
+      });
+
+      const detectedGrade = result.meta.grade;
+      uploadedPdfCacheRef.current.set(detectedGrade, {
+        pdf,
+        fileName: uploadedName,
+        totalPages: pdf.numPages,
+      });
+
+      // Save parsed structure persistently into the Curriculum Tree (Grades 6–12 or custom uploaded book)
+      saveImportedSgkBook(result.meta, result.lessons);
+      setTreeRevision((r) => r + 1);
+
+      if (detectedGrade !== selectedGrade) {
+        skipNextGradeLoadRef.current = true;
+        setSelectedGrade(detectedGrade);
+      }
+      setSelectedTopicFilter('all');
+      if (result.lessons[0]) {
+        setSelectedFolderId(result.lessons[0].id);
+        setSelectedSubCategory('kyThuat');
+      }
+
+      setLastAnalysisBanner({
+        meta: result.meta,
+        warning: result.warning,
+        firstLessonPage: result.lessons[0]?.startPage || 1,
+      });
+
+      showToast?.(
+        `✅ Đã nhận diện ${result.meta.bookTitle} (${getEducationLevelLabel(result.meta.educationLevel)}) · ${result.meta.topicCount} chủ đề · ${result.meta.lessonCount} bài học và nạp vào Cây Thư Viện!`
+      );
+    } catch (err: any) {
+      console.error('SGK structure analysis error:', err);
+      showToast?.(`⚠️ Chưa phân tích tự động được cấu trúc SGK: ${String(err?.message || 'Lỗi không xác định')}`);
+    } finally {
+      setIsAnalyzingStructure(false);
+      setAnalysisStatusText('');
+    }
+  };
+
   const handleFileUpload = async (file: File) => {
     setIsLoading(true);
     setLoadingText(`Đang mở ${file.name}...`);
     setCropRect(null);
+    setLastAnalysisBanner(null);
+    subFolderLockRef.current = null;
     try {
       const arrayBuffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const loadingTask = pdfjsLib.getDocument(getPdfJsDocumentOptions({ data: arrayBuffer }));
       const pdf = await loadingTask.promise;
       pdfDocRef.current = pdf;
       setFileName(file.name);
       setTotalPages(pdf.numPages);
-      const startPage = pdf.numPages > 8 ? 9 : 1;
-      setCurrentPage(startPage);
-      await renderPdfPage(pdf, startPage, zoomScale);
+      setCurrentPage(1);
+      await renderPdfPage(pdf, 1, zoomScale);
+      setIsLoading(false);
+
+      // Automatically recognize Grade 6–12 (THCS / THPT) or custom SGK structure and populate Curriculum Tree
+      await runStructureAnalysis(pdf, file.name);
     } catch (e) {
       console.error(e);
-    } finally {
       setIsLoading(false);
+      showToast?.('Không thể mở tệp PDF này. Vui lòng kiểm tra lại định dạng PDF.');
     }
+  };
+
+  const handleReanalyzeCurrentPdf = async () => {
+    if (!pdfDocRef.current || isAnalyzingStructure) return;
+    await runStructureAnalysis(pdfDocRef.current, fileName);
+  };
+
+  const handleDeleteImportedBook = (gradeToDelete: SgkGradeLevel) => {
+    const confirmed = window.confirm(
+      `Bạn có muốn xóa cấu trúc Cây Thư Viện SGK Khối ${gradeToDelete} đã nạp không? (Ảnh đã cắt trong Thư viện ảnh vẫn được giữ nguyên)`
+    );
+    if (!confirmed) return;
+    deleteImportedSgkBook(gradeToDelete);
+    uploadedPdfCacheRef.current.delete(gradeToDelete);
+    setTreeRevision((r) => r + 1);
+    if (lastAnalysisBanner?.meta.grade === gradeToDelete) {
+      setLastAnalysisBanner(null);
+    }
+    if (selectedGrade === gradeToDelete) {
+      setSelectedGrade(initialGrade || 1);
+    }
+    showToast?.(`🗑️ Đã xóa cấu trúc cây SGK Khối ${gradeToDelete} đã nạp.`);
   };
 
   // Render live precision selection box with 8 handles, rule-of-thirds guides, and pixel readout
@@ -443,6 +613,8 @@ export const TabScan: React.FC<TabScanProps> = ({
     ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
     if (!box || box.w < 4 || box.h < 4) return;
 
+    const dprScale = drawCanvas.clientWidth > 0 ? drawCanvas.width / drawCanvas.clientWidth : 1;
+
     // Dim outside area
     ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
     ctx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
@@ -450,8 +622,8 @@ export const TabScan: React.FC<TabScanProps> = ({
 
     // Rule-of-thirds precision guides
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = Math.max(1, 1 * dprScale);
+    ctx.setLineDash([4 * dprScale, 4 * dprScale]);
     ctx.beginPath();
     ctx.moveTo(box.x + box.w / 3, box.y);
     ctx.lineTo(box.x + box.w / 3, box.y + box.h);
@@ -466,11 +638,11 @@ export const TabScan: React.FC<TabScanProps> = ({
 
     // Crisp outer frame
     ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.5 * dprScale;
     ctx.strokeRect(box.x, box.y, box.w, box.h);
 
     // 8 resize handles
-    const handleSize = 10;
+    const handleSize = Math.round(10 * dprScale);
     const half = handleSize / 2;
     const handles = [
       { x: box.x, y: box.y },
@@ -486,22 +658,24 @@ export const TabScan: React.FC<TabScanProps> = ({
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(h.x - half, h.y - half, handleSize, handleSize);
       ctx.strokeStyle = '#1d4ed8';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2 * dprScale;
       ctx.strokeRect(h.x - half, h.y - half, handleSize, handleSize);
     }
 
     // Pixel dimensions badge
     const label = `${Math.round(box.w)} × ${Math.round(box.h)} px`;
-    ctx.font = 'bold 12px Inter, sans-serif';
+    ctx.font = `bold ${Math.round(12 * dprScale)}px Inter, sans-serif`;
     const textW = ctx.measureText(label).width;
-    const badgeW = textW + 14;
-    const badgeH = 22;
-    const badgeX = Math.max(4, Math.min(box.x, drawCanvas.width - badgeW - 4));
-    const badgeY = box.y > badgeH + 6 ? box.y - badgeH - 6 : box.y + 6;
+    const badgeW = textW + 14 * dprScale;
+    const badgeH = 22 * dprScale;
+    const pad = 4 * dprScale;
+    const gap = 6 * dprScale;
+    const badgeX = Math.max(pad, Math.min(box.x, drawCanvas.width - badgeW - pad));
+    const badgeY = box.y > badgeH + gap ? box.y - badgeH - gap : box.y + gap;
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, badgeX + 7, badgeY + 15);
+    ctx.fillText(label, badgeX + 7 * dprScale, badgeY + 15 * dprScale);
   };
 
   useEffect(() => {
@@ -514,7 +688,9 @@ export const TabScan: React.FC<TabScanProps> = ({
     box: { x: number; y: number; w: number; h: number } | null
   ): null | 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' => {
     if (!box) return null;
-    const tol = 12;
+    const drawCanvas = drawCanvasRef.current;
+    const dprScale = drawCanvas && drawCanvas.clientWidth > 0 ? drawCanvas.width / drawCanvas.clientWidth : 1;
+    const tol = 12 * dprScale;
     const nearL = Math.abs(px - box.x) <= tol;
     const nearR = Math.abs(px - (box.x + box.w)) <= tol;
     const nearT = Math.abs(py - box.y) <= tol;
@@ -1222,13 +1398,56 @@ export const TabScan: React.FC<TabScanProps> = ({
     setInlineTreeEdit(null);
   };
 
+  // Dynamic Topic Filter Tabs (Built-in presets for Primary 1-5; auto-generated topics for Grades 6-12 & custom imported SGK)
+  const topicFilterTabs = useMemo(() => {
+    if (selectedGrade <= 5 && !activeImportedBook) {
+      return [
+        { id: 'all', label: 'Tất cả', fullTitle: 'Tất cả chủ đề' },
+        { id: 'dhdn', label: 'ĐHĐN', fullTitle: 'Đội hình đội ngũ' },
+        {
+          id: 'the_duc',
+          label: selectedGrade === 5 ? 'TD gậy' : selectedGrade === 4 ? 'TD vòng' : 'Bài TD',
+          fullTitle: 'Bài tập thể dục',
+        },
+        { id: 'knvd', label: 'KN Vận động', fullTitle: 'Tư thế & Kỹ năng vận động cơ bản' },
+        { id: 'bong_ro', label: 'Bóng rổ', fullTitle: 'Thể thao tự chọn: Bóng rổ' },
+        { id: 'boi', label: 'Bơi lội', fullTitle: 'Thể thao tự chọn: Bơi lội' },
+      ];
+    }
+
+    const gradeLessons = effectiveTree.filter((f) => f.grade === selectedGrade);
+    const seenTopics = new Map<string, string>();
+    for (const f of gradeLessons) {
+      if (!seenTopics.has(f.topicId)) {
+        seenTopics.set(f.topicId, f.topicName);
+      }
+    }
+
+    const dynamicTabs: Array<{ id: string; label: string; fullTitle: string }> = [
+      { id: 'all', label: 'Tất cả', fullTitle: 'Tất cả chủ đề' },
+    ];
+    let idx = 1;
+    for (const [tId, tName] of seenTopics.entries()) {
+      dynamicTabs.push({
+        id: `topic:${tId}`,
+        label: buildShortTopicChipLabel(tName, idx),
+        fullTitle: tName,
+      });
+      idx += 1;
+    }
+    return dynamicTabs;
+  }, [effectiveTree, selectedGrade, activeImportedBook]);
+
   // Filter lessons for the Tree View
   const filteredTree = useMemo(() => {
     return effectiveTree.filter((f) => {
       const matchGrade = f.grade === selectedGrade;
 
       let matchTopic = true;
-      if (selectedTopicFilter === 'dhdn') {
+      if (selectedTopicFilter.startsWith('topic:')) {
+        const targetTopicId = selectedTopicFilter.slice('topic:'.length);
+        matchTopic = f.topicId === targetTopicId;
+      } else if (selectedTopicFilter === 'dhdn') {
         matchTopic = f.topicId.includes('cd1') || f.topicName.includes('ĐỘI HÌNH');
       } else if (selectedTopicFilter === 'the_duc') {
         matchTopic = f.topicId.includes('cd2') || f.topicName.includes('THỂ DỤC');
@@ -1522,6 +1741,7 @@ export const TabScan: React.FC<TabScanProps> = ({
         onChange={(e) => {
           if (e.target.files && e.target.files[0]) {
             handleFileUpload(e.target.files[0]);
+            e.target.value = '';
           }
         }}
       />
@@ -1532,7 +1752,7 @@ export const TabScan: React.FC<TabScanProps> = ({
         onClose={() => setToolsOpen(false)}
         storageKeyPrefix="gdtc_tab1_tools"
         title="Công Cụ Quét SGK"
-        subtitle={`Khối ${selectedGrade} · Trang ${currentPage}/${totalPages}`}
+        subtitle={`Khối ${selectedGrade} (${getEducationLevelShortBadge(selectedGrade)}) · Trang ${currentPage}/${totalPages}`}
         badgeText="SGK"
         icon={Wrench}
       >
@@ -1540,7 +1760,7 @@ export const TabScan: React.FC<TabScanProps> = ({
           <div className="space-y-3">
             <div className="space-y-1.5">
               <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
-                Nạp sách &amp; Ảnh hàng loạt
+                Nạp sách (Cấp 1, 2, 3) &amp; Ảnh hàng loạt
               </p>
 
               {onOpenBatchUpload && (
@@ -1563,11 +1783,54 @@ export const TabScan: React.FC<TabScanProps> = ({
                   closeOnMobile();
                   fileInputRef.current?.click();
                 }}
-                className="w-full min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+                className="w-full min-h-[38px] bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer"
               >
-                <Upload className="w-4 h-4 text-slate-600 shrink-0" />
-                <span>Chọn file PDF ngoài</span>
+                <FileUp className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="truncate">Nạp SGK PDF (Lớp 1–12 · Tự phân tích)</span>
               </button>
+
+              {pdfDocRef.current && (
+                <button
+                  type="button"
+                  disabled={isAnalyzingStructure}
+                  onClick={() => {
+                    closeOnMobile();
+                    handleReanalyzeCurrentPdf();
+                  }}
+                  className="w-full min-h-[38px] bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-200 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+                >
+                  {isAnalyzingStructure ? (
+                    <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isAnalyzingStructure ? 'Đang phân tích cấu trúc...' : 'Phân tích lại cấu trúc SGK (AI)'}
+                  </span>
+                </button>
+              )}
+
+              {activeImportedBook && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
+                  <div className="font-bold text-slate-800 truncate">
+                    {activeImportedBook.meta.bookTitle} ({getEducationLevelShortBadge(activeImportedBook.meta.grade)})
+                  </div>
+                  <div className="text-slate-500">
+                    {activeImportedBook.meta.bookSeries} · {activeImportedBook.meta.topicCount} chủ đề · {activeImportedBook.meta.lessonCount} bài
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeOnMobile();
+                      handleDeleteImportedBook(activeImportedBook.meta.grade);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xóa cây SGK Khối {activeImportedBook.meta.grade} đã nạp</span>
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"
@@ -1652,14 +1915,21 @@ export const TabScan: React.FC<TabScanProps> = ({
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-2.5">
           {singleGradeFocus ? (
-            <div className="lg:col-span-3 min-h-[42px] px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center gap-2 text-blue-900">
-              <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
-              <span className="text-xs font-extrabold truncate">SGK GDTC Khối {selectedGrade}</span>
+            <div className="lg:col-span-3 min-h-[42px] px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 text-blue-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-xs font-extrabold truncate">SGK GDTC Khối {selectedGrade}</span>
+              </div>
+              {selectedGrade >= 6 && (
+                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-600 text-white shrink-0">
+                  {getEducationLevelShortBadge(selectedGrade)}
+                </span>
+              )}
             </div>
           ) : (
-            /* Grade Selector (5 Equal-Width Columns) */
+            /* Grade Selector (5 Equal-Width Columns for Primary 1-5) */
             <div className="lg:col-span-5 grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
-              {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => (
+              {([1, 2, 3, 4, 5] as SgkGradeLevel[]).map((g) => (
                 <button
                   key={g}
                   type="button"
@@ -1704,6 +1974,122 @@ export const TabScan: React.FC<TabScanProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Imported Secondary / High School SGK Quick Switcher (THCS Lớp 6–9 & THPT Lớp 10–12) */}
+        {importedSecondaryGrades.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-xs">
+            <span className="text-[11px] font-bold text-indigo-800 mr-1 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>SGK Cấp 2–3 đã nạp:</span>
+            </span>
+            {singleGradeFocus && initialGrade && selectedGrade >= 6 && (
+              <button
+                type="button"
+                onClick={() => setSelectedGrade(initialGrade)}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+              >
+                ← Về Khối {initialGrade} (TH)
+              </button>
+            )}
+            {importedSecondaryGrades.map((g) => {
+              const rec = importedBooksMap[String(g)];
+              const badge = getEducationLevelShortBadge(g);
+              const isAct = selectedGrade === g;
+              return (
+                <button
+                  key={`imported_g_${g}`}
+                  type="button"
+                  onClick={() => setSelectedGrade(g)}
+                  title={rec ? `${rec.meta.bookTitle} · ${rec.meta.bookSeries} (${rec.meta.lessonCount} bài)` : `SGK Khối ${g}`}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                    isAct
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                      : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                  }`}
+                >
+                  <span>Khối {g}</span>
+                  <span
+                    className={`text-[9.5px] px-1 py-0.2 rounded font-extrabold ${
+                      isAct ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-700'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white hover:bg-slate-50 text-slate-600 border border-dashed border-slate-300 transition cursor-pointer"
+            >
+              + Nạp thêm SGK PDF
+            </button>
+          </div>
+        )}
+
+        {/* Live Structure Analysis Progress or Result Banner */}
+        {isAnalyzingStructure && (
+          <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs">
+            <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+            <div className="flex-1 min-w-0">
+              <span className="font-bold">Đang tự động nhận diện &amp; phân tích cấu trúc SGK: </span>
+              <span className="text-indigo-700">{analysisStatusText || 'Đang xử lý mục lục...'}</span>
+            </div>
+          </div>
+        )}
+
+        {!isAnalyzingStructure && lastAnalysisBanner && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-bold flex flex-wrap items-center gap-1.5">
+                  <span>
+                    Đã nạp {lastAnalysisBanner.meta.bookTitle} ({getEducationLevelLabel(lastAnalysisBanner.meta.educationLevel)})
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                    {lastAnalysisBanner.meta.topicCount} chủ đề · {lastAnalysisBanner.meta.lessonCount} bài học
+                  </span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">
+                    {lastAnalysisBanner.meta.bookSeries}
+                  </span>
+                </div>
+                {lastAnalysisBanner.warning && (
+                  <p className="text-[11px] text-amber-800 mt-0.5">{lastAnalysisBanner.warning}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {lastAnalysisBanner.firstLessonPage && lastAnalysisBanner.firstLessonPage !== currentPage && (
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(lastAnalysisBanner.firstLessonPage!, true)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer"
+                >
+                  Mở Bài 1 (Tr.{lastAnalysisBanner.firstLessonPage})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReanalyzeCurrentPdf}
+                className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                title="Phân tích lại mục lục bằng AI"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Phân tích lại</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLastAnalysisBanner(null)}
+                className="p-1 rounded-lg hover:bg-emerald-100 text-emerald-700 transition cursor-pointer"
+                title="Đóng thông báo"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Page Navigators & Compact Zoom Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
@@ -1782,33 +2168,42 @@ export const TabScan: React.FC<TabScanProps> = ({
         {/* 1. Left Column: Detailed 6-Branch Curriculum Tree Navigation */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col max-h-[800px]">
           <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
-            <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+            <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5 min-w-0">
               <FolderTree className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>Cây Thư Mục SGK · Khối {selectedGrade}</span>
+              <span className="truncate">Cây Thư Mục SGK · Khối {selectedGrade}</span>
+              {selectedGrade >= 6 && (
+                <span className="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 shrink-0">
+                  {getEducationLevelShortBadge(selectedGrade)}
+                </span>
+              )}
             </h3>
             <span className="text-[11px] font-semibold text-slate-500 tabular-nums whitespace-nowrap shrink-0">
               {filteredTree.length} bài · 6 phân mục/bài
             </span>
           </div>
+          {activeImportedBook && (
+            <div className="mb-2 px-2 py-1 rounded-lg bg-indigo-50/70 border border-indigo-100 text-[10.5px] text-indigo-900 flex items-center justify-between gap-2">
+              <span className="truncate font-semibold">
+                📘 {activeImportedBook.meta.bookTitle} · {activeImportedBook.meta.bookSeries}
+              </span>
+              <span className="text-[9.5px] font-bold text-indigo-600 whitespace-nowrap shrink-0">
+                {activeImportedBook.meta.analyzedBy === 'gemini-ai' ? 'AI phân tích' : 'Mục lục'}
+              </span>
+            </div>
+          )}
           <p className="text-[10.5px] text-slate-500 mb-2 flex items-center gap-1 leading-snug">
             <Edit3 className="w-3 h-3 text-blue-500 shrink-0" />
             <span>Bấm biểu tượng bút hoặc nháy đúp vào tên trò chơi / bài học để đổi tên thủ công khớp SGK.</span>
           </p>
 
-          {/* Quick Topic Filter Buttons */}
+          {/* Quick Topic Filter Buttons (Dynamic for Cấp 2 & Cấp 3 / Imported SGK) */}
           <div className="flex flex-wrap gap-1 pb-2 mb-2.5 border-b border-slate-100">
-            {[
-              { id: 'all', label: 'Tất cả' },
-              { id: 'dhdn', label: 'ĐHĐN' },
-              { id: 'the_duc', label: selectedGrade === 5 ? 'TD gậy' : selectedGrade === 4 ? 'TD vòng' : 'Bài TD' },
-              { id: 'knvd', label: 'KN Vận động' },
-              { id: 'bong_ro', label: 'Bóng rổ' },
-              { id: 'boi', label: 'Bơi lội' },
-            ].map((tab) => (
+            {topicFilterTabs.map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setSelectedTopicFilter(tab.id as any)}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition whitespace-nowrap shrink-0 ${
+                title={tab.fullTitle}
+                onClick={() => setSelectedTopicFilter(tab.id)}
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition whitespace-nowrap shrink-0 cursor-pointer ${
                   selectedTopicFilter === tab.id
                     ? 'bg-blue-600 text-white shadow-2xs font-bold'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
@@ -2472,6 +2867,23 @@ export const TabScan: React.FC<TabScanProps> = ({
               </div>
             )}
 
+            {/* Re-attach Local PDF prompt for previously imported Cấp 2–3 trees */}
+            {!isLoading && selectedGrade >= 6 && !pdfDocRef.current && activeImportedBook && (
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-indigo-950/95 text-white px-4 py-2.5 rounded-xl border border-indigo-400/50 shadow-xl flex flex-wrap items-center gap-3 text-xs max-w-[92%]">
+                <span className="font-medium">
+                  Cây thư mục <strong>{activeImportedBook.meta.bookTitle}</strong> đã lưu sẵn. Mở lại tệp PDF để xem &amp; cắt hình trên trang sách:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  <span>Mở tệp PDF SGK Khối {selectedGrade}</span>
+                </button>
+              </div>
+            )}
+
             {/* Canvas Stacking Wrapper */}
             <div className="relative shadow-2xl rounded-lg bg-white overflow-hidden my-auto">
               <canvas ref={pdfCanvasRef} className="block" />
@@ -2647,11 +3059,24 @@ export const TabScan: React.FC<TabScanProps> = ({
                     onChange={(e) => setPendingCropGrade(e.target.value)}
                     className="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-slate-800 font-medium focus:outline-none focus:border-blue-500"
                   >
-                    <option value="1">Khối Lớp 1</option>
-                    <option value="2">Khối Lớp 2</option>
-                    <option value="3">Khối Lớp 3</option>
-                    <option value="4">Khối Lớp 4</option>
-                    <option value="5">Khối Lớp 5</option>
+                    <optgroup label="Tiểu học (Cấp 1)">
+                      <option value="1">Khối Lớp 1</option>
+                      <option value="2">Khối Lớp 2</option>
+                      <option value="3">Khối Lớp 3</option>
+                      <option value="4">Khối Lớp 4</option>
+                      <option value="5">Khối Lớp 5</option>
+                    </optgroup>
+                    <optgroup label="THCS (Cấp 2)">
+                      <option value="6">Khối Lớp 6 (THCS)</option>
+                      <option value="7">Khối Lớp 7 (THCS)</option>
+                      <option value="8">Khối Lớp 8 (THCS)</option>
+                      <option value="9">Khối Lớp 9 (THCS)</option>
+                    </optgroup>
+                    <optgroup label="THPT (Cấp 3)">
+                      <option value="10">Khối Lớp 10 (THPT)</option>
+                      <option value="11">Khối Lớp 11 (THPT)</option>
+                      <option value="12">Khối Lớp 12 (THPT)</option>
+                    </optgroup>
                   </select>
                 </div>
 
@@ -2826,7 +3251,7 @@ export const TabScan: React.FC<TabScanProps> = ({
         isOpen={isBindingManagerOpen}
         onClose={() => setIsBindingManagerOpen(false)}
         images={images}
-        initialGrade={selectedGrade}
+        initialGrade={selectedGrade <= 5 ? (selectedGrade as GradeLevel) : (initialGrade || 1)}
         showToast={(msg) => showToast?.(msg)}
       />
     </div>

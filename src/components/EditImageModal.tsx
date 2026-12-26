@@ -41,7 +41,7 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
   const [title, setTitle] = useState('');
   const [lessonId, setLessonId] = useState('');
   const [lessonTitle, setLessonTitle] = useState('');
-  const [grade, setGrade] = useState<'1' | '2' | '3' | '4' | '5'>('1');
+  const [grade, setGrade] = useState<string>('1');
   const [folder, setFolder] = useState<SubFolderType>('kyThuat');
   const [page, setPage] = useState<number | string>('');
   const [caption, setCaption] = useState('');
@@ -60,7 +60,7 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
 
   useEffect(() => {
     if (imageItem && isOpen) {
-      const gStr = (imageItem.grade as '1' | '2' | '3' | '4' | '5') || '1';
+      const gStr = String(imageItem.grade || '1');
       const fVal = imageItem.folder || 'kyThuat';
       const lId = imageItem.lessonId || '';
       setTitle(imageItem.title || '');
@@ -340,14 +340,27 @@ export const EditImageModal: React.FC<EditImageModalProps> = ({
                   </label>
                   <select
                     value={grade}
-                    onChange={(e) => setGrade(e.target.value as '1' | '2' | '3' | '4' | '5')}
+                    onChange={(e) => setGrade(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 font-bold"
                   >
-                    <option value="1">Khối Lớp 1</option>
-                    <option value="2">Khối Lớp 2</option>
-                    <option value="3">Khối Lớp 3</option>
-                    <option value="4">Khối Lớp 4</option>
-                    <option value="5">Khối Lớp 5</option>
+                    <optgroup label="Tiểu học (Cấp 1)">
+                      <option value="1">Khối Lớp 1</option>
+                      <option value="2">Khối Lớp 2</option>
+                      <option value="3">Khối Lớp 3</option>
+                      <option value="4">Khối Lớp 4</option>
+                      <option value="5">Khối Lớp 5</option>
+                    </optgroup>
+                    <optgroup label="THCS (Cấp 2)">
+                      <option value="6">Khối Lớp 6 (THCS)</option>
+                      <option value="7">Khối Lớp 7 (THCS)</option>
+                      <option value="8">Khối Lớp 8 (THCS)</option>
+                      <option value="9">Khối Lớp 9 (THCS)</option>
+                    </optgroup>
+                    <optgroup label="THPT (Cấp 3)">
+                      <option value="10">Khối Lớp 10 (THPT)</option>
+                      <option value="11">Khối Lớp 11 (THPT)</option>
+                      <option value="12">Khối Lớp 12 (THPT)</option>
+                    </optgroup>
                   </select>
                 </div>
 
