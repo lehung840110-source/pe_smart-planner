@@ -1696,14 +1696,14 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full lg:w-[540px] shrink-0">
             {isAdminOwner && onPublishLibraryToRepo && repoSyncState && (
               <button
                 type="button"
                 onClick={onPublishLibraryToRepo}
                 disabled={repoSyncState.phase === 'syncing' || repoSyncState.phase === 'checking'}
                 title="Đồng bộ trực tiếp toàn bộ ảnh lên đám mây Firebase để mọi giáo viên truy cập trên Vercel đều thấy ngay lập tức"
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer disabled:opacity-75 ${
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer disabled:opacity-75 ${
                   repoSyncState.phase === 'synced'
                     ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
                     : repoSyncState.phase === 'needs_admin_auth'
@@ -1716,31 +1716,31 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                 {repoSyncState.phase === 'syncing' || repoSyncState.phase === 'checking' ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span>
+                    <span className="truncate">
                       {repoSyncState.progressTotal > 0
-                        ? `Đang đồng bộ đám mây (${repoSyncState.progressCurrent}/${repoSyncState.progressTotal})...`
-                        : 'Đang đồng bộ đám mây...'}
+                        ? `Đang đồng bộ (${repoSyncState.progressCurrent}/${repoSyncState.progressTotal})`
+                        : 'Đang đồng bộ...'}
                     </span>
                   </>
                 ) : repoSyncState.phase === 'synced' ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Đã đồng bộ đám mây ({repoSyncState.publishedCount} ảnh)</span>
+                    <span className="truncate">Đã đồng bộ ({repoSyncState.publishedCount})</span>
                   </>
                 ) : repoSyncState.phase === 'needs_admin_auth' ? (
                   <>
                     <Cloud className="w-3.5 h-3.5 shrink-0" />
-                    <span>Đồng bộ {images.length} ảnh lên Vercel ngay</span>
+                    <span className="truncate">Đồng bộ đám mây</span>
                   </>
                 ) : repoSyncState.phase === 'error' ? (
                   <>
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>Thử đồng bộ đám mây lại</span>
+                    <span className="truncate">Thử đồng bộ lại</span>
                   </>
                 ) : (
                   <>
                     <Cloud className="w-3.5 h-3.5 shrink-0" />
-                    <span>Đồng bộ đám mây ({images.length} ảnh)</span>
+                    <span className="truncate">Đồng bộ ({images.length})</span>
                   </>
                 )}
               </button>
@@ -1751,13 +1751,13 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                 type="button"
                 onClick={onPublishLibraryToRepo}
                 title="Kiểm tra và tải ảnh SGK mới nhất từ đám mây"
-                className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition"
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition"
               >
                 <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>
+                <span className="truncate">
                   {repoSyncState?.publishedCount
-                    ? `Đám mây (${images.length} ảnh)`
-                    : `Cập nhật kho ảnh (${images.length})`}
+                    ? `Đám mây (${images.length})`
+                    : `Cập nhật kho (${images.length})`}
                 </span>
                 <RefreshCw className="w-3 h-3 text-emerald-600 shrink-0" />
               </button>
@@ -1772,10 +1772,10 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
                 }
                 setIsBatchUploadOpen(true);
               }}
-              className="min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs whitespace-nowrap cursor-pointer"
+              className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-sky-200 shrink-0" />
-              <span>Tải Ảnh / ZIP</span>
+              <span className="truncate">Tải Ảnh / ZIP</span>
               {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
             </button>
 
@@ -1783,14 +1783,14 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
               type="button"
               onClick={toggleTools}
               aria-expanded={isToolsOpen}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                 isToolsOpen
                   ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
                   : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
               }`}
             >
               <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Kho Ảnh'}</span>
+              <span className="truncate">{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Kho Ảnh'}</span>
             </button>
           </div>
         </div>

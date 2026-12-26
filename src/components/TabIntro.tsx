@@ -621,50 +621,58 @@ export const TabIntro: React.FC<TabIntroProps> = ({
             </div>
           </div>
 
-          {/* Harmonized CTA Hierarchy: 1 Primary CTA + Clean Glass Secondary Controls */}
-          <div className="flex flex-wrap items-center gap-2 pt-2">
+          {/* Harmonized CTA Hierarchy: Equal-Width Flush Grid */}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${isEn ? 'lg:grid-cols-3' : 'lg:grid-cols-3'} gap-2 pt-2`}>
             <button
               type="button"
               onClick={() => onNavigateTab('tab-generator')}
-              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition whitespace-nowrap cursor-pointer"
+              className="w-full min-h-[42px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md transition whitespace-nowrap cursor-pointer"
             >
               <Wand2 className="w-4 h-4 shrink-0" />
-              <span>{bi('Bắt Đầu Soạn Giáo Án (Tab 5)', 'Start Lesson Planner (Tab 5)')}</span>
+              <span className="truncate">{bi('Bắt Đầu Soạn Giáo Án (Tab 5)', 'Start Lesson Planner (Tab 5)')}</span>
             </button>
             {isEn ? (
               <>
                 <button
                   type="button"
                   onClick={handleJumpAndPlayAudioGuide}
-                  className="bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                   title="Listen to the English AI Audio Tour & Quick Start Guide"
                 >
                   <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Listen AI Audio Guide</span>
+                  <span className="truncate">Listen AI Audio Guide</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('tab-export')}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
                   <Printer className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span>Preview &amp; Print A4 Plan</span>
+                  <span className="truncate">Preview &amp; Print A4 Plan</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('tab-img-library')}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
                   <Images className="w-4 h-4 text-emerald-300 shrink-0" />
-                  <span>Movement Visuals ({imageCountLabel})</span>
+                  <span className="truncate">Movement Visuals ({imageCountLabel})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => scrollToIntroSection('intl-pe-modules')}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Explore All 8 Modules</span>
+                  <span className="truncate">Explore All 8 Modules</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tab-feedback')}
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                >
+                  <MessageSquareHeart className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span className="truncate">Educator Feedback</span>
                 </button>
               </>
             ) : (
@@ -672,49 +680,49 @@ export const TabIntro: React.FC<TabIntroProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsRainyDemoOpen(true)}
-                  className="bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                   title="Thử nghiệm mẫu giáo viên GDTC hình người thật dạy động tác Vươn thở trên màn hình TV lớp học khi trời mưa"
                 >
                   <CloudRain className="w-4 h-4 text-sky-300 shrink-0" />
-                  <span>Thử Giáo Viên Trời Mưa</span>
+                  <span className="truncate">Thử Giáo Viên Trời Mưa</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleJumpAndPlayAudioGuide}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                   title="Nghe trợ lý AI đọc trang giới thiệu và hướng dẫn nhanh bằng giọng Nam/Nữ tiếng Việt"
                 >
                   <Headphones className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Nghe AI Giới Thiệu</span>
+                  <span className="truncate">Nghe AI Giới Thiệu</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => scrollToIntroSection('intro-detailed-handbook')}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-blue-200 shrink-0" />
-                  <span>Hướng Dẫn Chi Tiết</span>
+                  <span className="truncate">Hướng Dẫn Chi Tiết</span>
                 </button>
                 <a
                   href={USER_GUIDE_PDF_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
+                  className="w-full min-h-[42px] bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>Cẩm Nang PDF</span>
+                  <span className="truncate">Cẩm Nang PDF</span>
                 </a>
                 <button
                   type="button"
                   onClick={toggleIntroDrawer}
-                  className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border backdrop-blur-md transition whitespace-nowrap cursor-pointer ${
+                  className={`w-full min-h-[42px] px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border backdrop-blur-md transition whitespace-nowrap cursor-pointer ${
                     isIntroDrawerOpen
                       ? 'bg-white text-slate-900 border-white shadow-sm'
                       : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
                   }`}
                 >
                   <Wrench className="w-4 h-4 shrink-0" />
-                  <span>{isIntroDrawerOpen ? 'Ẩn Công Cụ' : 'Menu Công Cụ'}</span>
+                  <span className="truncate">{isIntroDrawerOpen ? 'Ẩn Menu Công Cụ' : 'Menu Công Cụ'}</span>
                 </button>
               </>
             )}

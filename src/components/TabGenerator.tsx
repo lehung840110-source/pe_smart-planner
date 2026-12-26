@@ -137,7 +137,6 @@ import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
 import { useResizableTableColumns } from '../utils/tableColumnWidths';
 import { ColumnResizeHandle, ColumnWidthToolbar } from './ResizableColumnControls';
 import { LvdDualInput } from './LvdDualInput';
-import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 
 interface TabGeneratorProps {
   week: number;
@@ -227,7 +226,6 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
   versionRefreshNonce = 0,
   isGuest = false,
   onRequireAuth,
-  onOpenRelaxLounge,
   showToast,
 }) => {
   const { isEn, bi } = useLanguage();
@@ -1643,28 +1641,28 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-[300px] shrink-0">
           <button
             type="button"
             onClick={() => openFloatingMenuTab('tools')}
-            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>{bi('Công cụ Sinh GA', 'Planner Tools')}</span>
+            <span className="truncate">{bi('Công cụ Sinh GA', 'Planner Tools')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsOverviewExpanded((v) => !v)}
             aria-expanded={isOverviewExpanded}
-            className="min-h-[34px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
             title={bi(
               'Ẩn/Hiện chi tiết kiểm tra 5 tiêu chí SGK & Lịch sử phiên bản',
               'Show or hide curriculum compliance details and template shortcuts'
             )}
           >
-            <span>{isOverviewExpanded ? bi('Thu gọn', 'Hide') : bi('Chi tiết', 'Details')}</span>
-            {isOverviewExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span className="truncate">{isOverviewExpanded ? bi('Thu gọn', 'Hide') : bi('Chi tiết', 'Details')}</span>
+            {isOverviewExpanded ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
           </button>
         </div>
       </div>
@@ -1684,26 +1682,16 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           <button
             type="button"
             onClick={onSwitchToExport}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs cursor-pointer whitespace-nowrap"
           >
             Open A4 Preview &amp; Export →
           </button>
         </div>
       )}
 
-      {/* Inline Relaxation Music Strip while Preparing Lesson Plans (Tab 5) */}
-      <RelaxMusicInlineBar
-        variant="workspace"
-        contextLabel={bi(
-          'Thư giãn khi soạn giáo án (Tab 5) · Nhạc phát nhẹ liên tục khi chuyển sang Tab 6',
-          'Focus music while lesson planning (Tab 5) · Plays continuously across Tab 6'
-        )}
-        onOpenRelaxLounge={onOpenRelaxLounge}
-      />
-
       {/* Collapsible Master Template Source Banner */}
       {isOverviewExpanded && (
-      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-3 sm:gap-4">
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white p-4 sm:p-5 rounded-2xl shadow-sm space-y-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md flex items-center gap-1 shadow-2xs shrink-0">
@@ -1715,7 +1703,7 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
             <span>{bi('Sinh Giáo Án Tuần Kế Tiếp', 'Generate Next Week PE Lesson Plan')}</span>
           </h2>
-          <p className="text-blue-100 text-xs mt-1 max-w-2xl leading-relaxed">
+          <p className="text-blue-100 text-xs mt-1 max-w-3xl leading-relaxed">
             {bi(
               'Giữ nguyên 100% khung sườn quy chuẩn, mục tiêu năng lực số (3.1TC1a/1.1TC1a), ATGT, cấu trúc 4 cột và chữ ký BGH. Chỉ cập nhật tên bài và tự động điền ảnh động tác & sơ đồ đội hình.',
               'Preserves the complete 4-column lesson layout, learning objectives, safety notes, and approval block while automatically attaching movement visuals and tactical formation diagrams.'
@@ -1723,39 +1711,40 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {onOpenWeeklyLibrary && (
             <button
               type="button"
               onClick={onOpenWeeklyLibrary}
-              className="bg-white/15 hover:bg-white/25 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="w-full min-h-[40px] bg-white/15 hover:bg-white/25 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
               title={bi(
                 'Mở Thư viện Giáo án Tuần: xem các tuần đã tự động lưu, sửa lại hoặc tải trực tiếp',
                 'Open Weekly Lesson Library to browse or reload saved weeks'
               )}
             >
-              <FolderArchive className="w-4 h-4 text-sky-300" />
-              <span>{bi('Thư Viện Giáo Án Tuần', 'Weekly Library')}</span>
+              <FolderArchive className="w-4 h-4 text-sky-300 shrink-0" />
+              <span className="truncate">{bi('Thư Viện Giáo Án Tuần', 'Weekly Library')}</span>
             </button>
           )}
           {onOpenImport && (
             <button
               type="button"
               onClick={onOpenImport}
-              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+              className="w-full min-h-[40px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>{bi('Nạp & Phân Tích Mẫu Mới', 'Import Custom Template')}</span>
-              {isGuest && <Lock className="w-3 h-3" />}
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span className="truncate">{bi('Nạp & Phân Tích Mẫu Mới', 'Import Custom Template')}</span>
+              {isGuest && <Lock className="w-3 h-3 shrink-0" />}
             </button>
           )}
           <button
+            type="button"
             onClick={onSwitchToMasterTemplate}
-            className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+            className="w-full min-h-[40px] bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
           >
-            <FileCheck className="w-4 h-4 text-emerald-300" />
-            <span>{bi('Sửa Trực Tiếp Giáo Án Mẫu', 'Edit Master Template')}</span>
-            {isGuest && <Lock className="w-3 h-3 text-amber-300" />}
+            <FileCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+            <span className="truncate">{bi('Sửa Trực Tiếp Giáo Án Mẫu', 'Edit Master Template')}</span>
+            {isGuest && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
           </button>
         </div>
       </div>
@@ -1828,40 +1817,40 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             </span>
           </h3>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Mode Toggle: Batch 3/5 Grades vs Single 4-Column Detail */}
-            <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] items-center gap-2 w-full sm:w-auto">
+            {/* Mode Toggle: Batch 3/5 Grades vs Single 4-Column Detail (Equal-Width 2-Col) */}
+            <div className="grid grid-cols-2 items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs gap-1 sm:w-[340px]">
               <button
                 type="button"
                 onClick={() => setWorkScopeMode('batch')}
-                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                className={`w-full min-h-[34px] px-2.5 py-1 rounded-lg font-bold transition cursor-pointer flex items-center justify-center truncate ${
                   workScopeMode === 'batch'
                     ? 'bg-blue-600 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Đồng loạt ({activeBatchGrades.length} khối)
+                <span className="truncate">Đồng loạt ({activeBatchGrades.length} khối)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setWorkScopeMode('single')}
-                className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                className={`w-full min-h-[34px] px-2.5 py-1 rounded-lg font-bold transition cursor-pointer flex items-center justify-center truncate ${
                   workScopeMode === 'single'
                     ? 'bg-blue-600 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Chi tiết 4 cột (K{grade} · T.{lessonNum})
+                <span className="truncate">Chi tiết 4 cột (K{grade}·T.{lessonNum})</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => setIsLessonMetaOpen((v) => !v)}
-              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+              className="w-full sm:w-[104px] min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer"
             >
               <span>{isLessonMetaOpen ? 'Thu gọn' : 'Mở rộng'}</span>
-              {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {isLessonMetaOpen ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
             </button>
           </div>
         </div>
@@ -2005,25 +1994,25 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
               className="flex-1 bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-blue-900 focus:border-blue-500 focus:outline-none"
             />
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 gap-2 w-full sm:w-[350px] shrink-0">
               <button
                 type="button"
                 onClick={handleAutoGenerateFromMaster}
-                className="flex-1 sm:flex-initial min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition shrink-0 whitespace-nowrap cursor-pointer"
+                className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
                 title="Tự động bóc tách tên động tác, tìm ảnh SGK và sơ đồ đội hình"
               >
                 <Wand2 className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>Sinh Giáo Án Chuẩn</span>
+                <span className="truncate">Sinh Giáo Án Chuẩn</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => openFloatingMenuTab('tools')}
-                className="min-h-[40px] bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0 whitespace-nowrap cursor-pointer"
+                className="w-full min-h-[40px] bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 title="Mở menu Công cụ SGK, SGV, Tách ô, Quét ảnh & Gemini AI"
               >
                 <Wrench className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>Công cụ &amp; SGK</span>
+                <span className="truncate">Công cụ &amp; SGK</span>
               </button>
             </div>
           </div>
@@ -3909,11 +3898,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             Mọi chỉnh sửa tại Tab 5 sẽ tự động lưu nháp &amp; đồng bộ làm bản cuối khi chuyển sang Tab 6 (Xem Trước &amp; In).
           </span>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full sm:w-[460px] shrink-0">
             <button
               type="button"
               onClick={handleQuickSaveTab5}
-              className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-sm transition ${
+              className={`w-full min-h-[42px] px-4 py-2 rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer ${
                 justSavedFeedback
                   ? 'bg-emerald-600 text-white'
                   : 'bg-indigo-600 hover:bg-indigo-700 text-white'
@@ -3921,11 +3910,13 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             >
               {justSavedFeedback ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4" /> Đã Lưu Giáo Án Thành Công
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Đã Lưu Thành Công</span>
                 </>
               ) : (
                 <>
-                  <Save className="w-4 h-4" /> Lưu Giáo Án &amp; Đồng Bộ Tab 6
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Lưu &amp; Đồng Bộ Tab 6</span>
                 </>
               )}
             </button>
@@ -3933,9 +3924,10 @@ export const TabGenerator: React.FC<TabGeneratorProps> = React.memo(({
             <button
               type="button"
               onClick={onSwitchToExport}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold flex items-center gap-2 shadow-sm transition"
+              className="w-full min-h-[42px] bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
             >
-              <Eye className="w-4 h-4" /> Xem Trước &amp; In Giáo Án
+              <Eye className="w-4 h-4 shrink-0" />
+              <span className="truncate">Xem Trước &amp; In Giáo Án</span>
             </button>
           </div>
         </div>

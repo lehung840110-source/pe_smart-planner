@@ -11,6 +11,8 @@ import { SeasonalHeroBanner } from './components/SeasonalHeroBanner';
 import { AppFooterBanner } from './components/AppFooterBanner';
 import { FloatingMiniAudioBar } from './components/FloatingMiniAudioBar';
 import { TabAudioGuideBar } from './components/TabAudioGuideBar';
+import { RelaxMusicInlineBar } from './components/RelaxMusicInlineBar';
+import { useSeasonTheme } from './contexts/SeasonThemeContext';
 import {
   FormationDiagram,
   CUSTOM_FORMATIONS_CHANGED_EVENT,
@@ -311,7 +313,7 @@ import {
   clearImagesDB,
   safeLocalStorageSet
 } from './utils/db';
-import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2, Megaphone, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { CheckCircle2, Loader2, Lock, UserPlus, LogIn, Clock, Coffee, Sparkles, Download, X, GraduationCap, Award, BookOpen, Share2, Megaphone, ShieldCheck, ArrowLeft, Headphones, Music2, Image as ImageIcon } from 'lucide-react';
 import { ADMIN_OWNER_EMAIL, EXPIRY_WARNING_DAYS, formatVnDate } from './utils/subscriptionPlans';
 import {
   PlanVersionStore,
@@ -505,6 +507,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('tab-generator');
   const [visualTab, setVisualTab] = useState<string>('tab-generator');
   const [isTabPending, startTabTransition] = useTransition();
+  const lastWorkspaceTabRef = useRef<string>('tab-generator');
+  const lastWorkspaceLevelRef = useRef<'primary' | 'thcs' | 'thpt'>('primary');
+  const [activeUtilityDrawer, setActiveUtilityDrawer] = useState<'guide' | 'music' | 'banner' | null>(null);
+  const [dismissedGuestPromo, setDismissedGuestPromo] = useState<boolean>(false);
+  const { activeSoundTrack, bannerCollapsed, setBannerCollapsed } = useSeasonTheme();
   const googleAuthModRef = useRef<typeof import('./services/googleAuth') | null>(null);
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
@@ -3665,6 +3672,48 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [week, grade, lessonNum, topic, title]);
 
+  const isLandingView = educationLevel === 'primary' && activeTab === 'tab-intro';
+
+  useEffect(() => {
+    if (activeTab !== 'tab-intro') {
+      lastWorkspaceTabRef.current = activeTab;
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (educationLevel !== 'primary' || activeTab !== 'tab-intro') {
+      lastWorkspaceLevelRef.current = educationLevel;
+    }
+  }, [educationLevel, activeTab]);
+
+  useEffect(() => {
+    if (bannerCollapsed && activeUtilityDrawer === 'banner') {
+      setActiveUtilityDrawer(null);
+    }
+  }, [bannerCollapsed, activeUtilityDrawer]);
+
+  const handleToggleLandingView = () => {
+    if (isLandingView) {
+      const targetLevel = lastWorkspaceLevelRef.current || 'primary';
+      const targetTab = lastWorkspaceTabRef.current || 'tab-generator';
+      if (targetLevel !== 'primary') {
+        handleChangeEducationLevel(targetLevel);
+      }
+      handleTabChange(targetTab);
+      showToast(bi('Đã mở Không gian Soạn giáo án!', 'Opened PE Lesson Workspace!'));
+    } else {
+      lastWorkspaceLevelRef.current = educationLevel;
+      if (activeTab !== 'tab-intro') {
+        lastWorkspaceTabRef.current = activeTab;
+      }
+      if (educationLevel !== 'primary') {
+        handleChangeEducationLevel('primary');
+      }
+      handleTabChange('tab-intro');
+      showToast(bi('Đang xem Trang giới thiệu (Landing Page). Bấm "Vào Ứng Dụng" để quay lại soạn bài.', 'Viewing Landing Page. Click "Open Workspace" anytime to return.'));
+    }
+  };
+
   const handleTabChange = (nextTab: string) => {
     if (nextTab === activeTab) {
       setVisualTab(nextTab);
@@ -4813,6 +4862,8 @@ export default function App() {
         pendingMarketingApprovalCount={isAdminOwner ? pendingMarketingApprovalCount : 0}
         isTurboMode={isTurboMode}
         showToast={showToast}
+        isLandingView={isLandingView}
+        onToggleLandingView={handleToggleLandingView}
       />
 
       {/* Global Live Announcement Bar controlled by Super Admin */}
@@ -5055,50 +5106,38 @@ export default function App() {
         </div>
       )}
 
-      {/* Guest Banner: 1-Semester (120-Day) Passwordless Full Free Community Access */}
-      {isGuest && (
+      {/* Compact Dismissible Guest Banner (Single CTA — avoids duplicating Header login clutter) */}
+      {isGuest && !dismissedGuestPromo && (
         <div className="bg-slate-50/95 border-b border-slate-200/90 no-print">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-start sm:items-center gap-2.5 text-slate-700">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10.5px] shrink-0 mt-0.5 sm:mt-0">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-700 min-w-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[11px] shrink-0">
                 <Sparkles className="w-3 h-3" />
                 {bi('Miễn Phí 1 Học Kỳ', 'Free 120-Day Access')}
               </span>
-              <span className="leading-snug text-[11.5px] sm:text-xs">
-                {isEn ? (
-                  <>
-                    Sign in with a personal account <strong>(no password required)</strong> to unlock{' '}
-                    <strong>100% free PE tools for 120 days</strong>: 300+ movement visuals, Tactical Formation Studio &amp; Google Docs — built for the global PE teacher community.
-                  </>
-                ) : (
-                  <>
-                    Đăng nhập tài khoản cá nhân <strong>(không cần mật khẩu)</strong> để mở khóa{' '}
-                    <strong>100% tính năng miễn phí 120 ngày</strong>: 308+ ảnh SGK (K1–K5), Studio Sơ đồ Pro &amp; Google Docs — chia sẻ vì cộng đồng giáo viên GDTC.
-                  </>
-                )}
+              <span className="leading-snug truncate sm:whitespace-normal">
+                {isEn
+                  ? 'Sign in (passwordless) to unlock 100% free PE tools for 120 days: 300+ visuals, Formation Studio & Word/Docs.'
+                  : 'Đăng nhập không cần mật khẩu để mở khóa 100% tính năng miễn phí 120 ngày: 308+ ảnh SGK (K1–K5), Studio Sơ đồ Pro & xuất Word.'}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-[1fr_auto] sm:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => openAuthModal('login', null)}
-                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition"
               >
-                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
-                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z" />
-                  <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09z" />
-                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
-                </svg>
-                <span>{bi('Đăng nhập Google', 'Sign in with Google')}</span>
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>{bi('Đăng nhập miễn phí', 'Sign In Free')}</span>
               </button>
               <button
                 type="button"
-                onClick={() => openAuthModal('register', null)}
-                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap cursor-pointer"
+                onClick={() => setDismissedGuestPromo(true)}
+                className="min-h-[36px] min-w-[36px] px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 inline-flex items-center justify-center cursor-pointer transition"
+                aria-label={bi('Ẩn thông báo này', 'Dismiss notice')}
+                title={bi('Ẩn thông báo này', 'Dismiss notice')}
               >
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>{bi('Dùng Email cá nhân', 'Use Email')}</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -5173,9 +5212,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Body View with Collapsible Left Vertical Navigation */}
+      {/* Main Body View with Collapsible Left Vertical Navigation (Hidden on Clean Landing Page) */}
       <div className="flex-1 flex w-full relative">
-        {educationLevel === 'primary' && (
+        {educationLevel === 'primary' && !isLandingView && (
           <LeftSidebarNav
             activeTab={visualTab}
             onSelectTab={handleTabChange}
@@ -5229,147 +5268,218 @@ export default function App() {
             </div>
           )}
 
-          {/* Always-Visible Quick-Access 3-Level Segmented Bar (Mobile + Desktop) */}
-          <div
-            role="navigation"
-            aria-label={bi('Menu truy cập nhanh 3 cấp học GDTC', 'Quick-access PE education levels')}
-            className="mb-4 rounded-2xl bg-white/95 border border-slate-200/90 px-2.5 sm:px-3.5 py-2 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 hidden lg:inline whitespace-nowrap">
-                {bi('Cấp học', 'Level')}
-              </span>
-              <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleChangeEducationLevel('primary');
-                    showToast(
-                      bi(
-                        'Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)',
-                        'Switched to Primary PE (Grades 1–5)'
-                      )
-                    );
-                  }}
-                  aria-pressed={educationLevel === 'primary'}
-                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                    educationLevel === 'primary'
-                      ? 'bg-white text-blue-700 shadow-xs ring-1 ring-slate-200/80'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span className="truncate">{bi('Tiểu học 1–5', 'Primary 1–5')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleChangeEducationLevel('thcs');
-                    showToast(
-                      bi(
-                        'Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!',
-                        'Switched to Middle School PE (Grades 6–9)!'
-                      )
-                    );
-                  }}
-                  aria-pressed={educationLevel === 'thcs'}
-                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                    educationLevel === 'thcs'
-                      ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200/80'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span className="truncate">
-                    {bi('THCS 6–9', 'Middle 6–9')}
-                    <span className="hidden md:inline font-medium text-slate-400">
-                      {bi(' · CV 5512', '')}
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleChangeEducationLevel('thpt');
-                    showToast(
-                      bi(
-                        'Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!',
-                        'Switched to High School PE (Grades 10–12)!'
-                      )
-                    );
-                  }}
-                  aria-pressed={educationLevel === 'thpt'}
-                  className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-[11.5px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
-                    educationLevel === 'thpt'
-                      ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200/80'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <Award className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span className="truncate">
-                    {bi('THPT 10–12', 'High School 10–12')}
-                    <span className="hidden md:inline font-medium text-slate-400">
-                      {bi(' · CV 5512', '')}
-                    </span>
-                  </span>
-                </button>
-              </div>
-            </div>
+          {/* Unified 1-Row Context & Support Bar (Workspace Mode Only — Replaces 5 Stacked Bars) */}
+          {!isLandingView && (
+            <div className="mb-4 space-y-2.5 no-print">
+              <div
+                role="navigation"
+                aria-label={bi('Thanh ngữ cảnh cấp học và tiện ích hỗ trợ', 'Education levels and workspace utilities')}
+                className="rounded-2xl bg-white/95 border border-slate-200/90 p-2.5 shadow-2xs grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center"
+              >
+                {/* Left Group: 3 Equal-Width Education Level Buttons */}
+                <div className="lg:col-span-6 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleChangeEducationLevel('primary');
+                      showToast(
+                        bi(
+                          'Đang ở phân hệ GDTC Tiểu học (Lớp 1–5 · Chuẩn CV 2345)',
+                          'Switched to Primary PE (Grades 1–5)'
+                        )
+                      );
+                    }}
+                    aria-pressed={educationLevel === 'primary'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                      educationLevel === 'primary'
+                        ? 'bg-white text-blue-700 shadow-xs ring-1 ring-slate-200/80'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="truncate">{bi('Tiểu học 1–5', 'Primary 1–5')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleChangeEducationLevel('thcs');
+                      showToast(
+                        bi(
+                          'Đã mở phân hệ GDTC THCS (Lớp 6–9 · Chuẩn CV 5512)!',
+                          'Switched to Middle School PE (Grades 6–9)!'
+                        )
+                      );
+                    }}
+                    aria-pressed={educationLevel === 'thcs'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                      educationLevel === 'thcs'
+                        ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200/80'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="truncate">{bi('THCS 6–9', 'Middle 6–9')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleChangeEducationLevel('thpt');
+                      showToast(
+                        bi(
+                          'Đã mở phân hệ GDTC THPT (Lớp 10–12 · Chuẩn CV 5512)!',
+                          'Switched to High School PE (Grades 10–12)!'
+                        )
+                      );
+                    }}
+                    aria-pressed={educationLevel === 'thpt'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                      educationLevel === 'thpt'
+                        ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200/80'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <Award className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="truncate">{bi('THPT 10–12', 'High 10–12')}</span>
+                  </button>
+                </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  const params = new URLSearchParams();
-                  if (educationLevel !== 'primary') {
-                    params.set('cap', educationLevel);
-                  }
-                  if (isEn) {
-                    params.set('lang', 'en');
-                  }
-                  const queryStr = params.toString();
-                  const shareUrl = `${window.location.origin}${window.location.pathname}${
-                    queryStr ? `?${queryStr}` : ''
-                  }`;
-                  navigator.clipboard?.writeText(shareUrl);
-                  showToast(
-                    isEn
-                      ? `Copied English share link: ${shareUrl}`
-                      : `Đã sao chép link vào thẳng ${
-                          educationLevel === 'thcs'
-                            ? 'GDTC THCS (6–9)'
-                            : educationLevel === 'thpt'
-                              ? 'GDTC THPT (10–12)'
-                              : 'GDTC Tiểu học (1–5)'
-                        }: ${shareUrl}`
-                  );
-                } catch {
-                  showToast(
-                    bi(
-                      'Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.',
-                      'Could not copy automatically — please copy the URL from your browser address bar.'
-                    )
-                  );
-                }
-              }}
-              className="min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
-              title={bi(
-                'Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook',
-                'Copy direct share link (opens in English automatically for international PE teachers)'
+                {/* Right Group: 4 Equal-Width Support Utility Toggles */}
+                <div className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveUtilityDrawer((prev) => (prev === 'guide' ? null : 'guide'))
+                    }
+                    aria-expanded={activeUtilityDrawer === 'guide'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
+                      activeUtilityDrawer === 'guide'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                    title={bi('Mở/Đóng trợ lý AI đọc hướng dẫn của trang hiện tại', 'Toggle AI Audio Guide for this tab')}
+                  >
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{bi('Hướng dẫn AI', 'AI Guide')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveUtilityDrawer((prev) => (prev === 'music' ? null : 'music'))
+                    }
+                    aria-expanded={activeUtilityDrawer === 'music'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
+                      activeUtilityDrawer === 'music' || activeSoundTrack
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                    title={bi('Mở thanh nhạc thư giãn khi soạn bài hoặc Góc Thư Giãn', 'Toggle relaxing focus music bar')}
+                  >
+                    <Music2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {activeSoundTrack ? bi('Đang phát', 'Playing') : bi('Thư giãn', 'Music')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveUtilityDrawer((prev) => {
+                        const next = prev === 'banner' ? null : 'banner';
+                        if (next === 'banner') {
+                          setBannerCollapsed(false);
+                        }
+                        return next;
+                      });
+                    }}
+                    aria-expanded={activeUtilityDrawer === 'banner'}
+                    className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
+                      activeUtilityDrawer === 'banner'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                    title={bi('Hiện/Ẩn Banner 4 mùa minh họa', 'Toggle 4-Season Hero Banner')}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{bi('Banner 4 mùa', 'Banner')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        const params = new URLSearchParams();
+                        if (educationLevel !== 'primary') {
+                          params.set('cap', educationLevel);
+                        }
+                        if (isEn) {
+                          params.set('lang', 'en');
+                        }
+                        const queryStr = params.toString();
+                        const shareUrl = `${window.location.origin}${window.location.pathname}${
+                          queryStr ? `?${queryStr}` : ''
+                        }`;
+                        navigator.clipboard?.writeText(shareUrl);
+                        showToast(
+                          isEn
+                            ? `Copied English share link: ${shareUrl}`
+                            : `Đã sao chép link vào thẳng ${
+                                educationLevel === 'thcs'
+                                  ? 'GDTC THCS (6–9)'
+                                  : educationLevel === 'thpt'
+                                    ? 'GDTC THPT (10–12)'
+                                    : 'GDTC Tiểu học (1–5)'
+                              }: ${shareUrl}`
+                        );
+                      } catch {
+                        showToast(
+                          bi(
+                            'Không thể sao chép tự động, thầy cô có thể copy trực tiếp trên thanh địa chỉ trình duyệt.',
+                            'Could not copy automatically — please copy the URL from your browser address bar.'
+                          )
+                        );
+                      }
+                    }}
+                    className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition"
+                    title={bi(
+                      'Sao chép đường dẫn mở thẳng cấp học đang chọn để gửi đồng nghiệp qua Zalo / Facebook',
+                      'Copy direct share link'
+                    )}
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">{bi('Chia sẻ link', 'Share')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* On-Demand Expandable Utility Drawer (Only renders the selected utility — zero stacked clutter) */}
+              {activeUtilityDrawer === 'guide' && educationLevel === 'primary' && (
+                <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
               )}
-            >
-              <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span>
-                {isEn
-                  ? 'Share EN Link'
-                  : educationLevel === 'thcs'
-                    ? 'Copy link THCS'
-                    : educationLevel === 'thpt'
-                      ? 'Copy link THPT'
-                      : 'Chia sẻ link'}
-              </span>
-            </button>
-          </div>
+
+              {activeUtilityDrawer === 'music' && (
+                <RelaxMusicInlineBar
+                  variant="workspace"
+                  contextLabel={bi(
+                    'Nhạc thư giãn khi soạn giáo án · Phát liên tục giữa các tab',
+                    'Focus music while lesson planning · Plays continuously across tabs'
+                  )}
+                  onOpenRelaxLounge={handleOpenRelaxLounge}
+                />
+              )}
+
+              {activeUtilityDrawer === 'banner' && educationLevel === 'primary' && (
+                <SeasonalHeroBanner
+                  currentWeek={week}
+                  onOpenRelaxLounge={handleOpenRelaxLounge}
+                  onQuickActionGenerator={() => handleTabChange('tab-generator')}
+                  showToast={showToast}
+                  authUser={authUser}
+                  authToken={authToken}
+                />
+              )}
+            </div>
+          )}
 
           {educationLevel === 'thcs' ? (
             <div className="flex-1 flex flex-col">
@@ -5459,20 +5569,6 @@ export default function App() {
             </div>
           ) : (
             <>
-              {/* Modern Collapsible 4-Season Sliding Showcase Banner */}
-              <SeasonalHeroBanner
-                currentWeek={week}
-                onOpenRelaxLounge={handleOpenRelaxLounge}
-                onQuickActionGenerator={() => handleTabChange('tab-generator')}
-                showToast={showToast}
-                authUser={authUser}
-                authToken={authToken}
-              />
-
-              {activeTab !== 'tab-intro' && (
-                <TabAudioGuideBar activeTab={activeTab} showToast={showToast} />
-              )}
-
               <div key={activeTab} className={`flex-1 flex flex-col transition-opacity duration-150 ${isTabPending ? 'opacity-85' : 'opacity-100'}`}>
               <Suspense
                 fallback={

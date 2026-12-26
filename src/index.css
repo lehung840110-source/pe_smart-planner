@@ -264,9 +264,81 @@ html[data-season="dong"] {
   --color-sky-950: #082f49;
 }
 
-/* Optional large-display clarity mode (toggleable in Header) */
+/* ============================================================================
+   GLOBAL 1-CLICK FONT SCALING SYSTEM (100% · 115% Default · 130% XL)
+   Scales both rem typography AND legacy fixed-px micro labels (9px–11.5px)
+   everywhere in the app, while strictly excluding #print-document (A4 export).
+   ============================================================================ */
 html[data-ui-scale="large"] {
-  font-size: 17.5px;
+  font-size: 18px;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.96875rem;
+  --text-sm--line-height: 1.55;
+}
+
+html[data-ui-scale="large"] :not(#print-document):not(#print-document *) .text-\[9px\],
+html[data-ui-scale="large"] .text-\[9px\]:not(#print-document *) {
+  font-size: 0.72rem !important;
+  line-height: 1.4 !important;
+}
+
+html[data-ui-scale="large"] .text-\[10px\]:not(#print-document *) {
+  font-size: 0.78rem !important;
+  line-height: 1.45 !important;
+}
+
+html[data-ui-scale="large"] .text-\[11px\]:not(#print-document *),
+html[data-ui-scale="large"] .text-\[11\.5px\]:not(#print-document *) {
+  font-size: 0.85rem !important;
+  line-height: 1.5 !important;
+}
+
+html[data-ui-scale="xlarge"] {
+  font-size: 20px;
+  --text-xs: 0.92rem;
+  --text-xs--line-height: 1.55;
+  --text-sm: 1.02rem;
+  --text-sm--line-height: 1.58;
+}
+
+html[data-ui-scale="xlarge"] .text-\[9px\]:not(#print-document *) {
+  font-size: 0.78rem !important;
+  line-height: 1.45 !important;
+}
+
+html[data-ui-scale="xlarge"] .text-\[10px\]:not(#print-document *) {
+  font-size: 0.84rem !important;
+  line-height: 1.5 !important;
+}
+
+html[data-ui-scale="xlarge"] .text-\[11px\]:not(#print-document *),
+html[data-ui-scale="xlarge"] .text-\[11\.5px\]:not(#print-document *) {
+  font-size: 0.92rem !important;
+  line-height: 1.55 !important;
+}
+
+html[data-ui-scale="xlarge"] input:not(#print-document *):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-ui-scale="xlarge"] select:not(#print-document *),
+html[data-ui-scale="xlarge"] textarea:not(#print-document *) {
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+/* Unified Equal-Width Row-Aligned CTA Utility Classes */
+.cta-btn-uniform {
+  width: 100%;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @layer base {
@@ -610,7 +682,8 @@ body.pe-protected-mode svg {
     margin: 10mm 10mm 12mm 10mm;
   }
   html,
-  html[data-ui-scale="large"] {
+  html[data-ui-scale="large"],
+  html[data-ui-scale="xlarge"] {
     font-size: 16px !important;
   }
   * {

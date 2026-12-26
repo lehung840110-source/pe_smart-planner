@@ -125,24 +125,24 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
       {/* Header & 3-Grade / 5-Grade Quick Scope Selector */}
-      <div className="px-4 py-3 bg-slate-50/90 border-b border-slate-200 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                Chọn &amp; Sửa Đồng Loạt — Tuần {week} · {scopeLabel} ({totalLessonsCount} tiết PPCT)
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Chọn nhanh nhóm 3 khối hoặc cả 5 khối để sinh, đồng bộ PPCT và chỉnh sửa đồng loạt trong 1 thao tác.
-              </p>
-            </div>
+      <div className="px-4 py-3.5 bg-slate-50/90 border-b border-slate-200 space-y-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4" />
           </div>
+          <div className="min-w-0">
+            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+              Chọn &amp; Sửa Đồng Loạt — Tuần {week} · {scopeLabel} ({totalLessonsCount} tiết PPCT)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Chọn nhanh nhóm 3 khối hoặc cả 5 khối để sinh, đồng bộ PPCT và chỉnh sửa đồng loạt trong 1 thao tác.
+            </p>
+          </div>
+        </div>
 
-          {/* Primary Batch Action Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Row 1: Primary Batch Action Buttons (Equal-Width Flush Grid) */}
+        {(onBatchSyncPpctSelectedGrades || onBatchGenerateSelectedGrades || onSaveBatchAndOpenExport) && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {onBatchSyncPpctSelectedGrades && (
               <button
                 type="button"
@@ -150,11 +150,11 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
                   if (guardGuest(`Đồng bộ PPCT đồng loạt ${scopeLabel}`)) return;
                   onBatchSyncPpctSelectedGrades();
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 title={`Đồng bộ lại đúng Tiết PPCT, Tên bài SGK và Địa chỉ tích hợp Tuần ${week} cho ${scopeLabel}`}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Đồng bộ PPCT Tuần {week}</span>
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Đồng bộ PPCT Tuần {week}</span>
               </button>
             )}
             {onBatchGenerateSelectedGrades && (
@@ -164,33 +164,35 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
                   if (guardGuest(`Sinh giáo án đồng loạt ${scopeLabel}`)) return;
                   onBatchGenerateSelectedGrades();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
                 title={`Tự động sinh & chuẩn hóa đồng loạt ${totalLessonsCount} tiết cho ${scopeLabel}`}
               >
-                <Wand2 className="w-3.5 h-3.5 text-amber-200" />
-                <span>Sinh đồng loạt {selectedGrades.length} khối ({totalLessonsCount} tiết)</span>
-                {isGuest && <Lock className="w-3 h-3 text-amber-200" />}
+                <Wand2 className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span className="truncate">Sinh đồng loạt {selectedGrades.length} khối ({totalLessonsCount} tiết)</span>
+                {isGuest && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
               </button>
             )}
             {onSaveBatchAndOpenExport && (
               <button
                 type="button"
                 onClick={onSaveBatchAndOpenExport}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs cursor-pointer"
                 title="Lưu đồng loạt và mở thẳng bộ giáo án đã chọn ở Tab 6 để xem trước & xuất Word"
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>Lưu &amp; Xuất Word ({selectedGrades.length} khối)</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Lưu &amp; Xuất Word ({selectedGrades.length} khối)</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             )}
           </div>
-        </div>
+        )}
 
-        {/* 1-Click 3-Grade & 5-Grade Presets + Individual Grade Checkboxes with Live PPCT */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-600 mr-0.5">Nhóm khối:</span>
+        {/* Row 2: 1-Click Grade Group Presets (4 Equal Columns) */}
+        <div className="space-y-1.5 pt-0.5">
+          <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
+            Chọn nhanh nhóm khối &amp; khối lớp cụ thể:
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {BATCH_GRADE_PRESETS.map((preset) => {
               const active = isSameGradeSet(selectedGrades, preset.grades);
               return (
@@ -199,26 +201,27 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
                   type="button"
                   onClick={() => onChangeSelectedGrades(preset.grades)}
                   title={preset.description}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center text-center ${
                     active
                       ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                       : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
                   }`}
                 >
-                  {preset.label}
+                  <span className="truncate">{preset.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Row 3: 5 Individual Grade Checkboxes (5 Equal Columns) */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => {
               const checked = selectedSet.has(g);
               const ppct = ppctByGrade[g];
               return (
                 <label
                   key={g}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer select-none transition tabular-nums ${
+                  className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer select-none transition tabular-nums ${
                     checked
                       ? 'bg-blue-50 text-blue-900 border-blue-400 font-bold'
                       : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300 font-medium'
@@ -228,10 +231,10 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
                     type="checkbox"
                     checked={checked}
                     onChange={() => handleToggleGrade(g)}
-                    className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
+                    className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer shrink-0"
                   />
-                  <span>K{g}</span>
-                  <span className="text-[10px] text-slate-500 font-semibold">
+                  <span>Khối {g}</span>
+                  <span className="text-[11px] text-slate-500 font-semibold">
                     (T.{ppct.periods[0]}–{ppct.periods[1]})
                   </span>
                 </label>
@@ -241,58 +244,58 @@ export const BatchMultiGradeEditorPanel: React.FC<BatchMultiGradeEditorPanelProp
         </div>
       </div>
 
-      {/* Mode Switcher Tabs inside Batch Editor */}
-      <div className="px-4 py-2 bg-white border-b border-slate-100 flex flex-wrap items-center gap-1.5 text-xs">
+      {/* Row 4: Mode Switcher Tabs inside Batch Editor (4 Equal Columns) */}
+      <div className="px-4 py-2.5 bg-white border-b border-slate-100 grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
         <button
           type="button"
           onClick={() => setActiveTool('overview')}
-          className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${
+          className={`w-full min-h-[40px] px-3 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             activeTool === 'overview'
-              ? 'bg-blue-50 text-blue-800 border border-blue-300'
-              : 'text-slate-600 hover:bg-slate-50 border border-transparent'
+              ? 'bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs'
+              : 'bg-slate-50/70 text-slate-600 hover:bg-slate-100 border border-slate-200/70'
           }`}
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>Bảng PPCT &amp; Tên Bài ({totalLessonsCount} tiết)</span>
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Bảng PPCT &amp; Tên Bài ({totalLessonsCount})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTool('section')}
-          className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${
+          className={`w-full min-h-[40px] px-3 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             activeTool === 'section'
-              ? 'bg-blue-50 text-blue-800 border border-blue-300'
-              : 'text-slate-600 hover:bg-slate-50 border border-transparent'
+              ? 'bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs'
+              : 'bg-slate-50/70 text-slate-600 hover:bg-slate-100 border border-slate-200/70'
           }`}
         >
-          <FileEdit className="w-3.5 h-3.5" />
-          <span>Sửa Đồng Loạt Mục Hoạt Động</span>
+          <FileEdit className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Sửa Mục Hoạt Động</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTool('meta')}
-          className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${
+          className={`w-full min-h-[40px] px-3 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             activeTool === 'meta'
-              ? 'bg-blue-50 text-blue-800 border border-blue-300'
-              : 'text-slate-600 hover:bg-slate-50 border border-transparent'
+              ? 'bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs'
+              : 'bg-slate-50/70 text-slate-600 hover:bg-slate-100 border border-slate-200/70'
           }`}
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>Sửa Thông Tin Chung ({selectedGrades.length} khối)</span>
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Thông Tin Chung ({selectedGrades.length}K)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTool('find_replace')}
-          className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${
+          className={`w-full min-h-[40px] px-3 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
             activeTool === 'find_replace'
-              ? 'bg-blue-50 text-blue-800 border border-blue-300'
-              : 'text-slate-600 hover:bg-slate-50 border border-transparent'
+              ? 'bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs'
+              : 'bg-slate-50/70 text-slate-600 hover:bg-slate-100 border border-slate-200/70'
           }`}
         >
-          <Replace className="w-3.5 h-3.5" />
-          <span>Tìm &amp; Thay Thế Đồng Loạt</span>
+          <Replace className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Tìm &amp; Thay Thế</span>
         </button>
       </div>
 

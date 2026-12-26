@@ -1178,53 +1178,52 @@ export const TabFeedback: React.FC<TabFeedbackProps> = ({
               Mọi phản hồi, đánh giá thực tế từ sân tập và đề xuất nâng cấp của Quý thầy cô là động lực quý giá nhất để PE SmartPlan ngày càng hoàn thiện hơn, phục vụ thiết thực cho bộ môn Giáo dục Thể chất.
             </p>
 
-            {/* Quick Section Filter & Direct Actions */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <div className="inline-flex bg-white/10 p-1 rounded-xl border border-white/15 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('all')}
-                  className={`px-3 py-1.5 rounded-lg transition ${
-                    activeView === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-blue-100 hover:text-white'
-                  }`}
-                >
-                  Tất cả
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('editorial')}
-                  className={`px-3 py-1.5 rounded-lg transition ${
-                    activeView === 'editorial'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-blue-100 hover:text-white'
-                  }`}
-                >
-                  Nhận xét chi tiết
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('community')}
-                  className={`px-3 py-1.5 rounded-lg transition ${
-                    activeView === 'community'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-blue-100 hover:text-white'
-                  }`}
-                >
-                  Gửi góp ý ({stats.userSubmittedCount})
-                </button>
-              </div>
-
+            {/* Quick Section Filter & Direct Actions (4 Equal-Width Flush Columns) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveView('all')}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center justify-center cursor-pointer ${
+                  activeView === 'all'
+                    ? 'bg-white text-slate-900 border-white shadow-2xs'
+                    : 'bg-white/10 text-blue-100 border-white/15 hover:bg-white/20 hover:text-white'
+                }`}
+              >
+                <span className="truncate">Tất cả</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('editorial')}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center justify-center cursor-pointer ${
+                  activeView === 'editorial'
+                    ? 'bg-white text-slate-900 border-white shadow-2xs'
+                    : 'bg-white/10 text-blue-100 border-white/15 hover:bg-white/20 hover:text-white'
+                }`}
+              >
+                <span className="truncate">Nhận xét chi tiết</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('community')}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center justify-center cursor-pointer ${
+                  activeView === 'community'
+                    ? 'bg-white text-slate-900 border-white shadow-2xs'
+                    : 'bg-white/10 text-blue-100 border-white/15 hover:bg-white/20 hover:text-white'
+                }`}
+              >
+                <span className="truncate">Gửi góp ý ({stats.userSubmittedCount})</span>
+              </button>
               <button
                 type="button"
                 onClick={toggleFeedbackTools}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition whitespace-nowrap ${
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border transition whitespace-nowrap cursor-pointer ${
                   isFeedbackToolsOpen
                     ? 'bg-white text-slate-900 border-white shadow-sm'
                     : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-400/50 shadow-sm'
                 }`}
               >
                 <Wrench className="w-3.5 h-3.5 shrink-0" />
-                <span>{isFeedbackToolsOpen ? 'Ẩn Menu' : 'Menu Nhanh'}</span>
+                <span className="truncate">{isFeedbackToolsOpen ? 'Ẩn Menu' : 'Menu Nhanh'}</span>
               </button>
             </div>
           </div>

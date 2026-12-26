@@ -377,12 +377,12 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
           </p>
         </div>
 
-        {/* Master Selector & Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+        {/* Master Selector & Equal-Width Action Buttons */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 w-full lg:w-[580px] shrink-0">
           <select
             value={selectedKey}
             onChange={(e) => handleSelectPreset(e.target.value)}
-            className="bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl p-2.5 focus:border-blue-500 focus:outline-none"
+            className="sm:col-span-6 w-full min-h-[40px] bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3 py-2 focus:border-blue-500 focus:outline-none"
           >
             <option value="k1_t15">Khối 1 · Tiết 15: Vươn thở, Tay (Tiết 1)</option>
             <option value="k1_t16">Khối 1 · Tiết 16: Vươn thở, Tay (Tiết 2)</option>
@@ -396,49 +396,51 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
             <option value="k5_t16">Khối 5 · Tiết 16: Vươn thở, Tay, Chân với gậy (Tiết 2)</option>
           </select>
 
-          {/* Toggle Edit Mode + Floating Tools Button */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isEditMode) {
-                handleSaveMasterTemplate();
-              } else {
-                setIsEditMode(true);
-                showToast('Đã bật chế độ Sửa Trực Tiếp. Bạn có thể gõ chỉnh sửa mọi ô trong bảng!');
-              }
-            }}
-            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-2xs whitespace-nowrap cursor-pointer ${
-              isEditMode
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
-            }`}
-          >
-            {isEditMode ? (
-              <>
-                <Save className="w-3.5 h-3.5 shrink-0" />
-                <span>Lưu Mẫu</span>
-              </>
-            ) : (
-              <>
-                <Edit3 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                <span>Sửa Mẫu</span>
-              </>
-            )}
-          </button>
+          <div className="sm:col-span-6 grid grid-cols-2 gap-2">
+            {/* Toggle Edit Mode + Floating Tools Button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (isEditMode) {
+                  handleSaveMasterTemplate();
+                } else {
+                  setIsEditMode(true);
+                  showToast('Đã bật chế độ Sửa Trực Tiếp. Bạn có thể gõ chỉnh sửa mọi ô trong bảng!');
+                }
+              }}
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs whitespace-nowrap cursor-pointer ${
+                isEditMode
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+              }`}
+            >
+              {isEditMode ? (
+                <>
+                  <Save className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Lưu Mẫu</span>
+                </>
+              ) : (
+                <>
+                  <Edit3 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span className="truncate">Sửa Mẫu</span>
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleTools}
-            aria-expanded={isToolsOpen}
-            className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
-              isToolsOpen
-                ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
-                : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Mẫu'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleTools}
+              aria-expanded={isToolsOpen}
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                isToolsOpen
+                  ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ Mẫu'}</span>
+            </button>
+          </div>
         </div>
       </div>
 

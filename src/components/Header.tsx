@@ -38,13 +38,15 @@ import {
   Award,
   Zap,
   Megaphone,
-  Globe
+  Globe,
+  Home,
+  LayoutDashboard
 } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 import type { AuthUser } from '../contexts/AuthContext';
 import { getShortPaidPlanBadge } from '../utils/subscriptionPlans';
 import { PWAInstallButton } from './PWAInstallButton';
-import { SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
+import { SEASON_THEMES, SeasonThemeId, UI_SCALE_META, useSeasonTheme } from '../contexts/SeasonThemeContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getWorkspaceNavTabs } from '../data/navTabs';
@@ -87,6 +89,8 @@ interface HeaderProps {
   showToast?: (msg: string) => void;
   activeSeaCountry?: SeaCountryCurriculum | null;
   onOpenCountrySelector?: () => void;
+  isLandingView?: boolean;
+  onToggleLandingView?: () => void;
 }
 
 const SEASON_ICON_MAP: Record<SeasonThemeId, React.ComponentType<{ className?: string }>> = {
@@ -139,9 +143,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   showToast,
   activeSeaCountry = null,
   onOpenCountrySelector,
+  isLandingView = false,
+  onToggleLandingView,
 }) => {
-  const { season, seasonMeta, setSeason, uiScale, toggleUiScale, activeSoundTrack } =
+  const { season, seasonMeta, setSeason, uiScale, setUiScale, toggleUiScale, activeSoundTrack } =
     useSeasonTheme();
+  const activeScaleMeta = UI_SCALE_META[uiScale] || UI_SCALE_META.large;
   const { appConfig } = useAppConfig();
   const { lang, isEn, setLang, bi } = useLanguage();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -215,15 +222,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
   const handleToggleScale = () => {
     const next = toggleUiScale();
+    const meta = UI_SCALE_META[next];
     if (showToast) {
       showToast(
         isEn
-          ? next === 'large'
-            ? 'Large display text enabled across the workspace.'
-            : 'Switched back to Standard text scale.'
-          : next === 'large'
-            ? 'Đã bật chế độ Cỡ chữ To rõ trên toàn bộ giao diện.'
-            : 'Đã chuyển về Cỡ chữ Chuẩn.'
+          ? `Display text size: ${meta.labelEn} (${meta.percent}) across the entire app.`
+          : `Cỡ chữ toàn ứng dụng: ${meta.labelVi} (${meta.percent}). Bấm tiếp để chuyển mức khác.`
       );
     }
   };
@@ -476,27 +480,36 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Compact Mobile Language Switch */}
+              {/* 1-Click Global Font Size Toggle (Mobile) */}
               <button
                 type="button"
-                onClick={() => handleSelectLanguage(isEn ? 'vi' : 'en')}
-                className="min-h-[36px] px-2 rounded-lg border border-slate-200 bg-slate-50 active:bg-slate-100 text-slate-800 font-extrabold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0"
-                title={bi('Switch to English', 'Chuyển sang Tiếng Việt')}
-                aria-label={bi('Switch to English', 'Chuyển sang Tiếng Việt')}
+                onClick={handleToggleScale}
+                className={`min-h-[36px] px-2 rounded-lg border font-extrabold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  uiScale !== 'normal'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                    : 'bg-slate-50 text-slate-800 border-slate-200'
+                }`}
+                title={bi('Bấm để tăng/đổi cỡ chữ toàn ứng dụng (100% / 115% / 130%)', 'Cycle global text size (100% / 115% / 130%)')}
+                aria-label={bi('Đổi cỡ chữ toàn ứng dụng', 'Cycle text size')}
               >
-                <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>{isEn ? 'EN' : 'VI'}</span>
+                <Type className="w-3.5 h-3.5 shrink-0" />
+                <span className="tabular-nums">{activeScaleMeta.shortBadge}</span>
               </button>
 
-              {onSelectCurrentWeek && (
+              {/* 2-Way Landing Page <-> App Toggle (Mobile) */}
+              {onToggleLandingView && (
                 <button
                   type="button"
-                  onClick={onSelectCurrentWeek}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-blue-600 active:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 shadow-2xs"
-                  title={bi(`Xem Kế hoạch bài dạy Tuần ${currentWeek}`, `Open Week ${currentWeek} Lesson Plan`)}
+                  onClick={onToggleLandingView}
+                  className={`min-h-[36px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border ${
+                    isLandingView
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                  title={isLandingView ? bi('Vào không gian soạn giáo án', 'Enter workspace') : bi('Xem Trang giới thiệu (Landing Page)', 'View Landing Page')}
                 >
-                  <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tabular-nums">{isEn ? `W${currentWeek}` : `T.${currentWeek}`}</span>
+                  {isLandingView ? <LayoutDashboard className="w-3.5 h-3.5 shrink-0" /> : <Home className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{isLandingView ? bi('Vào App', 'App') : bi('Giới thiệu', 'Intro')}</span>
                 </button>
               )}
 
@@ -512,11 +525,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             </div>
           </div>
 
-          {/* Desktop & Tablet Top Bar (>= md): Refined Executive SaaS Bar */}
-          <div className="hidden md:flex justify-between h-[60px] items-center gap-4 min-w-0">
+          {/* Desktop & Tablet Top Bar (>= md): Clean Grouped Uniform-Height SaaS Bar */}
+          <div className="hidden md:flex justify-between h-[60px] items-center gap-3 min-w-0">
             {/* Zone 1: Clean Sidebar Toggle + Crisp Brand Lockup */}
             <div className="flex items-center gap-2.5 min-w-0 shrink">
-              {onToggleLeftSidebar && (
+              {onToggleLeftSidebar && !isLandingView && (
                 <button
                   type="button"
                   onClick={onToggleLeftSidebar}
@@ -576,40 +589,60 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               </button>
             </div>
 
-            {/* Zone 2 & 3: Harmonized Neutral Controls + Single Primary Action + Account */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Crisp Bilingual Segmented Control (VI | EN) */}
-              <div
-                role="group"
-                aria-label="Language switcher"
-                className="h-9 p-0.5 rounded-lg bg-slate-100 border border-slate-200/90 inline-flex items-center gap-0.5 shrink-0"
-              >
+            {/* Zone 2 & 3: Consolidated Equal-Height Action Groups */}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Group A: 2-Way Landing Page <-> Workspace App Switch + 1-Click Global Font Size */}
+              <div className="inline-flex items-center gap-1.5 shrink-0">
+                {onToggleLandingView && (
+                  <button
+                    type="button"
+                    onClick={onToggleLandingView}
+                    aria-pressed={isLandingView}
+                    className={`h-9 px-3 rounded-lg font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition ${
+                      isLandingView
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200/90'
+                    }`}
+                    title={
+                      isLandingView
+                        ? bi('Chuyển sang Không gian Soạn giáo án', 'Enter Workspace App')
+                        : bi('Chuyển sang Trang giới thiệu (Landing Page)', 'Switch to Landing Page')
+                    }
+                  >
+                    {isLandingView ? (
+                      <>
+                        <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                        <span>{bi('Vào Ứng Dụng', 'Open Workspace')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Home className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+                        <span>{bi('Trang Giới Thiệu', 'Landing Page')}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {/* Prominent 1-Click Global Font Size Button */}
                 <button
                   type="button"
-                  onClick={() => handleSelectLanguage('vi')}
-                  aria-pressed={!isEn}
-                  className={`h-full px-2 rounded-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap ${
-                    !isEn
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                  onClick={handleToggleScale}
+                  aria-label={bi('Tăng cỡ chữ toàn ứng dụng', 'Increase global text size')}
+                  className={`h-9 px-3 rounded-lg font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border transition tabular-nums ${
+                    uiScale === 'xlarge'
+                      ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-2xs'
+                      : uiScale === 'large'
+                        ? 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-300'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200/90'
                   }`}
-                  title="Tiếng Việt"
+                  title={bi(
+                    'Bấm 1 chạm để đổi cỡ chữ toàn ứng dụng: Chuẩn (100%) → Lớn (115%) → Rất lớn (130%)',
+                    '1-click global font scale: Normal (100%) → Large (115%) → XL (130%)'
+                  )}
                 >
-                  VI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectLanguage('en')}
-                  aria-pressed={isEn}
-                  className={`h-full px-2 rounded-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
-                    isEn
-                      ? 'bg-white text-blue-700 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                  title="English (International PE Mode)"
-                >
-                  <Globe className="w-3 h-3 shrink-0" />
-                  <span>EN</span>
+                  <Type className="w-3.5 h-3.5 shrink-0" />
+                  <span>{activeScaleMeta.shortBadge}</span>
+                  <span className="hidden lg:inline">{activeScaleMeta.percent}</span>
                 </button>
               </div>
 
@@ -631,7 +664,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 </button>
               )}
 
-              {/* Compact Theme, Text Scale & Relax Lounge Popover */}
+              {/* Group B: Appearance, Language (VI/EN), Explicit Font Scale & Audio Popover */}
               <div className="relative" ref={appearanceMenuRef}>
                 <button
                   type="button"
@@ -640,8 +673,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     setIsAppearanceMenuOpen((v) => !v);
                   }}
                   aria-expanded={isAppearanceMenuOpen}
-                  title={bi(`Giao diện ${seasonMeta.name}, Cỡ chữ & Thư giãn`, `Theme (${activeSeasonLabel}), Text Scale & Focus Lounge`)}
-                  className="h-9 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  title={bi(`Giao diện ${seasonMeta.name}, Ngôn ngữ VI/EN & Cỡ chữ`, `Theme (${activeSeasonLabel}), Language & Display`)}
+                  className="h-9 px-3 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span
                     className="w-4 h-4 rounded flex items-center justify-center shrink-0 text-white"
@@ -649,7 +682,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                   >
                     <ActiveSeasonIcon className="w-3 h-3" />
                   </span>
-                  <span className="hidden lg:inline">{activeSeasonLabel}</span>
+                  <span className="hidden xl:inline">{activeSeasonLabel}</span>
+                  <span className="text-[11px] font-extrabold text-slate-500 uppercase">{isEn ? 'EN' : 'VI'}</span>
                   {activeSoundTrack && (
                     <Music2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   )}
@@ -661,10 +695,10 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 </button>
 
                 {isAppearanceMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-[min(320px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
+                  <div className="absolute right-0 mt-2 w-[min(340px,calc(100vw-24px))] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                       <span className="text-xs font-extrabold text-slate-900">
-                        {bi('Giao Diện 4 Mùa & Trải Nghiệm', 'Themes & Display Experience')}
+                        {bi('Giao Diện, Ngôn Ngữ & Cỡ Chữ', 'Theme, Language & Text Scale')}
                       </span>
                       <button
                         type="button"
@@ -676,10 +710,76 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       </button>
                     </div>
 
+                    {/* Explicit 3-Level Equal-Width Font Size Picker */}
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-500">
+                        {bi('Cỡ chữ toàn ứng dụng (giữ nguyên khổ in A4)', 'Global display text size (A4 print stays exact)')}
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['normal', 'large', 'xlarge'] as const).map((mode) => {
+                          const m = UI_SCALE_META[mode];
+                          const active = uiScale === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => {
+                                setUiScale(mode);
+                                showToast?.(
+                                  isEn
+                                    ? `Text size set to ${m.labelEn} (${m.percent}).`
+                                    : `Đã đặt cỡ chữ: ${m.labelVi} (${m.percent}).`
+                                );
+                              }}
+                              aria-pressed={active}
+                              className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition ${
+                                active
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-white'
+                              }`}
+                            >
+                              <span>{m.shortBadge}</span>
+                              <span className="tabular-nums">{m.percent}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Bilingual VI / EN Equal-Width Switch */}
+                    <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectLanguage('vi')}
+                        aria-pressed={!isEn}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
+                          !isEn
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-white'
+                        }`}
+                      >
+                        <span>Tiếng Việt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectLanguage('en')}
+                        aria-pressed={isEn}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
+                          isEn
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-white'
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5 shrink-0" />
+                        <span>English</span>
+                      </button>
+                    </div>
+
+                    {/* 4-Season Theme Equal-Width 2x2 Grid */}
                     <div
                       role="group"
                       aria-label={bi('Chọn giao diện 4 mùa', 'Select seasonal palette')}
-                      className="grid grid-cols-2 gap-2"
+                      className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100"
                     >
                       {SEASON_THEMES.map((item) => {
                         const SeasonIcon = SEASON_ICON_MAP[item.id];
@@ -712,50 +812,32 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       })}
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={handleToggleScale}
-                        aria-pressed={uiScale === 'large'}
-                        className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                          uiScale === 'large'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Type className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {uiScale === 'large'
-                            ? bi('Chữ To', 'Large Text')
-                            : bi('Cỡ Chuẩn', 'Standard')}
-                        </span>
-                      </button>
-
-                      {onOpenRelaxLounge && (
+                    {onOpenRelaxLounge && (
+                      <div className="pt-2 border-t border-slate-100">
                         <button
                           type="button"
                           onClick={() => runToolAndClose(() => onOpenRelaxLounge('audio'))}
-                          className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                             activeSoundTrack
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                           }`}
                         >
                           <Music2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{bi('Thư giãn', 'Focus Audio')}</span>
+                          <span>{bi('Mở Góc Thư Giãn & Nhạc Nền', 'Open Focus Audio Lounge')}</span>
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Clean Neutral Weekly Library Button */}
-              {onOpenWeeklyLibrary && (
+              {onOpenWeeklyLibrary && !isLandingView && (
                 <button
                   type="button"
                   onClick={onOpenWeeklyLibrary}
-                  className="hidden lg:inline-flex h-9 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                  className="hidden xl:inline-flex h-9 px-3 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs items-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
                   title={bi('Mở Thư viện Giáo án Tuần: xem lại, quản lý và tải trực tiếp', 'Open Saved Lesson Plans Library')}
                 >
                   <FolderArchive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -1162,16 +1244,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                     type="button"
                     onClick={handleToggleScale}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 border ${
-                      uiScale === 'large'
+                      uiScale !== 'normal'
                         ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-slate-50 text-slate-700 border-slate-200'
                     }`}
                   >
                     <Type className="w-3.5 h-3.5" />
                     <span>
-                      {uiScale === 'large'
-                        ? bi('Đang bật Chữ To', 'Large Text On')
-                        : bi('Cỡ chữ Chuẩn', 'Standard Text')}
+                      {isEn
+                        ? `${activeScaleMeta.labelEn} (${activeScaleMeta.percent})`
+                        : `${activeScaleMeta.labelVi} (${activeScaleMeta.percent})`}
                     </span>
                   </button>
                 </div>

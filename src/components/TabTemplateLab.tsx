@@ -1181,27 +1181,29 @@ export const TabTemplateLab: React.FC<TabTemplateLabProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setIsHeroDescOpen((v) => !v)}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1 transition whitespace-nowrap"
-            >
-              <span>{isHeroDescOpen ? 'Thu gọn hướng dẫn' : 'Hướng dẫn'}</span>
-              {isHeroDescOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
+            <div className="grid grid-cols-2 gap-2 w-full sm:w-[300px] shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsHeroDescOpen((v) => !v)}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap cursor-pointer"
+              >
+                <span className="truncate">{isHeroDescOpen ? 'Thu gọn' : 'Hướng dẫn'}</span>
+                {isHeroDescOpen ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={toggleToolsDrawer}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${
-                isToolsDrawerOpen
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                  : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={toggleToolsDrawer}
+                className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                  isToolsDrawerOpen
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                    : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -34,7 +34,6 @@ import { SecondaryMediaPickerModal } from './SecondaryMediaPickerModal';
 import { ClassifiedImagePickerModal } from './ClassifiedImagePickerModal';
 import { SelectFormationModal } from './SelectFormationModal';
 import { FormationStudioModal } from './FormationStudioModal';
-import { TabAudioGuideBar } from './TabAudioGuideBar';
 import {
   InternationalStandardViBlock,
   InternationalStandardViToggle,
@@ -698,118 +697,116 @@ export const ThptLessonStudio: React.FC<ThptLessonStudioProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Hero & Controls Card */}
-      <TabAudioGuideBar activeTab="tab-thpt-studio" showToast={showToast} />
-
       <section className="rounded-2xl border border-teal-200/80 bg-white shadow-sm overflow-hidden">
-        <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 px-4 sm:px-6 py-4 text-white">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                <Award className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
-                    Soạn Giáo Án GDTC Cấp THPT (Khối 10 · 11 · 12)
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-300 text-slate-950 text-[11px] font-extrabold">
-                    Chuẩn CV 5512 · 5 Môn Tự Chọn KNTT (70 tiết)
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-teal-100 mt-0.5">
-                  Đầy đủ 15 bộ PPCT 70 tiết cho Lớp 10, 11, 12 theo 5 môn Thể thao tự chọn (Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, Đá cầu) · Xuất Word .DOCX chuẩn CV 5512.
-                </p>
-              </div>
+        <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 px-4 sm:px-6 py-4 text-white space-y-3.5">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Award className="w-6 h-6 text-white" />
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onSwitchLevel && (
-                <button
-                  type="button"
-                  onClick={() => onSwitchLevel('primary')}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Tiểu học</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsImportScheduleOpen(true)}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Nạp KHT / TKB Trường</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const sportMeta = getThptSportMeta(prefs.sport);
-                  const deck = buildClassroomSlideDeck({
-                    level: 'thpt',
-                    grade: draftPlan.grade,
-                    week: draftPlan.week,
-                    periodLabel: `Tiết ${draftPlan.period}`,
-                    sportOrTopic: sportMeta.name,
-                    lessonTitle: draftPlan.title,
-                    teacherName: draftPlan.teacherName,
-                    schoolName: draftPlan.schoolName,
-                    dateRange: draftPlan.dateRange,
-                    objectivesHint: draftPlan.objectives.knowledge
-                      .split(/\n|;/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                      .slice(0, 3),
-                  });
-                  setInteractiveSlideDeck(deck);
-                }}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                title="Mở phòng tạo Slide Bài giảng Tương tác THPT (40% Kênh hình · 60% Kênh chữ) & tải .PPTX mở trên Google Slides"
-              >
-                <MonitorPlay className="w-3.5 h-3.5" />
-                <span>Slide Tương Tác (.PPTX)</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={handleExportWeeklyBundleDocx}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-teal-900 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>
-                  {isExporting
-                    ? 'Đang tạo Word...'
-                    : `Tải Trọn Tuần ${prefs.week} (.DOCX)`}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
+                  Soạn Giáo Án GDTC Cấp THPT (Khối 10 · 11 · 12)
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-amber-300 text-slate-950 text-[11px] font-extrabold">
+                  Chuẩn CV 5512 · 5 Môn Tự Chọn KNTT (70 tiết)
                 </span>
-              </button>
+              </div>
+              <p className="text-xs sm:text-sm text-teal-100 mt-0.5">
+                Đầy đủ 15 bộ PPCT 70 tiết cho Lớp 10, 11, 12 theo 5 môn Thể thao tự chọn (Bóng chuyền, Cầu lông, Bóng đá, Bóng rổ, Đá cầu) · Xuất Word .DOCX chuẩn CV 5512.
+              </p>
             </div>
+          </div>
+
+          <div className={`grid grid-cols-2 ${onSwitchLevel ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2`}>
+            {onSwitchLevel && (
+              <button
+                type="button"
+                onClick={() => onSwitchLevel('primary')}
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Về Tiểu học (1–5)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsImportScheduleOpen(true)}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition"
+            >
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Nạp KHT / TKB Trường</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const sportMeta = getThptSportMeta(prefs.sport);
+                const deck = buildClassroomSlideDeck({
+                  level: 'thpt',
+                  grade: draftPlan.grade,
+                  week: draftPlan.week,
+                  periodLabel: `Tiết ${draftPlan.period}`,
+                  sportOrTopic: sportMeta.name,
+                  lessonTitle: draftPlan.title,
+                  teacherName: draftPlan.teacherName,
+                  schoolName: draftPlan.schoolName,
+                  dateRange: draftPlan.dateRange,
+                  objectivesHint: draftPlan.objectives.knowledge
+                    .split(/\n|;/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .slice(0, 3),
+                });
+                setInteractiveSlideDeck(deck);
+              }}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition"
+              title="Mở phòng tạo Slide Bài giảng Tương tác THPT (40% Kênh hình · 60% Kênh chữ) & tải .PPTX mở trên Google Slides"
+            >
+              <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Slide Tương Tác (.PPTX)</span>
+            </button>
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleExportWeeklyBundleDocx}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-teal-50 text-teal-900 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 transition"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {isExporting
+                  ? 'Đang tạo Word...'
+                  : `Tải Tuần ${prefs.week} (.DOCX)`}
+              </span>
+            </button>
           </div>
         </div>
 
         {/* Selector Bar */}
         <div className="p-4 sm:px-6 bg-slate-50/70 border-b border-slate-200/80 space-y-3">
-          {/* Sport Quick Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide mr-1">
+          {/* Sport Quick Grid (5 Equal-Width Columns) */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
               Môn tự chọn THPT (KNTT):
             </span>
-            {THPT_SPORTS.map((sp) => {
-              const active = prefs.sport === sp.id;
-              return (
-                <button
-                  key={sp.id}
-                  type="button"
-                  onClick={() => setPrefs((p) => ({ ...p, sport: sp.id }))}
-                  className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                    active
-                      ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300 hover:text-teal-800'
-                  }`}
-                >
-                  {sp.name}
-                </button>
-              );
-            })}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {THPT_SPORTS.map((sp) => {
+                const active = prefs.sport === sp.id;
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => setPrefs((p) => ({ ...p, sport: sp.id }))}
+                    className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer flex items-center justify-center ${
+                      active
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300 hover:text-teal-800'
+                    }`}
+                  >
+                    <span className="truncate">{sp.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3 items-end">

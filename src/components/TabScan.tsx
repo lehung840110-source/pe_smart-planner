@@ -1648,49 +1648,50 @@ export const TabScan: React.FC<TabScanProps> = ({
 
       {/* Top Controls & Navigation Bar */}
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Grade Selector */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-2.5">
+          {/* Grade Selector (5 Equal-Width Columns) */}
+          <div className="lg:col-span-5 grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
             {([1, 2, 3, 4, 5] as GradeLevel[]).map((g) => (
               <button
                 key={g}
+                type="button"
                 onClick={() => setSelectedGrade(g)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition flex items-center gap-1.5 ${
+                className={`w-full min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center justify-center gap-1 cursor-pointer ${
                   selectedGrade === g ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <BookOpen className="w-3.5 h-3.5" />
+                <BookOpen className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
                 <span>Khối {g}</span>
               </button>
             ))}
           </div>
 
           {/* Search Box by Lesson or Movement */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <div className="relative lg:col-span-5">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm theo bài học, động tác (Vươn thở, Đi đều, Gậy...)"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+              className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
             />
           </div>
 
           {/* Quick Tool Toggle Button */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="lg:col-span-2">
             <button
               type="button"
               onClick={toggleTools}
               aria-expanded={isToolsOpen}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                 isToolsOpen
                   ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
                   : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
               }`}
             >
               <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ SGK'}</span>
+              <span className="truncate">{isToolsOpen ? 'Ẩn công cụ' : 'Công cụ SGK'}</span>
             </button>
           </div>
         </div>

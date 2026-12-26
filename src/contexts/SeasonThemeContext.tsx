@@ -10,7 +10,16 @@ export const BANNER_PE_SMART_PLAN_HA = '/assets/aistudio/PE_Smart_Plan_2.0_Summe
 export const BANNER_PE_SMART_PLAN_DONG = '/assets/aistudio/Winter_PE_Smart_Plan_2.0_Poster_25ddf01f.webp?v=2';
 
 export type SeasonThemeId = 'xuan' | 'ha' | 'thu' | 'dong';
-export type UiScaleMode = 'normal' | 'large';
+export type UiScaleMode = 'normal' | 'large' | 'xlarge';
+
+export const UI_SCALE_META: Record<
+  UiScaleMode,
+  { shortBadge: string; labelVi: string; labelEn: string; percent: string }
+> = {
+  normal: { shortBadge: 'A', labelVi: 'Cỡ chuẩn', labelEn: 'Normal', percent: '100%' },
+  large: { shortBadge: 'A+', labelVi: 'Chữ lớn', labelEn: 'Large', percent: '115%' },
+  xlarge: { shortBadge: 'A++', labelVi: 'Rất lớn', labelEn: 'XL', percent: '130%' },
+};
 
 export interface SeasonThemeMeta {
   id: SeasonThemeId;
@@ -286,14 +295,14 @@ function readInitialSeason(): SeasonThemeId {
 }
 
 function readInitialUiScale(): UiScaleMode {
-  if (typeof window === 'undefined') return 'normal';
+  if (typeof window === 'undefined') return 'large';
   try {
     const saved = window.localStorage.getItem(UI_SCALE_STORAGE_KEY);
-    if (saved === 'large' || saved === 'normal') return saved;
+    if (saved === 'normal' || saved === 'large' || saved === 'xlarge') return saved;
   } catch {
     // Ignore
   }
-  return 'normal';
+  return 'large';
 }
 
 function readInitialBool(key: string, fallback: boolean): boolean {
@@ -379,7 +388,8 @@ export const SeasonThemeProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const toggleUiScale = useCallback(() => {
-    const next: UiScaleMode = uiScale === 'normal' ? 'large' : 'normal';
+    const next: UiScaleMode =
+      uiScale === 'normal' ? 'large' : uiScale === 'large' ? 'xlarge' : 'normal';
     setUiScaleState(next);
     return next;
   }, [uiScale]);

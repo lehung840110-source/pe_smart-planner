@@ -270,7 +270,6 @@ import {
   resolvePpctPeriodForWeek
 } from '../utils/batchGradeUtils';
 import { BatchMultiGradeEditorPanel } from './BatchMultiGradeEditorPanel';
-import { RelaxMusicInlineBar } from './RelaxMusicInlineBar';
 
 interface TabExportPrintProps {
   week: number;
@@ -375,7 +374,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
   onNavigateToTemplateLab,
   onOpenWeeklyLibrary,
   onOpenOerPlatformSearch,
-  onOpenRelaxLounge,
   semesterBundleTrigger = null
 }) => {
   const { user: authUser, consumeWeekDownload, recordDownloadActivity } = useAuth();
@@ -4240,17 +4238,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
         onChangeShowImageCaptions={setShowImageCaptions}
       />
 
-      {/* Inline Relaxation Music Strip while Reviewing & Printing Lesson Plans (Tab 6) */}
-      <RelaxMusicInlineBar
-        variant="workspace"
-        contextLabel={bi(
-          'Thư giãn khi xem, rà soát & xuất giáo án (Tab 6) · Tự ẩn khi in A4',
-          'Focus music while reviewing & exporting (Tab 6) · Automatically hidden on A4 print'
-        )}
-        onOpenRelaxLounge={onOpenRelaxLounge}
-      />
-
-      {/* 1. COMPACT TOP CONTROL BAR + COLLAPSIBLE STRIP */}
+      {/* 1. COMPACT TOP CONTROL BAR + EQUAL-WIDTH ACTION GRIDS */}
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3 no-print">
         {/* Row 1: Single-line Primary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -4327,112 +4315,20 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
             )}
           </div>
 
-          {/* Right: Harmonized Executive Action Bar */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsWelcomeSurveyOpen(true)}
-              className="px-2.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-emerald-200 cursor-pointer"
-              title="Mở thông báo chào mừng & khảo sát góp ý nhanh PeSmartPlan 2.0"
-            >
-              <MessageSquareHeart className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden md:inline">{bi('Góp ý nhanh', 'Quick Feedback')}</span>
-            </button>
-
+          {/* Right: Quick Feedback, Undo, Optional Intl Standard & Strip Collapse */}
+          <div className="flex flex-wrap items-center gap-2">
             {isEditMode && (
               <button
                 type="button"
                 onClick={handleUndo}
                 disabled={historyStack.length === 0}
-                className="px-2.5 py-2 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1 transition border border-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-200 cursor-pointer"
                 title={bi('Hoàn tác thao tác chỉnh sửa vừa rồi', 'Undo last edit')}
               >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
-                <span className="hidden sm:inline">{bi('Hoàn Tác', 'Undo')}</span>
+                <RotateCcw className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span>{bi('Hoàn Tác', 'Undo')}</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Sửa đồng loạt 3 khối / 5 khối');
-                  return;
-                }
-                setViewMode('all_grades');
-                setIsBatchEditorOpen((v) => !v);
-              }}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                isBatchEditorOpen
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-              }`}
-              title={bi(
-                `Mở bảng Sửa đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} không cần chọn riêng từng khối`,
-                `Batch edit ${selectedBundleGrades.length} grades together`
-              )}
-            >
-              <Layers className="w-3.5 h-3.5 text-blue-600" />
-              <span>
-                {isEn
-                  ? `Batch (${selectedBundleGrades.length})`
-                  : `Sửa Đồng Loạt (${selectedBundleGrades.length} khối)`}
-              </span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isGuest && onRequireAuth) {
-                  onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
-                  return;
-                }
-                setIsEditMode(!isEditMode);
-              }}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                isEditMode
-                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-              }`}
-              title={bi(
-                'Bật/Tắt chế độ chỉnh sửa trực tiếp toàn bộ bảng 4 cột',
-                'Toggle inline editing directly on the A4 lesson table'
-              )}
-            >
-              {isEditMode ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{bi('Đang Sửa', 'Editing')}</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>{bi('Sửa Trực Tiếp', 'Direct Edit')}</span>
-                  {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveWeekPlans}
-              className="bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              title={bi(
-                'Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn',
-                'Save all edits to version history and cloud workspace'
-              )}
-            >
-              <Save className="w-3.5 h-3.5 text-emerald-600" />
-              <span>
-                {viewMode === 'custom_template'
-                  ? bi('Lưu Mẫu', 'Save Template')
-                  : isEn
-                    ? `Save W${selectedWeek}`
-                    : `Lưu T.${selectedWeek}`}
-              </span>
-              {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
-            </button>
 
             {!isEn && (
               <InternationalStandardViToggle
@@ -4465,169 +4361,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
 
             <button
               type="button"
-              onClick={() => {
-                const targetGrade: GradeLevel =
-                  viewMode === 'grade_1'
-                    ? 1
-                    : viewMode === 'grade_2'
-                    ? 2
-                    : viewMode === 'grade_3'
-                    ? 3
-                    : viewMode === 'grade_4'
-                    ? 4
-                    : viewMode === 'grade_5'
-                    ? 5
-                    : safeInitialGrade;
-                const matchedPlan =
-                  plansByGrade.find((p) => p.grade === targetGrade) ||
-                  plansByGrade[0] ||
-                  currentMasterPlan;
-                const g = matchedPlan?.grade || targetGrade;
-                const pNum = matchedPlan?.lessonNum || (selectedWeek - 1) * 2 + 1;
-                const deck = buildClassroomSlideDeck({
-                  level: 'primary',
-                  grade: g,
-                  week: selectedWeek,
-                  periodLabel: `Tiết ${pNum}`,
-                  sportOrTopic: matchedPlan?.topic || initialTopic || 'Giáo dục thể chất',
-                  lessonTitle: matchedPlan?.title || `Bài học Tuần ${selectedWeek}`,
-                  teacherName: schoolSettings.teacherName,
-                  schoolName: schoolSettings.schoolName,
-                  dateRange: customDateRange,
-                  primaryRows: matchedPlan?.rows,
-                });
-                setInteractiveSlideDeck(deck);
-              }}
-              className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title={bi(
-                'Tạo Slide Bài giảng Tương tác & Trò chơi chiếu TV / xuất .PPTX mở trên PowerPoint & Google Slides',
-                'Generate interactive classroom TV slides & export .PPTX'
-              )}
+              onClick={() => setIsWelcomeSurveyOpen(true)}
+              className="min-h-[36px] px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition border border-emerald-200 cursor-pointer"
+              title="Mở thông báo chào mừng & khảo sát góp ý nhanh PeSmartPlan 2.0"
             >
-              <MonitorPlay className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-              <span>{bi('Slide (.PPTX)', 'Slides (.PPTX)')}</span>
+              <MessageSquareHeart className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>{bi('Góp ý nhanh', 'Feedback')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const activeGradeFromView: GradeLevel =
-                  viewMode === 'grade_1'
-                    ? 1
-                    : viewMode === 'grade_2'
-                    ? 2
-                    : viewMode === 'grade_3'
-                    ? 3
-                    : viewMode === 'grade_4'
-                    ? 4
-                    : viewMode === 'grade_5'
-                    ? 5
-                    : safeInitialGrade;
-                setSemesterBundleGrade(activeGradeFromView);
-                setSemesterBundleScope('weeks_4');
-                setIsSemesterBundleOpen(true);
-              }}
-              className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title={bi(
-                `Tự động tạo & tải trọn bộ ${appConfig.freeConsecutiveWeeksCount} tuần liên tiếp bắt đầu từ Tuần ${selectedWeek}`,
-                `Generate & export ${appConfig.freeConsecutiveWeeksCount} consecutive weeks bundle`
-              )}
-            >
-              <FolderArchive className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>
-                {isEn
-                  ? `${appConfig.freeConsecutiveWeeksCount}-Week Pack`
-                  : `Tạo & Tải ${appConfig.freeConsecutiveWeeksCount} Tuần`}
-              </span>
-              {isConsecutiveWeeksFreeUnlocked && appConfig.allowFreeConsecutiveWeeksDownload && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
-                  {bi('0đ', 'Free')}
-                </span>
-              )}
-              {!isConsecutiveWeeksFreeUnlocked && <Lock className="w-3 h-3 text-amber-500" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleExportWord(false, 'docx')}
-              disabled={isExportingWord}
-              className="bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title={
-                isPaidDownloadUnlocked
-                  ? bi(
-                      'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn',
-                      'Export formatted Microsoft Word (.DOCX) document'
-                    )
-                  : bi(
-                      'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa',
-                      'Download locked — click to view unlock options'
-                    )
-              }
-            >
-              <FileText className="w-3.5 h-3.5 text-sky-300" />
-              <span>
-                {isExportingWord
-                  ? bi('Đang xuất...', 'Exporting...')
-                  : isEn
-                    ? 'Export Word (.DOCX)'
-                    : viewMode === 'all_grades'
-                    ? `Tải ${bundleGradesShortLabel} (.DOCX)`
-                    : viewMode === 'custom_template'
-                    ? 'Tải Mẫu (.DOCX)'
-                    : viewMode === 'single'
-                    ? 'Tải Tiết (.DOCX)'
-                    : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
-              </span>
-              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-              title={
-                isPaidDownloadUnlocked
-                  ? bi(
-                      'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung',
-                      'Print A4 sheet or Save as PDF (with all visuals & formations)'
-                    )
-                  : bi(
-                      'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa',
-                      'PDF print locked — click to view unlock options'
-                    )
-              }
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{bi('In A4 / PDF', 'Print / PDF')}</span>
-              {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200" />}
-            </button>
-
-            {/* 1-Click Show/Hide Right Floating/Draggable Tools Panel */}
-            <button
-              type="button"
-              onClick={toggleRightTools}
-              aria-expanded={isRightToolsOpen}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition cursor-pointer ${
-                isRightToolsOpen
-                  ? 'bg-blue-50 text-blue-800 border-blue-200'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-              title={
-                isRightToolsOpen
-                  ? bi('Ẩn thanh công cụ nổi bên phải (1 click)', 'Hide floating side toolbar')
-                  : bi(
-                      'Hiện thanh công cụ nổi bên phải — Kéo rê tự do & chỉnh sửa mọi nơi không cần cuộn lên đầu trang',
-                      'Show floating side toolbar for quick formatting & tools'
-                    )
-              }
-            >
-              <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">
-                {isRightToolsOpen ? bi('Ẩn công cụ', 'Hide Tools') : bi('Công cụ nổi', 'Side Tools')}
-              </span>
-            </button>
-
-            {/* Collapse/Expand Arrow for Grade & View Strip */}
             <button
               type="button"
               onClick={toggleTopStrip}
@@ -4637,11 +4378,263 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                   ? bi('Hiện thanh chọn Khối 1–5 & Chế độ xem', 'Show Grade 1–5 selector strip')
                   : bi('Thu gọn thanh chọn Khối 1–5 cho gọn màn hình', 'Collapse Grade 1–5 selector strip')
               }
-              className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition cursor-pointer shrink-0"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
             >
-              {isTopStripCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+              <span>{isTopStripCollapsed ? bi('Chọn khối', 'Grades') : bi('Thu gọn', 'Hide')}</span>
+              {isTopStripCollapsed ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronUp className="w-3.5 h-3.5 shrink-0" />}
             </button>
           </div>
+        </div>
+
+        {/* Action Group 1: Biên tập & Lưu trữ (4 Equal-Width Flush Columns) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => {
+              if (isGuest && onRequireAuth) {
+                onRequireAuth('Sửa đồng loạt 3 khối / 5 khối');
+                return;
+              }
+              setViewMode('all_grades');
+              setIsBatchEditorOpen((v) => !v);
+            }}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              isBatchEditorOpen
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
+            }`}
+            title={bi(
+              `Mở bảng Sửa đồng loạt cho ${formatBatchGradesShort(selectedBundleGrades)} không cần chọn riêng từng khối`,
+              `Batch edit ${selectedBundleGrades.length} grades together`
+            )}
+          >
+            <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span className="truncate">
+              {isEn
+                ? `Batch (${selectedBundleGrades.length})`
+                : `Sửa Đồng Loạt (${selectedBundleGrades.length}K)`}
+            </span>
+            {isGuest && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isGuest && onRequireAuth) {
+                onRequireAuth('Chỉnh sửa trực tiếp giáo án 5 khối');
+                return;
+              }
+              setIsEditMode(!isEditMode);
+            }}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              isEditMode
+                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-2xs'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
+            }`}
+            title={bi(
+              'Bật/Tắt chế độ chỉnh sửa trực tiếp toàn bộ bảng 4 cột',
+              'Toggle inline editing directly on the A4 lesson table'
+            )}
+          >
+            {isEditMode ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{bi('Đang Sửa Trực Tiếp', 'Editing Live')}</span>
+              </>
+            ) : (
+              <>
+                <Edit3 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span className="truncate">{bi('Sửa Trực Tiếp', 'Direct Edit')}</span>
+                {isGuest && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveWeekPlans}
+            className="w-full min-h-[40px] bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            title={bi(
+              'Lưu toàn bộ chỉnh sửa vào lịch sử phiên bản & cơ sở dữ liệu vĩnh viễn',
+              'Save all edits to version history and cloud workspace'
+            )}
+          >
+            <Save className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="truncate">
+              {viewMode === 'custom_template'
+                ? bi('Lưu Mẫu', 'Save Template')
+                : isEn
+                  ? `Save Week ${selectedWeek}`
+                  : `Lưu Tuần ${selectedWeek}`}
+            </span>
+            {isGuest && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleRightTools}
+            aria-expanded={isRightToolsOpen}
+            className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              isRightToolsOpen
+                ? 'bg-blue-50 text-blue-800 border-blue-300'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+            title={
+              isRightToolsOpen
+                ? bi('Ẩn thanh công cụ nổi bên phải (1 click)', 'Hide floating side toolbar')
+                : bi(
+                    'Hiện thanh công cụ nổi bên phải — Kéo rê tự do & chỉnh sửa mọi nơi không cần cuộn lên đầu trang',
+                    'Show floating side toolbar for quick formatting & tools'
+                  )
+            }
+          >
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isRightToolsOpen ? bi('Ẩn Công Cụ Nổi', 'Hide Side Tools') : bi('Công Cụ Định Dạng', 'Format Tools')}
+            </span>
+          </button>
+        </div>
+
+        {/* Action Group 2: Xuất Bản, Tải Bộ & Slide (4 Equal-Width Flush Columns) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => handleExportWord(false, 'docx')}
+            disabled={isExportingWord}
+            className="w-full min-h-[42px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+            title={
+              isPaidDownloadUnlocked
+                ? bi(
+                    'Xuất file Word hiện đại (.DOCX) theo đúng các khối lớp đang tick chọn',
+                    'Export formatted Microsoft Word (.DOCX) document'
+                  )
+                : bi(
+                    'Tính năng tải về đang khóa — Bấm để thanh toán, gửi ảnh chuyển khoản và nhập mã mở khóa',
+                    'Download locked — click to view unlock options'
+                  )
+            }
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="truncate">
+              {isExportingWord
+                ? bi('Đang xuất...', 'Exporting...')
+                : isEn
+                  ? 'Export Word (.DOCX)'
+                  : viewMode === 'all_grades'
+                  ? `Tải ${bundleGradesShortLabel} (.DOCX)`
+                  : viewMode === 'custom_template'
+                  ? 'Tải Mẫu (.DOCX)'
+                  : viewMode === 'single'
+                  ? 'Tải Tiết (.DOCX)'
+                  : `Tải K${viewMode.replace('grade_', '')} (.DOCX)`}
+            </span>
+            {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="w-full min-h-[42px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+            title={
+              isPaidDownloadUnlocked
+                ? bi(
+                    'Lưu file PDF hoặc in giấy A4 giữ trọn hình ảnh và nội dung',
+                    'Print A4 sheet or Save as PDF (with all visuals & formations)'
+                  )
+                : bi(
+                    'Tính năng tải/in PDF đang khóa cho tài khoản miễn phí — Bấm để xem mã QR mở khóa',
+                    'PDF print locked — click to view unlock options'
+                  )
+            }
+          >
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{bi('In A4 / Xuất PDF', 'Print A4 / PDF')}</span>
+            {!isPaidDownloadUnlocked && <Lock className="w-3 h-3 text-amber-200 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const activeGradeFromView: GradeLevel =
+                viewMode === 'grade_1'
+                  ? 1
+                  : viewMode === 'grade_2'
+                  ? 2
+                  : viewMode === 'grade_3'
+                  ? 3
+                  : viewMode === 'grade_4'
+                  ? 4
+                  : viewMode === 'grade_5'
+                  ? 5
+                  : safeInitialGrade;
+              setSemesterBundleGrade(activeGradeFromView);
+              setSemesterBundleScope('weeks_4');
+              setIsSemesterBundleOpen(true);
+            }}
+            className="w-full min-h-[42px] bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            title={bi(
+              `Tự động tạo & tải trọn bộ ${appConfig.freeConsecutiveWeeksCount} tuần liên tiếp bắt đầu từ Tuần ${selectedWeek}`,
+              `Generate & export ${appConfig.freeConsecutiveWeeksCount} consecutive weeks bundle`
+            )}
+          >
+            <FolderArchive className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span className="truncate">
+              {isEn
+                ? `${appConfig.freeConsecutiveWeeksCount}-Week Pack`
+                : `Tải Bộ ${appConfig.freeConsecutiveWeeksCount} Tuần`}
+            </span>
+            {isConsecutiveWeeksFreeUnlocked && appConfig.allowFreeConsecutiveWeeksDownload && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                {bi('0đ', 'Free')}
+              </span>
+            )}
+            {!isConsecutiveWeeksFreeUnlocked && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const targetGrade: GradeLevel =
+                viewMode === 'grade_1'
+                  ? 1
+                  : viewMode === 'grade_2'
+                  ? 2
+                  : viewMode === 'grade_3'
+                  ? 3
+                  : viewMode === 'grade_4'
+                  ? 4
+                  : viewMode === 'grade_5'
+                  ? 5
+                  : safeInitialGrade;
+              const matchedPlan =
+                plansByGrade.find((p) => p.grade === targetGrade) ||
+                plansByGrade[0] ||
+                currentMasterPlan;
+              const g = matchedPlan?.grade || targetGrade;
+              const pNum = matchedPlan?.lessonNum || (selectedWeek - 1) * 2 + 1;
+              const deck = buildClassroomSlideDeck({
+                level: 'primary',
+                grade: g,
+                week: selectedWeek,
+                periodLabel: `Tiết ${pNum}`,
+                sportOrTopic: matchedPlan?.topic || initialTopic || 'Giáo dục thể chất',
+                lessonTitle: matchedPlan?.title || `Bài học Tuần ${selectedWeek}`,
+                teacherName: schoolSettings.teacherName,
+                schoolName: schoolSettings.schoolName,
+                dateRange: customDateRange,
+                primaryRows: matchedPlan?.rows,
+              });
+              setInteractiveSlideDeck(deck);
+            }}
+            className="w-full min-h-[42px] bg-orange-50 hover:bg-orange-100 text-orange-900 border border-orange-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            title={bi(
+              'Tạo Slide Bài giảng Tương tác & Trò chơi chiếu TV / xuất .PPTX mở trên PowerPoint & Google Slides',
+              'Generate interactive classroom TV slides & export .PPTX'
+            )}
+          >
+            <MonitorPlay className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+            <span className="truncate">{bi('Tạo Slide (.PPTX)', 'Slides (.PPTX)')}</span>
+          </button>
         </div>
 
         {/* English Lesson Table Guide for International PE Colleagues (Hidden on Print) */}
@@ -4749,33 +4742,37 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
           </div>
         )}
 
-        {/* 4. COLLAPSIBLE COMPACT VIEW & GRADE STRIP */}
+        {/* 4. COLLAPSIBLE COMPACT VIEW & GRADE STRIP (Aligned Equal-Width Grids) */}
         {!isTopStripCollapsed && (
           <div className="space-y-2.5 pt-2.5 border-t border-slate-100 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
               {/* Primary View Modes */}
-              <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              <div
+                className={`lg:col-span-6 grid gap-1 bg-slate-100 p-1 rounded-xl ${
+                  userCustomTemplates.length > 0 ? 'grid-cols-3' : 'grid-cols-2'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setViewMode('all_grades')}
-                  className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                    viewMode === 'all_grades' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    viewMode === 'all_grades' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 font-semibold'
                   }`}
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>
-                    Bộ Giáo Án Tuần ({bundleGradesShortLabel} · {viewMode === 'all_grades' ? displayedPlans.length : plansByGrade.filter((p) => selectedBundleGrades.includes(p.grade as GradeLevel)).length} tiết)
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    Bộ Tuần ({bundleGradesShortLabel} · {viewMode === 'all_grades' ? displayedPlans.length : plansByGrade.filter((p) => selectedBundleGrades.includes(p.grade as GradeLevel)).length}t)
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('single')}
-                  className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                    viewMode === 'single' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    viewMode === 'single' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 font-semibold'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Xem Tiết Lẻ</span>
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Xem Tiết Lẻ</span>
                 </button>
                 {userCustomTemplates.length > 0 && (
                   <button
@@ -4787,102 +4784,98 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                       }
                       setViewMode('custom_template');
                     }}
-                    className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer ${
+                    className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
                       viewMode === 'custom_template'
                         ? 'bg-indigo-600 text-white shadow-xs font-bold'
                         : 'text-indigo-700 hover:bg-indigo-50 font-semibold'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Mẫu mới ({userCustomTemplates.length})</span>
-                    {isGuest && <Lock className="w-3 h-3 text-amber-500" />}
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Mẫu ({userCustomTemplates.length})</span>
+                    {isGuest && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
                   </button>
                 )}
               </div>
 
-              {/* Date Range + Multi-Grade Quick Presets */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 text-slate-700 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                  <span className="font-semibold text-slate-500">Thời gian:</span>
-                  {isEditMode ? (
-                    <input
-                      type="text"
-                      value={customDateRange}
-                      onChange={(e) => syncWeeklyDateRange(e.target.value)}
-                      className="font-bold text-slate-900 border-b border-blue-400 focus:outline-none text-xs w-52 bg-transparent"
-                    />
-                  ) : (
-                    <span className="font-bold text-slate-900">{customDateRange}</span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[11px] font-semibold text-slate-500">Chọn đồng loạt:</span>
-                  {BATCH_GRADE_PRESETS.map((preset) => {
-                    const isPresetActive = viewMode === 'all_grades' && isSameGradeSet(selectedBundleGrades, preset.grades);
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyBundleGradePreset(preset.grades)}
-                        title={preset.description}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                          isPresetActive
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
-                        }`}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Date Range */}
+              <div className="lg:col-span-6 flex items-center justify-between gap-2 bg-slate-50 px-3 py-1.5 min-h-[42px] rounded-xl border border-slate-200">
+                <span className="font-semibold text-slate-500 shrink-0">Thời gian dạy:</span>
+                {isEditMode ? (
+                  <input
+                    type="text"
+                    value={customDateRange}
+                    onChange={(e) => syncWeeklyDateRange(e.target.value)}
+                    className="flex-1 font-bold text-slate-900 border-b border-blue-400 focus:outline-none text-xs bg-transparent"
+                  />
+                ) : (
+                  <span className="font-bold text-slate-900 truncate">{customDateRange}</span>
+                )}
               </div>
             </div>
 
-            {/* Compact Grade K1-K5 Tick-Box Strip + Weekly Schedule Checkbox */}
-            <div className="p-2.5 rounded-xl bg-blue-50/55 border border-blue-200/80 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
-                    { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
-                    { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
-                    { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
-                    { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
-                  ] as const
-                ).map(({ grade: g, label }) => {
-                  const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
-                  const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
-                  return (
-                    <label
-                      key={g}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none transition ${
-                        isChecked
-                          ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
-                          : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
-                      }`}
-                      title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleBundleGrade(g)}
-                        className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer"
-                      />
-                      <span>
-                        Khối {g}{' '}
-                        <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
-                          ({label})
-                        </span>
+            {/* 4 Equal-Width Multi-Grade Quick Presets */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BATCH_GRADE_PRESETS.map((preset) => {
+                const isPresetActive = viewMode === 'all_grades' && isSameGradeSet(selectedBundleGrades, preset.grades);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyBundleGradePreset(preset.grades)}
+                    title={preset.description}
+                    className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center ${
+                      isPresetActive
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:text-blue-700'
+                    }`}
+                  >
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Equal-Width Grade K1-K5 Tick-Box Grid + Weekly Schedule Checkbox */}
+            <div className="p-2.5 rounded-xl bg-blue-50/55 border border-blue-200/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {(
+                [
+                  { grade: 1 as GradeLevel, label: ppctG1.periodLabel },
+                  { grade: 2 as GradeLevel, label: ppctG2.periodLabel },
+                  { grade: 3 as GradeLevel, label: ppctG3.periodLabel },
+                  { grade: 4 as GradeLevel, label: ppctG4.periodLabel },
+                  { grade: 5 as GradeLevel, label: ppctG5.periodLabel }
+                ] as const
+              ).map(({ grade: g, label }) => {
+                const isChecked = viewMode === 'all_grades' && selectedBundleGrades.includes(g);
+                const countForGrade = plansByGrade.filter((p) => p.grade === g).length;
+                return (
+                  <label
+                    key={g}
+                    className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border cursor-pointer select-none transition ${
+                      isChecked
+                        ? 'bg-blue-600 text-white border-blue-700 shadow-2xs font-bold'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50 font-semibold'
+                    }`}
+                    title={`Tick để thêm hoặc bỏ Khối ${g} (${countForGrade} tiết) khỏi bộ giáo án tuần chung`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleBundleGrade(g)}
+                      className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer shrink-0"
+                    />
+                    <span className="truncate">
+                      K{g}{' '}
+                      <span className={isChecked ? 'text-blue-100 font-medium' : 'text-slate-500 font-normal'}>
+                        ({label})
                       </span>
-                    </label>
-                  );
-                })}
-              </div>
+                    </span>
+                  </label>
+                );
+              })}
 
               <label
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 cursor-pointer select-none bg-white px-2.5 py-1 rounded-lg border border-blue-200"
+                className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-blue-950 cursor-pointer select-none bg-white px-2 py-1.5 rounded-xl border border-blue-200 hover:border-blue-400 transition"
                 title="Hiển thị và xuất kèm trang Kế hoạch dạy học chung 7 cột của tuần ở đầu bộ giáo án"
               >
                 <input
@@ -4892,9 +4885,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = React.memo(({
                     setViewMode('all_grades');
                     setIncludeScheduleInBundle(e.target.checked);
                   }}
-                  className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer"
+                  className="w-3.5 h-3.5 rounded text-blue-600 cursor-pointer shrink-0"
                 />
-                <span>Kèm lịch tuần chung ({filteredWeeklyScheduleRows.length} tiết)</span>
+                <span className="truncate">Lịch tuần ({filteredWeeklyScheduleRows.length}t)</span>
               </label>
             </div>
           </div>

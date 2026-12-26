@@ -222,38 +222,38 @@ export const TabScenarioLibrary: React.FC<TabScenarioLibraryProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 gap-2 w-full md:w-[330px] shrink-0">
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition whitespace-nowrap"
+              className="w-full min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition whitespace-nowrap cursor-pointer"
             >
               <PlusCircle className="w-4 h-4 shrink-0" />
-              <span>Thêm Kịch Bản</span>
+              <span className="truncate">Thêm Kịch Bản</span>
               {isGuest && <Lock className="w-3.5 h-3.5 text-amber-200 shrink-0" />}
             </button>
 
             <button
               type="button"
-              onClick={() => setShowFiltersMobile((v) => !v)}
-              className="md:hidden bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Bộ lọc</span>
-              {showFiltersMobile ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
               onClick={toggleToolsDrawer}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition whitespace-nowrap ${
+              className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                 isToolsDrawerOpen
                   ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                   : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
               }`}
             >
               <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
+              <span className="truncate">{isToolsDrawerOpen ? 'Ẩn Công cụ' : 'Menu Công cụ'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFiltersMobile((v) => !v)}
+              className="col-span-2 md:hidden w-full min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Bộ lọc Khối &amp; Hoạt động</span>
+              {showFiltersMobile ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
