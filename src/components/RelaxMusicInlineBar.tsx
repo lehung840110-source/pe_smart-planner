@@ -1,5 +1,5 @@
-import React from 'react';
-import { Music2, Play, Pause, Volume2, VolumeX, Sparkles, Film } from 'lucide-react';
+import React, { useState, useCallback } from 'react';
+import { Music2, Play, Pause, Volume2, VolumeX, Sparkles, Film, EyeOff, Eye } from 'lucide-react';
 import { useSeasonTheme } from '../contexts/SeasonThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
@@ -14,6 +14,9 @@ interface RelaxMusicInlineBarProps {
   contextLabel?: string;
   onOpenRelaxLounge?: (tab?: 'audio' | 'video' | 'break') => void;
 }
+
+const getStorageKey = (variant: 'intro' | 'workspace') =>
+  `pe_smartplan_inline_music_hidden_${variant}_v1`;
 
 export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   variant = 'workspace',
@@ -30,10 +33,33 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
     setSoundVolume,
   } = useSeasonTheme();
 
+  const [isHidden, setIsHidden] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(getStorageKey(variant)) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHidden = useCallback(
+    (next: boolean) => {
+      setIsHidden(next);
+      try {
+        window.localStorage.setItem(getStorageKey(variant), next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [variant]
+  );
+
   const isPlaying = Boolean(activeSoundTrack);
   const selectedTrackId: SoundTrackId = activeSoundTrack || FEATURED_RELAX_TRACK_ID;
   const activeMeta = SOUND_TRACKS.find((t) => t.id === selectedTrackId);
-  const coverImage = activeMeta?.coverImage || (selectedTrackId === FEATURED_RELAX_TRACK_ID ? OFFICIAL_THEME_SONG.coverImage : undefined);
+  const coverImage =
+    activeMeta?.coverImage ||
+    (selectedTrackId === FEATURED_RELAX_TRACK_ID ? OFFICIAL_THEME_SONG.coverImage : undefined);
   const displayTrackTitle =
     selectedTrackId === 'custom_file' && customTrackTitle
       ? customTrackTitle
@@ -51,6 +77,27 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   const handleSelectTrack = (nextId: SoundTrackId) => {
     playSoundTrack(nextId);
   };
+
+  if (isHidden) {
+    return (
+      <div className="flex items-center justify-end no-print">
+        <button
+          type="button"
+          onClick={() => toggleHidden(false)}
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/95 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-xs font-semibold text-slate-700 hover:text-emerald-800 shadow-2xs transition cursor-pointer whitespace-nowrap"
+          title={bi('Hiện lại thanh chơi nhạc SmartPlan Ơi', 'Show music player bar')}
+        >
+          <Music2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span>
+            {isPlaying
+              ? bi('Đang phát nhạc · Hiện thanh nhạc', 'Playing · Show Music Bar')
+              : bi('Hiện thanh chơi nhạc', 'Show Music Bar')}
+          </span>
+          <Eye className="w-3.5 h-3.5 text-slate-400" />
+        </button>
+      </div>
+    );
+  }
 
   if (variant === 'intro') {
     return (
@@ -87,7 +134,9 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
                 />
                 <span
                   className={`absolute inset-0 flex items-center justify-center transition ${
-                    isPlaying ? 'bg-emerald-900/55 text-white' : 'bg-slate-950/35 group-hover:bg-slate-950/55 text-white'
+                    isPlaying
+                      ? 'bg-emerald-900/55 text-white'
+                      : 'bg-slate-950/35 group-hover:bg-slate-950/55 text-white'
                   }`}
                 >
                   {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
@@ -104,7 +153,12 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 tracking-wide">
                 <Music2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{bi('Ca Khúc Ứng Dụng & Góc Giải Trí Giáo Viên', 'Official Theme Song & Educator Relax Lounge')}</span>
+                <span>
+                  {bi(
+                    'Ca Khúc Ứng Dụng & Góc Giải Trí Giáo Viên',
+                    'Official Theme Song & Educator Relax Lounge'
+                  )}
+                </span>
               </span>
               {isPlaying && (
                 <span className="inline-flex items-end gap-0.5 h-3">
@@ -138,7 +192,7 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             value={selectedTrackId === 'custom_file' ? FEATURED_RELAX_TRACK_ID : selectedTrackId}
             onChange={(e) => handleSelectTrack(e.target.value as SoundTrackId)}
             aria-label={bi('Chọn bản nhạc thư giãn', 'Select focus track')}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 max-w-[230px] focus:outline-none focus:border-emerald-500 cursor-pointer"
+            className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 max-w-[220px] focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
             {SOUND_TRACKS.map((t) => (
               <option key={t.id} value={t.id}>
@@ -188,6 +242,17 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => toggleHidden(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            title={bi('Ẩn thanh chơi nhạc cho gọn màn hình', 'Hide music player bar')}
+            aria-label={bi('Ẩn thanh chơi nhạc', 'Hide music player bar')}
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{bi('Ẩn', 'Hide')}</span>
+          </button>
         </div>
       </section>
     );
@@ -287,9 +352,20 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             )}
           >
             <Music2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="hidden md:inline">{bi('Góc Thư Giãn', 'Relax Lounge')}</span>
+            <span className="hidden md:inline">{bi('Góc Giải Trí', 'Relax Lounge')}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => toggleHidden(true)}
+          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+          title={bi('Ẩn thanh nhạc cho gọn không gian soạn bài', 'Hide music bar')}
+          aria-label={bi('Ẩn thanh nhạc', 'Hide music bar')}
+        >
+          <EyeOff className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">{bi('Ẩn', 'Hide')}</span>
+        </button>
       </div>
     </div>
   );
