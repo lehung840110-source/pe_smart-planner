@@ -1,5 +1,7 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import nodemailer, { type SendMailOptions } from 'nodemailer';
 
@@ -125,7 +127,9 @@ function sanitizeFilename(raw: unknown, fallback: string): string {
 function resolveSmtpConfig() {
   const host = String(process.env.SMTP_HOST || 'mail.smartplan.pro.vn').trim() || 'mail.smartplan.pro.vn';
   const rawPort = Number.parseInt(String(process.env.SMTP_PORT || '465'), 10);
-  const port = Number.isFinite(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 465;
+  // 645 is a frequent digit transposition typo for standard SMTPS port 465
+  const normalizedPort = rawPort === 645 ? 465 : rawPort;
+  const port = Number.isFinite(normalizedPort) && normalizedPort > 0 && normalizedPort <= 65535 ? normalizedPort : 465;
   const rawSecure = String(process.env.SMTP_SECURE || '').trim().toLowerCase();
   const secure =
     rawSecure === 'true' || rawSecure === '1'
@@ -139,7 +143,9 @@ function resolveSmtpConfig() {
     sanitizeSingleEmail(process.env.SMTP_FROM_EMAIL) ||
     sanitizeSingleEmail(user) ||
     SMARTPLAN_MAILBOX_EMAIL;
-  const fromName = sanitizeHeaderText(process.env.SMTP_FROM_NAME || 'PE SmartPlan 2.0', 80) || 'PE SmartPlan 2.0';
+  const rawFromName =
+    sanitizeHeaderText(process.env.SMTP_FROM_NAME || 'PE SmartPlan 2.0', 80) || 'PE SmartPlan 2.0';
+  const fromName = rawFromName.replace(/\bsmartolan\b/gi, 'SmartPlan');
   const webmailUrl = String(process.env.SMTP_WEBMAIL_URL || SMARTPLAN_WEBMAIL_URL).trim() || SMARTPLAN_WEBMAIL_URL;
 
   return {
@@ -241,44 +247,404 @@ function consumeMailRateLimit(callerEmail: string, isAdmin: boolean): boolean {
   return true;
 }
 
+function getEhloDomain(cfg: ReturnType<typeof resolveSmtpConfig>): string {
+  const fromDomain = cfg.fromEmail.split('@')[1]?.trim().toLowerCase();
+  if (fromDomain && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(fromDomain)) {
+    return fromDomain;
+  }
+  return 'smartplan.pro.vn';
+}
+
 function createTransporter(cfg: ReturnType<typeof resolveSmtpConfig>, overridePort?: number, overrideSecure?: boolean) {
+  const targetPort = overridePort ?? cfg.port;
+  const targetSecure = overrideSecure ?? cfg.secure;
   return nodemailer.createTransport({
     host: cfg.host,
-    port: overridePort ?? cfg.port,
-    secure: overrideSecure ?? cfg.secure,
+    port: targetPort,
+    secure: targetSecure,
+    requireTLS: !targetSecure && targetPort === 587,
+    name: getEhloDomain(cfg),
+    tls: {
+      servername: cfg.host,
+      minVersion: 'TLSv1.2',
+    },
     auth: {
       user: cfg.user,
       pass: cfg.pass,
     },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 18000,
   });
+}
+
+function isRetryableTransportError(err: any): boolean {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '');
+  return (
+    code === 'ECONNECTION' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ESOCKET' ||
+    code === 'EPROTOCOL' ||
+    /wrong version number|SSL|TLS|Greeting never received|Unexpected Response|timeout/i.test(msg)
+  );
+}
+
+interface SmtpReply {
+  code: number;
+  text: string;
+}
+
+class SmtpProtocolError extends Error {
+  code: string;
+  command: string;
+  responseCode?: number;
+  response?: string;
+
+  constructor(message: string, code: string, command: string, responseCode?: number, response?: string) {
+    super(message);
+    this.code = code;
+    this.command = command;
+    this.responseCode = responseCode;
+    this.response = response;
+  }
+}
+
+/**
+ * Strict sequential (non-pipelined) RFC-5321 SMTP client fallback.
+ * Avoids Nodemailer v11 PIPELINING / unexpected-221 EPROTOCOL incompatibilities
+ * on strict ESMTP servers such as OxMail while still using Nodemailer's
+ * standard MIME compiler (streamTransport) for headers, UTF-8, and attachments.
+ */
+async function sendViaSequentialSmtp(
+  cfg: ReturnType<typeof resolveSmtpConfig>,
+  mailOptions: SendMailOptions,
+  port: number,
+  secure: boolean
+): Promise<{ messageId: string }> {
+  const compiler = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    newline: 'windows',
+  });
+  const compiled = await compiler.sendMail(mailOptions);
+  const rawMime = Buffer.isBuffer(compiled.message)
+    ? compiled.message.toString('binary')
+    : String(compiled.message || '');
+  const messageId = String(compiled.messageId || `smtp_${Date.now()}`);
+
+  const toEmail = sanitizeSingleEmail(
+    typeof mailOptions.to === 'string' ? mailOptions.to : Array.isArray(mailOptions.to) ? mailOptions.to[0] : ''
+  );
+  if (!toEmail) {
+    throw new SmtpProtocolError('Invalid recipient address', 'EENVELOPE', 'RCPT TO');
+  }
+
+  let socket: net.Socket | tls.TLSSocket = secure
+    ? tls.connect({
+        host: cfg.host,
+        port,
+        servername: cfg.host,
+        minVersion: 'TLSv1.2',
+        timeout: 12000,
+      })
+    : net.connect({
+        host: cfg.host,
+        port,
+        timeout: 12000,
+      });
+
+  let buffer = '';
+  let closed = false;
+  let lastSocketErr: Error | null = null;
+  const replyQueue: SmtpReply[] = [];
+  let waitingResolve: ((reply: SmtpReply) => void) | null = null;
+  let waitingReject: ((err: Error) => void) | null = null;
+
+  const parseBuffer = () => {
+    while (true) {
+      const lines = buffer.split('\r\n');
+      if (lines.length < 2) return;
+      const completeLines = lines.slice(0, -1);
+      const remainder = lines[lines.length - 1];
+      let acc: string[] = [];
+      let consumedLines = 0;
+
+      for (let i = 0; i < completeLines.length; i++) {
+        const line = completeLines[i];
+        if (!line) {
+          consumedLines = i + 1;
+          continue;
+        }
+        acc.push(line);
+        const match = /^(\d{3})([ -])/.exec(line);
+        if (match && match[2] === ' ') {
+          const reply: SmtpReply = {
+            code: Number.parseInt(match[1], 10),
+            text: acc.join('\n'),
+          };
+          consumedLines = i + 1;
+          acc = [];
+          if (waitingResolve) {
+            const resolve = waitingResolve;
+            waitingResolve = null;
+            waitingReject = null;
+            resolve(reply);
+          } else {
+            replyQueue.push(reply);
+          }
+        }
+      }
+
+      if (consumedLines === 0) return;
+      const unconsumed = completeLines.slice(consumedLines);
+      buffer = [...unconsumed, remainder].join('\r\n');
+      if (unconsumed.length === 0) return;
+    }
+  };
+
+  const attachSocketListeners = (sock: net.Socket | tls.TLSSocket) => {
+    sock.setTimeout(15000);
+    sock.on('data', (chunk: Buffer | string) => {
+      buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      parseBuffer();
+    });
+    sock.on('error', (err: Error) => {
+      lastSocketErr = err;
+      closed = true;
+      if (waitingReject) {
+        const reject = waitingReject;
+        waitingResolve = null;
+        waitingReject = null;
+        reject(err);
+      }
+    });
+    sock.on('timeout', () => {
+      const err = new SmtpProtocolError('SMTP connection timed out', 'ETIMEDOUT', 'CONN');
+      lastSocketErr = err;
+      sock.destroy();
+      if (waitingReject) {
+        const reject = waitingReject;
+        waitingResolve = null;
+        waitingReject = null;
+        reject(err);
+      }
+    });
+    sock.on('close', () => {
+      closed = true;
+      if (waitingReject) {
+        const reject = waitingReject;
+        waitingResolve = null;
+        waitingReject = null;
+        reject(lastSocketErr || new SmtpProtocolError('SMTP connection closed unexpectedly', 'ECONNECTION', 'CONN'));
+      }
+    });
+  };
+
+  const readReply = (commandLabel: string): Promise<SmtpReply> => {
+    if (replyQueue.length > 0) {
+      return Promise.resolve(replyQueue.shift()!);
+    }
+    if (closed) {
+      return Promise.reject(
+        lastSocketErr || new SmtpProtocolError('SMTP connection closed unexpectedly', 'ECONNECTION', commandLabel)
+      );
+    }
+    return new Promise<SmtpReply>((resolve, reject) => {
+      waitingResolve = resolve;
+      waitingReject = reject;
+    });
+  };
+
+  const writeLine = (line: string): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      socket.write(`${line}\r\n`, 'utf8', (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+  const sendCommand = async (cmd: string, label: string): Promise<SmtpReply> => {
+    await writeLine(cmd);
+    return readReply(label);
+  };
+
+  attachSocketListeners(socket);
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const connectEvent = secure ? 'secureConnect' : 'connect';
+      const onConnect = () => {
+        socket.off('error', onErr);
+        resolve();
+      };
+      const onErr = (err: Error) => {
+        socket.off(connectEvent, onConnect);
+        reject(err);
+      };
+      socket.once(connectEvent, onConnect);
+      socket.once('error', onErr);
+    });
+
+    const greeting = await readReply('GREETING');
+    if (greeting.code !== 220) {
+      throw new SmtpProtocolError(`Invalid greeting: ${greeting.text}`, 'EPROTOCOL', 'GREETING', greeting.code, greeting.text);
+    }
+
+    const ehloHost = getEhloDomain(cfg);
+    let ehloReply = await sendCommand(`EHLO ${ehloHost}`, 'EHLO');
+    if (ehloReply.code !== 250) {
+      throw new SmtpProtocolError(`EHLO failed: ${ehloReply.text}`, 'EPROTOCOL', 'EHLO', ehloReply.code, ehloReply.text);
+    }
+
+    if (!secure) {
+      const startTlsReply = await sendCommand('STARTTLS', 'STARTTLS');
+      if (startTlsReply.code !== 220) {
+        throw new SmtpProtocolError(`STARTTLS failed: ${startTlsReply.text}`, 'ETLS', 'STARTTLS', startTlsReply.code, startTlsReply.text);
+      }
+      const plainSocket = socket;
+      plainSocket.removeAllListeners('data');
+      plainSocket.removeAllListeners('error');
+      plainSocket.removeAllListeners('timeout');
+      plainSocket.removeAllListeners('close');
+      buffer = '';
+      replyQueue.length = 0;
+
+      socket = tls.connect({
+        socket: plainSocket,
+        servername: cfg.host,
+        minVersion: 'TLSv1.2',
+        timeout: 12000,
+      });
+      attachSocketListeners(socket);
+      await new Promise<void>((resolve, reject) => {
+        socket.once('secureConnect', () => resolve());
+        socket.once('error', reject);
+      });
+
+      ehloReply = await sendCommand(`EHLO ${ehloHost}`, 'EHLO');
+      if (ehloReply.code !== 250) {
+        throw new SmtpProtocolError(`EHLO after STARTTLS failed: ${ehloReply.text}`, 'EPROTOCOL', 'EHLO', ehloReply.code, ehloReply.text);
+      }
+    }
+
+    // Sequential authentication: try AUTH PLAIN, fall back to 2-step AUTH LOGIN if needed
+    const plainToken = Buffer.from(`\u0000${cfg.user}\u0000${cfg.pass}`, 'utf8').toString('base64');
+    let authReply = await sendCommand(`AUTH PLAIN ${plainToken}`, 'AUTH PLAIN');
+    if (authReply.code === 504 || authReply.code === 500 || authReply.code === 502) {
+      const loginStart = await sendCommand('AUTH LOGIN', 'AUTH LOGIN');
+      if (loginStart.code !== 334) {
+        throw new SmtpProtocolError(`AUTH LOGIN rejected: ${loginStart.text}`, 'EAUTH', 'AUTH LOGIN', loginStart.code, loginStart.text);
+      }
+      const userReply = await sendCommand(Buffer.from(cfg.user, 'utf8').toString('base64'), 'AUTH LOGIN USER');
+      if (userReply.code !== 334) {
+        throw new SmtpProtocolError(`AUTH LOGIN user rejected: ${userReply.text}`, 'EAUTH', 'AUTH LOGIN', userReply.code, userReply.text);
+      }
+      authReply = await sendCommand(Buffer.from(cfg.pass, 'utf8').toString('base64'), 'AUTH LOGIN PASS');
+    }
+
+    if (authReply.code !== 235) {
+      throw new SmtpProtocolError(
+        `Invalid login: ${authReply.text}`,
+        authReply.code === 535 || authReply.code === 534 ? 'EAUTH' : 'EPROTOCOL',
+        'AUTH',
+        authReply.code,
+        authReply.text
+      );
+    }
+
+    // Strict non-pipelined MAIL FROM -> RCPT TO -> DATA sequence
+    const mailFromReply = await sendCommand(`MAIL FROM:<${cfg.fromEmail}>`, 'MAIL FROM');
+    if (mailFromReply.code < 200 || mailFromReply.code >= 300) {
+      throw new SmtpProtocolError(`MAIL FROM rejected: ${mailFromReply.text}`, 'EENVELOPE', 'MAIL FROM', mailFromReply.code, mailFromReply.text);
+    }
+
+    const rcptReply = await sendCommand(`RCPT TO:<${toEmail}>`, 'RCPT TO');
+    if (rcptReply.code < 200 || rcptReply.code >= 300) {
+      throw new SmtpProtocolError(`RCPT TO rejected: ${rcptReply.text}`, 'EENVELOPE', 'RCPT TO', rcptReply.code, rcptReply.text);
+    }
+
+    const dataReply = await sendCommand('DATA', 'DATA');
+    if (dataReply.code !== 354) {
+      throw new SmtpProtocolError(`DATA rejected: ${dataReply.text}`, 'EENVELOPE', 'DATA', dataReply.code, dataReply.text);
+    }
+
+    // RFC 5321 §4.5.2 dot-stuffing
+    const normalizedMime = rawMime.replace(/\r?\n/g, '\r\n');
+    const dotStuffed = normalizedMime.replace(/(^|\r\n)\./g, '$1..');
+    const payloadTerminated = dotStuffed.endsWith('\r\n') ? `${dotStuffed}.\r\n` : `${dotStuffed}\r\n.\r\n`;
+
+    await new Promise<void>((resolve, reject) => {
+      socket.write(payloadTerminated, 'binary', (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    const endDataReply = await readReply('DATA_END');
+    if (endDataReply.code < 200 || endDataReply.code >= 300) {
+      throw new SmtpProtocolError(`Message rejected: ${endDataReply.text}`, 'EMESSAGE', 'DATA', endDataReply.code, endDataReply.text);
+    }
+
+    // Best-effort QUIT (ignore trailing close/221)
+    try {
+      socket.write('QUIT\r\n');
+    } catch {
+      // Ignore
+    }
+    return { messageId };
+  } finally {
+    try {
+      socket.end();
+      socket.destroy();
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 async function deliverViaSmtp(
   cfg: ReturnType<typeof resolveSmtpConfig>,
   mailOptions: SendMailOptions
 ): Promise<{ messageId: string }> {
-  const primary = createTransporter(cfg);
+  const candidates: Array<{ port: number; secure: boolean }> = [];
+  const pushUnique = (port: number, secure: boolean) => {
+    if (!candidates.some((c) => c.port === port && c.secure === secure)) {
+      candidates.push({ port, secure });
+    }
+  };
+
+  pushUnique(cfg.port, cfg.secure);
+  pushUnique(465, true);
+  pushUnique(587, false);
+
+  let lastErr: any = null;
+  // First try Nodemailer on primary config; if EPROTOCOL/transport error happens (e.g. PIPELINING mismatch on OxMail),
+  // seamlessly fall back to strict sequential non-pipelined SMTP delivery across standard TLS/STARTTLS ports.
   try {
+    const primary = createTransporter(cfg, candidates[0].port, candidates[0].secure);
     const info = await primary.sendMail(mailOptions);
     return { messageId: String(info?.messageId || `smtp_${Date.now()}`) };
   } catch (err: any) {
-    const code = String(err?.code || '');
-    const msg = String(err?.message || '');
-    const canFallbackTo587 =
-      !cfg.explicitSecure &&
-      cfg.port === 465 &&
-      (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ESOCKET' || /wrong version number|SSL/i.test(msg));
-
-    if (canFallbackTo587) {
-      const fallback = createTransporter(cfg, 587, false);
-      const info = await fallback.sendMail(mailOptions);
-      return { messageId: String(info?.messageId || `smtp_${Date.now()}`) };
+    lastErr = err;
+    if (!isRetryableTransportError(err)) {
+      throw err;
     }
-    throw err;
   }
+
+  for (let i = 0; i < candidates.length; i++) {
+    const attempt = candidates[i];
+    try {
+      return await sendViaSequentialSmtp(cfg, mailOptions, attempt.port, attempt.secure);
+    } catch (err: any) {
+      lastErr = err;
+      if (!isRetryableTransportError(err) || i === candidates.length - 1) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 function mapSmtpErrorMessage(err: any, cfg: ReturnType<typeof resolveSmtpConfig>): string {
@@ -287,8 +653,12 @@ function mapSmtpErrorMessage(err: any, cfg: ReturnType<typeof resolveSmtpConfig>
   if (code === 'EAUTH' || responseCode === 535) {
     return `Sai tên đăng nhập hoặc mật khẩu hộp thư ${cfg.user} trên máy chủ ${cfg.host}. Vui lòng kiểm tra lại biến SMTP_PASS trong Cài đặt Secrets / Vercel.`;
   }
-  if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ENOTFOUND') {
-    return `Không kết nối được tới máy chủ SMTP ${cfg.host}:${cfg.port}. Vui lòng kiểm tra lại SMTP_HOST và SMTP_PORT (465 hoặc 587).`;
+  if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' || code === 'ECONNREFUSED') {
+    return `Không kết nối được tới máy chủ SMTP ${cfg.host}:${cfg.port}. Vui lòng kiểm tra lại SMTP_HOST và SMTP_PORT (dùng 465 với SSL hoặc 587 với STARTTLS).`;
+  }
+  if (code === 'EPROTOCOL') {
+    const detail = String(err?.response || err?.message || '').slice(0, 140);
+    return `Máy chủ SMTP ${cfg.host} trả về phản hồi không hợp lệ (${detail || 'EPROTOCOL'}). Vui lòng kiểm tra lại SMTP_HOST, SMTP_PORT (465/587) và mật khẩu hộp thư.`;
   }
   return `Không thể gửi thư từ ${cfg.fromEmail}: ${String(err?.message || 'Lỗi máy chủ SMTP').slice(0, 180)}`;
 }
@@ -437,7 +807,13 @@ export async function validateAndSendSmtpNotification(args: {
       fromEmail: cfg.fromEmail,
     };
   } catch (err: any) {
-    console.error('[SMTP Mailer] Send failed:', err?.code || err?.message || err);
+    console.error('[SMTP Mailer] Send failed:', {
+      code: err?.code,
+      command: err?.command,
+      responseCode: err?.responseCode,
+      response: typeof err?.response === 'string' ? err.response.slice(0, 240) : undefined,
+      message: typeof err?.message === 'string' ? err.message.slice(0, 240) : undefined,
+    });
     return {
       ok: false,
       status: 502,
