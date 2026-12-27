@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
-import { analyzeSgkStructureWithGemini } from '../src/utils/sgkStructureServer';
-import { detectSgkFiguresWithGemini } from '../src/utils/sgkFigureDetectorServer';
+import { analyzeSgkStructureWithGemini } from '../src/utils/sgkStructureServer.js';
+import { detectSgkFiguresWithGemini } from '../src/utils/sgkFigureDetectorServer.js';
 
 export const maxDuration = 60;
 
@@ -68,7 +68,12 @@ function jsonResponse(payload: unknown, status = 200): Response {
 }
 
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    ''
+  ).trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
   return new GoogleGenAI({
     apiKey,

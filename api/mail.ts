@@ -3,7 +3,7 @@ import {
   sendAdminSmtpTestEmail,
   validateAndSendSmtpNotification,
   verifyMailCallerFromToken,
-} from '../src/utils/smtpMailerServer';
+} from '../src/utils/smtpMailerServer.js';
 
 export const maxDuration = 30;
 
