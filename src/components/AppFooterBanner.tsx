@@ -46,6 +46,7 @@ interface AppFooterBannerProps {
   onOpenSettings: () => void;
   onOpenWeeklyLibrary: () => void;
   onSelectTab: (tabId: string) => void;
+  fullWidthBanner?: boolean;
 }
 
 interface FooterSlideItem {
@@ -64,7 +65,8 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
   savedWeeksCount,
   onOpenSettings,
   onOpenWeeklyLibrary,
-  onSelectTab
+  onSelectTab,
+  fullWidthBanner = false
 }) => {
   const { seasonMeta } = useSeasonTheme();
   const { appConfig } = useAppConfig();
@@ -194,23 +196,23 @@ export const AppFooterBanner: React.FC<AppFooterBannerProps> = React.memo(({
     <footer
       ref={footerRef}
       aria-label="Chân trang và thông tin ứng dụng PE SmartPlan GDTC Pro"
-      className="mt-8 pt-4 border-t border-[var(--season-border)] space-y-4 no-print cv-auto"
+      className={`${fullWidthBanner ? 'mt-4 pt-3' : 'mt-8 pt-4'} border-t border-[var(--season-border)] space-y-4 no-print cv-auto`}
     >
-      {/* Footer Visual Banner (100% English editorial slides in EN mode; Admin-synced in VI mode) */}
+      {/* Footer Visual Banner (100% English editorial slides in EN mode; Full 3-column width on Tab 1) */}
       {(isEn || bannerConfig.showInFooter) && activeSlide && (
         <div
           style={{
-            width: isEn ? '100%' : `${bannerConfig.widthPercent}%`,
-            maxWidth: isEn ? '100%' : bannerConfig.objectFit === 'auto' ? '920px' : '100%'
+            width: isEn || fullWidthBanner ? '100%' : `${bannerConfig.widthPercent}%`,
+            maxWidth: isEn || fullWidthBanner ? '100%' : bannerConfig.objectFit === 'auto' ? '920px' : '100%'
           }}
           className="mx-auto relative rounded-2xl overflow-hidden border border-[var(--season-border-strong)] shadow-sm bg-slate-900 group"
         >
           <div
-            style={isEn || bannerConfig.objectFit === 'auto' ? undefined : footerBannerStyle}
+            style={isEn || (!fullWidthBanner && bannerConfig.objectFit === 'auto') ? undefined : footerBannerStyle}
             className={`relative w-full overflow-hidden ${
               isEn
                 ? 'h-[155px] sm:h-[190px]'
-                : bannerConfig.objectFit === 'auto'
+                : !fullWidthBanner && bannerConfig.objectFit === 'auto'
                 ? 'aspect-video'
                 : 'h-[var(--footer-banner-h-mobile)] sm:h-[var(--footer-banner-h-desktop)]'
             }`}

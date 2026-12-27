@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateSgk2dSequenceSvg } from './src/utils/sgkVectorGenerator.ts';
 import { analyzeSgkStructureWithGemini } from './src/utils/sgkStructureServer.ts';
+import { detectSgkFiguresWithGemini } from './src/utils/sgkFigureDetectorServer.ts';
 import {
   type AudioGuideLang,
   getChapterScriptVersion,
@@ -2448,91 +2449,28 @@ Thông tin ngữ cảnh bài dạy:
   });
 });
 
-// API: Nhận diện chính xác tọa độ các khối động tác nguyên vẹn (tránh cắt đứt chân, loại bỏ chữ và icon)
+// API: Nhận diện tự động chính xác tọa độ các hình minh họa SGK (Lớp 1–12, phân loại 6 mục con chuẩn GDPT 2018)
 app.post('/api/ai/detect-figures', async (req: Request, res: Response) => {
-  const { imageBase64, pageNum } = req.body;
-
-  if (!imageBase64) {
-    return res.status(400).json({ success: false, error: 'Thiếu dữ liệu ảnh' });
-  }
-
-  // Heuristic rule-based fallback if API is unreachable
-  const getFallbackBoxes = () => {
-    return [
-      {
-        box_2d: [350, 40, 950, 960], // Lower full region containing complete student bodies and feet
-        name: `Động tác thể dục trọn vẹn (Trang ${pageNum || 1})`,
-        category: 'dong_tac'
-      }
-    ];
-  };
-
   if (!aiClient) {
-    return res.json({ success: true, figures: getFallbackBoxes() });
-  }
-
-  try {
-    let cleanBase64 = imageBase64;
-    let mimeType = 'image/png';
-    if (imageBase64.includes(';base64,')) {
-      const parts = imageBase64.split(';base64,');
-      mimeType = parts[0].replace('data:', '') || 'image/png';
-      cleanBase64 = parts[1];
-    } else if (imageBase64.startsWith('data:image/svg+xml')) {
-      return res.json({ success: true, figures: getFallbackBoxes() });
-    }
-
-    const imagePart = {
-      inlineData: {
-        mimeType: mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'image/jpeg' : 'image/png',
-        data: cleanBase64,
-      },
-    };
-
-    const textPart = {
-      text: `Bạn là hệ thống AI phân tích tài liệu sách giáo khoa Giáo Dục Thể Chất tiểu học (Chương trình GDPT 2018).
-Nhiệm vụ: Phát hiện tọa độ các KHỐI HÌNH ĐỘNG TÁC HỌC SINH trong trang sách này để trích xuất chèn vào giáo án.
-
-QUY TẮC BẮT BUỘC ĐỂ TRÁNH LỖI CẮT HÌNH:
-1. NGUYÊN VẸN CƠ THỂ: Mỗi bounding box PHẢI BAO TRỌN VẸN toàn bộ người học sinh từ đỉnh đầu, hai tay mở rộng, thân mình xuống tận HẾT BÀN CHÂN VÀ GIÀY tiếp đất. TUYỆT ĐỐI KHÔNG CẮT ĐỨT NGANG THÂN, NGANG HÔNG HOẶC NGANG CHÂN.
-2. LOẠI BỎ TRIỆT ĐỂ YẾU TỐ RÁC:
-   - KHÔNG bao gồm các dòng chữ tiêu đề bên trên hoặc bên cạnh (ví dụ: "1 Khởi động", "1. Động tác vươn thở", "2. Động tác tay").
-   - KHÔNG bao gồm các hộp ghi chú chữ màu vàng/xanh (ví dụ: "- Nghiêm túc, tích cực trong tập luyện.").
-   - KHÔNG bao gồm các icon hoạt hình phụ ở góc (ví dụ: hình cậu bé đọc sách, hình con vật trang trí, số 1, 2 tròn).
-   - KHÔNG bao gồm số trang, logo NXB.
-3. Box chỉ chứa ĐÚNG HÌNH CÁC HỌC SINH ĐANG TẬP ĐỘNG TÁC hoặc sơ đồ sân khấu/vòng tròn trò chơi.
-4. Tọa độ box_2d chuẩn hóa [ymin, xmin, ymax, xmax] trong khoảng [0, 1000].
-
-Trả về DUY NHẤT một chuỗi JSON hợp lệ theo định dạng:
-{
-  "figures": [
-    {
-      "box_2d": [ymin, xmin, ymax, xmax],
-      "name": "Tên động tác nhận diện được",
-      "category": "dong_tac"
-    }
-  ]
-}`
-    };
-
-    const response = await aiClient.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: { parts: [imagePart, textPart] },
-      config: {
-        responseMimeType: 'application/json',
-      }
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Đang chuyển sang chế độ nhận diện cục bộ.',
     });
-
-    const parsed = JSON.parse(response.text || '{}');
-    const figures = parsed.figures && Array.isArray(parsed.figures) && parsed.figures.length > 0
-      ? parsed.figures
-      : getFallbackBoxes();
-
-    return res.json({ success: true, figures });
-  } catch (err: any) {
-    console.warn('Detect figures AI error notice:', err?.message);
-    return res.json({ success: true, figures: getFallbackBoxes() });
   }
+
+  const result = await detectSgkFiguresWithGemini(aiClient, req.body || {});
+  if (!result.success) {
+    return res.status(result.status).json({
+      success: false,
+      error: result.error,
+    });
+  }
+
+  return res.json({
+    success: true,
+    source: result.source || 'gemini-helium-vision',
+    figures: result.figures || [],
+  });
 });
 
 // API: Sinh kịch bản sư phạm phong phú chi tiết cho GDTC bằng AI

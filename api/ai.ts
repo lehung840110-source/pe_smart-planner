@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { analyzeSgkStructureWithGemini } from '../src/utils/sgkStructureServer';
+import { detectSgkFiguresWithGemini } from '../src/utils/sgkFigureDetectorServer';
 
 export const maxDuration = 60;
 
@@ -644,6 +645,21 @@ async function handleRequest(request: Request): Promise<Response> {
     return jsonResponse(
       result.success
         ? { success: true, structure: result.structure }
+        : { success: false, error: result.error },
+      result.status
+    );
+  }
+  if (route === 'detect-figures') {
+    let body: any = {};
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, error: 'Dữ liệu JSON không hợp lệ.' }, 400);
+    }
+    const result = await detectSgkFiguresWithGemini(ai, body);
+    return jsonResponse(
+      result.success
+        ? { success: true, source: result.source, figures: result.figures || [] }
         : { success: false, error: result.error },
       result.status
     );

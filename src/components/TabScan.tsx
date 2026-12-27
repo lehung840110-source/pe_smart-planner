@@ -41,7 +41,9 @@ import {
   Move,
   Wrench,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  ScanSearch,
+  Zap
 } from 'lucide-react';
 import { FloatingToolsDrawer, useFloatingToolsOpenState } from './FloatingToolsDrawer';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -85,6 +87,14 @@ import { standardMovementsLibrary } from '../data/movementLibrary';
 import { standardFormationDiagrams } from '../data/formationDiagrams';
 import { saveLessonSlotBinding } from '../utils/assetBindingRegistry';
 import { AssetBindingManagerModal } from './AssetBindingManagerModal';
+import { SgkAutoExtractModal, BatchScanConfig } from './SgkAutoExtractModal';
+import {
+  AutoDetectedFigureCandidate,
+  AutoDetectEngineMode,
+  buildSgkImageItemFromCandidate,
+  detectAndCropFiguresOnCanvas,
+  renderPdfPageToOffscreenCanvas
+} from '../utils/sgkAutoFigureExtractor';
 
 // Configure pdf.js worker once
 ensurePdfJsWorkerConfigured();
@@ -130,7 +140,9 @@ export const TabScan: React.FC<TabScanProps> = ({
   const [totalPages, setTotalPages] = useState<number>(97);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingText, setLoadingText] = useState<string>('Đang mở trang sách...');
-  const [zoomScale, setZoomScale] = useState<number>(0.85); // Cố định canvas xem trang sách ở 85% theo yêu cầu
+  const [zoomScale, setZoomScale] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1440 ? 1.15 : 1.0
+  );
 
   // Automatic SGK Structure Recognition (Cấp 2, Cấp 3 & Custom PDFs)
   const [isAnalyzingStructure, setIsAnalyzingStructure] = useState<boolean>(false);
@@ -195,6 +207,15 @@ export const TabScan: React.FC<TabScanProps> = ({
   const [isBatchScanning, setIsBatchScanning] = useState<boolean>(false);
   const [batchPercent, setBatchPercent] = useState<number>(0);
   const [batchStatus, setBatchStatus] = useState<string>('');
+  const [batchCandidates, setBatchCandidates] = useState<AutoDetectedFigureCandidate[]>([]);
+  const [batchSavedCount, setBatchSavedCount] = useState<number>(0);
+
+  // Automatic SGK Figure Scanning & Extraction Modal State
+  const [autoModalMode, setAutoModalMode] = useState<'closed' | 'review' | 'batch'>('closed');
+  const [isScanningPage, setIsScanningPage] = useState<boolean>(false);
+  const [pageCandidates, setPageCandidates] = useState<AutoDetectedFigureCandidate[]>([]);
+  const [pageScanEngine, setPageScanEngine] = useState<'ai' | 'local'>('ai');
+  const [pageScanWarning, setPageScanWarning] = useState<string | undefined>(undefined);
 
   // Refs
   const pdfDocRef = useRef<any>(null);
@@ -203,6 +224,7 @@ export const TabScan: React.FC<TabScanProps> = ({
   const skipNextGradeLoadRef = useRef<boolean>(false);
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cancelBatchRef = useRef<boolean>(false);
   const isDrawingRef = useRef<boolean>(false);
@@ -1290,6 +1312,322 @@ export const TabScan: React.FC<TabScanProps> = ({
     );
   }, [effectiveTree, selectedFolderId, selectedGrade, currentPage]);
 
+  const activeTopicRange = useMemo(() => {
+    if (!activeLessonFolder) return null;
+    const sameTopic = effectiveTree.filter(
+      (f) => f.grade === selectedGrade && f.topicId === activeLessonFolder.topicId
+    );
+    if (sameTopic.length === 0) return null;
+    const startPage = Math.min(...sameTopic.map((f) => f.startPage));
+    const endPage = Math.max(...sameTopic.map((f) => f.endPage));
+    return {
+      title: activeLessonFolder.topicName,
+      startPage,
+      endPage,
+      lessonCount: sameTopic.length,
+    };
+  }, [effectiveTree, selectedGrade, activeLessonFolder]);
+
+  // Draw numbered preview bounding boxes on drawCanvas after auto-detecting figures on current page
+  const drawAutoDetectedOverlay = (candidates: AutoDetectedFigureCandidate[]) => {
+    const drawCanvas = drawCanvasRef.current;
+    if (!drawCanvas) return;
+    const ctx = drawCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    if (candidates.length === 0) return;
+
+    const dprScale = drawCanvas.clientWidth > 0 ? drawCanvas.width / drawCanvas.clientWidth : 1;
+    candidates.forEach((cand, idx) => {
+      const x1 = (cand.box_2d[1] / 1000) * drawCanvas.width;
+      const y1 = (cand.box_2d[0] / 1000) * drawCanvas.height;
+      const w = ((cand.box_2d[3] - cand.box_2d[1]) / 1000) * drawCanvas.width;
+      const h = ((cand.box_2d[2] - cand.box_2d[0]) / 1000) * drawCanvas.height;
+
+      ctx.fillStyle = cand.selected ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.12)';
+      ctx.fillRect(x1, y1, w, h);
+      ctx.strokeStyle = cand.selected ? '#059669' : '#94a3b8';
+      ctx.lineWidth = 2.5 * dprScale;
+      ctx.strokeRect(x1, y1, w, h);
+
+      const badgeText = `#${idx + 1}`;
+      ctx.font = `bold ${Math.round(12 * dprScale)}px Inter, sans-serif`;
+      const bw = ctx.measureText(badgeText).width + 12 * dprScale;
+      const bh = 20 * dprScale;
+      ctx.fillStyle = cand.selected ? '#059669' : '#64748b';
+      ctx.fillRect(x1, Math.max(0, y1 - bh), bw, bh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(badgeText, x1 + 6 * dprScale, Math.max(14 * dprScale, y1 - 5 * dprScale));
+    });
+  };
+
+  // 1-Click Automatic Scan & Figure Extraction for Current Page
+  const handleAutoScanCurrentPage = async (engine: AutoDetectEngineMode = 'ai') => {
+    const canvas = pdfCanvasRef.current;
+    if (!canvas || canvas.width < 32 || canvas.height < 32) {
+      showToast?.('⚠️ Trang SGK chưa sẵn sàng để quét. Vui lòng đợi trang tải xong.');
+      return;
+    }
+
+    setCropRect(null);
+    setAutoModalMode('review');
+    setIsScanningPage(true);
+    setPageScanWarning(undefined);
+    setPageCandidates([]);
+
+    try {
+      const lessonForPage =
+        effectiveTree.find(
+          (f) => f.grade === selectedGrade && currentPage >= f.startPage && currentPage <= f.endPage
+        ) || activeLessonFolder;
+
+      const result = await detectAndCropFiguresOnCanvas({
+        canvas,
+        pageNum: currentPage,
+        grade: selectedGrade,
+        lesson: lessonForPage,
+        mode: engine,
+        defaultSubFolder: selectedSubCategory,
+        autoTrim: autoTrimMargins,
+      });
+
+      setPageCandidates(result.candidates);
+      setPageScanEngine(result.usedEngine);
+      setPageScanWarning(result.warning);
+      drawAutoDetectedOverlay(result.candidates);
+
+      if (result.candidates.length === 0) {
+        showToast?.(`Trang ${currentPage} chưa phát hiện hình minh họa tách biệt (có thể là trang chữ).`);
+      }
+    } catch (err: any) {
+      setPageScanWarning(`Không thể tự quét trang ${currentPage}: ${String(err?.message || 'Lỗi không xác định')}`);
+    } finally {
+      setIsScanningPage(false);
+    }
+  };
+
+  const handleUpdateCandidate = (id: string, patch: Partial<AutoDetectedFigureCandidate>) => {
+    setPageCandidates((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      drawAutoDetectedOverlay(next);
+      return next;
+    });
+  };
+
+  const handleDeleteCandidate = (id: string) => {
+    setPageCandidates((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      drawAutoDetectedOverlay(next);
+      return next;
+    });
+  };
+
+  const handleToggleAllCandidates = (checked: boolean) => {
+    setPageCandidates((prev) => {
+      const next = prev.map((c) => ({ ...c, selected: checked }));
+      drawAutoDetectedOverlay(next);
+      return next;
+    });
+  };
+
+  const handleSaveReviewedCandidates = (pinToRegistry: boolean) => {
+    const selected = pageCandidates.filter((c) => c.selected);
+    if (selected.length === 0) return;
+
+    // Prioritize starred "Ảnh tốt nhất" first so they get pinned to lesson slots ahead of secondary shots
+    const ordered = [...selected].sort((a, b) => Number(Boolean(b.isBest)) - Number(Boolean(a.isBest)));
+
+    const lessonForPage =
+      effectiveTree.find(
+        (f) => f.grade === selectedGrade && currentPage >= f.startPage && currentPage <= f.endPage
+      ) || activeLessonFolder;
+
+    const savedList: SgkImageItem[] = [];
+    const pinnedSlots = new Set<string>();
+
+    for (const cand of ordered) {
+      const newImg = buildSgkImageItemFromCandidate({
+        candidate: cand,
+        grade: selectedGrade,
+        lesson: lessonForPage,
+      });
+      onImageExtracted(newImg);
+      savedList.push(newImg);
+
+      if (pinToRegistry && lessonForPage) {
+        const slotKey = `${lessonForPage.id}_${cand.subFolder}`;
+        if (!pinnedSlots.has(slotKey)) {
+          pinnedSlots.add(slotKey);
+          saveLessonSlotBinding({
+            grade: selectedGrade,
+            lessonId: lessonForPage.id,
+            lessonName: lessonForPage.lessonName,
+            slot: cand.subFolder,
+            imageId: newImg.id,
+            imageUrl: newImg.imgUrl,
+            imageTitle: newImg.title,
+            keywords: newImg.matchKeywords || [newImg.title],
+          });
+        }
+      }
+    }
+
+    setRecentExtracted((prev) => [...savedList.reverse(), ...prev].slice(0, 24));
+    setPageCandidates([]);
+    drawAutoDetectedOverlay([]);
+    setAutoModalMode('closed');
+    showToast?.(`✅ Đã lưu ${savedList.length} hình ảnh tốt nhất từ Trang ${currentPage} vào Thư viện Khối ${selectedGrade}!`);
+  };
+
+  // Batch Automatic Extraction across Lesson / Topic / Custom Page Range (Staged for Review & Curation!)
+  const handleStartBatchScan = async (config: BatchScanConfig) => {
+    const pdfDoc = pdfDocRef.current;
+    if (!pdfDoc) {
+      showToast?.('⚠️ Vui lòng mở tệp PDF SGK trước khi chạy quét tự động hàng loạt.');
+      return;
+    }
+
+    const startPg = Math.max(1, Math.min(totalPages, config.startPage));
+    const endPg = Math.max(startPg, Math.min(totalPages, config.endPage));
+    const totalToScan = endPg - startPg + 1;
+
+    cancelBatchRef.current = false;
+    setIsBatchScanning(true);
+    setBatchPercent(0);
+    setBatchCandidates([]);
+    setBatchSavedCount(0);
+    setBatchStatus(`Đang khởi tạo quét tự động ${totalToScan} trang (Tr.${startPg}–${endPg})...`);
+
+    let totalFound = 0;
+
+    try {
+      for (let idx = 0; idx < totalToScan; idx++) {
+        if (cancelBatchRef.current) {
+          setBatchStatus(
+            `Đã dừng quét tại trang ${startPg + idx}. Phát hiện ${totalFound} ảnh chờ duyệt — hãy xóa ảnh chưa đạt, sửa tên và bấm Lưu vào Thư viện.`
+          );
+          break;
+        }
+
+        const pageNum = startPg + idx;
+        setBatchStatus(
+          `Đang quét trang ${pageNum}/${endPg} (${idx + 1}/${totalToScan}) · Đã phát hiện ${totalFound} ảnh chờ duyệt...`
+        );
+
+        const lessonForPage =
+          effectiveTree.find(
+            (f) => f.grade === selectedGrade && pageNum >= f.startPage && pageNum <= f.endPage
+          ) || activeLessonFolder;
+
+        try {
+          const offCanvas = await renderPdfPageToOffscreenCanvas(pdfDoc, pageNum, 1.9);
+          const result = await detectAndCropFiguresOnCanvas({
+            canvas: offCanvas,
+            pageNum,
+            grade: selectedGrade,
+            lesson: lessonForPage,
+            mode: config.engine,
+            autoTrim: config.autoTrim,
+          });
+
+          if (result.candidates.length > 0) {
+            totalFound += result.candidates.length;
+            setBatchCandidates((prev) => [...prev, ...result.candidates]);
+          }
+        } catch (pageErr) {
+          console.warn(`Auto-extract page ${pageNum} warning:`, pageErr);
+        }
+
+        const pct = Math.round(((idx + 1) / totalToScan) * 100);
+        setBatchPercent(pct);
+
+        // Short yield so UI updates smoothly and Stop button responds immediately
+        await new Promise((resolve) => setTimeout(resolve, config.engine === 'ai' ? 120 : 40));
+      }
+
+      if (!cancelBatchRef.current) {
+        setBatchPercent(100);
+        setBatchStatus(
+          totalFound > 0
+            ? `Quét xong Tr.${startPg}–${endPg} (${totalFound} ảnh): Hãy xóa ảnh không tốt, sửa tên động tác/trò chơi và chọn ảnh tốt nhất để Lưu vào Thư viện!`
+            : `Đã quét xong Tr.${startPg}–${endPg} nhưng không tìm thấy hình minh họa phù hợp.`
+        );
+      }
+    } finally {
+      setIsBatchScanning(false);
+    }
+  };
+
+  const handleUpdateBatchCandidate = (id: string, patch: Partial<AutoDetectedFigureCandidate>) => {
+    setBatchCandidates((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const handleDeleteBatchCandidate = (id: string) => {
+    setBatchCandidates((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleDeleteUnselectedBatchCandidates = () => {
+    setBatchCandidates((prev) => prev.filter((c) => c.selected));
+  };
+
+  const handleToggleAllBatchCandidates = (checked: boolean) => {
+    setBatchCandidates((prev) => prev.map((c) => ({ ...c, selected: checked })));
+  };
+
+  const handleCommitBatchCandidates = (pinToRegistry: boolean) => {
+    const selected = batchCandidates.filter((c) => c.selected);
+    if (selected.length === 0) return;
+
+    // Prioritize starred "Ảnh tốt nhất" so they get pinned first into each lesson slot
+    const ordered = [...selected].sort((a, b) => Number(Boolean(b.isBest)) - Number(Boolean(a.isBest)));
+    const savedList: SgkImageItem[] = [];
+    const pinnedSlots = new Set<string>();
+
+    for (const cand of ordered) {
+      const matchedLesson =
+        (cand.lessonId ? effectiveTree.find((f) => f.id === cand.lessonId) : null) ||
+        effectiveTree.find(
+          (f) => f.grade === selectedGrade && cand.pageNum >= f.startPage && cand.pageNum <= f.endPage
+        ) ||
+        activeLessonFolder;
+
+      const newImg = buildSgkImageItemFromCandidate({
+        candidate: cand,
+        grade: selectedGrade,
+        lesson: matchedLesson,
+      });
+      onImageExtracted(newImg);
+      savedList.push(newImg);
+
+      if (pinToRegistry && matchedLesson) {
+        const slotKey = `${matchedLesson.id}_${cand.subFolder}`;
+        if (!pinnedSlots.has(slotKey)) {
+          pinnedSlots.add(slotKey);
+          saveLessonSlotBinding({
+            grade: selectedGrade,
+            lessonId: matchedLesson.id,
+            lessonName: matchedLesson.lessonName,
+            slot: cand.subFolder,
+            imageId: newImg.id,
+            imageUrl: newImg.imgUrl,
+            imageTitle: newImg.title,
+            keywords: newImg.matchKeywords || [newImg.title],
+          });
+        }
+      }
+    }
+
+    setRecentExtracted((prev) => [...savedList.reverse(), ...prev].slice(0, 30));
+    setBatchSavedCount(savedList.length);
+    setBatchCandidates([]);
+    setBatchStatus(`Đã lưu ${savedList.length} ảnh tốt nhất vào Thư viện Khối ${selectedGrade}!`);
+    showToast?.(`✅ Đã lưu ${savedList.length} ảnh đã chọn lọc vào Thư viện Khối ${selectedGrade}!`);
+  };
+
+  const handleStopBatchScan = () => {
+    cancelBatchRef.current = true;
+  };
+
   useEffect(() => {
     if (activeLessonFolder) {
       setEditWarmupGame(activeLessonFolder.subFolders.troChoiKhoiDong.items[0]?.gameName || '');
@@ -1759,6 +2097,38 @@ export const TabScan: React.FC<TabScanProps> = ({
         {({ closeOnMobile }) => (
           <div className="space-y-3">
             <div className="space-y-1.5">
+              <p className="text-[10.5px] font-extrabold text-emerald-700 uppercase tracking-wide">
+                Tự Động Quét &amp; Tách Ảnh SGK (Không cần khoanh tay)
+              </p>
+
+              <button
+                type="button"
+                disabled={isScanningPage || isBatchScanning}
+                onClick={() => {
+                  closeOnMobile();
+                  handleAutoScanCurrentPage('ai');
+                }}
+                className="w-full min-h-[38px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-2xs cursor-pointer"
+              >
+                <ScanSearch className="w-4 h-4 text-emerald-100 shrink-0" />
+                <span className="truncate">Tự tách ảnh Trang {currentPage} (AI)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isScanningPage}
+                onClick={() => {
+                  closeOnMobile();
+                  setAutoModalMode('batch');
+                }}
+                className="w-full min-h-[38px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-2xs cursor-pointer"
+              >
+                <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate">Quét tự động cả bài / cả chủ đề / cả sách</span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
               <p className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
                 Nạp sách (Cấp 1, 2, 3) &amp; Ảnh hàng loạt
               </p>
@@ -2126,6 +2496,51 @@ export const TabScan: React.FC<TabScanProps> = ({
             </button>
           </div>
 
+          {/* 1-Click Automatic Image Scanning & Batch Extraction Controls */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isLoading || isScanningPage || isBatchScanning}
+              onClick={() => handleAutoScanCurrentPage('ai')}
+              className="h-[32px] px-3 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white text-[11.5px] font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap"
+              title="Tự động nhận diện và trích xuất toàn bộ hình minh họa động tác/trò chơi trên trang này không cần khoanh tay"
+            >
+              {isScanningPage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <ScanSearch className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{isScanningPage ? 'Đang tự tách...' : 'Tự tách ảnh trang này'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isLoading || isScanningPage}
+              onClick={() => setAutoModalMode('batch')}
+              className={`h-[32px] px-3 rounded-lg text-[11.5px] font-bold flex items-center gap-1.5 border transition cursor-pointer whitespace-nowrap ${
+                isBatchScanning
+                  ? 'bg-amber-500 text-white border-amber-600 animate-pulse'
+                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+              }`}
+              title="Tự động quét nhiều trang liên tiếp cho cả bài học, cả chủ đề hoặc cả cuốn SGK"
+            >
+              {isBatchScanning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Zap className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              )}
+              <span>
+                {isBatchScanning
+                  ? `Đang quét ${batchPercent}% (${batchCandidates.length} ảnh)`
+                  : batchCandidates.length > 0
+                  ? `Duyệt ${batchCandidates.length} ảnh vừa quét`
+                  : activeLessonFolder
+                  ? `Quét tự động cả bài (Tr.${activeLessonFolder.startPage}–${activeLessonFolder.endPage})`
+                  : 'Quét tự động nhiều trang'}
+              </span>
+            </button>
+          </div>
+
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => handleZoom(-0.15)}
@@ -2150,24 +2565,67 @@ export const TabScan: React.FC<TabScanProps> = ({
                 if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 0.85);
                 else renderFallbackPage(currentPage);
               }}
-              className={`text-[11px] font-bold px-2 py-1 rounded-lg border transition whitespace-nowrap ${
+              className={`text-[11px] font-bold px-2 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer ${
                 Math.round(zoomScale * 100) === 85
                   ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                   : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
               }`}
-              title="Cố định canvas xem trang sách ở 85%"
+              title="Thu phóng 85%"
             >
               85%
+            </button>
+            <button
+              onClick={() => {
+                setZoomScale(1.15);
+                if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, 1.15);
+                else renderFallbackPage(currentPage);
+              }}
+              className={`text-[11px] font-bold px-2 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer ${
+                Math.round(zoomScale * 100) === 115
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+              }`}
+              title="Thu phóng lớn rõ nét 115%"
+            >
+              115%
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const containerW = viewportContainerRef.current?.clientWidth || 900;
+                const availableW = Math.max(420, containerW - 40);
+                let nextScale = 1.25;
+                if (pdfDocRef.current) {
+                  try {
+                    const page = await pdfDocRef.current.getPage(currentPage);
+                    const baseVp = page.getViewport({ scale: 1 });
+                    if (baseVp.width > 0) {
+                      nextScale = Math.min(2.2, Math.max(0.7, Math.round((availableW / baseVp.width) * 20) / 20));
+                    }
+                  } catch {
+                    nextScale = 1.25;
+                  }
+                }
+                setZoomScale(nextScale);
+                if (pdfDocRef.current) renderPdfPage(pdfDocRef.current, currentPage, nextScale);
+                else renderFallbackPage(currentPage);
+              }}
+              className="text-[11px] font-bold px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition whitespace-nowrap flex items-center gap-1 cursor-pointer"
+              title="Tự động phóng to trang sách vừa khít chiều ngang màn hình"
+            >
+              <Maximize2 className="w-3 h-3 shrink-0" />
+              <span>Vừa khung</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Workspace: Left Tree Directory + Center Large Canvas + Right Recent Sidebar */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* 1. Left Column: Detailed 6-Branch Curriculum Tree Navigation */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col max-h-[800px]">
-          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
+      {/* Main Full-Screen 3-Column Workspace: Compact Left Tree + Extra-Wide Center SGK Viewer + Compact Right Gallery */}
+      <div className="flex flex-col lg:flex-row items-stretch gap-3.5 xl:gap-4">
+        {/* 1. Left Column: Detailed 6-Branch Curriculum Tree Navigation (Full height matching Center SGK Column) */}
+        <div className="w-full lg:w-[300px] xl:w-[335px] 2xl:w-[365px] shrink-0 lg:relative">
+          <div className="h-[520px] lg:h-auto lg:absolute lg:inset-0 bg-white rounded-2xl border border-slate-200 p-3 shadow-xs flex flex-col">
+            <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100 shrink-0">
             <h3 className="font-bold text-xs text-slate-900 flex items-center gap-1.5 min-w-0">
               <FolderTree className="w-4 h-4 text-blue-600 shrink-0" />
               <span className="truncate">Cây Thư Mục SGK · Khối {selectedGrade}</span>
@@ -2214,7 +2672,7 @@ export const TabScan: React.FC<TabScanProps> = ({
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto custom-scrollbar space-y-3 text-xs pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-3 text-xs pr-1">
             {filteredTree.map((lesson) => {
               const isSelected = selectedFolderId === lesson.id;
               const totalLessonImgs = getFolderSubCount(lesson);
@@ -2686,14 +3144,15 @@ export const TabScan: React.FC<TabScanProps> = ({
               );
             })}
           </div>
+          </div>
         </div>
 
-        {/* 2. Center Column: Active SGK Target Bar + Expanded Canvas Viewport */}
-        <div className="lg:col-span-5 flex flex-col gap-3">
+        {/* 2. Center Column: Largest Viewport for Reading & Cropping SGK Pages */}
+        <div className="flex-1 min-w-0 flex flex-col gap-3">
           {/* Structured Lesson Metadata & Target Category Lock Bar */}
           {activeLessonFolder && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div className="bg-white rounded-2xl border border-slate-200 p-2.5 sm:p-3 shadow-xs space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
                     Khối {selectedGrade} · Trang hiện hành {currentPage}/{totalPages} · Khoảng trang bài Tr.{activeLessonFolder.startPage}-{activeLessonFolder.endPage}
@@ -2705,19 +3164,19 @@ export const TabScan: React.FC<TabScanProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingLessonMeta((v) => !v)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-blue-600" />
                   <span>{isEditingLessonMeta ? 'Đóng chỉnh sửa' : 'Chỉnh sửa mục bài'}</span>
                 </button>
               </div>
 
-              {/* Quick Subfolder Target Lock Selector (so crops ALWAYS go to exact intended slot) */}
+              {/* Quick Subfolder Target Lock Selector (Single Row on Wide Desktops) */}
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-slate-600">
                   Mục tiêu phân loại khi cắt ảnh trang {currentPage}:
                 </div>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1">
                   {(['khoiDong', 'troChoiKhoiDong', 'kyThuat', 'luyenTap', 'troChoi', 'vanDung'] as SubFolderType[]).map((sub) => (
                     <button
                       key={sub}
@@ -2726,7 +3185,7 @@ export const TabScan: React.FC<TabScanProps> = ({
                         subFolderLockRef.current = { page: currentPage, folder: sub };
                         setSelectedSubCategory(sub);
                       }}
-                      className={`px-2 py-1 rounded-md text-[10.5px] font-semibold border text-left truncate transition ${
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-semibold border text-left truncate transition cursor-pointer ${
                         selectedSubCategory === sub
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -2845,8 +3304,11 @@ export const TabScan: React.FC<TabScanProps> = ({
             </div>
           )}
 
-          {/* PDF Canvas Viewport */}
-          <div className="bg-slate-900 rounded-2xl border border-slate-700 relative overflow-auto custom-scrollbar flex items-center justify-center p-4 min-h-[540px] max-h-[650px]">
+          {/* PDF Canvas Viewport (Expanded Full-Height & Full-Width Center Stage) */}
+          <div
+            ref={viewportContainerRef}
+            className="flex-1 bg-slate-900 rounded-2xl border border-slate-700 relative overflow-auto custom-scrollbar flex items-start justify-center p-3 sm:p-4 min-h-[600px] lg:min-h-[680px] lg:max-h-[calc(100vh-230px)]"
+          >
             {/* Instruction Tooltip Overlay */}
             <div className="absolute top-3 left-3 z-20 bg-slate-800/95 text-white px-3 py-1.5 rounded-lg border border-slate-700 text-[11px] flex items-center gap-2 shadow-md">
               <Scissors className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -2885,7 +3347,7 @@ export const TabScan: React.FC<TabScanProps> = ({
             )}
 
             {/* Canvas Stacking Wrapper */}
-            <div className="relative shadow-2xl rounded-lg bg-white overflow-hidden my-auto">
+            <div className="relative shadow-2xl rounded-lg bg-white overflow-hidden my-auto pt-0">
               <canvas ref={pdfCanvasRef} className="block" />
               <canvas
                 ref={drawCanvasRef}
@@ -2899,29 +3361,30 @@ export const TabScan: React.FC<TabScanProps> = ({
           </div>
         </div>
 
-        {/* 3. Right Column: Live Extracted Gallery for this Session */}
-        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col max-h-[750px]">
-          <div className="flex justify-between items-center pb-2.5 mb-2.5 border-b border-slate-100">
-            <h3 className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>Ảnh Bóc Tách Tức Thì</span>
-            </h3>
-            <button
-              onClick={onNavigateToGallery}
-              className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-1"
-            >
-              <span>Vào Thư Viện</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+        {/* 3. Right Column: Compact Live Extracted Gallery for this Session (Full height matching Center SGK Column) */}
+        <div className="w-full lg:w-[250px] xl:w-[285px] 2xl:w-[310px] shrink-0 lg:relative">
+          <div className="h-[420px] lg:h-auto lg:absolute lg:inset-0 bg-white rounded-2xl border border-slate-200 p-3 shadow-xs flex flex-col">
+            <div className="flex justify-between items-center pb-2.5 mb-2.5 border-b border-slate-100 shrink-0">
+              <h3 className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-500" />
+                <span>Ảnh Bóc Tách Tức Thì</span>
+              </h3>
+              <button
+                onClick={onNavigateToGallery}
+                className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-1"
+              >
+                <span>Vào Thư Viện</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-          <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
             {recentExtracted.length === 0 ? (
               <div className="text-center py-16 text-slate-400 text-xs space-y-2">
                 <ImageIcon className="w-8 h-8 mx-auto text-slate-300 stroke-1" />
                 <p className="font-semibold text-slate-600">Chưa có ảnh nào được cắt</p>
                 <p className="text-[11px] text-slate-400 px-4">
-                  Chọn một bài học ở cột bên trái và dùng chuột kéo chọn vùng động tác trên trang sách.
+                  Bấm <strong>Tự tách ảnh trang này</strong> / <strong>Quét tự động cả bài</strong> để trích xuất tự động, hoặc dùng chuột kéo chọn vùng động tác.
                 </p>
               </div>
             ) : (
@@ -3005,6 +3468,7 @@ export const TabScan: React.FC<TabScanProps> = ({
                 );
               })
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -3253,6 +3717,45 @@ export const TabScan: React.FC<TabScanProps> = ({
         images={images}
         initialGrade={selectedGrade <= 5 ? (selectedGrade as GradeLevel) : (initialGrade || 1)}
         showToast={(msg) => showToast?.(msg)}
+      />
+
+      {/* Trình Quét & Trích Xuất Hình Ảnh SGK Tự Động (1 Trang & Hàng Loạt — Có Duyệt, Xóa, Sửa & Chọn Ảnh Tốt Nhất) */}
+      <SgkAutoExtractModal
+        mode={autoModalMode}
+        onClose={() => {
+          setAutoModalMode('closed');
+          if (autoModalMode === 'review') {
+            drawAutoDetectedOverlay([]);
+          }
+        }}
+        grade={selectedGrade}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        activeLesson={activeLessonFolder}
+        gradeLessons={effectiveTree.filter((f) => f.grade === selectedGrade)}
+        topicRange={activeTopicRange}
+        isScanningPage={isScanningPage}
+        pageCandidates={pageCandidates}
+        pageScanEngine={pageScanEngine}
+        pageScanWarning={pageScanWarning}
+        onUpdateCandidate={handleUpdateCandidate}
+        onDeleteCandidate={handleDeleteCandidate}
+        onToggleAllCandidates={handleToggleAllCandidates}
+        onRescanCurrentPage={(engine) => handleAutoScanCurrentPage(engine)}
+        onSaveReviewedCandidates={handleSaveReviewedCandidates}
+        isBatchScanning={isBatchScanning}
+        batchPercent={batchPercent}
+        batchStatus={batchStatus}
+        batchCandidates={batchCandidates}
+        batchSavedCount={batchSavedCount}
+        onStartBatchScan={handleStartBatchScan}
+        onStopBatchScan={handleStopBatchScan}
+        onUpdateBatchCandidate={handleUpdateBatchCandidate}
+        onDeleteBatchCandidate={handleDeleteBatchCandidate}
+        onDeleteUnselectedBatchCandidates={handleDeleteUnselectedBatchCandidates}
+        onToggleAllBatchCandidates={handleToggleAllBatchCandidates}
+        onCommitBatchCandidates={handleCommitBatchCandidates}
+        onNavigateToGallery={onNavigateToGallery}
       />
     </div>
   );

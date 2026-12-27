@@ -5265,7 +5265,13 @@ export default function App() {
           />
         )}
 
-        <main className="relative z-20 flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-10 flex flex-col">
+        <main
+          className={`relative z-20 flex-1 min-w-0 w-full mx-auto py-4 sm:py-5 pb-24 md:pb-10 flex flex-col ${
+            activeTab === 'tab-scan' && educationLevel === 'primary' && !isLandingView
+              ? 'max-w-none px-3 sm:px-6 lg:px-14'
+              : 'max-w-[1440px] px-3 sm:px-6 lg:px-8 sm:py-6'
+          }`}
+        >
           {/* Instant subtle progress bar while switching heavy tabs */}
           {isTabPending && (
             <div className="fixed top-0 left-0 right-0 z-[70] h-1 bg-blue-100/70 overflow-hidden pointer-events-none no-print">
@@ -6278,6 +6284,7 @@ export default function App() {
           onOpenSettings={handleOpenSettingsCallback}
           onOpenWeeklyLibrary={handleOpenWeeklyLibraryCallback}
           onSelectTab={handleTabChange}
+          fullWidthBanner={activeTab === 'tab-scan' && educationLevel === 'primary' && !isLandingView}
         />
         </main>
       </div>
