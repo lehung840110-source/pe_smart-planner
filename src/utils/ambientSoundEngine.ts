@@ -1,4 +1,5 @@
 export type SoundTrackId =
+  | 'smartplan_oi_theme'
   | 'pe_featured_chill'
   | 'dong_piano'
   | 'thu_rain'
@@ -7,7 +8,49 @@ export type SoundTrackId =
   | 'pe_rhythm'
   | 'custom_file';
 
-export const FEATURED_RELAX_TRACK_ID: Exclude<SoundTrackId, 'custom_file'> = 'pe_featured_chill';
+export const FEATURED_RELAX_TRACK_ID: Exclude<SoundTrackId, 'custom_file'> = 'smartplan_oi_theme';
+
+export const OFFICIAL_THEME_SONG = {
+  id: 'smartplan_oi_theme' as const,
+  title: 'SmartPlan Ơi',
+  fullTitle: 'SmartPlan Ơi — Ca Khúc Chủ Đề Ứng Dụng',
+  fullTitleEn: 'SmartPlan Ơi — Official App Theme Song',
+  subtitle: 'Nắng chiều nghiêng qua quán cà phê Sài Gòn · Ca khúc chính thức của cộng đồng giáo viên PE SmartPlan',
+  subtitleEn: 'Official upbeat theme song celebrating PE educators · Saigon afternoon coffee vibe',
+  audioUrl: '/audio/smartplan_oi_theme.mp3',
+  coverImage: '/audio/smartplan_oi_cover.jpg',
+  videoUrl: '/assets/aistudio/1798372600286_955204370795811943_955204370795811943__1__9456431c.mp4',
+  durationLabel: '02:08',
+  lyricsSections: [
+    {
+      label: 'Đoạn 1',
+      lines: [
+        'Nắng chiều nghiêng qua quán cà phê Sài Gòn',
+        'Thầy nâng chiếc tách, nụ cười còn trên môi',
+        'Áo trắng in sắc cờ, ngoài hiên cây xanh lay',
+        'Mà lòng thầy nhớ lớp, nhớ bóng em cuối ngày.',
+      ],
+    },
+    {
+      label: 'Điệp khúc',
+      lines: [
+        'SmartPlan ơi bước cùng ta',
+        'Góp những tiết học chan hòa yêu thương',
+        'SmartPlan ơi dẫu tháng ngày đổi thay',
+        'Tình thầy vẹn nguyên vì đàn em nhỏ...',
+      ],
+    },
+    {
+      label: 'Đoạn 2',
+      lines: [
+        'Nắng mưa qua sân trường, đèn khuya soi từng trang',
+        'Tiếng cười con trẻ theo thầy vào giấc mơ',
+        'Tách cà phê thơm giữa lòng thành phố',
+        'Bao điều mộng mơ, thương yêu vẫn như xưa...',
+      ],
+    },
+  ],
+};
 
 export interface SoundTrackMeta {
   id: Exclude<SoundTrackId, 'custom_file'>;
@@ -18,17 +61,35 @@ export interface SoundTrackMeta {
   seasonTag: 'xuan' | 'ha' | 'thu' | 'dong' | 'all';
   moodLabel: string;
   audioUrl?: string;
+  coverImage?: string;
+  videoUrl?: string;
+  durationLabel?: string;
+  isOfficialTheme?: boolean;
 }
 
 export const SOUND_TRACKS: SoundTrackMeta[] = [
   {
-    id: 'pe_featured_chill',
-    title: 'Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)',
-    titleEn: 'PE SmartPlan Signature Chill (Focus Mix)',
-    subtitle: 'Giai điệu tươi vui, êm ái trích từ video mẫu — phát lặp nhẹ nhàng giúp thầy cô thư giãn khi soạn & xem giáo án',
-    subtitleEn: 'Upbeat, gentle background melody designed for calm and focused lesson planning',
+    id: 'smartplan_oi_theme',
+    title: 'SmartPlan Ơi (Ca Khúc Chủ Đề Chính Thức)',
+    titleEn: 'SmartPlan Ơi (Official App Theme Song)',
+    subtitle: 'Giai điệu Pop tươi vui giàu cảm xúc — ca khúc chính thức của ứng dụng PE SmartPlan đồng hành cùng quý thầy cô',
+    subtitleEn: 'Official uplifting Vietnamese Pop theme song of the PE SmartPlan educator community',
     seasonTag: 'all',
-    moodLabel: 'Nổi bật · Nhạc Mẫu Chính Thức',
+    moodLabel: 'Ca khúc chính thức · 02:08',
+    audioUrl: OFFICIAL_THEME_SONG.audioUrl,
+    coverImage: OFFICIAL_THEME_SONG.coverImage,
+    videoUrl: OFFICIAL_THEME_SONG.videoUrl,
+    durationLabel: OFFICIAL_THEME_SONG.durationLabel,
+    isOfficialTheme: true,
+  },
+  {
+    id: 'pe_featured_chill',
+    title: 'Nhạc Mẫu PE SmartPlan (Không Lời Thư Giãn)',
+    titleEn: 'PE SmartPlan Signature Chill (Focus Mix)',
+    subtitle: 'Giai điệu tươi vui, êm ái không lời — phát lặp nhẹ nhàng giúp thầy cô thư giãn khi soạn & xem giáo án',
+    subtitleEn: 'Upbeat, gentle instrumental background melody designed for calm and focused lesson planning',
+    seasonTag: 'all',
+    moodLabel: 'Nổi bật · Nhạc Không Lời',
     audioUrl: '/audio/pe_bgm_featured_remix.mp3',
   },
   {

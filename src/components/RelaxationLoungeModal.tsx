@@ -25,6 +25,8 @@ import {
 import { ENGLISH_HERO_BANNER_SLIDES, SEASON_THEMES, SeasonThemeId, useSeasonTheme } from '../contexts/SeasonThemeContext';
 import {
   ambientSoundEngine,
+  FEATURED_RELAX_TRACK_ID,
+  OFFICIAL_THEME_SONG,
   SOUND_TRACKS,
   SoundTrackId,
 } from '../utils/ambientSoundEngine';
@@ -200,7 +202,10 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
   const [stretchSecLeft, setStretchSecLeft] = useState<number>(DESK_STRETCH_STEPS[0].duration);
   const [stretchDone, setStretchDone] = useState<boolean>(false);
 
+  const [showThemeLyrics, setShowThemeLyrics] = useState<boolean>(false);
+  const [showThemeClip, setShowThemeClip] = useState<boolean>(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const themeVideoRef = useRef<HTMLVideoElement | null>(null);
   const customAudioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -472,7 +477,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        activeSoundTrack ? stopSoundTrack() : playSoundTrack(seasonMeta.recommendedTrack)
+                        activeSoundTrack ? stopSoundTrack() : playSoundTrack(FEATURED_RELAX_TRACK_ID)
                       }
                       className="w-11 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
                     >
@@ -546,18 +551,38 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                         type="button"
                         onClick={() => handleToggleTrack(track.id)}
                         className={`p-3.5 rounded-2xl border text-left transition flex items-start gap-3 cursor-pointer ${
+                          track.isOfficialTheme ? 'sm:col-span-2 ' : ''
+                        }${
                           isActive
                             ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
                             : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-slate-50'
                         }`}
                       >
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                            isActive ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {isActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-                        </div>
+                        {track.coverImage ? (
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-slate-200 bg-slate-900">
+                            <img
+                              src={track.coverImage}
+                              alt={track.titleEn}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              className={`absolute inset-0 flex items-center justify-center transition ${
+                                isActive ? 'bg-emerald-900/55 text-white' : 'bg-slate-950/30 text-white'
+                              }`}
+                            >
+                              {isActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                              isActive ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {isActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-slate-900">{track.titleEn}</div>
                           <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{track.subtitleEn}</p>
@@ -590,6 +615,41 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
 
             {activeTab === 'video' && (
               <div className="space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="w-20 h-20 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-900">
+                    <img
+                      src={OFFICIAL_THEME_SONG.coverImage}
+                      alt={OFFICIAL_THEME_SONG.fullTitleEn}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 text-center sm:text-left">
+                    <div className="text-[11px] font-bold text-emerald-700">
+                      Official App Theme Song · {OFFICIAL_THEME_SONG.durationLabel}
+                    </div>
+                    <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                      {OFFICIAL_THEME_SONG.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">{OFFICIAL_THEME_SONG.subtitleEn}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTrack(OFFICIAL_THEME_SONG.id)}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                  >
+                    {activeSoundTrack === OFFICIAL_THEME_SONG.id ? (
+                      <>
+                        <Pause className="w-4 h-4" /> Pause Song
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-4 h-4" /> Play Theme Song
+                      </>
+                    )}
+                  </button>
+                </div>
+
                 <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 aspect-[16/9]">
                   <img
                     src={enSlide.bannerImage}
@@ -772,7 +832,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 Góc Thư Giãn &amp; Giải Trí Giáo Viên
               </h2>
               <p className="text-xs sm:text-sm text-white/85 truncate">
-                Âm thanh thiên nhiên 4 mùa · Video &amp; ảnh nghệ thuật · Thở sâu &amp; giãn cơ 60 giây
+                Ca khúc chủ đề SmartPlan Ơi · Nhạc nền 4 mùa · Video giải trí · Thở sâu &amp; giãn cơ 60 giây
               </p>
             </div>
           </div>
@@ -915,7 +975,124 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 </div>
               </div>
 
-              {/* 5 Interactive Soundscape Cards + Local MP3 Custom Picker */}
+              {/* Featured Official App Theme Song: SmartPlan Oi */}
+              {(() => {
+                const isThemePlaying = activeSoundTrack === OFFICIAL_THEME_SONG.id;
+                return (
+                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+                    <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTrack(OFFICIAL_THEME_SONG.id)}
+                        className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden shrink-0 border border-slate-200 bg-slate-900 group cursor-pointer self-start sm:self-center"
+                        aria-label={isThemePlaying ? 'Tạm dừng ca khúc SmartPlan Ơi' : 'Phát ca khúc SmartPlan Ơi'}
+                      >
+                        <img
+                          src={OFFICIAL_THEME_SONG.coverImage}
+                          alt={OFFICIAL_THEME_SONG.fullTitle}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                        <div
+                          className={`absolute inset-0 flex items-center justify-center transition ${
+                            isThemePlaying ? 'bg-slate-950/45' : 'bg-slate-950/25 group-hover:bg-slate-950/45'
+                          }`}
+                        >
+                          {isThemePlaying ? (
+                            <div className="flex items-end gap-1 h-5">
+                              <span className="w-1 h-5 bg-white rounded-full audio-eq-bar" />
+                              <span
+                                className="w-1 h-3.5 bg-emerald-300 rounded-full audio-eq-bar"
+                                style={{ animationDelay: '0.18s' }}
+                              />
+                              <span
+                                className="w-1 h-5 bg-white rounded-full audio-eq-bar"
+                                style={{ animationDelay: '0.36s' }}
+                              />
+                            </div>
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-white/95 text-emerald-700 flex items-center justify-center shadow-md">
+                              <Play className="w-4 h-4 ml-0.5" />
+                            </div>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
+                          <span>Ca khúc chủ đề ứng dụng</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{OFFICIAL_THEME_SONG.durationLabel}</span>
+                          {isThemePlaying && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-blue-700">Đang phát</span>
+                            </>
+                          )}
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight">
+                          {OFFICIAL_THEME_SONG.title}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                          {OFFICIAL_THEME_SONG.subtitle}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTrack(OFFICIAL_THEME_SONG.id)}
+                            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+                              isThemePlaying
+                                ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                            }`}
+                          >
+                            {isThemePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                            <span>{isThemePlaying ? 'Tạm dừng ca khúc' : 'Nghe ca khúc SmartPlan Ơi'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setShowThemeLyrics((prev) => !prev)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer transition whitespace-nowrap"
+                          >
+                            {showThemeLyrics ? 'Ẩn lời bài hát' : 'Xem lời bài hát'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('video');
+                              setShowThemeClip(true);
+                            }}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                          >
+                            <Film className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Xem MV</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {showThemeLyrics && (
+                      <div className="px-4 sm:px-5 py-4 bg-slate-50/90 border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {OFFICIAL_THEME_SONG.lyricsSections.map((sec) => (
+                          <div key={sec.label} className="space-y-1">
+                            <p className="text-xs font-bold text-emerald-700">{sec.label}</p>
+                            <div className="text-xs text-slate-700 leading-relaxed space-y-0.5">
+                              {sec.lines.map((line) => (
+                                <p key={line}>{line}</p>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Interactive Soundscape Cards + Local MP3 Custom Picker */}
               <input
                 ref={customAudioInputRef}
                 type="file"
@@ -930,7 +1107,7 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                 }}
               />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {SOUND_TRACKS.map((track) => {
+                {SOUND_TRACKS.filter((t) => t.id !== OFFICIAL_THEME_SONG.id).map((track) => {
                   const isPlaying = activeSoundTrack === track.id;
                   const seasonMatch = SEASON_THEMES.find((t) => t.id === track.seasonTag);
                   const TrackIcon =
@@ -1057,6 +1234,122 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
           {/* TAB 2: VIDEO THEATER & 4-SEASON ARTWORK SLIDESHOW */}
           {activeTab === 'video' && (
             <div className="space-y-6">
+              {/* Official App Theme Song Entertainment Stage */}
+              <div className="bg-white rounded-2xl border border-[var(--season-border)] overflow-hidden shadow-xs">
+                <div className="px-5 py-4 border-b border-[var(--season-border)] flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-emerald-700">
+                      Ca khúc chính thức PE SmartPlan · {OFFICIAL_THEME_SONG.durationLabel}
+                    </p>
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                      {OFFICIAL_THEME_SONG.fullTitle}
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (themeVideoRef.current && !themeVideoRef.current.paused) {
+                          themeVideoRef.current.pause();
+                        }
+                        handleToggleTrack(OFFICIAL_THEME_SONG.id);
+                      }}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      {activeSoundTrack === OFFICIAL_THEME_SONG.id ? (
+                        <Pause className="w-4 h-4" />
+                      ) : (
+                        <Play className="w-4 h-4" />
+                      )}
+                      <span>
+                        {activeSoundTrack === OFFICIAL_THEME_SONG.id ? 'Tạm dừng nhạc' : 'Phát nhạc nền'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowThemeClip((prev) => !prev)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Film className="w-4 h-4 text-blue-600" />
+                      <span>{showThemeClip ? 'Thu gọn video MV' : 'Xem video MV'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* Cover Portrait & Quick Story */}
+                  <div className="lg:col-span-4 flex flex-col items-center text-center space-y-3">
+                    <div className="relative w-full max-w-[240px] aspect-square rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-900">
+                      <img
+                        src={OFFICIAL_THEME_SONG.coverImage}
+                        alt={OFFICIAL_THEME_SONG.fullTitle}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      {activeSoundTrack === OFFICIAL_THEME_SONG.id && (
+                        <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent flex items-center justify-between text-white">
+                          <span className="text-xs font-bold">Đang phát · SmartPlan Ơi</span>
+                          <div className="flex items-end gap-0.5 h-3.5">
+                            <span className="w-1 h-3.5 bg-emerald-400 rounded-full audio-eq-bar" />
+                            <span
+                              className="w-1 h-2.5 bg-emerald-300 rounded-full audio-eq-bar"
+                              style={{ animationDelay: '0.18s' }}
+                            />
+                            <span
+                              className="w-1 h-3.5 bg-emerald-400 rounded-full audio-eq-bar"
+                              style={{ animationDelay: '0.36s' }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed max-w-[240px]">
+                      Giai điệu tươi vui thư giãn bên ly cà phê Sài Gòn — tiếp thêm cảm hứng cho mỗi giờ soạn giáo án GDTC.
+                    </p>
+                  </div>
+
+                  {/* Lyrics Showcase */}
+                  <div className="lg:col-span-8 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      {OFFICIAL_THEME_SONG.lyricsSections.map((sec) => (
+                        <div
+                          key={sec.label}
+                          className="rounded-xl bg-[var(--season-surface-soft)] border border-[var(--season-border)] p-3.5 space-y-1.5"
+                        >
+                          <p className="text-xs font-extrabold text-emerald-700">{sec.label}</p>
+                          <div className="text-xs text-slate-700 leading-relaxed space-y-1">
+                            {sec.lines.map((line) => (
+                              <p key={line}>{line}</p>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {showThemeClip && (
+                      <div className="rounded-2xl bg-slate-950 p-3 sm:p-4 flex flex-col items-center gap-2">
+                        <video
+                          ref={themeVideoRef}
+                          src={OFFICIAL_THEME_SONG.videoUrl}
+                          poster={OFFICIAL_THEME_SONG.coverImage}
+                          controls
+                          controlsList="nodownload noremoteplayback"
+                          disablePictureInPicture
+                          playsInline
+                          preload="metadata"
+                          onPlay={() => {
+                            if (activeSoundTrack) stopSoundTrack();
+                          }}
+                          className="w-full max-w-[300px] max-h-[460px] rounded-xl bg-black shadow-lg"
+                        >
+                          Trình duyệt chưa hỗ trợ phát trực tiếp video MP4.
+                        </video>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Bundled HD Video Player */}
               <div className="bg-white rounded-2xl border border-[var(--season-border)] overflow-hidden shadow-xs">
                 <div className="px-5 py-3.5 border-b border-[var(--season-border)] flex flex-wrap items-center justify-between gap-2">
@@ -1073,8 +1366,12 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                     onClick={() => {
                       const v = videoRef.current;
                       if (!v) return;
-                      if (v.paused) v.play().catch(() => {});
-                      else v.pause();
+                      if (v.paused) {
+                        if (activeSoundTrack) stopSoundTrack();
+                        v.play().catch(() => {});
+                      } else {
+                        v.pause();
+                      }
                     }}
                     className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
@@ -1092,6 +1389,9 @@ export const RelaxationLoungeModal: React.FC<RelaxationLoungeModalProps> = ({
                     disablePictureInPicture
                     draggable={false}
                     onContextMenu={(e) => e.preventDefault()}
+                    onPlay={() => {
+                      if (activeSoundTrack) stopSoundTrack();
+                    }}
                     playsInline
                     preload="metadata"
                     className="w-full max-w-3xl aspect-video rounded-xl bg-black shadow-lg select-none"

@@ -730,12 +730,12 @@ export const TabIntro: React.FC<TabIntroProps> = ({
         </div>
       </IntroHeroBanner>
 
-      {/* 1R. Relaxation & Entertainment Music Bar (Bundled Featured Track + Ambient Lounge) */}
+      {/* 1R. Relaxation & Entertainment Music Bar (Official Theme Song SmartPlan Oi + Ambient Lounge) */}
       <RelaxMusicInlineBar
         variant="intro"
         contextLabel={bi(
-          'Bật nhẹ giai điệu thư giãn mẫu khi xem trang giới thiệu hoặc tiếp tục nghe xuyên suốt khi soạn bài ở Tab 5 & Tab 6.',
-          'Play background focus music while exploring or planning your PE lessons across Tab 5 & Tab 6.'
+          'Nghe ca khúc chủ đề SmartPlan Ơi hoặc nhạc nền thư giãn xuyên suốt khi khám phá và soạn bài ở Tab 5 & Tab 6.',
+          'Listen to the SmartPlan Oi theme song or focus background music while planning lessons across Tab 5 & Tab 6.'
         )}
         onOpenRelaxLounge={onOpenRelaxLounge}
       />

@@ -1,9 +1,10 @@
 import React from 'react';
-import { Music2, Play, Pause, Volume2, VolumeX, Sparkles } from 'lucide-react';
+import { Music2, Play, Pause, Volume2, VolumeX, Sparkles, Film } from 'lucide-react';
 import { useSeasonTheme } from '../contexts/SeasonThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   FEATURED_RELAX_TRACK_ID,
+  OFFICIAL_THEME_SONG,
   SOUND_TRACKS,
   SoundTrackId,
 } from '../utils/ambientSoundEngine';
@@ -32,11 +33,12 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
   const isPlaying = Boolean(activeSoundTrack);
   const selectedTrackId: SoundTrackId = activeSoundTrack || FEATURED_RELAX_TRACK_ID;
   const activeMeta = SOUND_TRACKS.find((t) => t.id === selectedTrackId);
+  const coverImage = activeMeta?.coverImage || (selectedTrackId === FEATURED_RELAX_TRACK_ID ? OFFICIAL_THEME_SONG.coverImage : undefined);
   const displayTrackTitle =
     selectedTrackId === 'custom_file' && customTrackTitle
       ? customTrackTitle
       : (isEn ? activeMeta?.titleEn : activeMeta?.title) ||
-        bi('Nhạc Mẫu PE SmartPlan (Thư Giãn Soạn Bài)', 'PE SmartPlan Signature Chill (Focus Mix)');
+        bi('SmartPlan Ơi (Ca Khúc Chủ Đề Chính Thức)', 'SmartPlan Ơi (Official App Theme Song)');
 
   const handleTogglePlay = () => {
     if (isPlaying) {
@@ -57,30 +59,52 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
           <button
             type="button"
             onClick={handleTogglePlay}
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs transition cursor-pointer ${
-              isPlaying
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200'
+            className={`relative w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center shrink-0 shadow-2xs transition cursor-pointer ${
+              coverImage
+                ? 'border border-slate-200 bg-slate-900 group'
+                : isPlaying
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200'
             }`}
             title={
               isPlaying
                 ? bi('Tạm dừng nhạc thư giãn', 'Pause focus music')
-                : bi('Phát nhạc mẫu thư giãn PE SmartPlan', 'Play PE SmartPlan focus music')
+                : bi('Phát ca khúc chủ đề SmartPlan Ơi', 'Play SmartPlan Oi official theme song')
             }
             aria-label={
               isPlaying
                 ? bi('Tạm dừng nhạc thư giãn', 'Pause focus music')
-                : bi('Phát nhạc mẫu thư giãn PE SmartPlan', 'Play PE SmartPlan focus music')
+                : bi('Phát ca khúc chủ đề SmartPlan Ơi', 'Play SmartPlan Oi official theme song')
             }
           >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+            {coverImage ? (
+              <>
+                <img
+                  src={coverImage}
+                  alt={displayTrackTitle}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <span
+                  className={`absolute inset-0 flex items-center justify-center transition ${
+                    isPlaying ? 'bg-emerald-900/55 text-white' : 'bg-slate-950/35 group-hover:bg-slate-950/55 text-white'
+                  }`}
+                >
+                  {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                </span>
+              </>
+            ) : isPlaying ? (
+              <Pause className="w-4 h-4" />
+            ) : (
+              <Play className="w-4 h-4 ml-0.5" />
+            )}
           </button>
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 tracking-wide">
                 <Music2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{bi('Góc Giải Trí & Nhạc Thư Giãn Giáo Viên', 'Educator Focus Music & Relax Lounge')}</span>
+                <span>{bi('Ca Khúc Ứng Dụng & Góc Giải Trí Giáo Viên', 'Official Theme Song & Educator Relax Lounge')}</span>
               </span>
               {isPlaying && (
                 <span className="inline-flex items-end gap-0.5 h-3">
@@ -102,8 +126,8 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
             <p className="text-[11px] text-slate-500">
               {contextLabel ||
                 bi(
-                  'Bật nhẹ giai điệu thư giãn khi khám phá tính năng hoặc chuyển sang soạn giáo án ở Tab 5 & Tab 6.',
-                  'Play gentle focus music while exploring tools or planning lessons in Tab 5 & Tab 6.'
+                  'Nghe ca khúc chủ đề SmartPlan Ơi hoặc nhạc nền thư giãn khi khám phá tính năng và soạn giáo án.',
+                  'Play the SmartPlan Oi theme song or gentle focus music while exploring tools and planning lessons.'
                 )}
             </p>
           </div>
@@ -145,14 +169,24 @@ export const RelaxMusicInlineBar: React.FC<RelaxMusicInlineBarProps> = ({
           </div>
 
           {onOpenRelaxLounge && (
-            <button
-              type="button"
-              onClick={() => onOpenRelaxLounge('audio')}
-              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{bi('Góc Thư Giãn', 'Relax Lounge')}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenRelaxLounge('video')}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Film className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{bi('Lời & MV', 'Lyrics & MV')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenRelaxLounge('audio')}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{bi('Góc Giải Trí', 'Relax Lounge')}</span>
+              </button>
+            </>
           )}
         </div>
       </section>
