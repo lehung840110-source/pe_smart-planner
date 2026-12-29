@@ -82,7 +82,12 @@ type StageView = 'detail' | 'history';
 type EducationLevelKey = 'primary' | 'thcs' | 'thpt';
 type GenerateMode = 'image' | 'video' | 'both';
 type ImageStylePreset = 'sgk_vector' | 'photo_court' | 'sequence_4beat' | 'poster_print';
-type VideoMotionPreset = 'standard_demo' | 'slow_motion' | 'school_practice' | 'front_side_clear';
+type VideoMotionPreset =
+  | 'step_hold_3s'
+  | 'standard_demo'
+  | 'slow_motion'
+  | 'school_practice'
+  | 'front_side_clear';
 type ImageAspectRatio = '4:3' | '1:1' | '16:9' | '3:4' | '9:16';
 type ImageResolution = '1K' | '2K' | '4K';
 type VideoAspectRatio = '16:9' | '9:16';
@@ -318,10 +323,17 @@ const VIDEO_MOTION_PRESETS: Array<{
   id: VideoMotionPreset;
   label: string;
   desc: string;
+  featured?: boolean;
 }> = [
   {
+    id: 'step_hold_3s',
+    label: 'Tách từng cử động · Dừng giữ 3s (Chuẩn SGK)',
+    desc: 'Chuyển dứt khoát từng nhịp rồi dừng đứng yên giữ tư thế 3s, 2 chân trụ chắc không di chuyển thừa',
+    featured: true,
+  },
+  {
     id: 'standard_demo',
-    label: 'Thị phạm chuẩn nhịp',
+    label: 'Thị phạm liền nhịp',
     desc: 'Chuyển động đều, máy cố định rõ toàn thân để học sinh tập theo',
   },
   {
@@ -337,7 +349,7 @@ const VIDEO_MOTION_PRESETS: Array<{
   {
     id: 'front_side_clear',
     label: 'Góc quay rõ tư thế',
-    desc: 'Ánh sáng studio sạch, tập trung tối đa vào biên độ động tác',
+    desc: 'Ánh sáng rõ sạch, tập trung tối đa vào biên độ động tác',
   },
 ];
 
@@ -864,10 +876,11 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
     }
   };
 
-  const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('standard_demo');
+  const [videoMotion, setVideoMotion] = useState<VideoMotionPreset>('step_hold_3s');
+  const [stepHoldSeconds, setStepHoldSeconds] = useState<number>(3);
   const [videoAspectRatio, setVideoAspectRatio] = useState<VideoAspectRatio>('16:9');
   const [videoDuration, setVideoDuration] = useState<VideoDuration>('15s');
-  const [videoResolution, setVideoResolution] = useState<VideoResolution>('1080p');
+  const [videoResolution, setVideoResolution] = useState<VideoResolution>('720p');
   const [videoCourtDistance, setVideoCourtDistance] = useState<PeCourtDistancePreset>('auto');
   const [videoFullCourseReturn, setVideoFullCourseReturn] = useState<boolean>(false);
   const [videoContentCategory, setVideoContentCategory] = useState<PeContentCategory>('technique');
@@ -1476,10 +1489,13 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
       setVideoContentCategory(detectedCategory);
       setLockedSceneBible(parsedBible || null);
       if (detectedCategory === 'game') {
+        setVideoMotion('standard_demo');
         setVideoDuration((prev) =>
           prev === '20s' || prev === '25s' || prev === '30s' ? prev : '15s'
         );
         setVideoCourtDistance((prev) => (prev === 'auto' ? 'standard_8m' : prev));
+      } else {
+        setVideoMotion('step_hold_3s');
       }
       if (data.title) setAiTitle(data.title);
       if (data.suggestedTopic && SPORT_TOPICS.includes(data.suggestedTopic)) {
@@ -1697,7 +1713,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
   ): Promise<any> => {
     const startTs = Date.now();
     while (isMountedRef.current) {
-      await new Promise((r) => setTimeout(r, 2600));
+      await new Promise((r) => setTimeout(r, 1800));
       if (!isMountedRef.current) throw new Error('Đã hủy tiến trình.');
       const pollResp = await fetch(`/api/hoc-lieu/video-job/${encodeURIComponent(jobId)}`);
       const pollData = await parseJsonResponseSafely(pollResp);
@@ -1889,6 +1905,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           referenceImage: normalizedRef,
           prompt: finalPrompt,
           motionPreset: videoMotion,
+          stepHoldSeconds,
           educationLevel: aiLevel,
           performerType,
           sportTopic,
@@ -2084,6 +2101,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
           continueFromJobId: chainSceneContinuity ? prevCompletedJobId || '' : '',
           prompt: scene.visualPrompt.trim() || videoPrompt.trim() || aiTitle.trim(),
           motionPreset: videoMotion,
+          stepHoldSeconds,
           educationLevel: aiLevel,
           performerType,
           sportTopic,
@@ -3537,9 +3555,9 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             className="bg-white border border-indigo-200 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-slate-800"
                             title="Chất lượng độ phân giải video học liệu"
                           >
-                            <option value="720p">720p HD (Nhanh)</option>
-                            <option value="1080p">1080p Full HD (Chuẩn)</option>
-                            <option value="4k">4K Ultra HD (Siêu nét)</option>
+                            <option value="720p">720p HD (Nhanh ~2× · Khuyên dùng)</option>
+                            <option value="1080p">1080p Full HD (Nét hơn · Chậm hơn)</option>
+                            <option value="4k">4K Ultra HD (Siêu nét · Rất lâu)</option>
                           </select>
                           {videoWorkflowMode === 'single' && (
                             <select
@@ -3551,12 +3569,12 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                               <option value="5s">5 giây</option>
                               <option value="6s">6 giây</option>
                               <option value="8s">8 giây</option>
-                              <option value="10s">10 giây (Chuẩn)</option>
+                              <option value="10s">10 giây (Nhanh)</option>
                               <option value="12s">12 giây</option>
-                              <option value="15s">15 giây (Đơn dài)</option>
+                              <option value="15s">15 giây (Chuẩn 1 lượt)</option>
                               <option value="20s">20 giây (Nối dài tự động)</option>
                               <option value="25s">25 giây (Nối dài tự động)</option>
-                              <option value="30s">30 giây (Tối đa liền mạch)</option>
+                              <option value="30s">30 giây (Đủ 8 nhịp dừng 3s)</option>
                             </select>
                           )}
                           <select
@@ -3583,22 +3601,25 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                           </select>
                         </div>
                       </div>
-                      {(videoResolution === '4k' ||
+                      {(videoResolution === '1080p' ||
+                        videoResolution === '4k' ||
                         (videoWorkflowMode === 'single' &&
                           (videoDuration === '20s' ||
                             videoDuration === '25s' ||
                             videoDuration === '30s'))) && (
                         <div className="rounded-md bg-amber-50/90 border border-amber-200 px-2 py-1 text-[10px] text-amber-900 leading-snug">
-                          <strong>Chế độ sản xuất học liệu cao cấp:</strong>{' '}
+                          <strong>Lưu ý tốc độ tạo video:</strong>{' '}
                           {videoResolution === '4k'
-                            ? 'Xuất siêu nét 4K Ultra HD. '
-                            : ''}
+                            ? 'Xuất 4K Ultra HD mất nhiều thời gian gấp 3–4 lần so với 720p. '
+                            : videoResolution === '1080p'
+                              ? 'Chọn 720p HD sẽ tạo video 15s nhanh hơn gần gấp đôi mà vẫn rất nét khi chiếu lớp học. '
+                              : ''}
                           {videoWorkflowMode === 'single' &&
                           (videoDuration === '20s' ||
                             videoDuration === '25s' ||
                             videoDuration === '30s')
-                            ? `Tự động nối dài liền mạch ${videoDuration} trên 1 bối cảnh và lồng nhạc Lyria Pro.`
-                            : 'Thời gian kết xuất sẽ lâu hơn bản 720p.'}
+                            ? `Chế độ ${videoDuration} tự động nối dài liền mạch nhiều lượt trên cùng 1 bối cảnh.`
+                            : ''}
                         </div>
                       )}
 
@@ -3983,20 +4004,80 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             type="button"
                             onClick={() => setVideoMotion(preset.id)}
                             className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                              preset.featured ? 'col-span-2' : ''
+                            } ${
                               videoMotion === preset.id
-                                ? 'bg-white border-indigo-600 ring-1 ring-indigo-500/30'
+                                ? preset.featured
+                                  ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30'
+                                  : 'bg-white border-indigo-600 ring-1 ring-indigo-500/30'
                                 : 'bg-white/75 border-indigo-100 hover:border-indigo-300'
                             }`}
                           >
-                            <div className="text-[11px] font-bold text-slate-900 leading-snug">
-                              {preset.label}
+                            <div className="text-[11px] font-bold text-slate-900 leading-snug flex items-center justify-between gap-1">
+                              <span>{preset.label}</span>
+                              {preset.featured && (
+                                <span className="text-[9.5px] font-extrabold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                                  Khuyên dùng
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[10px] text-slate-500 leading-tight mt-0.5 line-clamp-2">
+                            <div className="text-[10px] text-slate-600 leading-tight mt-0.5 line-clamp-2">
                               {preset.desc}
                             </div>
                           </button>
                         ))}
                       </div>
+
+                      {videoMotion === 'step_hold_3s' && videoContentCategory !== 'game' && (
+                        <div className="rounded-lg bg-emerald-50/90 border border-emerald-200 px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[10.5px] font-extrabold text-emerald-950">
+                              Thời gian dừng giữ tư thế cuối mỗi cử động:
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {[2, 3, 4].map((sec) => (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() => setStepHoldSeconds(sec)}
+                                  className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold border transition cursor-pointer ${
+                                    stepHoldSeconds === sec
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-white text-emerald-900 border-emerald-200 hover:border-emerald-400'
+                                  }`}
+                                >
+                                  {sec}s{sec === 3 ? ' (Chuẩn)' : ''}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="text-[10px] text-emerald-800 leading-snug">
+                            Mỗi nhịp chuyển dứt khoát rồi khóa tĩnh 2 chân &amp; tay đúng{' '}
+                            <strong>{stepHoldSeconds} giây</strong> (không nhấp chân thừa).{' '}
+                            {videoWorkflowMode === 'single' && (
+                              <>
+                                Khung <strong>{videoDuration}</strong> hiển thị rõ khoảng{' '}
+                                <strong>
+                                  {Math.max(
+                                    2,
+                                    Math.min(
+                                      8,
+                                      Math.floor(
+                                        Math.max(3, (parseInt(videoDuration, 10) || 15) - 1) /
+                                          (stepHoldSeconds + 0.7)
+                                      )
+                                    )
+                                  )}{' '}
+                                  cử động
+                                </strong>
+                                {parseInt(videoDuration, 10) <= 15
+                                  ? ' (muốn đủ 8 nhịp dừng 3s có thể chọn 30s hoặc bấm Nối dài sau khi tạo).'
+                                  : '.'}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {/* SGV Pedagogical Nature: Technique Demo vs Movement Game */}
                       <div className="rounded-lg bg-white/95 border border-indigo-200 p-2 space-y-1.5">
@@ -4008,6 +4089,7 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                             type="button"
                             onClick={() => {
                               setVideoContentCategory('technique');
+                              setVideoMotion('step_hold_3s');
                               setStoryboardScenes(
                                 buildDefaultStoryboardScenes(
                                   aiTitle,
@@ -4034,13 +4116,16 @@ export const HocLieuGdtcModal: React.FC<HocLieuGdtcModalProps> = ({
                                   : 'text-slate-500'
                               }`}
                             >
-                              Lần 1 chậm phân tích → Lần 2 liền mạch thực tế
+                              Tách dứt khoát từng nhịp · Dừng giữ 3s rõ tư thế
                             </div>
                           </button>
                           <button
                             type="button"
                             onClick={() => {
                               setVideoContentCategory('game');
+                              if (videoMotion === 'step_hold_3s') {
+                                setVideoMotion('standard_demo');
+                              }
                               setStoryboardScenes(
                                 buildDefaultStoryboardScenes(
                                   aiTitle,

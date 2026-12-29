@@ -220,8 +220,9 @@ NGUYÊN TẮC BẮT BUỘC:
      + Tốc độ thực hiện PHẢI NHANH NHẸN, LINH HOẠT, PHẢN XẠ CHÍNH XÁC, TỐC ĐỘ THẬT ĐÚNG LUẬT CHƠI (tuyệt đối không đi bộ chậm rãi!).
      + Chỉ vẽ đúng sân chơi, số học sinh, đội hình và dụng cụ có trong luật chơi SGV (KHÔNG thêm vạch "Đích", cọc nấm thừa hay cảnh đi vòng trụ không có trong SGV).
    - "technique" (Thị phạm kỹ thuật động tác):
-     + Cảnh 1 (role "slow_breakdown"): Thị phạm CHẬM RÃI, tách rõ từng pha kỹ thuật chuẩn SGV.
-     + Cảnh 2 (role "realtime_flow"): Thực hiện LIỀN MẠCH, NHỊP NHÀNG Ở TỐC ĐỘ THỰC TẾ trên cùng sân tập & học sinh đó.
+     + Nếu ảnh tham chiếu có nhiều nhịp/cử động (Nhịp 1, Nhịp 2, Nhịp 3...): phân tích tách bạch từng nhịp (rõ chân nào bước, chân nào đứng yên trụ chắc, gối khuỵu hay thẳng, tay co hay dang ngang, lòng bàn tay hướng đâu). Trong videoPrompt ghi rõ: thực hiện dứt khoát từng cử động rồi dừng giữ tư thế đứng yên 3 giây (2 chân đặt sát mặt sân đứng yên hoàn toàn, không nhấp chân hay bước qua lại liên tục) trước khi chuyển sang cử động tiếp theo.
+     + Cảnh 1 (role "slow_breakdown"): Thị phạm CHẬM RÃI, tách rõ từng cử động và dừng giữ tĩnh ~3 giây cuối mỗi cử động chuẩn SGV.
+     + Cảnh 2 (role "realtime_flow"): Thực hiện LIỀN MẠCH, DỨT KHOÁT Ở TỐC ĐỘ THỰC TẾ trên cùng sân tập & học sinh đó.
      + Chỉ thêm Cảnh 3 (role "return_finish") NẾU bài SGV thực sự có pha vòng về vị trí cũ.
 2. CHỐNG BỊA ĐẶT BỐI CẢNH & DỤNG CỤ: Liệt kê chính xác allowedEquipment và forbiddenElements (cấm khung thành bóng đá, cột bóng rổ, cọc nấm/vật cản thừa nếu không thuộc bài học).
 3. LỜI KHẨU LỆNH NGẮN GỌN ĐÚNG KHUNG GIÂY: Cảnh 5s–6s tối đa 10–15 từ; Cảnh 8s tối đa 15–21 từ.
@@ -799,7 +800,10 @@ async function handleGenerateVideo(request: Request, client: GoogleGenAI): Promi
     );
   }
 
-  const motionPreset = String(body.motionPreset || 'standard_demo').slice(0, 40);
+  const motionPreset = String(body.motionPreset || 'step_hold_3s').slice(0, 40);
+  const safeHoldSec = Number.isFinite(Number(body.stepHoldSeconds))
+    ? Math.max(1.5, Math.min(5, Number(body.stepHoldSeconds)))
+    : 3;
   const educationLevel = String(body.educationLevel || 'primary').slice(0, 20);
   const sportTopic = String(body.sportTopic || '').trim().slice(0, 120);
   const safeRatio = body.aspectRatio === '9:16' ? '9:16' : '16:9';
@@ -809,20 +813,22 @@ async function handleGenerateVideo(request: Request, client: GoogleGenAI): Promi
     : rawDur === '20s' || rawDur === '25s' || rawDur === '30s'
       ? '15s'
       : '10s';
+  const safeDurationSec = parseInt(safeDuration, 10) || 10;
   const safeResolution =
     body.resolution === '4k' ? '4k' : body.resolution === '1080p' ? '1080p' : '720p';
-  const includeFullCourseReturn = body.fullCourseReturn !== false;
 
   const subjectDesc = getEducationLevelPeContext(educationLevel);
   const motionInstructions: Record<string, string> = {
+    step_hold_3s:
+      'Rock-solid locked-off straight-front fixed tripod camera capturing full body head-to-toe (including both sneakers clearly planted on the concrete ground) in crisp bright daylight Vietnamese schoolyard. ZERO camera pan, ZERO zoom so every decisive pose snap and static hold is unmistakably clear.',
     standard_demo:
-      'Smooth, steady, full-body Physical Education instructional demonstration at clear teaching pace, elevated wide-angle locked tripod camera so students can observe the entire marked court, footwork on the painted lines, torso posture, and full path clearly, bright daylight Vietnamese school sports yard, crisp realistic biomechanics.',
+      'Steady, full-body Physical Education instructional demonstration at clear teaching pace, elevated wide-angle locked tripod camera so students can observe the entire marked court, grounded footwork, torso posture, and full path clearly, bright daylight Vietnamese school sports yard, crisp realistic biomechanics.',
     slow_motion:
-      'Educational slow-motion technique analysis video of the exact Physical Education movement on a clearly marked school sports court, crisp sharp detail of joint angles, foot placement along the painted lines, and balance transition, stable fixed wide camera.',
+      'Educational slow-motion technique analysis video of the exact Physical Education movement on a clearly marked school sports court, crisp sharp detail of joint angles, grounded foot placement along the painted lines, and balance transition, stable fixed wide camera.',
     school_practice:
       'Authentic lively Vietnamese school Physical Education class demonstration on a sunlit marked schoolyard concrete/asphalt court, clear full-body wide framing showing the entire marked track and obstacles from start to finish and back, natural realistic motion.',
     front_side_clear:
-      'Clean bright instructional sports demonstration with unobstructed full-body wide framing, clearly painted white court lines on the floor, smooth controlled athletic rhythm, exact technical execution matching the reference pose, zero sudden camera cuts, no distorted limbs.',
+      'Clean bright instructional sports demonstration with unobstructed full-body wide framing, clearly painted white court lines on the floor, controlled decisive athletic rhythm, exact technical execution matching the reference pose, zero sudden camera cuts, no distorted limbs.',
   };
 
   const isGame =
@@ -830,8 +836,22 @@ async function handleGenerateVideo(request: Request, client: GoogleGenAI): Promi
     `${sportTopic} ${prompt}`.toLowerCase().includes('trò chơi') ||
     `${sportTopic} ${prompt}`.toLowerCase().includes('cướp cờ') ||
     `${sportTopic} ${prompt}`.toLowerCase().includes('tiếp sức');
+  const isStepHoldMode = !isGame && motionPreset === 'step_hold_3s';
+  const holdStr = Number.isInteger(safeHoldSec) ? `${safeHoldSec}.0` : safeHoldSec.toFixed(1);
+  const targetBeatsInClip = Math.max(
+    2,
+    Math.min(8, Math.floor(Math.max(3, safeDurationSec - 1.0) / (safeHoldSec + 0.7)))
+  );
+  const stepHoldDirective = isStepHoldMode
+    ? [
+        `MANDATORY CRISP STEP-AND-HOLD PEDAGOGICAL CADENCE (DỨT KHOÁT TỪNG CỬ ĐỘNG · DỪNG GIỮ TĨNH ${holdStr}s MỖI NHỊP):`,
+        `- Execute ~${targetBeatsInClip} crystal-clear sequential textbook beats within ${safeDurationSec}s (DO NOT cram or rush): start motionless in ready stance (~1.0s), SNAP decisively (~0.6s) into Beat 1, then FREEZE THE ENTIRE BODY COMPLETELY STILL for a full ${holdStr} seconds like a live pause-frame, then SNAP decisively (~0.6s) into Beat 2 and FREEZE for ${holdStr} seconds, repeating sequentially until the clip ends.`,
+        `- ZERO CONTINUOUS FOOT SHUFFLING OR BOUNCING (CRITICAL): During EVERY ${holdStr}-second hold, BOTH sneaker soles MUST remain planted 100% flat and dead-still on the concrete ground. STRICTLY FORBID marching in place, stepping back and forth, knee bobbing, or swaying. Move ONLY the exact foot required by the textbook during the brisk 0.6s transition, then immediately plant and lock both feet motionless.`,
+        `- Lock elbows, wrists/palms, knees, and shoulders at exact textbook angles so every movement is immediately recognizable even without viewing the textbook diagram.`,
+      ].join('\n')
+    : '';
   const bible = body.sceneBible && typeof body.sceneBible === 'object' ? body.sceneBible : null;
-  const selectedMotion = motionInstructions[motionPreset] || motionInstructions.standard_demo;
+  const selectedMotion = motionInstructions[motionPreset] || motionInstructions.step_hold_3s;
   const fullVideoPrompt = [
     parsedImg
       ? 'Transform the attached Vietnamese Physical Education (SGV/SGK) reference image into a realistic, SGV-accurate, full-frame instructional video on a clean sunlit Vietnamese schoolyard. Strictly preserve the exact number of students, formation, uniforms, court markings, and ONLY the equipment shown in the reference image.'
@@ -846,7 +866,8 @@ async function handleGenerateVideo(request: Request, client: GoogleGenAI): Promi
     'SOLID-BODY PHYSICS: Every physical object is 100% solid and impenetrable. Students NEVER clip or walk through objects or through each other.',
     isGame
       ? 'MOVEMENT GAME AUTHENTICITY (REAL FAST SPEED): Perform at authentic, fast, agile, competitive real-world game speed with quick sprinting, sharp reflexes, and exact SGV rules. STRICTLY FORBID slow-motion walking or invented cone detours.'
-      : 'TEXTBOOK PE TECHNIQUE FORM: Perform strictly according to SGV biomechanics with crisp posture, natural athletic physics, and zero fabricated steps outside SGV.',
+      : 'TEXTBOOK PE TECHNIQUE FORM: Perform strictly according to SGV biomechanics with crisp decisive posture, firmly planted footwork (zero idle shuffling), natural athletic physics, and zero fabricated steps outside SGV.',
+    stepHoldDirective,
     sportTopic ? `PE topic: ${sportTopic}.` : '',
     prompt ? `Exact SGV movement & rules: ${prompt}.` : '',
     `Camera & stability: ${selectedMotion}`,

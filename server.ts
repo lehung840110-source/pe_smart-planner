@@ -32,6 +32,7 @@ import {
   concatRawVideoBuffers,
   detectPeContentCategory,
   extractLastFrameFromVideoBuffer,
+  getOrGeneratePeBgmFile,
   masterHocLieuVideoWithFfmpeg,
   probeBufferDurationSec,
   synthesizePeTeacherVoiceWav,
@@ -11524,6 +11525,8 @@ interface HocLieuVideoJob {
   bgmMood?: PeBgmMood;
   educationLevel?: string;
   teacherScript?: string;
+  motionPreset?: string;
+  stepHoldSeconds?: number;
   progressLabel?: string;
   error?: string;
   model: string;
@@ -11575,9 +11578,11 @@ async function burnSmartPlanVideoWatermark(
           '-c:v',
           'libx264',
           '-preset',
-          'fast',
+          'veryfast',
           '-crf',
-          '19',
+          '20',
+          '-threads',
+          '0',
           '-pix_fmt',
           'yuv420p',
           '-c:a',
@@ -11834,9 +11839,11 @@ NGUYÊN TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
      + Tốc độ thực hiện PHẢI NHANH NHẸN, LINH HOẠT, PHẢN XẠ CHÍNH XÁC, TỐC ĐỘ THẬT ĐÚNG TÍNH CHẤT TRÒ CHƠI (VD Cướp cờ: 2 học sinh ở 2 đội phải chạy bứt tốc lao vào vòng tròn giữa sân để phán đoán, giành giật nhanh lá cờ và chạy rút về vạch an toàn đội mình — TUYỆT ĐỐI KHÔNG đi bộ chậm rãi!).
      + Chỉ vẽ đúng sân chơi, số học sinh, đội hình và dụng cụ có trong luật chơi SGV (VD Cướp cờ chỉ có 2 vạch giới hạn song song của 2 đội, 1 vòng tròn giữa sân, 1 lá cờ đỏ — KHÔNG thêm vạch "Đích", KHÔNG thêm cọc nấm cam, KHÔNG bịa ra cảnh đi vòng trụ!).
    - "technique" (Thị phạm kỹ thuật động tác — VD: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng rổ, Bóng chuyền, Cầu lông, Đá cầu, Bài tập đi/chạy vượt chướng ngại vật...):
-     + Lần 1 (Phân cảnh 1 - role "slow_breakdown"): Thị phạm CHẬM RÃI, tách rõ từng pha kỹ thuật chuẩn SGV để học sinh quan sát rõ góc khớp, tư thế, biên độ tay chân.
-     + Lần 2 (Phân cảnh 2 - role "realtime_flow"): Thực hiện LIỀN MẠCH, NHỊP NHÀNG Ở TỐC ĐỘ THỰC TẾ ngoài sân tập (tự nhiên, dứt khoát, chuẩn thể lực).
-     + Chỉ có Phân cảnh 3 (role "return_finish") NẾU bài tập trong SGV thực sự có quy định vòng về vạch xuất phát (VD đi vượt chướng ngại vật vòng về XP). Nếu là kỹ thuật tại chỗ (vươn thở, đệm bóng, đá cầu tại chỗ...) thì CHỈ tạo ĐÚNG 2 phân cảnh, TUYỆT ĐỐI KHÔNG bịa thêm cảnh đi vòng trụ thừa!
+     + Nếu ảnh tham chiếu có nhiều nhịp/cử động (Nhịp 1, Nhịp 2, Nhịp 3...): PHẢI phân tích tách bạch từng nhịp một (nêu rõ chân nào bước, chân nào đứng trụ yên, gối khuỵu hay thẳng, tay co hay dang ngang, lòng bàn tay hướng đâu) theo đúng mô tả trong tranh SGK.
+     + Trong videoPrompt: BẮT BUỘC mô tả theo nhịp TÁCH TỪNG CỬ ĐỘNG DỨT KHOÁT → KẾT THÚC MỖI CỬ ĐỘNG DỪNG GIỮ TƯ THẾ ĐỨNG YÊN 3 GIÂY (hai bàn chân đặt sát mặt sân hoàn toàn đứng yên, tuyệt đối không nhấp chân hay bước qua lại liên tục) rồi mới chuyển dứt khoát sang cử động tiếp theo cho đến hết động tác!
+     + Lần 1 (Phân cảnh 1 - role "slow_breakdown"): Thị phạm CHẬM RÃI, tách rõ từng cử động chuẩn SGV và dừng giữ tĩnh ~3 giây cuối mỗi cử động để học sinh quan sát rõ góc khớp, tư thế, biên độ tay chân.
+     + Lần 2 (Phân cảnh 2 - role "realtime_flow"): Thực hiện LIỀN MẠCH, DỨT KHOÁT Ở TỐC ĐỘ THỰC TẾ ngoài sân tập (bước chân chắc chắn, không nhấp chân thừa).
+     + Chỉ có Phân cảnh 3 (role "return_finish") NẾU bài tập trong SGV thực sự có quy định vòng về vạch xuất phát (VD đi vượt chướng ngại vật vòng về XP). Nếu là kỹ thuật tại chỗ (vươn thở, tay ngực, đệm bóng, đá cầu tại chỗ...) thì CHỈ tạo ĐÚNG 2 phân cảnh, TUYỆT ĐỐI KHÔNG bịa thêm cảnh đi vòng trụ thừa!
 2. CHỐNG BỊA ĐẶT BỐI CẢNH & DỤNG CỤ (ANTI-HALLUCINATION):
    - Liệt kê chính xác danh sách dụng cụ & vạch kẻ được phép có (allowedEquipment) và danh sách vật thể CẤM xuất hiện (forbiddenElements — luôn cấm khung thành bóng đá, cột bóng rổ, lưới bóng chuyền, cọc nấm/vật cản thừa nếu không thuộc bài học này).
 3. TÍNH NHẤT QUÁN ĐỒNG BỘ GIỮA CÁC PHÂN CẢNH:
@@ -11853,10 +11860,10 @@ Trả về JSON gồm đầy đủ các trường sau:
 - suggestedTopic: Chọn 1 chuyên đề khớp nhất trong danh sách: Bài thể dục, Đội hình đội ngũ, Điền kinh, Bóng đá, Bóng chuyền, Bóng rổ, Cầu lông, Đá cầu, Trò chơi vận động.
 - postureAnalysis: Phân tích chi tiết không gian sân bãi, cự ly thực tế chuẩn SGV (bằng mét), đội hình, dụng cụ và kỹ thuật / luật chơi thực tế trong ảnh tham chiếu (2-4 câu tiếng Việt).
 - keyTeachingPoints: Yêu cầu thể chất/tốc độ thực tế, điểm trọng tâm sư phạm và các lỗi sai cần tránh (2-3 câu tiếng Việt).
-- sgkTechnicalGuide: Hướng dẫn chuẩn Sách giáo viên GDTC gồm 4 mục rõ ràng trên từng dòng: (1) Chuẩn bị sân bãi, cự ly (mét) & đội hình; (2) Khẩu lệnh / Hiệu lệnh GV; (3) Cách thực hiện / Luật chơi chuẩn SGV (nêu rõ tốc độ thực tế); (4) Kết thúc & quy tắc hợp lệ (tuyệt đối không thêm chi tiết ngoài SGV).
+- sgkTechnicalGuide: Hướng dẫn chuẩn Sách giáo viên GDTC gồm 4 mục rõ ràng trên từng dòng: (1) Chuẩn bị sân bãi, cự ly (mét) & đội hình; (2) Khẩu lệnh / Hiệu lệnh GV; (3) Cách thực hiện / Luật chơi chuẩn SGV (nêu rõ từng nhịp/cử động hoặc tốc độ thực tế); (4) Kết thúc & quy tắc hợp lệ (tuyệt đối không thêm chi tiết ngoài SGV).
 - teacherCommandScript: Lời dẫn + khẩu lệnh ngắn gọn, súc tích cho video đơn (18–28 từ tiếng Việt, hô khẩu lệnh bắt đầu dứt khoát, khớp bản chất trò chơi hoặc kỹ thuật).
 - imagePrompt: Mô tả chính xác hình ảnh học liệu GDTC chuẩn xác theo đúng bối cảnh, đội hình và dụng cụ trong ảnh tham chiếu (tiếng Việt, 2-3 câu, không thêm đồ vật ngoài SGV).
-- videoPrompt: Mô tả chuyển động thực tế chuẩn SGV cho video đơn (nêu rõ cự ly sân thực tế 8–10m nếu là trò chơi/chạy tiếp sức, kéo góc máy toàn cảnh rộng, bắt đầu từ tư thế chuẩn bị 2 giây rồi chạy bứt tốc thực tế, chỉ dùng đúng dụng cụ SGV, 2-3 câu tiếng Việt).
+- videoPrompt: Mô tả chuyển động thực tế chuẩn SGV cho video đơn (Nếu là kỹ thuật nhiều nhịp: ghi rõ từng cử động dứt khoát theo thứ tự Nhịp 1, Nhịp 2, Nhịp 3... và kết thúc mỗi cử động dừng giữ tư thế hoàn toàn đứng yên 3 giây, 2 chân đặt chắc trên sân không di chuyển thừa; nếu là trò chơi/chạy tiếp sức: nêu rõ cự ly sân thực tế 8–10m, kéo góc máy toàn cảnh rộng, đứng chuẩn bị 2 giây rồi chạy bứt tốc thực tế, chỉ dùng đúng dụng cụ SGV, 2-4 câu tiếng Việt).
 - sceneBible: Hồ sơ khóa cứng bối cảnh chung cho mọi phân cảnh gồm:
   + settingDescription: Mô tả 1 sân trường Việt Nam rộng thoáng, sạch sẽ cố định với góc máy toàn cảnh rộng (cấm khung thành/cột rổ thừa).
   + allowedEquipment: Mảng chuỗi liệt kê CHỈ những vạch kẻ & dụng cụ thực sự có trong bài SGV này.
@@ -12602,13 +12609,14 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     referenceImage,
     continueFromJobId = '',
     prompt = '',
-    motionPreset = 'standard_demo',
+    motionPreset = 'step_hold_3s',
+    stepHoldSeconds = 3,
     educationLevel = 'primary',
     performerType = 'hoc_sinh',
     sportTopic = '',
     aspectRatio = '16:9',
     duration = '10s',
-    resolution = '1080p',
+    resolution = '720p',
     fullCourseReturn = false,
     teacherVoice = 'none',
     teacherScript = '',
@@ -12719,6 +12727,11 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     ? (courtDistance as PeCourtDistancePreset)
     : 'auto';
 
+  const safeMotionPreset = String(motionPreset || 'step_hold_3s');
+  const safeHoldSeconds = Number.isFinite(Number(stepHoldSeconds))
+    ? Math.max(1.5, Math.min(5, Number(stepHoldSeconds)))
+    : 3;
+
   const subjectDesc = getEducationLevelPeContext(String(educationLevel), safePerformer);
   const fullVideoPrompt = buildStrictPeVideoPrompt({
     hasReferenceImage: Boolean(anchorImg),
@@ -12727,7 +12740,7 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     performerType: safePerformer,
     sportTopic: String(sportTopic || '').trim(),
     userInstructions: String(prompt).trim(),
-    motionPreset: String(motionPreset || 'standard_demo'),
+    motionPreset: safeMotionPreset,
     safeRatio,
     fullCourseReturn: includeFullCourseReturn,
     sceneRole: safeSceneRole,
@@ -12735,7 +12748,8 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     sceneBible: parsedBible,
     willMixTeacherAudio: safeVoice !== 'none' || safeBgm !== 'none' || Boolean(skipAudioMix),
     courtDistance: safeCourtDistance,
-    durationSec: requestedTotalSec
+    durationSec: requestedTotalSec,
+    stepHoldSeconds: safeHoldSeconds
   });
 
   const resBadge = safeResolution === '4k' ? '4K Ultra HD' : safeResolution === '1080p' ? '1080p Full HD' : '720p HD';
@@ -12750,6 +12764,8 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
     bgmMood: safeBgm,
     educationLevel: String(educationLevel || 'primary'),
     teacherScript: cleanTeacherScript,
+    motionPreset: safeMotionPreset,
+    stepHoldSeconds: safeHoldSeconds,
     progressLabel:
       turnPlan.length > 1
         ? `Đang dựng video ${resBadge} (${requestedTotalSec}s nối dài tự động — Lượt 1/${turnPlan.length}: ${turnPlan[0]})...`
@@ -12757,7 +12773,9 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
           ? `Đang nối tiếp liền mạch ${resBadge} (${turnPlan[0]}) từ khung hình cuối cảnh trước...`
           : resolvedCategory === 'game'
             ? `Đang dựng cảnh Trò chơi vận động ${resBadge} (${turnPlan[0]}) chuẩn SGV...`
-            : `Đang dựng video thị phạm ${resBadge} (${turnPlan[0]}) chuẩn kỹ thuật SGV...`,
+            : safeMotionPreset === 'step_hold_3s'
+              ? `Đang dựng video tách từng cử động · dừng ${safeHoldSeconds}s (${resBadge} · ${turnPlan[0]})...`
+              : `Đang dựng video thị phạm ${resBadge} (${turnPlan[0]}) chuẩn kỹ thuật SGV...`,
     model: 'gemini-omni-1.2-flash'
   };
   hocLieuVideoJobs.set(jobId, job);
@@ -12765,6 +12783,27 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
   // Fire-and-forget server-side execution so client polls cleanly without proxy timeouts
   (async () => {
     try {
+      // SPEED OPTIMIZATION: Pre-warm Teacher TTS voiceover + BGM track IN PARALLEL while Omni renders the video
+      // so post-production has ZERO extra API wait once the MP4 completes!
+      const prewarmVoicePromise: Promise<Buffer | null> =
+        !parsedCustomVoiceAudio &&
+        (safeVoice === 'male' || safeVoice === 'female') &&
+        Boolean(cleanTeacherScript)
+          ? synthesizePeTeacherVoiceWav(
+              cleanTeacherScript,
+              safeVoice,
+              String(educationLevel || 'primary'),
+              client
+            ).catch(() => null)
+          : Promise.resolve(null);
+
+      const prewarmBgmPromise: Promise<string | null> =
+        safeBgm === 'featured_remix' ||
+        safeBgm === 'upbeat_primary' ||
+        safeBgm === 'energetic_sport'
+          ? getOrGeneratePeBgmFile(safeBgm, client, requestedTotalSec > 24).catch(() => null)
+          : Promise.resolve(null);
+
       const inputPayload: any = anchorImg
         ? [
             {
@@ -12812,20 +12851,28 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
         const extDur = turnPlan[turnIdx];
         const isLastTurn = turnIdx === turnPlan.length - 1;
         job.progressLabel = `Đang nối dài mượt thêm +${extDur} chuẩn ${resBadge} (Lượt ${turnIdx + 1}/${turnPlan.length})...`;
-        await new Promise((r) => setTimeout(r, 4000));
+        await new Promise((r) => setTimeout(r, 1200));
+
+        const stepHoldExtClause =
+          resolvedCategory !== 'game' && safeMotionPreset === 'step_hold_3s'
+            ? `STRICTLY PRESERVE THE EXACT CRISP STEP-AND-HOLD CADENCE: snap sharply (~0.6s) into each remaining textbook beat sequentially, then FREEZE THE ENTIRE BODY COMPLETELY STILL for a full ${safeHoldSeconds}.0 seconds on each pose with BOTH sneaker soles planted flat and motionless on the ground (ZERO idle foot shuffling, ZERO bouncing, ZERO swaying).`
+            : '';
 
         const continuationInstruction = [
           'SEAMLESS CONTINUOUS VIDEO EXTENSION — DO NOT CUT, DO NOT CHANGE CAMERA ANGLE, DO NOT ZOOM IN, DO NOT SHRINK COURT DISTANCE OR CHANGE STUDENTS.',
           'Continue smoothly from the exact final frame and motion momentum of the previous video on the exact same wide-angle Vietnamese schoolyard with the exact same students, uniforms, full-length painted court lines, cone positions, and SGV equipment whitelist.',
+          stepHoldExtClause,
           resolvedCategory === 'game'
             ? isLastTurn
               ? 'Continue the authentic fast-paced Vietnamese PE movement game smoothly across the full 8–10m lane until the current round cleanly finishes with the runner crossing back to the safe team line and teammates cheering in formation.'
               : 'Continue the authentic fast-paced Vietnamese PE movement game smoothly across the full 8–10m lane with full-stride sprinting speed, crisp turns/handoffs, and strict solid-body physics.'
             : isLastTurn
-              ? 'Continue the textbook Vietnamese PE movement demonstration smoothly at natural full-speed rhythm and finish cleanly in the proper SGV ending posture / formation with zero hallucinated props.'
-              : 'Continue the textbook Vietnamese PE movement demonstration smoothly, transitioning naturally from careful form analysis into fluent continuous real-world rhythm on the exact same court.',
+              ? 'Continue the remaining textbook Vietnamese PE movement beats cleanly and finish in the proper SGV ending attention posture with both feet planted firmly and zero hallucinated props.'
+              : 'Continue the next sequential textbook Vietnamese PE movement beats cleanly on the exact same court with crisp posture and grounded footwork.',
           'STRICTLY MAINTAIN SOLID-BODY PHYSICS (zero clipping), ZERO hallucinated soccer goals or extra cones, ZERO text overlays, SILENT ambient audio (no AI speech or music).'
-        ].join('\n');
+        ]
+          .filter(Boolean)
+          .join('\n');
 
         const nextInteraction = await createOmniVideoInteractionWithRetry(
           client,
@@ -12866,7 +12913,11 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
       // Preserve clean raw clip so compose-video or extend-video can chain without double-watermarking
       job.rawVideoBuffer = rawVideoBuffer;
       job.interactionId = currentInteractionId || undefined;
-      const rawDurationSec = await probeBufferDurationSec(rawVideoBuffer, requestedTotalSec);
+      const [rawDurationSec, prewarmedVoiceBuf, prewarmedBgmPath] = await Promise.all([
+        probeBufferDurationSec(rawVideoBuffer, requestedTotalSec),
+        prewarmVoicePromise,
+        prewarmBgmPromise
+      ]);
       job.canExtend = Boolean(currentInteractionId) && rawDurationSec < 27;
 
       if (safeVoice !== 'none' || safeBgm !== 'none') {
@@ -12875,7 +12926,8 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
             {
               buffer: rawVideoBuffer,
               teacherScript: cleanTeacherScript,
-              customAudio: safeVoice !== 'none' ? parsedCustomVoiceAudio : null
+              customAudio: safeVoice !== 'none' ? parsedCustomVoiceAudio : null,
+              knownDurationSec: rawDurationSec
             }
           ],
           resolution: safeResolution,
@@ -12890,6 +12942,8 @@ app.post('/api/hoc-lieu/generate-video', async (req: Request, res: Response) => 
           watermarkPath: resolveWatermarkPngPath(),
           v1betaClient: client,
           defaultClient: getHocLieuAiClient(),
+          precomputedVoiceBuffers: prewarmedVoiceBuf ? [prewarmedVoiceBuf] : undefined,
+          precomputedBgmPath: prewarmedBgmPath,
           onProgress: (label) => {
             job.progressLabel = label;
           }
@@ -13016,6 +13070,8 @@ app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
     bgmMood: safeBgm,
     educationLevel: safeEduLevel,
     teacherScript: combinedTeacherScript,
+    motionPreset: sourceJob.motionPreset,
+    stepHoldSeconds: sourceJob.stepHoldSeconds,
     progressLabel: `Đang nối dài liền mạch thêm +${safeExtDur} (${safeResolution.toUpperCase()})...`,
     model: 'gemini-omni-1.2-flash'
   };
@@ -13023,14 +13079,38 @@ app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
 
   (async () => {
     try {
+      // Pre-warm combined TTS + BGM concurrently with Omni extension
+      const prewarmVoicePromise: Promise<Buffer | null> =
+        (safeVoice === 'male' || safeVoice === 'female') && Boolean(combinedTeacherScript)
+          ? synthesizePeTeacherVoiceWav(combinedTeacherScript, safeVoice, safeEduLevel, client).catch(
+              () => null
+            )
+          : Promise.resolve(null);
+      const prewarmBgmPromise: Promise<string | null> =
+        safeBgm === 'featured_remix' ||
+        safeBgm === 'upbeat_primary' ||
+        safeBgm === 'energetic_sport'
+          ? getOrGeneratePeBgmFile(safeBgm, client, currentDur + parseInt(safeExtDur, 10) > 24).catch(
+              () => null
+            )
+          : Promise.resolve(null);
+
       const userExtra = String(continuationPrompt || '').trim();
+      const sourceHoldSec = sourceJob.stepHoldSeconds || 3;
+      const holdExtDirective =
+        sourceJob.motionPreset === 'step_hold_3s'
+          ? `KEEP THE EXACT CRISP STEP-AND-HOLD CADENCE: snap sharply (~0.6s) into each remaining textbook beat sequentially and FREEZE THE ENTIRE BODY COMPLETELY STILL for a full ${sourceHoldSec}.0 seconds per beat with both feet planted flat and motionless on the ground (ZERO continuous foot shuffling or bouncing).`
+          : '';
       const extPrompt = [
         'SEAMLESS CONTINUOUS VIDEO EXTENSION FROM PREVIOUS INTERACTION — ZERO CAMERA CUTS, EXACT SAME SCHOOLYARD, STUDENTS, UNIFORMS, AND PAINTED LINES.',
+        holdExtDirective,
         userExtra
           ? `Next continuous action (strictly consistent with SGV physical education): ${userExtra}`
-          : 'Continue the Physical Education exercise / movement game smoothly and naturally on the exact same marked schoolyard until a clean, authoritative SGV finish posture.',
+          : 'Continue the next sequential beats of the Physical Education exercise cleanly on the exact same marked schoolyard until a clean, authoritative SGV finish posture.',
         'Maintain 100% solid-body physics (no clipping), keep ONLY existing court equipment (no hallucinated goals or extra cones), no text overlays, silent background audio.'
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       const nextInteraction = await createOmniVideoInteractionWithRetry(
         client,
@@ -13064,7 +13144,11 @@ app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
       );
 
       const newInteractionId = String(nextInteraction?.id || sourceJob.interactionId || '').trim();
-      const newRawDur = await probeBufferDurationSec(mergedRawBuffer, currentDur + parseInt(safeExtDur, 10));
+      const [newRawDur, prewarmedVoiceBuf, prewarmedBgmPath] = await Promise.all([
+        probeBufferDurationSec(mergedRawBuffer, currentDur + parseInt(safeExtDur, 10)),
+        prewarmVoicePromise,
+        prewarmBgmPromise
+      ]);
 
       job.rawVideoBuffer = mergedRawBuffer;
       job.interactionId = newInteractionId || undefined;
@@ -13072,7 +13156,13 @@ app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
 
       if (safeVoice !== 'none' || safeBgm !== 'none') {
         const mastered = await masterHocLieuVideoWithFfmpeg({
-          clips: [{ buffer: mergedRawBuffer, teacherScript: combinedTeacherScript }],
+          clips: [
+            {
+              buffer: mergedRawBuffer,
+              teacherScript: combinedTeacherScript,
+              knownDurationSec: newRawDur
+            }
+          ],
           resolution: safeResolution,
           aspectRatio: safeRatio,
           teacherVoice: safeVoice,
@@ -13085,6 +13175,8 @@ app.post('/api/hoc-lieu/extend-video', async (req: Request, res: Response) => {
           watermarkPath: resolveWatermarkPngPath(),
           v1betaClient: client,
           defaultClient: getHocLieuAiClient(),
+          precomputedVoiceBuffers: prewarmedVoiceBuf ? [prewarmedVoiceBuf] : undefined,
+          precomputedBgmPath: prewarmedBgmPath,
           onProgress: (label) => {
             job.progressLabel = label;
           }

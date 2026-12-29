@@ -39,6 +39,7 @@ export interface StoryboardSceneInput {
   buffer: Buffer;
   teacherScript?: string;
   customAudio?: CustomTeacherAudioInput | null;
+  knownDurationSec?: number;
 }
 
 export type VideoResolutionOption = '720p' | '1080p' | '4k';
@@ -57,6 +58,8 @@ export interface VideoMasterOptions {
   watermarkPath: string | null;
   v1betaClient: GoogleGenAI | null;
   defaultClient: GoogleGenAI | null;
+  precomputedVoiceBuffers?: Array<Buffer | null>;
+  precomputedBgmPath?: string | null;
   onProgress?: (label: string) => void;
 }
 
@@ -184,9 +187,11 @@ export async function concatRawVideoBuffers(
       '-c:v',
       'libx264',
       '-preset',
-      resolution === '4k' ? 'faster' : 'fast',
+      'veryfast',
       '-crf',
-      '18',
+      '19',
+      '-threads',
+      '0',
       '-pix_fmt',
       'yuv420p',
       '-movflags',
@@ -350,6 +355,7 @@ export function buildStrictPeVideoPrompt(params: {
   willMixTeacherAudio: boolean;
   courtDistance?: PeCourtDistancePreset;
   durationSec?: number;
+  stepHoldSeconds?: number;
 }): string {
   const {
     hasReferenceImage,
@@ -365,14 +371,20 @@ export function buildStrictPeVideoPrompt(params: {
     sceneBible,
     willMixTeacherAudio,
     courtDistance = 'auto',
-    durationSec = 12
+    durationSec = 12,
+    stepHoldSeconds = 3
   } = params;
+
+  const safeHoldSec = Number.isFinite(Number(stepHoldSeconds))
+    ? Math.max(1.5, Math.min(5, Number(stepHoldSeconds)))
+    : 3;
 
   const category = detectPeContentCategory(
     sportTopic,
     userInstructions,
     params.contentCategory || sceneBible?.contentCategory
   );
+  const isStepHoldMode = category !== 'game' && motionPreset === 'step_hold_3s';
 
   // Build strict anti-hallucination equipment whitelist & forbidden props list
   const allowedEquipText =
@@ -472,25 +484,46 @@ export function buildStrictPeVideoPrompt(params: {
     categoryDirective =
       'TEXTBOOK PE TECHNIQUE DEMONSTRATION MANDATE (THỊ PHẠM KỸ THUẬT CHUẨN SGV): Strictly obey the Vietnamese Physical Education Teacher Guide (SGV) biomechanics, joint alignment, real-world spatial distances, and natural athletic physics. Never invent extra steps, extra obstacles, or unrelated turnaround walks that are not part of this specific technique.';
 
-    if (sceneRole === 'slow_breakdown' || sceneRole === 'intro_ready') {
+    if (isStepHoldMode) {
+      const approxBeatSlotSec = safeHoldSec + 0.7;
+      const targetBeatsInClip = Math.max(
+        2,
+        Math.min(8, Math.floor(Math.max(3, durationSec - 1.0) / approxBeatSlotSec))
+      );
+      const holdStr = Number.isInteger(safeHoldSec) ? `${safeHoldSec}.0` : safeHoldSec.toFixed(1);
+      sceneRoleDirective = [
+        `MANDATORY CRISP STEP-AND-HOLD PEDAGOGICAL CADENCE (TÁCH TỪNG CỬ ĐỘNG DỨT KHOÁT · DỪNG GIỮ TĨNH ${holdStr} GIÂY MỖI NHỊP — HIGHEST PRIORITY):`,
+        `- Follow this exact stop-and-hold rhythm from start to finish (~${targetBeatsInClip} crystal-clear sequential textbook beats within ${durationSec}s — DO NOT cram or rush extra beats!):`,
+        `  1. Start motionless in textbook Ready Stance (TTCB) for ~1.0s with both feet planted flat and completely still.`,
+        `  2. SNAP DECISIVELY (~0.5–0.7s) into Movement/Beat 1 with sharp, crisp, unmistakable textbook arm/hand/knee/foot alignment.`,
+        `  3. FULL STATUE-LIKE POSE HOLD (${holdStr} FULL SECONDS): Immediately upon completing Beat 1, FREEZE THE ENTIRE BODY COMPLETELY STILL for a full ${holdStr} seconds like a live instructional pause-frame!`,
+        `  4. After the full ${holdStr}-second stillness, SNAP DECISIVELY (~0.5–0.7s) into Movement/Beat 2, then FREEZE COMPLETELY STILL for another full ${holdStr} seconds — repeating sequentially beat-by-beat (Beat 1 → HOLD ${holdStr}s → Beat 2 → HOLD ${holdStr}s → Beat 3 → HOLD ${holdStr}s...) until the clip finishes.`,
+        `- ZERO CONTINUOUS FOOT SHUFFLING OR IDLE BOUNCING (CRITICAL): During EVERY ${holdStr}-second hold, BOTH shoe soles MUST stay planted 100% flat, heavy, and dead-still on the concrete ground. STRICTLY FORBID continuous marching in place, stepping back and forth, knee bobbing, heel lifting, weight shifting, or swaying! Move ONLY the exact foot prescribed by the textbook during the brisk 0.6s transition, then immediately plant and lock both feet motionless.`,
+        `- CRISP, UNMISTAKABLE JOINT ANGLES: Lock elbows, wrists/palm direction, fingers, knees (clearly bent when textbook says "khuỵu gối" vs locked straight when standing), and shoulder height (strictly horizontal 180° when textbook says "dang ngang") so viewers immediately recognize every textbook beat even WITHOUT looking at the diagram.`
+      ].join('\n');
+    } else if (sceneRole === 'slow_breakdown' || sceneRole === 'intro_ready') {
       sceneRoleDirective =
-        'SCENE ROLE — PHASE 1: SLOW PEDAGOGICAL BREAKDOWN (CẢNH 1 - PHÂN TÍCH CHẬM CHUẨN SGV): Show the model student in textbook starting posture for ~1.5s, then execute the exact SGV technique at a CLEAR, MEASURED, DELIBERATE PEDAGOGICAL PACE (~0.7x speed) so learners can clearly observe every joint angle, arm/leg timing, balance, and spatial placement. Zero rushing, zero skipped phases, zero invented extra movements.';
+        'SCENE ROLE — PHASE 1: SLOW PEDAGOGICAL BREAKDOWN (CẢNH 1 - PHÂN TÍCH CHẬM CHUẨN SGV): Show the model student in textbook starting posture for ~1.5s, then execute the exact SGV technique with crisp transitions and brief ~2.0s static holds on each key pose so learners can clearly observe every joint angle, arm/leg timing, and grounded foot placement. Zero continuous foot shuffling, zero rushing, zero invented extra movements.';
     } else if (sceneRole === 'realtime_flow' || sceneRole === 'main_technique') {
       sceneRoleDirective =
-        'SCENE ROLE — PHASE 2: FLUID REAL-TIME EXECUTION (CẢNH 2 - THỰC HIỆN LIỀN MẠCH TỐC ĐỘ THỰC TẾ): On the EXACT same court and camera angle, the same student now performs the EXACT same technique in ONE SMOOTH, CONTINUOUS, RHYTHMIC REAL-TIME FLOW (1.0x authentic athletic tempo) — coordinated, natural, balanced, and crisp from start to clean finish, demonstrating how the skill looks in real PE practice.';
+        'SCENE ROLE — PHASE 2: FLUID REAL-TIME EXECUTION (CẢNH 2 - THỰC HIỆN LIỀN MẠCH TỐC ĐỘ THỰC TẾ): On the EXACT same court and camera angle, the same student now performs the EXACT same technique in ONE CRISP, DECISIVE, RHYTHMIC REAL-TIME FLOW (1.0x authentic athletic tempo) — clean locked checkpoints on each beat, grounded footwork with zero idle shuffling, balanced from start to clean finish.';
     } else if (sceneRole === 'return_finish') {
       sceneRoleDirective =
         'SCENE ROLE — CLEAN SGV COMPLETION (CẢNH 3 - HOÀN TẤT ĐÚNG QUY ĐỊNH SGV): Continue seamlessly on the EXACT same court and camera angle to complete the final phase strictly described in the SGV instructions and finish in poised, balanced attention posture. Do NOT add cones or turnaround loops unless explicitly required by this exercise.';
     } else if (fullCourseReturn) {
       sceneRoleDirective =
-        'COMPLETE SGV TECHNIQUE SEQUENCE: Begin in textbook starting posture (~1.5s), execute the exact SGV technique smoothly across the full realistic schoolyard distance with clear, accurate biomechanics from start through valid completion strictly following the exercise description, using a locked pulled-back wide camera showing the full body and court markings.';
+        'COMPLETE SGV TECHNIQUE SEQUENCE: Begin in textbook starting posture (~1.5s), execute the exact SGV technique cleanly across the full realistic schoolyard distance with clear, accurate biomechanics and decisive grounded footwork from start through valid completion strictly following the exercise description, using a locked pulled-back wide camera showing the full body and court markings.';
     } else {
       sceneRoleDirective =
-        'SINGLE-SEQUENCE SGV TECHNIQUE DEMO: Hold starting stance cleanly (~1.5s), then perform the exact SGV technique rhythmically and accurately from start to balanced finish with zero fabricated elements.';
+        'SINGLE-SEQUENCE SGV TECHNIQUE DEMO: Hold starting stance motionless (~1.5s), then perform each textbook beat decisively with crisp joint alignment, brief clear pose checkpoints, and firmly planted footwork (zero continuous idle foot shuffling) through balanced finish.';
     }
   }
 
   const cameraPresetMap: Record<string, string> = {
+    step_hold_3s:
+      effectiveDistance === 'compact'
+        ? 'Rock-solid locked-off straight-front fixed tripod camera capturing full body head-to-toe (including both sneakers clearly planted on the concrete ground) in crisp bright daylight. ZERO camera pan, ZERO zoom, ZERO background distraction so every crisp pose and 3-second static hold reads effortlessly.'
+        : 'Rock-solid locked-off elevated wide-angle fixed tripod camera capturing full bodies head-to-toe and exact ground markings in crisp natural daylight. ZERO shaky pan or zoom so every beat transition and 3-second static hold is unmistakably clear.',
     standard_demo:
       effectiveDistance === 'compact'
         ? 'Locked-off elevated wide-angle tripod camera capturing full bodies, complete spatial layout, and authentic ground markings in crisp natural daylight. Zero shaky camera or erratic zoom cuts.'
@@ -1019,6 +1052,8 @@ export async function masterHocLieuVideoWithFfmpeg(
     watermarkPath,
     v1betaClient,
     defaultClient,
+    precomputedVoiceBuffers,
+    precomputedBgmPath,
     onProgress
   } = options;
 
@@ -1056,19 +1091,23 @@ export async function masterHocLieuVideoWithFfmpeg(
           : 720;
 
   try {
-    // 1. Write scene MP4s & probe exact durations
-    const clipFiles: string[] = [];
-    const clipDurations: number[] = [];
-    const clipHasAudio: boolean[] = [];
-
-    for (let i = 0; i < clips.length; i++) {
-      const f = path.join(tmpDir, `scene_${i}.mp4`);
-      await fs.promises.writeFile(f, clips[i].buffer);
-      clipFiles.push(f);
-      const dur = await probeMediaDurationSec(f, 6);
-      clipDurations.push(dur);
-      clipHasAudio.push(await probeHasAudioStream(f));
-    }
+    // 1. Write scene MP4s & probe exact durations in parallel
+    const clipMeta = await Promise.all(
+      clips.map(async (clip, i) => {
+        const f = path.join(tmpDir, `scene_${i}.mp4`);
+        await fs.promises.writeFile(f, clip.buffer);
+        const [dur, hasAudio] = await Promise.all([
+          typeof clip.knownDurationSec === 'number' && clip.knownDurationSec > 0.3
+            ? Promise.resolve(clip.knownDurationSec)
+            : probeMediaDurationSec(f, 6),
+          probeHasAudioStream(f)
+        ]);
+        return { file: f, dur, hasAudio };
+      })
+    );
+    const clipFiles = clipMeta.map((m) => m.file);
+    const clipDurations = clipMeta.map((m) => m.dur);
+    const clipHasAudio = clipMeta.map((m) => m.hasAudio);
 
     // Calculate seamless crossfade timeline offsets
     const xfadeDur = clips.length > 1 ? 0.3 : 0;
@@ -1134,16 +1173,20 @@ export async function masterHocLieuVideoWithFfmpeg(
         }
       }
 
-      // Priority 2: AI Teacher TTS when male/female voice is selected
+      // Priority 2: Pre-warmed AI Teacher TTS buffer (generated concurrently with video) or live TTS fallback
       if (teacherVoice !== 'male' && teacherVoice !== 'female') return null;
-      const script = String(clip.teacherScript || '').trim();
-      if (!script) return null;
-      const wavBuf = await synthesizePeTeacherVoiceWav(
-        script,
-        teacherVoice,
-        educationLevel,
-        v1betaClient
-      );
+      const preBuf = precomputedVoiceBuffers?.[idx] ?? null;
+      let wavBuf: Buffer | null = preBuf;
+      if (!wavBuf) {
+        const script = String(clip.teacherScript || '').trim();
+        if (!script) return null;
+        wavBuf = await synthesizePeTeacherVoiceWav(
+          script,
+          teacherVoice,
+          educationLevel,
+          v1betaClient
+        );
+      }
       if (!wavBuf) return null;
       await fs.promises.writeFile(wavPath, wavBuf);
       const wavDur = await probeMediaDurationSec(wavPath, 3);
@@ -1161,6 +1204,9 @@ export async function masterHocLieuVideoWithFfmpeg(
         const customBgmWav = path.join(tmpDir, 'custom_bgm.wav');
         const ok = await normalizeCustomBgmAudioToWav(customBgmAudio, customBgmWav, tmpDir);
         return ok ? customBgmWav : null;
+      }
+      if (precomputedBgmPath && fs.existsSync(precomputedBgmPath)) {
+        return precomputedBgmPath;
       }
       if (
         bgmMood === 'featured_remix' ||
@@ -1363,9 +1409,11 @@ export async function masterHocLieuVideoWithFfmpeg(
       '-c:v',
       'libx264',
       '-preset',
-      'fast',
+      'veryfast',
       '-crf',
-      '19',
+      '20',
+      '-threads',
+      '0',
       '-pix_fmt',
       'yuv420p',
       '-movflags',
